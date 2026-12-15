@@ -199,7 +199,7 @@ is an absolute path.
 
 Codex has no hook entry: the reader and the `check` command work on a rollout file, and nothing is
 wired. "experimental" means the reader and the harness cases are tested on synthetic data, and the hook
-and agent surface has not been seen in a live session.
+and agent surface was seen live only in prompt mode on Copilot CLI 1.0.116 (2026-12-15), not in an interactive session.
 
 ## Not verified
 

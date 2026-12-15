@@ -4,6 +4,14 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 ## [Unreleased]
 
+## [0.1.1]
+
+- Copilot CLI plugin: `.github/plugin/plugin.json` and `harnesses/copilot/plugin-hooks.json`, so
+  `copilot plugin install alecuvalentin22/kumite` installs the skills, the agents and the guard hook. The Claude Code
+  manifest is unchanged in use.
+- The Copilot "experimental" wording now says what was seen live (prompt mode on Copilot CLI 1.0.116).
+- Known limit: Copilot loads a plugin's skills and hook only in a trusted folder.
+
 ## [0.1.0]
 
 - First release: the kit text (three skills, two agents), the models reader (`kumite_models`), the context-fill
