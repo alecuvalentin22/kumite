@@ -1,6 +1,6 @@
 # Third-party notices
 
-kumite includes text adapted from one third-party project, listed below with its licence. Two more
+kumite includes text adapted from one third-party project, listed below with its licence. Three more
 projects are named for ideas only.
 
 ## /correct
@@ -35,3 +35,4 @@ SOFTWARE.
 
 - `claudex-loop`: only ideas were taken. No text or code was used.
 - `fable-foreman`: only ideas were taken. No text or code was used.
+- `poshan0126/cnp-review` (MIT): only ideas were taken, for the reviewer's three questions (inputs, callers, behaviour) and its rule for dropping a finding. No text or code was used.

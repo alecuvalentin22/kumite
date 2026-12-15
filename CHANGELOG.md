@@ -4,6 +4,21 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 ## [Unreleased]
 
+## [0.1.2]
+
+- Codex hook for the context-fill guard: `harnesses/codex/hooks.json` and `python3 install.py --harness codex`, which
+  writes `hooks.json` and a guard copy into the Codex home (`--target`, else `$CODEX_HOME`, else `~/.codex`). It runs the
+  guard on `UserPromptSubmit` and `PostToolUse`. An existing `hooks.json` is never merged or overwritten without
+  `--force`, which saves it as `hooks.json.kumite-bak` first. Codex lists a new hook as untrusted; you trust it in Codex.
+- Codex can now block a prompt when you opt in with `block_tokens`; the block is only ever sent on `UserPromptSubmit`.
+  Warn-only stays the default.
+- The Codex reader falls back to the session id under `CODEX_HOME` when `transcript_path` is null, missing or has no figure.
+- Reviewer agent: three questions (inputs, callers, behaviour), a rule that a finding is dropped only when a quoted
+  line disproves it, and a short list of dismissals that often fail. Labels, verdict format and final line are unchanged.
+- Credit: the reviewer additions are inspired by `poshan0126/cnp-review` (MIT, ideas only; no text used). See
+  `THIRD_PARTY_NOTICES.md`.
+- Not verified: no live Codex session ran with the hook; how the warning shows on screen is unverified.
+
 ## [0.1.1]
 
 - Copilot CLI plugin: `.github/plugin/plugin.json` and `harnesses/copilot/plugin-hooks.json`, so
