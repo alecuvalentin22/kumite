@@ -1,4 +1,12 @@
-# kumite
+<p align="center">
+  <img src="docs/images/cover.svg" alt="kumite: a small kit for bounded agent-coding work. Plan, build, review, and a guard that warns before the context runs out." width="100%">
+</p>
+
+# <img src="docs/images/logo.svg" alt="kumite logo: three rising bars in teal, amber and red" width="40" height="40" align="absmiddle"> kumite
+
+[![ci](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml/badge.svg)](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml)
+[![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+![version 0.1.3](https://img.shields.io/badge/version-0.1.3-informational.svg)
 
 kumite is a small kit for bounded agent-coding work. A lead model plans, implementer models do the
 work, and a final reviewer checks it. A context-fill guard warns early, before a session runs out of room.
@@ -30,6 +38,10 @@ This is a dry run; add `--apply` to write. Run it from a kit checkout and set `-
 install does not copy `kumite_models/`, so the models command also runs from the kit checkout. With `--force` an
 existing file is saved as `<name>.kumite-bak` before it is replaced.
 
+<p align="center">
+  <img src="docs/images/install.svg" alt="install.py is a dry run by default and writes nothing. --apply writes the files and refuses to overwrite an existing file. --apply --force saves the old file as a .kumite-bak copy and refuses when that would lose a changed file." width="100%">
+</p>
+
 ## First run
 
 1. Install as above. Nothing else needs configuring; the defaults are in `kit/models.default.json`.
@@ -42,6 +54,25 @@ existing file is saved as `<name>.kumite-bak` before it is replaced.
 6. The guard keeps state in `<project>/.kumite/state`. Add `.kumite/` to your project's `.gitignore`.
 7. To remove an install, delete the paths that `install.py` listed in its dry run (restore any `.kumite-bak`), or run
    `claude plugin uninstall kumite@kumite`.
+
+## How the guard works
+
+The guard reads one number, the tokens the session holds. Below `warn_tokens` it does nothing. At `warn_tokens` it adds a
+short warning line. Only if you set `block_tokens` does it refuse a prompt, and only on `UserPromptSubmit`. Details:
+`docs/context-guard.md`.
+
+<p align="center">
+  <img src="docs/images/how-it-works.svg" alt="A line rises as a session's context fills. Below warn_tokens nothing happens. At warn_tokens, 100,000 by default, a warning line is added. At block_tokens, which is opt-in, the prompt is refused, on UserPromptSubmit only." width="100%">
+</p>
+
+## How the reviewer works
+
+The reviewer is read-only. It asks three questions (inputs, callers, behaviour), may drop a finding only with a quoted line
+that proves it wrong, and ends with `VERDICT: PASS` or `VERDICT: ISSUES`. Details: `kit/agents/reviewer.md`.
+
+<p align="center">
+  <img src="docs/images/reviewer.svg" alt="The read-only reviewer asks three questions: inputs, callers and behaviour. It drops a finding only with a quoted line. Findings are labelled blocker, important or nit, and the answer ends with VERDICT: PASS or VERDICT: ISSUES." width="100%">
+</p>
 
 ## Documentation
 

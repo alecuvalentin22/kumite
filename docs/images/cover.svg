@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">kumite</title>
+  <desc id="d">Banner: kumite, a small kit for bounded agent-coding work. Plan, build, review, and a guard that warns before the context runs out.</desc>
+  <rect x="2" y="2" width="1276" height="316" rx="28" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
+  <g transform="translate(70 80) scale(1.25)">
+    <rect x="2" y="2" width="124" height="124" rx="28" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
+    <rect x="26" y="68" width="20" height="32" rx="6" fill="#2ec4b6"/>
+    <rect x="54" y="46" width="20" height="54" rx="6" fill="#f2b134"/>
+    <rect x="82" y="24" width="20" height="76" rx="6" fill="#ff6b6b"/>
+    <line x1="18" y1="62" x2="110" y2="62" stroke="#e8edf4" stroke-width="2.5" stroke-dasharray="3 6" stroke-linecap="round" opacity="0.85"/>
+  </g>
+  <text x="270" y="152" font-size="84" font-weight="700" fill="#e8edf4" letter-spacing="1">kumite</text>
+  <text x="272" y="200" font-size="28" fill="#c3cfdc">A small kit for bounded agent-coding work.</text>
+  <text x="272" y="238" font-size="20" fill="#9fb0c3">Plan, build, review. A guard warns before the context runs out.</text>
+  <g font-size="16" fill="#e8edf4">
+    <rect x="272" y="258" width="214" height="32" rx="16" fill="#1e2533" stroke="#2c3547"/>
+    <text x="379" y="279" text-anchor="middle">Python standard library only</text>
+    <rect x="498" y="258" width="104" height="32" rx="16" fill="#1e2533" stroke="#2c3547"/>
+    <text x="550" y="279" text-anchor="middle">Claude Code</text>
+    <rect x="614" y="258" width="70" height="32" rx="16" fill="#1e2533" stroke="#2c3547"/>
+    <text x="649" y="279" text-anchor="middle">Codex</text>
+    <rect x="696" y="258" width="104" height="32" rx="16" fill="#1e2533" stroke="#2c3547"/>
+    <text x="748" y="279" text-anchor="middle">Copilot CLI</text>
+  </g>
+  <g transform="translate(1000 60)" opacity="0.95">
+    <rect x="0" y="130" width="40" height="70" rx="10" fill="#2ec4b6"/>
+    <rect x="60" y="80" width="40" height="120" rx="10" fill="#f2b134"/>
+    <rect x="120" y="30" width="40" height="170" rx="10" fill="#ff6b6b"/>
+    <line x1="-20" y1="112" x2="190" y2="112" stroke="#e8edf4" stroke-width="3" stroke-dasharray="4 9" stroke-linecap="round" opacity="0.8"/>
+  </g>
+</svg>

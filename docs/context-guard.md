@@ -6,6 +6,8 @@ line at a figure you choose, again after more growth, never a refusal unless you
 works the same on Claude Code, Codex and GitHub Copilot CLI, and a new tool is one registered
 reader. It uses only the Python standard library.
 
+![A line rises as a session's context fills. Below warn_tokens nothing happens. At warn_tokens a warning line is added. At block_tokens, which is opt-in, the prompt is refused, on UserPromptSubmit only.](images/how-it-works.svg)
+
 ## What you get by default
 
 | Setting | Default | Meaning |

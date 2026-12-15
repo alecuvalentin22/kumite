@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="470" viewBox="0 0 960 470" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">How the reviewer agent works</title>
+  <desc id="d">The read-only reviewer asks three questions: inputs, callers and behaviour. It may drop a finding only with a quoted line that proves it wrong. It labels findings blocker, important or nit, and ends with one line, VERDICT: PASS or VERDICT: ISSUES.</desc>
+  <rect x="2" y="2" width="956" height="466" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
+  <text x="32" y="44" font-size="20" font-weight="700" fill="#e8edf4">The reviewer reads, asks three questions, and gives a verdict</text>
+  <text x="32" y="66" font-size="14" fill="#9fb0c3">It is read-only. It judges the change against the brief.</text>
+
+  <g font-size="14" fill="#e8edf4">
+    <rect x="32" y="88" width="286" height="116" rx="14" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
+    <text x="50" y="118" font-size="16" font-weight="700" fill="#2ec4b6">1. Inputs</text>
+    <text x="50" y="146">Which values can arrive here?</text>
+    <text x="50" y="166">None, the wrong shape,</text>
+    <text x="50" y="186">or two requests at once.</text>
+
+    <rect x="337" y="88" width="286" height="116" rx="14" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
+    <text x="355" y="118" font-size="16" font-weight="700" fill="#f2b134">2. Callers</text>
+    <text x="355" y="146">Who uses each changed name?</text>
+    <text x="355" y="166">Settings, variables and tool</text>
+    <text x="355" y="186">versions use it too.</text>
+
+    <rect x="642" y="88" width="286" height="116" rx="14" fill="#1e2533" stroke="#ff6b6b" stroke-width="2"/>
+    <text x="660" y="118" font-size="16" font-weight="700" fill="#ff6b6b">3. Behaviour</text>
+    <text x="660" y="146">What does it do now, and before?</text>
+    <text x="660" y="166">Compare it with the brief.</text>
+  </g>
+
+  <rect x="32" y="226" width="896" height="82" rx="14" fill="#1e2533" stroke="#e8edf4" stroke-opacity="0.5" stroke-width="2"/>
+  <text x="52" y="256" font-size="16" font-weight="700" fill="#e8edf4">The rule: drop a finding only with a quoted line.</text>
+  <text x="52" y="280" font-size="14" fill="#e8edf4">The line must prove the finding wrong. It comes from the change, the brief, or the installed dependency.</text>
+  <text x="52" y="298" font-size="14" fill="#9fb0c3">A guess that it is unlikely, or a belief that another part copes, is not proof.</text>
+
+  <g font-size="15" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+    <text x="32" y="344" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#9fb0c3">Each finding gets one label:</text>
+    <rect x="236" y="326" width="104" height="26" rx="13" fill="#ff6b6b" fill-opacity="0.18" stroke="#ff6b6b"/>
+    <text x="288" y="344" text-anchor="middle" fill="#ff6b6b">blocker</text>
+    <rect x="352" y="326" width="112" height="26" rx="13" fill="#f2b134" fill-opacity="0.18" stroke="#f2b134"/>
+    <text x="408" y="344" text-anchor="middle" fill="#f2b134">important</text>
+    <rect x="476" y="326" width="60" height="26" rx="13" fill="#2ec4b6" fill-opacity="0.18" stroke="#2ec4b6"/>
+    <text x="506" y="344" text-anchor="middle" fill="#2ec4b6">nit</text>
+  </g>
+
+  <rect x="32" y="388" width="896" height="58" rx="12" fill="#0e121a" stroke="#2c3547"/>
+  <text x="52" y="424" font-size="18" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2ec4b6">VERDICT: PASS</text>
+  <text x="262" y="424" font-size="14" fill="#9fb0c3">no blocker and no important finding</text>
+  <text x="560" y="424" font-size="18" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#ff6b6b">VERDICT: ISSUES</text>
+  <text x="790" y="424" font-size="14" fill="#9fb0c3">anything else</text>
+</svg>

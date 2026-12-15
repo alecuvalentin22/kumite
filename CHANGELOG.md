@@ -4,6 +4,13 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 ## [Unreleased]
 
+## [0.1.3]
+
+- README visuals: a cover, a logo, and diagrams for the context-fill guard, the installer and the reviewer, as plain
+  SVG in `docs/images/`; badges for CI, licence and version. No behaviour changed.
+- A test checks that each SVG parses, has no script and no external reference, and stays under a size cap, and that
+  every image the README names exists.
+
 ## [0.1.2]
 
 - Codex hook for the context-fill guard: `harnesses/codex/hooks.json` and `python3 install.py --harness codex`, which

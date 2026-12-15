@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="456" viewBox="0 0 960 456" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">How the context-fill guard works</title>
+  <desc id="d">A line rises as a session's context fills. Below warn_tokens nothing happens. At warn_tokens, 100,000 by default, a warning line is added. At block_tokens, which is opt-in, the prompt is refused, on UserPromptSubmit only.</desc>
+  <defs>
+    <marker id="dot" markerWidth="8" markerHeight="8" refX="4" refY="4"><circle cx="4" cy="4" r="3" fill="#9fb0c3"/></marker>
+  </defs>
+  <rect x="2" y="2" width="956" height="452" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
+  <text x="32" y="44" font-size="20" font-weight="700" fill="#e8edf4">The context-fill guard</text>
+  <text x="32" y="66" font-size="14" fill="#9fb0c3">It reads one number: how many tokens the session holds. It compares that number with your limits.</text>
+
+  <!-- zones -->
+  <rect x="70" y="270" width="500" height="110" fill="#2ec4b6" opacity="0.10"/>
+  <rect x="70" y="130" width="500" height="140" fill="#f2b134" opacity="0.10"/>
+  <rect x="70" y="90" width="500" height="40" fill="#ff6b6b" opacity="0.10"/>
+  <!-- axes -->
+  <line x1="70" y1="90" x2="70" y2="380" stroke="#9fb0c3" stroke-width="2"/>
+  <line x1="70" y1="380" x2="570" y2="380" stroke="#9fb0c3" stroke-width="2"/>
+  <text x="320" y="406" font-size="13" fill="#9fb0c3" text-anchor="middle">one session, over time</text>
+  <text transform="translate(24 235) rotate(-90)" font-size="13" fill="#9fb0c3" text-anchor="middle">context fill (tokens)</text>
+  <!-- limits -->
+  <line x1="70" y1="270" x2="570" y2="270" stroke="#f2b134" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="78" y="262" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#f2b134">warn_tokens (default 100,000)</text>
+  <line x1="70" y1="130" x2="570" y2="130" stroke="#ff6b6b" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="78" y="122" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#ff6b6b">block_tokens (opt-in)</text>
+  <!-- fill curve -->
+  <polyline points="70,362 130,344 190,324 250,300 320,270 380,238 440,205 490,170 540,130" fill="none" stroke="#e8edf4" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="320" cy="270" r="9" fill="#f2b134" stroke="#161b26" stroke-width="3"/>
+  <circle cx="540" cy="130" r="9" fill="#ff6b6b" stroke="#161b26" stroke-width="3"/>
+
+  <!-- stage cards -->
+  <g font-size="14" fill="#e8edf4">
+    <rect x="620" y="310" width="310" height="70" rx="12" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
+    <text x="636" y="334" font-weight="700" fill="#2ec4b6">Below the warn line</text>
+    <text x="636" y="356">Nothing happens. The guard</text>
+    <text x="636" y="374" fill="#e8edf4">stays silent.</text>
+
+    <rect x="620" y="195" width="310" height="92" rx="12" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
+    <text x="636" y="219" font-weight="700" fill="#f2b134">At warn_tokens</text>
+    <text x="636" y="241">A short warning line is added.</text>
+    <text x="636" y="259">It repeats after 25,000 more tokens</text>
+    <text x="636" y="277" font-size="13" fill="#9fb0c3">(renotice_tokens).</text>
+
+    <rect x="620" y="84" width="310" height="92" rx="12" fill="#1e2533" stroke="#ff6b6b" stroke-width="2"/>
+    <text x="636" y="108" font-weight="700" fill="#ff6b6b">At block_tokens, only if you set it</text>
+    <text x="636" y="130">The prompt is refused.</text>
+    <text x="636" y="148">This happens on UserPromptSubmit only.</text>
+    <text x="636" y="166" font-size="13" fill="#9fb0c3">Not set by default: nothing is refused.</text>
+  </g>
+  <!-- leaders -->
+  <line x1="329" y1="270" x2="620" y2="241" stroke="#f2b134" stroke-width="1.5" stroke-dasharray="3 4"/>
+  <line x1="549" y1="130" x2="620" y2="130" stroke="#ff6b6b" stroke-width="1.5" stroke-dasharray="3 4"/>
+  <line x1="570" y1="345" x2="620" y2="345" stroke="#2ec4b6" stroke-width="1.5" stroke-dasharray="3 4"/>
+
+  <text x="620" y="404" font-size="12" fill="#9fb0c3">Defaults: warn_tokens 100,000; renotice_tokens 25,000.</text>
+  <text x="620" y="421" font-size="12" fill="#9fb0c3">Claude Code and Codex can refuse a prompt.</text>
+  <text x="620" y="436" font-size="12" fill="#9fb0c3">Copilot CLI only warns.</text>
+</svg>
