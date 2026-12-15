@@ -13,14 +13,14 @@
   <text x="272" y="200" font-size="28" fill="#c3cfdc">A small kit for bounded agent-coding work.</text>
   <text x="272" y="238" font-size="20" fill="#9fb0c3">Plan, build, review. A guard warns before the context runs out.</text>
   <g font-size="16" fill="#e8edf4">
-    <rect x="272" y="258" width="214" height="32" rx="16" fill="#1e2533" stroke="#2c3547"/>
-    <text x="379" y="279" text-anchor="middle">Python standard library only</text>
-    <rect x="498" y="258" width="104" height="32" rx="16" fill="#1e2533" stroke="#2c3547"/>
-    <text x="550" y="279" text-anchor="middle">Claude Code</text>
-    <rect x="614" y="258" width="70" height="32" rx="16" fill="#1e2533" stroke="#2c3547"/>
-    <text x="649" y="279" text-anchor="middle">Codex</text>
-    <rect x="696" y="258" width="104" height="32" rx="16" fill="#1e2533" stroke="#2c3547"/>
-    <text x="748" y="279" text-anchor="middle">Copilot CLI</text>
+    <rect x="272" y="258" width="250" height="32" rx="16" fill="#1e2533" stroke="#2c3547"/>
+    <text x="397" y="279" text-anchor="middle">Python standard library only</text>
+    <rect x="534" y="258" width="122" height="32" rx="16" fill="#1e2533" stroke="#2c3547"/>
+    <text x="595" y="279" text-anchor="middle">Claude Code</text>
+    <rect x="668" y="258" width="84" height="32" rx="16" fill="#1e2533" stroke="#2c3547"/>
+    <text x="710" y="279" text-anchor="middle">Codex</text>
+    <rect x="764" y="258" width="122" height="32" rx="16" fill="#1e2533" stroke="#2c3547"/>
+    <text x="825" y="279" text-anchor="middle">Copilot CLI</text>
   </g>
   <g transform="translate(1000 60)" opacity="0.95">
     <rect x="0" y="130" width="40" height="70" rx="10" fill="#2ec4b6"/>

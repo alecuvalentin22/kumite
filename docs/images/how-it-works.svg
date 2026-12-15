@@ -43,7 +43,7 @@
     <rect x="620" y="84" width="310" height="92" rx="12" fill="#1e2533" stroke="#ff6b6b" stroke-width="2"/>
     <text x="636" y="108" font-weight="700" fill="#ff6b6b">At block_tokens, only if you set it</text>
     <text x="636" y="130">The prompt is refused.</text>
-    <text x="636" y="148">This happens on UserPromptSubmit only.</text>
+    <text x="636" y="148">Only on UserPromptSubmit.</text>
     <text x="636" y="166" font-size="13" fill="#9fb0c3">Not set by default: nothing is refused.</text>
   </g>
   <!-- leaders -->
@@ -51,7 +51,8 @@
   <line x1="549" y1="130" x2="620" y2="130" stroke="#ff6b6b" stroke-width="1.5" stroke-dasharray="3 4"/>
   <line x1="570" y1="345" x2="620" y2="345" stroke="#2ec4b6" stroke-width="1.5" stroke-dasharray="3 4"/>
 
-  <text x="620" y="404" font-size="12" fill="#9fb0c3">Defaults: warn_tokens 100,000; renotice_tokens 25,000.</text>
-  <text x="620" y="421" font-size="12" fill="#9fb0c3">Claude Code and Codex can refuse a prompt.</text>
-  <text x="620" y="436" font-size="12" fill="#9fb0c3">Copilot CLI only warns.</text>
+  <text x="620" y="400" font-size="12" fill="#9fb0c3">Defaults: warn_tokens 100,000;</text>
+  <text x="620" y="414" font-size="12" fill="#9fb0c3">renotice_tokens 25,000.</text>
+  <text x="620" y="428" font-size="12" fill="#9fb0c3">Claude Code and Codex can refuse a prompt.</text>
+  <text x="620" y="442" font-size="12" fill="#9fb0c3">Copilot CLI only warns.</text>
 </svg>
