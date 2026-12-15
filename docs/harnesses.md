@@ -1,0 +1,82 @@
+# Harnesses
+
+| Tool | Reader | Hook wiring | Can block | Level for v0.1 |
+|---|---|---|---|---|
+| Claude Code | yes | `harnesses/claude-code/hooks.json` | yes, on prompt events | supported once the plugin check passes |
+| Copilot CLI | yes | `harnesses/copilot/hooks.json` | no | experimental |
+| Codex | yes | none | no | reader only |
+
+"experimental" means: the reader and the harness cases are tested on synthetic data; the hook and agent
+surface has not been seen in a live session. "reader only" means: the guard can read a Codex rollout file
+and the `check` command works, but no hook entry ships.
+
+## Claude Code
+
+- Install as a plugin (preferred; this registers the hooks):
+
+  ```
+  claude plugin marketplace add alecuvalentin22/kumite && claude plugin install kumite@kumite
+  ```
+
+- Install into a project instead, from a kit checkout:
+
+  ```
+  python3 install.py --harness claude-code [--target DIR] [--apply]
+  ```
+
+  Without `--apply` this is a dry run and writes nothing. With `--apply` it copies the two agents and
+  three skills under `.claude/`; it refuses to overwrite an existing file unless `--force` is given. With
+  `--force` it first saves each file it replaces as `<name>.kumite-bak` beside it.
+- Uninstall (project install): delete the paths that the dry run lists, then rename each `<name>.kumite-bak` back
+  to `<name>`. A plugin install is removed with `claude plugin uninstall kumite@kumite`.
+- The skill `quick-lane` runs the models command and tells the lead where the kit root is. After a plugin
+  install it is five folders above the skill's own folder; after a project install it is the kit checkout.
+- The guard keeps its state in `<project>/.kumite/state`. Add `.kumite/` to the project's `.gitignore`.
+- Wired by the plugin: the skills and the two agents from `harnesses/claude-code/composed/`, and the
+  guard hook from `harnesses/claude-code/hooks.json`.
+- Not wired by the project-level install: the guard hook. Use the plugin for that. A guard block applies
+  on prompt events only.
+
+## Copilot CLI
+
+- Install, run from a kit checkout:
+
+  ```
+  python3 install.py --harness copilot [--target DIR] [--apply]
+  ```
+
+  Without `--apply` this is a dry run. `--apply` refuses to overwrite an existing file unless `--force`
+  is given; with `--force` each replaced file is first saved as `<name>.kumite-bak`. This matters for
+  `.github/copilot-instructions.md`, which many repositories already have. Uninstall means deleting the paths
+  that the dry run lists and renaming each `.kumite-bak` back. The install does not copy `kumite_models/`,
+  so run the models command from the kit checkout (`PYTHONPATH=<kit checkout>`).
+- Wired: the composed agents and skills, the instructions file and `harnesses/copilot/hooks.json`.
+- Trusted folder: Copilot loads repository hooks only in a trusted folder. In an untrusted folder it skips
+  `.github/hooks` and prints a warning, so the guard does not run. Add the project folder to `trustedFolders` in
+  `~/.copilot/config.json`, or pass `--trust-folder` for one prompt-mode session (nothing is saved). Do not use
+  `COPILOT_ALLOW_ALL`; it approves every tool.
+- The guard warns from the second tool call of a session on: before that, Copilot has written no usage record
+  for the session, so there is nothing to count.
+- Not wired: blocking. Copilot has no documented way to refuse a prompt, so the guard only warns.
+
+## Codex
+
+- Install: nothing to install. The `check` command needs a kit checkout as its working directory.
+- Wired: the reader. Run `python3 -m guard check --harness codex --path <rollout file>`.
+- Not wired: no hook entry ships.
+
+## Verified live (2026-12-15)
+
+- Claude Code 2.1.345, plugin loaded with `--plugin-dir`: the guard hook fires and its warning reaches the session;
+  `${CLAUDE_SKILL_DIR}` is filled inside a plugin skill, so the `quick-lane` kit-location command works (the search
+  fallback stays in the skill); the three skills and two agents are listed.
+- Copilot CLI 1.0.116: the instructions file, skills and agents load; the hooks run in a trusted folder and the
+  warning reaches the model from the second tool call on.
+
+## Not verified
+
+- Copilot agent front matter keys.
+- Plugin hook registration.
+- Whether a spawn-time model is honoured.
+- The models command needs the kit root as its working directory, so a Copilot install, which does not copy
+  `kumite_models/`, needs a kit checkout to run it.

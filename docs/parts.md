@@ -1,0 +1,18 @@
+# Parts
+
+Start here to find the file to read first. "Works alone" says whether the part is useful without the others.
+
+| Part | What it is | Read first | Works alone |
+|---|---|---|---|
+| Skill: quick lane | the lead / implementer / reviewer workflow | `kit/skills/quick-lane.md` | yes, as instructions to an agent |
+| Skill: correct | turns a repeated mistake into a check | `kit/skills/correct.md` | yes |
+| Skill: handover | template for handing a session to a fresh one | `kit/skills/handover.md` | yes |
+| Agent: implementer | works in its own worktree on the files in its brief | `kit/agents/implementer.md` | needs a brief from a lead |
+| Agent: reviewer | read-only final review with labelled findings | `kit/agents/reviewer.md` | needs a change and a brief to read |
+| Guard | context-fill guard that warns early | `guard/` (use page: `docs/context-guard.md`) | yes, standard library only |
+| Models reader | prints the model chosen for a role | `kumite_models/` (use page: `docs/models.md`) | yes, run from the kit root |
+| Harness layers | per-tool front matter, hook files and composed files | `harnesses/` (use page: `docs/harnesses.md`) | no, they wrap the kit files |
+| Installer | puts the kit into a project | `install.py` | no, it needs the other parts |
+
+How to use the quick lane: `docs/quick-lane.md`. Example inputs: `examples/lane-brief.md`,
+`examples/transcript-claude.jsonl`.

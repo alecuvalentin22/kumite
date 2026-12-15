@@ -1,0 +1,220 @@
+# The context-fill guard
+
+A long coding-agent session answers worse and costs more as its context grows. The fill guard
+reads how much context a session holds, as one absolute token count, and says so early: one short
+line at a figure you choose, again after more growth, never a refusal unless you switch that on. It
+works the same on Claude Code, Codex and GitHub Copilot CLI, and a new tool is one registered
+reader. It uses only the Python standard library.
+
+## What you get by default
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `warn_tokens` | 100,000 | the first line appears at or above this figure |
+| `renotice_tokens` | 25,000 | the next line appears after this much more growth |
+| `reset_margin_tokens` | 20,000 | a fall of more than this, still above the warn point, restarts the count |
+| `block_tokens` | not set | nothing is ever refused unless you set this |
+| `enabled` | true | `false` turns the guard into a no-op |
+
+A line looks like this:
+
+```
+[fillguard] context at 112,400 tokens (Claude Code transcript, input+cache of the latest
+response). Consider finishing the step and starting a fresh session. Silence for this session: <command>
+```
+
+It always names the figure and where the figure came from. A figure below `warn_tokens` clears the
+count, so a session that falls (after a reset or a compaction) is warned again when it grows back.
+An unknown reading is never 0 and never resets anything.
+
+## Running it
+
+The guard is a command a harness runs on a hook event. It reads the event as JSON on standard input
+and prints the hook response (or nothing). It never exits non-zero.
+
+```
+python3 -m guard hook --harness claude-code --config-dir <folder> --state-dir <folder>
+```
+
+| Command | Use |
+|---|---|
+| `hook` | what the harness runs; `--harness` names a registered reader |
+| `check --harness H --path FILE` | print the figure, its source and the decision for one transcript, rollout or events file; writes nothing |
+| `snooze --key K --state-dir D (--off \| --extend N \| --clear)` | silence or raise the limits for one session; the warning prints the exact command |
+| `config --harness H [--model M]` | print every setting in effect and which layer set it; `--validate` also resolves every harness and model the files name |
+| `harnesses` | list the registered harnesses |
+
+In Python: `evaluate(payload, harness, config_dir, state_dir=..., user_file=..., environ=...)` returns
+a `Result(action, text, figure, source, key, harness, model)`. `action` is `none`, `warn`, `block`,
+`blind` (no reading) or `config` (settings refused). The library reads no environment variable and no
+home folder: the readers look a session file up only under `CODEX_HOME` / `COPILOT_HOME` in the `environ` you pass (the
+command line fills them in with `~/.codex` and `~/.copilot` when unset). `FILLGUARD_OFF=1` wins over every other
+setting, even a malformed one.
+
+## Settings, scopes and layers
+
+Every number and switch is a setting. The defaults above are only defaults.
+
+| Key | Type | Range or choices | Default |
+|---|---|---|---|
+| `enabled` | true or false | | true |
+| `warn_tokens` | integer | 1,000 to 10,000,000 | 100,000 |
+| `renotice_tokens` | integer | 1,000 to 10,000,000 | 25,000 |
+| `reset_margin_tokens` | integer | 0 to 10,000,000 | 20,000 |
+| `block_tokens` | integer or null | 1,000 to 10,000,000 | null |
+| `block` | true, false or null | null means: on when `block_tokens` is set | null |
+| `window_tokens` | integer or null | 1,000 to 100,000,000 | null |
+| `snooze_extend_tokens` | integer | 1,000 to 10,000,000 | 50,000 |
+| `warn_action` | `warn` or `none` | `none` keeps the count and says nothing | `warn` |
+| `warn_text`, `block_text`, `blind_text` | text | placeholders below | see the messages |
+
+`window_tokens` (and a window a tool states) is shown through `{window}` only. It never moves a
+threshold: the guard compares absolute tokens, so one setting means the same thing on every tool.
+
+A project file `fillguard.json` (in the folder you pass as `--config-dir`) and an optional user file
+(`--user-config`) hold the settings:
+
+```json
+{
+  "version": 1,
+  "settings":  { "warn_tokens": 100000 },
+  "aliases":   { "sonnet": "claude-sonnet-*" },
+  "harnesses": { "codex": { "warn_tokens": 150000 } },
+  "models":    { "sonnet": { "warn_tokens": 60000 }, "gpt-5": { "block_tokens": 400000 } },
+  "harness_models": { "codex": { "gpt-5": { "warn_tokens": 200000 } } }
+}
+```
+
+Resolution, lowest to highest. A later step overrides an earlier one, key by key:
+
+1. built-in defaults
+2. for each scope in this order, the user file and then the project file:
+   `settings` (every harness), `harnesses.<name>`, `models.<id, glob or alias>`,
+   `harness_models.<name>.<id, glob or alias>`
+3. the environment: `FILLGUARD_OFF=1`, `FILLGUARD_WARN_TOKENS`, `FILLGUARD_BLOCK_TOKENS`
+4. the session: the `snooze` command
+
+The most specific scope wins; within one scope the project file beats the user file. In a `models`
+table an exact id beats a glob or an alias, and a glob with more literal characters beats one with
+fewer. The model is the one the harness's own record names. Any harness name is allowed as a key,
+including one you register yourself.
+
+Refused, with the file, the scope and the key named: an unknown key or top-level section, a value
+out of range or of the wrong type (a boolean is not an integer), a duplicate key, a template with a
+placeholder that is not listed, `warn_tokens` not below `block_tokens` (also when the two come from
+different scopes: both sources are named), `block: true` with no `block_tokens`. The hook never
+drops a key silently: it prints one `settings refused` line per session and uses the built-in
+defaults until the file is fixed.
+
+Show what is in effect:
+
+```
+$ python3 -m guard config --harness codex --model gpt-5 --config-dir <folder>
+harness: codex   model: gpt-5
+  warn_tokens    200000  project file: harness_models.codex.gpt-5
+  renotice_tokens 25000  built-in
+  block_tokens   400000  project file: models.gpt-5
+  ...
+```
+
+## Harnesses
+
+A harness is a reader registered by name: `reader(payload, environ)` returns a `Reading(tokens,
+source, kind, model, window, record, note)`. `kind` is `ok`, `unknown` (silent, nothing changes),
+`blind` or `unsupported` (said once per session as `no fill reading for <name>: <reason>`).
+
+| Name | Reads | Rule |
+|---|---|---|
+| `claude-code` (alias `claude`) | the session transcript, from its end | `input_tokens + cache_creation_input_tokens + cache_read_input_tokens` of the latest main-thread response; with `usage.iterations`, the last entry of type `message`; subagent lines, zero-usage placeholders and anything before a compaction are not the context |
+| `codex` | the rollout file, from its end | `last_token_usage.input_tokens` of the latest `token_count` event; cached tokens are already inside it; the cumulative total is never read |
+| `copilot` | `<home>/session-state/<session id>/events.jsonl` | `data.usage.inputTokens` of the latest `session.usage_record`; cache reads and writes are already inside it; a record that names another session is skipped |
+
+Adding another tool:
+
+```python
+from guard import register, Reading
+
+def read(payload, environ):
+    return Reading(tokens=find_it(payload), source="Tool X meter", model="x-1")
+
+register("tool-x", read, can_block=False)
+```
+
+Nothing else changes: its settings scope is `harnesses.tool-x`, and the commands accept it. A session
+file is located only from a safe session id (letters, digits, `.`, `_`, `-`, up to 128 characters),
+and a session id never becomes a path of its own or part of a command: state lives in
+`fillguard-<first 16 hex digits of sha256(id)>.json`.
+
+## Messages
+
+`warn_text`, `block_text` and `blind_text` are templates. Allowed placeholders, plain names only:
+`{figure}`, `{source}`, `{harness}`, `{model}`, `{warn_tokens}`, `{block_tokens}`, `{window}`,
+`{command}` (silence this session), `{extend_command}` (raise this session's limits), `{note}`.
+`warn_action: none` keeps the count and prints nothing.
+
+## Blocking
+
+Off by default. Set `block_tokens` (and leave `block` null or true) to refuse a prompt once the
+session holds that many tokens. A block happens only on a prompt event, repeats on every prompt until
+the session is snoozed or reset, and is only used for a harness registered with `can_block=True`.
+For another harness the same figure is reported as a warning that says so. `block: false` keeps the
+number and turns the block off, for example in one model's scope.
+
+## Per-session control
+
+The warning prints the command. `--off` silences the guard for this session; `--extend N` raises
+`warn_tokens` and `block_tokens` for this session by N (default `snooze_extend_tokens`); `--clear`
+removes it. The guard never edits your settings files.
+
+## The comparison harness
+
+`python3 -m guard.harness` replays synthetic sessions (built in code from invented numbers) against
+a guard command and prints one line per case, then `cases P/N passed, U unsupported`. A case a guard
+has no feature for is `unsupported`, counted apart from `fail`. Two runs are printed: the guard at its
+own shipped defaults (only the cases that assume the default thresholds), and every case with the same
+thresholds handed to the guard through the `FILLGUARD_*` variables. Score another guard with
+`--guard command --name NAME --command "<command>" --supports claude-code,codex,...`; the command
+reads a hook payload on stdin and prints a hook response. Everything runs in temporary folders.
+
+## Wiring
+
+Each tool uses its own hook file. Both hook files run the wrapper `hooks/guard_hook.py` with
+`--harness <name>`, from different paths: the Claude Code file runs it from the plugin root, the Copilot
+file from `.github/kumite/hooks/`. The wrapper picks the folders itself. The config folder is `.kumite` in
+the project folder, and the state folder is `.kumite/state`. The project folder is the payload's `cwd`,
+else `KUMITE_PROJECT_DIR`, else the current directory. A user settings file is used only when
+`KUMITE_USER_CONFIG` is set. So with a wired install, `fillguard.json` goes in `<project>/.kumite/`.
+
+The snooze command that the guard's warning prints is `<python> -m guard snooze ... --state-dir
+<project>/.kumite/state ...`. Run it from the folder that holds `guard/`: the plugin root or a kit
+checkout for Claude Code, `.github/kumite/` for a Copilot install. Run from the project folder it fails
+with "No module named guard". Its state folder still points at the project when the hook payload's `cwd`
+is an absolute path.
+
+| Tool | Reader | Hook wiring | Can block | Level for v0.1 |
+|---|---|---|---|---|
+| Claude Code | yes | `harnesses/claude-code/hooks.json` | yes, on prompt events | supported once the plugin check passes |
+| Copilot CLI | yes | `harnesses/copilot/hooks.json` | no | experimental |
+| Codex | yes | none | no | reader only |
+
+Codex has no hook entry: the reader and the `check` command work on a rollout file, and nothing is
+wired. "experimental" means the reader and the harness cases are tested on synthetic data, and the hook
+and agent surface has not been seen in a live session.
+
+## Not verified
+
+- The Codex hook: this page does not claim that Codex sends a session id or a rollout path to a hook
+  command, or which response form it reads. The reader and `check` work on a rollout file; no hook
+  entry is shipped for Codex. The harness locates a rollout by `rollout-*-<session id>.jsonl` under
+  `$CODEX_HOME/sessions`, which assumes the id is in the payload.
+- The Codex model name is read from a `turn_context` record's `model` field on a best-effort basis;
+  that record shape is an assumption, so a Codex model scope may not match until it is confirmed.
+- Copilot CLI documents `additionalContext` for `postToolUse` and `userPromptSubmitted` and a deny only
+  for `preToolUse`. It has no documented way to refuse a prompt, so `copilot` is registered without
+  block. That a subagent call carries another session id in `accounting.sourceSessionId` is an
+  assumption (the guard skips such a record).
+- That Claude Code honours `decision: block` on a typed prompt in every version was not tested here.
+- How a harness merges `additionalContext` from several hooks that answer the same event was not
+  tested.
+- Concurrency: two hook processes racing on one session may both print the same notice once; state
+  writes are atomic but there is no lock.

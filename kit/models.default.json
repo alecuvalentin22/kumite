@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "roles": {"lead": "opus", "implementer": "sonnet", "reviewer": "fable"},
+  "harness_roles": {"copilot": {"lead": "claude-opus-5.5"}},
+  "aliases": {}
+}

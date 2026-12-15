@@ -1,0 +1,10 @@
+# Repository instructions
+
+This repository uses `kumite`, a small kit for bounded agent-coding work: a lead, implementers and a final reviewer, with an early context-fill guard.
+
+- Skills are in `.github/skills/<skill>/SKILL.md` (`quick-lane`, `correct`, `handover`).
+- Agents are in `.github/agents/` (`implementer`, `reviewer`). The reviewer is read-only.
+- The guard runs from the hooks in `.github/hooks/kumite-guard.json`. It prints one line at a warn level when the context is filling up.
+- On this tool the guard never blocks. When it warns, finish the current step and follow the `handover` skill.
+- Run the snooze command that the guard prints from `.github/kumite/` (the folder that holds `guard/`); its state folder still points at this project.
+- Models are a user setting. The `python3 -m kumite_models show --harness copilot --role <role>` command runs from the root of a kit checkout and is not part of this install.

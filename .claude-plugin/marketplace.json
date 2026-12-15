@@ -1,0 +1,14 @@
+{
+  "name": "kumite",
+  "description": "A small kit for bounded agent-coding work: lead, implementer and reviewer roles, with a context-fill guard.",
+  "owner": {
+    "name": "Valentin Alecu"
+  },
+  "plugins": [
+    {
+      "name": "kumite",
+      "source": "./",
+      "description": "Lead, implementer and reviewer roles with a context-fill guard."
+    }
+  ]
+}

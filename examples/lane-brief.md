@@ -1,0 +1,28 @@
+# Brief: add a `--version` flag to the sample tool
+
+## Task
+
+The command `sample-tool` prints its help text but has no way to print its version. Add a `--version`
+flag that prints `sample-tool 1.2.0` on one line and exits 0.
+
+## Scope
+
+Change only these files:
+
+- `sample_tool/cli.py`
+- `tests/test_cli_version.py`
+
+Do not edit any other file.
+
+## Check
+
+```
+python3 -m unittest discover -s tests -p test_cli_version.py -q
+```
+
+## Done means
+
+- The check exits 0.
+- `sample-tool --version` prints exactly one line.
+- No file outside the scope list is changed.
+- The report states the exact result of the check and anything left undone.

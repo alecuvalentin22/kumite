@@ -1,0 +1,55 @@
+# Using the quick lane
+
+The quick lane is for bounded work: a lead briefs, an implementer works in its own worktree, one check
+runs, one review follows. The skill text is `kit/skills/quick-lane.md`.
+
+## Roles
+
+- **Lead**: plans, briefs, merges. Never writes the change.
+- **Implementer**: works in its own worktree on the files in its brief and nothing else.
+- **Reviewer**: read-only, last.
+
+Ask the models command which model each role uses, from the kit root (the folder that holds `kumite_models/`;
+after a Claude Code plugin install it is five folders above the skill's own folder, and the composed skill gives
+the exact command with `PYTHONPATH`):
+
+```
+python3 -m kumite_models show --harness <name> --role <role>
+```
+
+Add `--project-dir <project folder>` so the project's `kumite.json` is read; without it the reader looks
+in the current directory and the project's overrides are skipped.
+
+Pass the printed value when you start that role. See `docs/models.md` for how the value is chosen.
+
+## Worked example
+
+1. The lead writes a brief like `examples/lane-brief.md`: the task, a hard list of files, one check
+   command, and what done means.
+2. The lead asks the models command for the implementer's model and starts the implementer in a new
+   worktree with the brief.
+3. The implementer edits only the listed files, runs the one check and reports its exact result.
+4. The lead asks for the reviewer's model and starts the reviewer with the change and the brief.
+5. The reviewer answers with findings and one last line, `VERDICT: PASS` or `VERDICT: ISSUES`.
+6. If there are blocker or important findings, the implementer gets one fix pass, then one recheck.
+7. The lead merges.
+
+## Labels
+
+Every finding is labelled:
+
+- `blocker`: the change must not merge.
+- `important`: should be fixed before merge.
+- `nit`: listed, never starts a round.
+
+`PASS` is allowed only with no blocker and no important finding. The recheck covers only the blocker and
+important fixes.
+
+## The two-round rule
+
+At most 2 rounds per piece of work. A piece that is not done after 2 rounds is reported as blocked with
+the reason, not retried.
+
+## Not verified
+
+The skill has not been run in a live session.

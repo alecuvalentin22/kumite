@@ -1,0 +1,34 @@
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def missing_entries(paths, text):
+    """The paths from the list that the text does not mention."""
+    return [p for p in paths if p not in text]
+
+
+def kit_files():
+    found = list((ROOT / "kit" / "skills").glob("*.md")) + list((ROOT / "kit" / "agents").glob("*.md"))
+    return sorted(p.relative_to(ROOT).as_posix() for p in found)
+
+
+class PartsSync(unittest.TestCase):
+    def test_every_kit_file_is_listed(self):
+        text = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")
+        files = kit_files()
+        self.assertTrue(files)
+        self.assertEqual(missing_entries(files, text), [])
+
+    def test_missing_entry_is_found(self):
+        text = "`kit/skills/a.md` and `kit/agents/b.md`"
+        paths = ["kit/skills/a.md", "kit/skills/c.md", "kit/agents/b.md"]
+        self.assertEqual(missing_entries(paths, text), ["kit/skills/c.md"])
+
+    def test_complete_list_has_no_missing_entry(self):
+        self.assertEqual(missing_entries(["kit/skills/a.md"], "kit/skills/a.md"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

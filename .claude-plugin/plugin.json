@@ -1,0 +1,15 @@
+{
+  "name": "kumite",
+  "version": "0.1.0",
+  "description": "A small kit for bounded agent-coding work: lead, implementer and reviewer roles, with a context-fill guard.",
+  "author": {
+    "name": "Valentin Alecu"
+  },
+  "license": "MIT",
+  "skills": "./harnesses/claude-code/composed/skills",
+  "agents": [
+    "./harnesses/claude-code/composed/agents/implementer.md",
+    "./harnesses/claude-code/composed/agents/reviewer.md"
+  ],
+  "hooks": "./harnesses/claude-code/hooks.json"
+}

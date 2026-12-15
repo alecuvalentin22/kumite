@@ -1,0 +1,183 @@
+"""Command line: ``hook`` (what a harness runs), ``check``, ``snooze``, ``config``, ``harnesses``."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+from . import config, decide, ids, registry, respond, state
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m %s" % (__package__ or "fillguard"),
+                                     description="Context-fill guard for long agent sessions.")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def common(p, *, state_too=True):
+        p.add_argument("--harness", required=True, help="a registered harness name (see: harnesses)")
+        p.add_argument("--config-dir", help="the folder that holds the project file %s" % config.FILE_NAME)
+        p.add_argument("--user-config", help="an optional settings file below the project file")
+        if state_too:
+            p.add_argument("--state-dir", help="where per-session state lives (default: <config-dir>/state)")
+
+    hook = sub.add_parser("hook", help="read a hook payload on stdin, print the hook response")
+    common(hook)
+    hook.add_argument("--event", help="the event name when the payload carries none")
+    check = sub.add_parser("check", help="print the figure and the decision for one transcript file")
+    common(check, state_too=False)
+    check.add_argument("--path", required=True, help="the transcript, rollout or events file")
+    check.add_argument("--model")
+    check.add_argument("--json", action="store_true")
+    snooze = sub.add_parser("snooze", help="silence or extend the guard for one session")
+    snooze.add_argument("--key", required=True, help="the 16 hex digit key the warning prints")
+    snooze.add_argument("--state-dir", required=True)
+    mode = snooze.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--off", action="store_true", help="silence the guard for this session")
+    mode.add_argument("--extend", type=int, metavar="TOKENS", help="raise this session's limits by TOKENS")
+    mode.add_argument("--clear", action="store_true", help="remove this session's snooze")
+    show = sub.add_parser("config", help="print the settings in effect and where each came from")
+    common(show, state_too=False)
+    show.add_argument("--model", help="a model id (matches exact ids, globs and aliases)")
+    show.add_argument("--state-dir")
+    show.add_argument("--key", help="a session key, to include its snooze")
+    show.add_argument("--validate", action="store_true",
+                      help="also resolve every harness and model the files name, to find a bad pair")
+    show.add_argument("--json", action="store_true")
+    sub.add_parser("harnesses", help="list the registered harnesses")
+    return parser
+
+
+def _environ() -> dict:
+    """The process environment, with each harness home it does not name set to its usual place."""
+    from pathlib import Path
+    env = dict(os.environ)
+    env.setdefault("CODEX_HOME", str(Path.home() / ".codex"))
+    env.setdefault("COPILOT_HOME", str(Path.home() / ".copilot"))
+    return env
+
+
+def _hook(args) -> int:
+    from . import evaluate
+    try:
+        payload = json.loads(sys.stdin.read())
+        if not isinstance(payload, dict):
+            raise ValueError("the hook input is not a JSON object")
+        result = evaluate(payload, args.harness, args.config_dir, state_dir=args.state_dir,
+                          user_file=args.user_config, environ=_environ(), event_name=args.event)
+        out = respond.hook_output(result, args.event or payload.get("hook_event_name")
+                                  or payload.get("hookEventName"))
+        if out is not None:
+            sys.stdout.write(json.dumps(out) + "\n")
+    except Exception as exc:  # noqa: BLE001 - a hook never fails the session
+        sys.stderr.write("fillguard: %s\n" % " ".join(str(exc).split())[:300])
+    return 0
+
+
+def _check(args) -> int:
+    entry = registry.get(args.harness)
+    payload = {"transcript_path": args.path, "rollout_path": args.path, "copilot_events": args.path,
+               "session_id": "check"}
+    if args.model:
+        payload["model"] = args.model
+    reading = entry.read(payload, _environ())
+    model = reading.model or args.model
+    try:
+        settings = config.resolve(entry.name, model, config.load_layers(args.config_dir, args.user_config),
+                                  os.environ)
+    except config.ConfigError as exc:
+        sys.stderr.write("fillguard: settings refused: %s\n" % exc)
+        return 2
+    scratch = {"anchor": None, "blind": False}
+    fields = decide.fields_for(reading, settings, entry, "<snooze command>", "<extend command>")
+    action, text = decide.decide(reading, settings, scratch, harness=entry,
+                                 event_name="UserPromptSubmit", fields=fields)
+    info = {"harness": entry.name, "status": reading.kind, "figure": reading.tokens,
+            "source": reading.source, "model": model, "note": reading.note,
+            "warn_tokens": settings["warn_tokens"], "block_tokens": settings["block_tokens"],
+            "block_active": settings.block_active and entry.can_block, "action_on_a_prompt": action}
+    if args.json:
+        sys.stdout.write(json.dumps(info, sort_keys=True) + "\n")
+    else:
+        figure = "%s tokens" % "{:,}".format(reading.tokens) if reading.tokens is not None else "no figure"
+        sys.stdout.write("%s: %s (%s)\nstatus: %s%s\nwould do on a prompt: %s\n"
+                         % (entry.label, figure, reading.source, reading.kind,
+                            " - " + reading.note if reading.note else "", action))
+    return 0
+
+
+def _snooze(args) -> int:
+    if not ids.KEY.fullmatch(args.key):
+        sys.stderr.write("fillguard: --key must be 16 hex digits, as printed in the warning\n")
+        return 2
+    try:
+        current = state.write_snooze(args.state_dir, args.key, off=True if args.off else None,
+                                     extend=args.extend, clear=args.clear)
+    except (ValueError, OSError) as exc:
+        sys.stderr.write("fillguard: %s\n" % exc)
+        return 2
+    sys.stdout.write("session %s: off=%s extend=%d\n" % (args.key, str(current["off"]).lower(), current["extend"]))
+    return 0
+
+
+def _candidates(layers) -> list:
+    harnesses = set(registry.names())
+    models = set()
+    for layer in layers:
+        harnesses.update(layer.harnesses)
+        harnesses.update(layer.harness_models)
+        models.update(layer.models)
+        models.update(layer.aliases)
+        for table in layer.harness_models.values():
+            models.update(table)
+    return [(h, m) for h in sorted(harnesses) for m in [None] + sorted(models)]
+
+
+def _config(args) -> int:
+    entry_name = registry.canonical(args.harness)
+    try:
+        layers = config.load_layers(args.config_dir, args.user_config)
+        session = state.read_snooze(args.state_dir, args.key) \
+            if args.state_dir and args.key and ids.KEY.fullmatch(args.key) else None
+        settings = config.resolve(entry_name, args.model, layers, os.environ, session)
+        if args.validate:
+            for harness, model in _candidates(layers):
+                config.resolve(harness, model if model and not config.has_wildcard(model) else None,
+                               layers, os.environ)
+    except config.ConfigError as exc:
+        sys.stderr.write("fillguard: settings refused: %s\n" % exc)
+        return 2
+    rows = settings.describe()
+    if args.json:
+        sys.stdout.write(json.dumps({"harness": entry_name, "model": args.model,
+                                     "settings": {k: {"value": v, "from": o} for k, v, o in rows}},
+                                    sort_keys=True) + "\n")
+        return 0
+    sys.stdout.write("harness: %s   model: %s\n" % (entry_name, args.model or "(none)"))
+    sys.stdout.write("order, lowest to highest: built-in, then per scope (settings, harnesses, models, "
+                     "harness_models) the user file and the project file, then env, then session\n")
+    width = max(len(k) for k, _v, _o in rows)
+    for key, value, origin in rows:
+        shown = json.dumps(value)
+        if len(shown) > 40:
+            shown = shown[:37] + "..."
+        sys.stdout.write("  %-*s  %-42s  %s\n" % (width, key, shown, origin))
+    return 0
+
+
+def _harnesses(_args) -> int:
+    for name in registry.names():
+        entry = registry.get(name)
+        sys.stdout.write("%s%s\n" % (name, "  (can block)" if entry.can_block else ""))
+    return 0
+
+
+def main(argv=None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        return {"hook": _hook, "check": _check, "snooze": _snooze, "config": _config,
+                "harnesses": _harnesses}[args.command](args)
+    except registry.UnknownHarness as exc:
+        sys.stderr.write("fillguard: %s\n" % exc.args[0])
+        return 2
