@@ -1,0 +1,12 @@
+{
+  "name": "kumite",
+  "version": "0.1.1",
+  "description": "A small kit for bounded agent-coding work: lead, implementer and reviewer roles, with a context-fill guard.",
+  "author": {
+    "name": "Valentin Alecu"
+  },
+  "license": "MIT",
+  "skills": "harnesses/copilot/composed/.github/skills",
+  "agents": "harnesses/copilot/composed/.github/agents",
+  "hooks": "harnesses/copilot/plugin-hooks.json"
+}
