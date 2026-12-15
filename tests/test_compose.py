@@ -118,6 +118,22 @@ class InstallTests(unittest.TestCase):
                     self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(Path(str(mine) + ".kumite-bak").read_text(encoding="utf-8"), "my own file\n")
                 self.assertNotEqual(mine.read_text(encoding="utf-8"), "my own file\n")
+    def test_a_forced_overwrite_never_loses_a_file_that_the_earlier_backup_does_not_hold(self):
+        for harness, _ in self.CASES:
+            with tempfile.TemporaryDirectory() as tmp:
+                first = self.expected(harness)[0]
+                mine = Path(tmp) / first
+                mine.parent.mkdir(parents=True, exist_ok=True)
+                mine.write_text("one\n", encoding="utf-8")
+                self.assertEqual(run("install.py", "--harness", harness, "--target", tmp, "--apply", "--force").returncode, 0)
+                mine.write_text("two\n", encoding="utf-8")           # edited after the first install
+                r = run("install.py", "--harness", harness, "--target", tmp, "--apply", "--force")
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("differs from the earlier", r.stderr)
+                self.assertEqual(mine.read_text(encoding="utf-8"), "two\n")
+                Path(str(mine) + ".kumite-bak").unlink()                # the user moves the backup away
+                self.assertEqual(run("install.py", "--harness", harness, "--target", tmp, "--apply", "--force").returncode, 0)
+                self.assertEqual(Path(str(mine) + ".kumite-bak").read_text(encoding="utf-8"), "two\n")
 
     def test_codex_hooks_json_runs_the_installed_guard_hook_on_both_events(self):
         with tempfile.TemporaryDirectory() as tmp:

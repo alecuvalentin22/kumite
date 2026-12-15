@@ -24,7 +24,8 @@
 
   Without `--apply` this is a dry run and writes nothing. With `--apply` it copies the two agents and
   three skills under `.claude/`; it refuses to overwrite an existing file unless `--force` is given. With
-  `--force` it first saves each file it replaces as `<name>.kumite-bak` beside it.
+  `--force` it first saves each file it replaces as `<name>.kumite-bak` beside it (an earlier backup is kept; if a file
+  differs from both that backup and the new file, `--force` refuses until the backup is moved).
 - Uninstall (project install): delete the paths that the dry run lists, then rename each `<name>.kumite-bak` back
   to `<name>`. A plugin install is removed with `claude plugin uninstall kumite@kumite`.
 - The skill `quick-lane` runs the models command and tells the lead where the kit root is. After a plugin
@@ -76,10 +77,16 @@
   (`--target`, else `$CODEX_HOME`, else `~/.codex`), not a project folder. It writes `hooks.json` and a copy of the
   guard under `kumite/` in that home; the command in `hooks.json` is `python3 <that home>/kumite/hooks/guard_hook.py --harness codex`
   (`python3` must be on the PATH that Codex gives its hooks). An existing `hooks.json` is not merged: the install refuses
-  unless `--force` is given, and then saves it as `hooks.json.kumite-bak` first. To keep your own hooks, merge the
-  two events by hand from `harnesses/codex/hooks.json`.
-- Trust: Codex lists a new or changed hook as untrusted and asks you to review it (its startup text says
-  "Hooks need review"); trust it inside Codex. Nothing here writes Codex's trust settings.
+  unless `--force` is given, and then saves it as `hooks.json.kumite-bak` first. A second `--force` refuses if the
+  current `hooks.json` differs from both that backup and the file to be written, so a file you merged into is not lost;
+  move the backup away first. To keep your own hooks: run with `--force`, then copy your entries from
+  `hooks.json.kumite-bak` into the written `hooks.json` (the template `harnesses/codex/hooks.json` holds the placeholder
+  `{guard_hook}`, which only `install.py` fills; the dry run does not print the rendered file).
+- Trust: in `hooks/list` (Codex CLI 0.177.4) a new hook shows `trustStatus: untrusted`. The binary holds the text
+  "Hooks need review"; no review prompt was seen. A changed hook was not tested (the status enum has `modified`).
+  Nothing here writes Codex's trust settings.
+- State: the hook is per user, so it runs in every project Codex is used in and, when it has a reading, writes
+  `<cwd>/.kumite/state` there, also in projects that never installed kumite. Add `.kumite/` to your global gitignore.
 - Wired: `UserPromptSubmit` and `PostToolUse`, both with the wrapper `hooks/guard_hook.py`. The reader takes the figure from
   `last_token_usage.input_tokens` in the rollout: the file named by `transcript_path`, else (null, missing or without a figure)
   the rollout for `session_id` under `$CODEX_HOME/sessions`, with `~/.codex` when `CODEX_HOME` is unset. The warning is

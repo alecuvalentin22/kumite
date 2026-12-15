@@ -72,7 +72,7 @@ def _named(payload: dict) -> list:
     return found
 
 
-def _by_session(payload: dict, environ) -> str | None:
+def _lookup_rollout(payload: dict, environ) -> str | None:
     session_id = payload.get("session_id")
     if not is_safe_id(session_id):
         return None
@@ -91,13 +91,13 @@ def _by_session(payload: dict, environ) -> str | None:
 def _candidates(payload: dict, environ) -> list:
     """Named paths first; the session lookup is the fallback when none of them gives a figure."""
     paths = _named(payload)
-    looked_up = _by_session(payload, environ)
+    looked_up = _lookup_rollout(payload, environ)
     if looked_up is not None and looked_up not in paths:
         paths.append(looked_up)
     return paths
 
 
-def _read_file(path: str) -> Reading:
+def _reading_of(path: str) -> Reading:
     scan = _Scan()
     try:
         scan_backwards(path, scan.visit)
@@ -117,7 +117,7 @@ def read(payload: dict, environ=None) -> Reading:
         return Reading(None, SOURCE, measure.UNKNOWN, note="no rollout file found for this session")
     first = None
     for path in paths:
-        reading = _read_file(path)
+        reading = _reading_of(path)
         if reading.tokens is not None:
             return reading
         first = first or reading            # report the named file's reason, not the fallback's

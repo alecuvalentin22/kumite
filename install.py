@@ -83,6 +83,16 @@ def main(argv=None):
                 if (target / rel).exists():
                     print("refusing to overwrite %s (use --force)" % rel, file=sys.stderr)
                     return 1
+        for rel in sorted(files):          # a changed file whose earlier backup is a different file would be lost
+            dest = target / rel
+            backup = dest.with_name(dest.name + ".kumite-bak")
+            if dest.is_file() and backup.is_file():
+                mine, src = dest.read_bytes(), files[rel]
+                new = src if isinstance(src, bytes) else src.read_bytes()
+                if mine != new and mine != backup.read_bytes():
+                    print("refusing to overwrite %s: it differs from the earlier %s; "
+                          "move or delete that backup first" % (rel, backup.name), file=sys.stderr)
+                    return 1
         for rel in sorted(files):
             dest = target / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -102,6 +112,7 @@ def main(argv=None):
         print("")
         print("Codex lists a new hook as untrusted: review and trust it inside Codex before it can run.")
         print("An existing hooks.json is never merged: with --force it is saved as hooks.json.kumite-bak first.")
+        print("If hooks.json.kumite-bak already exists and hooks.json differs from it, --force refuses.")
     return 0
 
 
