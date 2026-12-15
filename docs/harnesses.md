@@ -6,8 +6,7 @@
 | Copilot CLI | yes | `harnesses/copilot/hooks.json` | no | experimental |
 | Codex | yes | none | no | reader only |
 
-"experimental" means: the reader and the harness cases are tested on synthetic data; the hook and agent
-surface was seen live only in prompt mode on Copilot CLI 1.0.116 (2026-12-15), not in an interactive session. "reader only" means: the guard can read a Codex rollout file
+"experimental" means: the reader and the harness cases are tested on synthetic data, and the hook and agent surface was seen live only in prompt mode on Copilot CLI 1.0.116 (2026-12-15), not in an interactive session. "reader only" means: the guard can read a Codex rollout file
 and the `check` command works, but no hook entry ships.
 
 ## Claude Code
@@ -47,7 +46,8 @@ and the `check` command works, but no hook entry ships.
 
   Copilot reads `.github/plugin/plugin.json`, which points at the composed Copilot skills and agents under
   `harnesses/copilot/composed/.github/` and at `harnesses/copilot/plugin-hooks.json` (the hook command uses
-  `${PLUGIN_ROOT}`). The Claude Code manifest in `.claude-plugin/` is not used for Copilot. Remove it with
+  `${PLUGIN_ROOT}`; this is observed to work on Copilot CLI 1.0.116, and Copilot's documentation names it only for
+  plugin MCP configuration, not for hooks). The Claude Code manifest in `.claude-plugin/` is not used for Copilot. Remove it with
   `copilot plugin uninstall kumite`. The models command needs the kit root: after a plugin install, find the
   folder that holds `kumite_models/` below the Copilot plugin folder.
 - Install into one project instead, run from a kit checkout:
@@ -64,7 +64,7 @@ and the `check` command works, but no hook entry ships.
 - Wired by the project install: the composed agents and skills, the instructions file and `harnesses/copilot/hooks.json`. Wired by the plugin: the same skills and agents and `harnesses/copilot/plugin-hooks.json`; the instructions file is not part of the plugin.
 - Trusted folder: Copilot loads repository hooks only in a trusted folder. In an untrusted folder it skips
   `.github/hooks` and prints a warning, so the guard does not run. A plugin loaded with `--plugin-dir` in an
-  untrusted folder still loads its agents but not its skills or its hook. Add the project folder to `trustedFolders` in
+  untrusted folder still loaded its agents but not its skills or its hook; this was not checked for an installed plugin. Add the project folder to `trustedFolders` in
   `~/.copilot/config.json`, or pass `--trust-folder` for one prompt-mode session (nothing is saved). Do not use
   `COPILOT_ALLOW_ALL`; it approves every tool.
 - The guard warns from the second tool call of a session on: before that, Copilot has written no usage record
@@ -87,7 +87,7 @@ and the `check` command works, but no hook entry ships.
 
 - Copilot CLI 1.0.116 with `--plugin-dir` in a trusted folder: the plugin lists as `kumite (v0.1.1)`; skills `correct`,
   `handover`, `quick-lane` and agents `kumite:implementer`, `kumite:reviewer` load; the guard hook runs through
-  `${PLUGIN_ROOT}` and its warning reaches the model.
+  `${PLUGIN_ROOT}` (observed, not documented for hooks) and its warning reaches the model.
 
 ## Not verified
 
@@ -97,5 +97,5 @@ and the `check` command works, but no hook entry ships.
 - A real `copilot plugin install alecuvalentin22/kumite` from GitHub, and a session with the installed plugin (only a
   local-marketplace install was run, and its session could not be run with a separate Copilot home).
 - Whether Copilot expands a variable inside a plugin skill's text; the composed Copilot `quick-lane` note names no variable.
-- The models command needs the kit root as its working directory, so a Copilot install, which does not copy
-  `kumite_models/`, needs a kit checkout to run it.
+- For a Copilot project install (`install.py`): the models command needs the kit root, and the install does not copy
+  `kumite_models/`, so it needs a kit checkout to run it. After a plugin install the kit root is the plugin folder.

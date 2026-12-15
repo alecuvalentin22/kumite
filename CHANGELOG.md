@@ -10,7 +10,7 @@ All notable changes are listed here, in the keep-a-changelog style.
   `copilot plugin install alecuvalentin22/kumite` installs the skills, the agents and the guard hook. The Claude Code
   manifest is unchanged in use.
 - The Copilot "experimental" wording now says what was seen live (prompt mode on Copilot CLI 1.0.116).
-- Known limit: Copilot loads a plugin's skills and hook only in a trusted folder.
+- Known limit: Copilot loaded a plugin's skills and hook only in a trusted folder (seen with `--plugin-dir`; not checked for an installed plugin).
 
 ## [0.1.0]
 

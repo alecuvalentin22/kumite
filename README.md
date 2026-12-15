@@ -18,7 +18,7 @@ Copilot CLI (plugin; installs the skills, the agents and the guard hook):
 copilot plugin install alecuvalentin22/kumite
 ```
 
-Copilot loads a plugin's skills and hooks only in a trusted folder (see First run, step 4).
+Copilot loaded a plugin's skills and hooks only in a trusted folder (seen with `--plugin-dir`; not checked for an installed plugin). See First run, step 4.
 
 Copilot CLI, per project, from a kit checkout:
 
@@ -35,7 +35,7 @@ existing file is saved as `<name>.kumite-bak` before it is replaced.
 1. Install as above. Nothing else needs configuring; the defaults are in `kit/models.default.json`.
 2. In your project, run `/kumite:quick-lane` (Claude Code) and describe one bounded piece of work.
 3. The lead briefs an implementer, one check runs, a reviewer answers `VERDICT: PASS` or `VERDICT: ISSUES`.
-4. Copilot only: skills and hooks (from the plugin or from `.github/`) load only in a trusted folder. Add the project to `trustedFolders` in
+4. Copilot only: skills and hooks load only in a trusted folder (seen with `--plugin-dir` and with `.github/`; not checked for an installed plugin). Add the project to `trustedFolders` in
    `~/.copilot/config.json`, or pass `--trust-folder` for one session. The guard warns from the second tool call on.
 5. To choose models or guard limits, see `docs/models.md` and `docs/context-guard.md`. The user file for the models
    reader is named by `KUMITE_MODELS_CONFIG`; the guard's is named by `KUMITE_USER_CONFIG`; they are different files.
@@ -56,8 +56,7 @@ Start at `docs/parts.md`: it lists every part and the page that explains it. Oth
 | Copilot CLI | yes | `harnesses/copilot/hooks.json` | no | experimental |
 | Codex | yes | none | no | reader only |
 
-"experimental" means the reader and the harness cases are tested on synthetic data, and the hook and agent
-surface was seen live only in prompt mode on Copilot CLI 1.0.116 (2026-12-15), not in an interactive session. "reader only" means the guard can read a Codex rollout file
+"experimental" means: the reader and the harness cases are tested on synthetic data, and the hook and agent surface was seen live only in prompt mode on Copilot CLI 1.0.116 (2026-12-15), not in an interactive session. "reader only" means the guard can read a Codex rollout file
 and the `check` command works, but no hook entry ships.
 
 kumite was written from scratch from the author's earlier private tooling.
@@ -72,6 +71,7 @@ kumite was written from scratch from the author's earlier private tooling.
 
 - Plugin hook registration on the installed Claude Code version.
 - Copilot in an interactive session (checked live in prompt mode only).
+- The GitHub install `copilot plugin install alecuvalentin22/kumite` and a session with an installed plugin were not run.
 - The Codex hook payload.
 - That the model aliases resolve for every user.
 
