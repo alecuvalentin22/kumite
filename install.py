@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """Install the kumite harness files into a project.
 
-Usage: python3 install.py --harness {claude-code,copilot} [--target DIR] [--apply] [--force]
+Usage: python3 install.py --harness {claude-code,copilot,codex} [--target DIR] [--apply] [--force]
+
+For codex the target is the Codex home (default: $CODEX_HOME, else ~/.codex), not a project folder.
 """
 import argparse
+import json
+import os
+import shlex
 import sys
 from pathlib import Path
 
@@ -12,12 +17,30 @@ SKILLS = ["quick-lane", "correct", "handover"]
 AGENTS = ["implementer", "reviewer"]
 
 
-def plan(harness):
-    """Return {relative target path: source Path}."""
+def codex_hooks_text(guard_hook):
+    """The ``hooks.json`` text for Codex, with the command pointing at ``guard_hook``."""
+    text = (ROOT / "harnesses" / "codex" / "hooks.json").read_text(encoding="utf-8")
+    data = json.loads(text)
+    for entries in data["hooks"].values():
+        for entry in entries:
+            for handler in entry["hooks"]:
+                handler["command"] = handler["command"].replace("{guard_hook}", shlex.quote(str(guard_hook)))
+    return json.dumps(data, indent=2) + "\n"
+
+
+def plan(harness, target=None):
+    """Return {relative target path: source Path, or the bytes to write}."""
     comp = ROOT / "harnesses" / harness / "composed"
     if harness == "claude-code":
         m = {".claude/agents/%s.md" % a: comp / "agents" / (a + ".md") for a in AGENTS}
         m.update({".claude/skills/%s/SKILL.md" % s: comp / "skills" / s / "SKILL.md" for s in SKILLS})
+        return m
+    if harness == "codex":
+        hook = Path(target).resolve() / "kumite" / "hooks" / "guard_hook.py"
+        m = {"hooks.json": codex_hooks_text(hook).encode("utf-8"),
+             "kumite/hooks/guard_hook.py": ROOT / "hooks" / "guard_hook.py"}
+        for p in (ROOT / "guard").glob("*.py"):
+            m["kumite/guard/" + p.name] = p
         return m
     g = comp / ".github"
     m = {".github/agents/%s.agent.md" % a: g / "agents" / (a + ".agent.md") for a in AGENTS}
@@ -32,20 +55,25 @@ def plan(harness):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Install kumite harness files.")
-    ap.add_argument("--harness", required=True, choices=["claude-code", "copilot"])
-    ap.add_argument("--target", default=".")
+    ap.add_argument("--harness", required=True, choices=["claude-code", "copilot", "codex"])
+    ap.add_argument("--target", default=None,
+                    help="project folder (codex: the Codex home, default $CODEX_HOME or ~/.codex)")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args(argv)
-    if not (ROOT / "harnesses" / args.harness / "composed").is_dir():
+    if args.target is None:
+        args.target = (os.environ.get("CODEX_HOME") or str(Path.home() / ".codex")) if args.harness == "codex" else "."
+    if args.harness != "codex" and not (ROOT / "harnesses" / args.harness / "composed").is_dir():
         print("composed files are missing: run python3 tools/build_harness.py first", file=sys.stderr)
         return 1
-    files = plan(args.harness)
+    files = plan(args.harness, args.target)
     for rel, src in files.items():
-        if not src.is_file():
+        if isinstance(src, Path) and not src.is_file():
             print("missing source %s: run python3 tools/build_harness.py" % src.relative_to(ROOT).as_posix(), file=sys.stderr)
             return 1
     target = Path(args.target)
+    if args.harness == "codex":
+        print("target: " + str(target))
     if not args.apply:
         for rel in sorted(files):
             print("would write " + rel)
@@ -62,13 +90,18 @@ def main(argv=None):
             if dest.exists() and not backup.exists():       # only reached with --force; never replace an earlier backup
                 backup.write_bytes(dest.read_bytes())
                 print("saved " + backup.relative_to(target).as_posix())
-            dest.write_bytes(files[rel].read_bytes())
+            src = files[rel]
+            dest.write_bytes(src if isinstance(src, bytes) else src.read_bytes())
             print("wrote " + rel)
     if args.harness == "claude-code":
         print("")
         print("A plugin install is the preferred route and registers the hooks:")
         print("  claude plugin marketplace add alecuvalentin22/kumite")
         print("  claude plugin install kumite@kumite")
+    if args.harness == "codex":
+        print("")
+        print("Codex lists a new hook as untrusted: review and trust it inside Codex before it can run.")
+        print("An existing hooks.json is never merged: with --force it is saved as hooks.json.kumite-bak first.")
     return 0
 
 

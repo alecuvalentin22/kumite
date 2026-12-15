@@ -61,7 +61,7 @@ def _builtins() -> None:
     _loaded = True
     from . import claude, codex, copilot
     register("claude-code", claude.read, can_block=True, label="Claude Code", aliases=("claude",))
-    register("codex", codex.read, label="Codex")
+    register("codex", codex.read, can_block=True, label="Codex")
     register("copilot", copilot.read, label="Copilot", top_level_context=True)
 
 

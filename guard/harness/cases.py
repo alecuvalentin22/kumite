@@ -243,6 +243,8 @@ def build() -> list:
                                      Turn("main", PTU, [codex(100_000, cached=95_000)])], [{NONE}, {WARN}])
     add("codex-cumulative", cx, [Turn("main", UPS, [codex(227_001, total_input=452_912)])], [{WARN}],
         block=250_000, needs=frozenset({F_BLOCK}))
+    add("codex-block-optin", cx, [Turn("main", PTU, [codex(260_000)]), Turn("main", UPS, [])],
+        [{WARN}, {BLOCK}], block=250_000, needs=frozenset({F_BLOCK}))
     add("codex-null-info", cx, [Turn("main", PTU, [codex(120_000)]),
                                Turn("main", PTU, [codex(0, null_info=True)])], [{WARN}, {NONE}])
     par = [Session("claude", CLAUDE), Session("codex", CODEX), Session("copilot", COPILOT)]

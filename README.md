@@ -54,10 +54,9 @@ Start at `docs/parts.md`: it lists every part and the page that explains it. Oth
 |---|---|---|---|---|
 | Claude Code | yes | `harnesses/claude-code/hooks.json` | yes, on prompt events | supported once the plugin check passes |
 | Copilot CLI | yes | `harnesses/copilot/hooks.json` | no | experimental |
-| Codex | yes | none | no | reader only |
+| Codex | yes | `harnesses/codex/hooks.json` | yes, on prompt events, opt-in | experimental |
 
-"experimental" means: the reader and the harness cases are tested on synthetic data, and the hook and agent surface was seen live only in prompt mode on Copilot CLI 1.0.116 (2026-12-15), not in an interactive session. "reader only" means the guard can read a Codex rollout file
-and the `check` command works, but no hook entry ships.
+"experimental" means: the reader and the harness cases are tested on synthetic data, and the hook and agent surface was seen live only in prompt mode on Copilot CLI 1.0.116 (2026-12-15), not in an interactive session. For Codex it means more: the hook file was only checked against the installed Codex CLI's own schemas and its hook listing, and no Codex session ran with the hook.
 
 kumite was written from scratch from the author's earlier private tooling.
 
@@ -66,13 +65,14 @@ kumite was written from scratch from the author's earlier private tooling.
 - `/correct`: adapted from the pstack `/correct` skill (MIT; source repository backnotprop/pstack). See `THIRD_PARTY_NOTICES.md`.
 - Inspired by `claudex-loop` (ideas only).
 - Inspired by `fable-foreman` (ideas only).
+- Inspired by `poshan0126/cnp-review` (ideas only; no text used): the reviewer's three questions and its dismissal rule.
 
 ## Not verified
 
 - Plugin hook registration on the installed Claude Code version.
 - Copilot in an interactive session (checked live in prompt mode only).
 - The GitHub install `copilot plugin install alecuvalentin22/kumite` and a session with an installed plugin were not run.
-- The Codex hook payload.
+- A live Codex session with the hook: that Codex runs it after you trust it, and how the warning shows on screen.
 - That the model aliases resolve for every user.
 
 ## Licence

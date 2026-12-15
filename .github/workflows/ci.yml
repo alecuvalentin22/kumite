@@ -23,7 +23,7 @@ jobs:
       - name: Guard harness
         run: |
           python3 -m guard.harness | tee harness.out
-          tail -n 1 harness.out | grep -q '28/28'
+          tail -n 1 harness.out | grep -q '29/29'
       - name: Kit tests
         run: python3 -m unittest discover -s tests
       - name: Leak scan

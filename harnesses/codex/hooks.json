@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 {guard_hook} --harness codex",
+            "timeout": 10,
+            "statusMessage": "kumite guard"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 {guard_hook} --harness codex",
+            "timeout": 10,
+            "statusMessage": "kumite guard"
+          }
+        ]
+      }
+    ]
+  }
+}

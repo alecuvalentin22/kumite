@@ -1,3 +1,5 @@
+import json
+import os
 import re
 import subprocess
 import sys
@@ -16,6 +18,11 @@ def copilot():
     return sorted([".github/agents/%s.agent.md" % a for a in AGENTS] + [".github/skills/%s/SKILL.md" % s for s in SKILLS]
                   + [".github/copilot-instructions.md", ".github/hooks/kumite-guard.json", ".github/kumite/hooks/guard_hook.py"]
                   + [".github/kumite/guard/" + n for n in guard])
+
+
+def codex():
+    guard = sorted(p.name for p in (ROOT / "guard").glob("*.py"))
+    return sorted(["hooks.json", "kumite/hooks/guard_hook.py"] + ["kumite/guard/" + n for n in guard])
 
 
 def run(*args):
@@ -50,10 +57,10 @@ class ComposeTests(unittest.TestCase):
 
 
 class InstallTests(unittest.TestCase):
-    CASES = (("claude-code", CLAUDE), ("copilot", None))
+    CASES = (("claude-code", CLAUDE), ("copilot", None), ("codex", None))
 
     def expected(self, harness):
-        return CLAUDE if harness == "claude-code" else copilot()
+        return {"claude-code": CLAUDE, "copilot": None, "codex": None}[harness] or (codex() if harness == "codex" else copilot())
 
     def test_dry_run(self):
         for harness, _ in self.CASES:
@@ -111,6 +118,67 @@ class InstallTests(unittest.TestCase):
                     self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(Path(str(mine) + ".kumite-bak").read_text(encoding="utf-8"), "my own file\n")
                 self.assertNotEqual(mine.read_text(encoding="utf-8"), "my own file\n")
+
+    def test_codex_hooks_json_runs_the_installed_guard_hook_on_both_events(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = run("install.py", "--harness", "codex", "--target", tmp, "--apply")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            hooks = json.loads((Path(tmp) / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+            self.assertEqual(sorted(hooks), ["PostToolUse", "UserPromptSubmit"])
+            installed = (Path(tmp).resolve() / "kumite" / "hooks" / "guard_hook.py")
+            for entries in hooks.values():
+                self.assertEqual(len(entries), 1)
+                (handler,) = entries[0]["hooks"]
+                self.assertEqual(sorted(handler), ["command", "statusMessage", "timeout", "type"])
+                self.assertEqual(handler["type"], "command")
+                self.assertEqual(handler["command"], "python3 %s --harness codex" % installed)
+            self.assertTrue(installed.is_file())
+
+    def test_codex_default_target_is_codex_home_and_a_dry_run_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, CODEX_HOME=str(Path(tmp) / "ch"), HOME=str(Path(tmp) / "home"))
+            r = subprocess.run([sys.executable, "install.py", "--harness", "codex"], cwd=str(ROOT), env=env,
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("target: " + str(Path(tmp) / "ch"), r.stdout)
+            self.assertFalse((Path(tmp) / "ch").exists())
+            env.pop("CODEX_HOME")
+            r = subprocess.run([sys.executable, "install.py", "--harness", "codex"], cwd=str(ROOT), env=env,
+                               capture_output=True, text=True)
+            self.assertIn("target: " + str(Path(tmp) / "home" / ".codex"), r.stdout)
+            self.assertFalse((Path(tmp) / "home" / ".codex").exists())
+
+    def test_codex_install_does_not_merge_an_existing_hooks_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mine = Path(tmp) / "hooks.json"
+            mine.write_text('{"hooks": {}}\n', encoding="utf-8")
+            r = run("install.py", "--harness", "codex", "--target", tmp, "--apply")
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("hooks.json", r.stderr)
+            self.assertEqual(mine.read_text(encoding="utf-8"), '{"hooks": {}}\n')
+
+    def test_the_installed_codex_hook_answers_a_prompt_event_from_a_rollout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, project = Path(tmp) / "ch", Path(tmp) / "project"
+            project.mkdir()
+            r = run("install.py", "--harness", "codex", "--target", str(home), "--apply")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            rollout = home / "sessions" / "2000" / "01" / "01" / "rollout-2000-01-01T00-00-00-s1.jsonl"
+            rollout.parent.mkdir(parents=True)
+            rollout.write_text(json.dumps({"type": "event_msg", "payload": {"type": "token_count", "info": {
+                "last_token_usage": {"input_tokens": 300000}}}}) + "\n", encoding="utf-8")
+            payload = {"session_id": "s1", "transcript_path": None, "cwd": str(project),
+                       "hook_event_name": "UserPromptSubmit", "model": "m", "turn_id": "t"}
+            env = dict(os.environ, CODEX_HOME=str(home))
+            out = subprocess.run([sys.executable, str(home / "kumite" / "hooks" / "guard_hook.py"), "--harness", "codex"],
+                                 input=json.dumps(payload), env=env, capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            answer = json.loads(out.stdout)["hookSpecificOutput"]
+            self.assertEqual(answer["hookEventName"], "UserPromptSubmit")
+            self.assertIn("300,000", answer["additionalContext"])
+            bad = subprocess.run([sys.executable, str(home / "kumite" / "hooks" / "guard_hook.py"), "--harness", "codex"],
+                                 input="{not json", env=env, capture_output=True, text=True)
+            self.assertEqual((bad.returncode, bad.stdout), (0, ""))
 
 
 if __name__ == "__main__":

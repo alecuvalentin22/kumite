@@ -156,7 +156,9 @@ and a session id never becomes a path of its own or part of a command: state liv
 
 Off by default. Set `block_tokens` (and leave `block` null or true) to refuse a prompt once the
 session holds that many tokens. A block happens only on a prompt event, repeats on every prompt until
-the session is snoozed or reset, and is only used for a harness registered with `can_block=True`.
+the session is snoozed or reset, and is only used for a harness registered with `can_block=True`
+(Claude Code and Codex). Codex answers `{"decision": "block", "reason": ...}` only on `UserPromptSubmit`; after a tool call the same
+figure is a warning.
 For another harness the same figure is reported as a warning that says so. `block: false` keeps the
 number and turns the block off, for example in one model's scope.
 
@@ -178,16 +180,17 @@ reads a hook payload on stdin and prints a hook response. Everything runs in tem
 
 ## Wiring
 
-Each tool uses its own hook file. Both hook files run the wrapper `hooks/guard_hook.py` with
+Each tool uses its own hook file. The hook files run the wrapper `hooks/guard_hook.py` with
 `--harness <name>`, from different paths: the Claude Code file runs it from the plugin root, the Copilot
-file from `.github/kumite/hooks/`. The wrapper picks the folders itself. The config folder is `.kumite` in
+file from `.github/kumite/hooks/`, the Codex file from `<Codex home>/kumite/hooks/` (an absolute path
+that `install.py` writes). The wrapper picks the folders itself. The config folder is `.kumite` in
 the project folder, and the state folder is `.kumite/state`. The project folder is the payload's `cwd`,
 else `KUMITE_PROJECT_DIR`, else the current directory. A user settings file is used only when
 `KUMITE_USER_CONFIG` is set. So with a wired install, `fillguard.json` goes in `<project>/.kumite/`.
 
 The snooze command that the guard's warning prints is `<python> -m guard snooze ... --state-dir
 <project>/.kumite/state ...`. Run it from the folder that holds `guard/`: the plugin root or a kit
-checkout for Claude Code, `.github/kumite/` for a Copilot install. Run from the project folder it fails
+checkout for Claude Code, `.github/kumite/` for a Copilot install, `<Codex home>/kumite/` for a Codex install. Run from the project folder it fails
 with "No module named guard". Its state folder still points at the project when the hook payload's `cwd`
 is an absolute path.
 
@@ -195,17 +198,22 @@ is an absolute path.
 |---|---|---|---|---|
 | Claude Code | yes | `harnesses/claude-code/hooks.json` | yes, on prompt events | supported once the plugin check passes |
 | Copilot CLI | yes | `harnesses/copilot/hooks.json` | no | experimental |
-| Codex | yes | none | no | reader only |
+| Codex | yes | `harnesses/codex/hooks.json` | yes, on prompt events, opt-in | experimental |
 
-Codex has no hook entry: the reader and the `check` command work on a rollout file, and nothing is
-wired. "experimental" means: the reader and the harness cases are tested on synthetic data, and the hook and agent surface was seen live only in prompt mode on Copilot CLI 1.0.116 (2026-12-15), not in an interactive session.
+Codex has a hook file, `harnesses/codex/hooks.json`, installed with `python3 install.py --harness codex` (see
+`harnesses.md`). "experimental" means: the reader and the harness cases are tested on synthetic data, and the hook and agent surface was seen live only in prompt mode on Copilot CLI 1.0.116 (2026-12-15), not in an interactive session.
 
 ## Not verified
 
-- The Codex hook: this page does not claim that Codex sends a session id or a rollout path to a hook
-  command, or which response form it reads. The reader and `check` work on a rollout file; no hook
-  entry is shipped for Codex. The harness locates a rollout by `rollout-*-<session id>.jsonl` under
-  `$CODEX_HOME/sessions`, which assumes the id is in the payload.
+- The Codex hook in a live session. No Codex session ran with it. What was checked: the hook payload and
+  output schemas that Codex CLI 0.177.4 embeds (the payload has `session_id`, `transcript_path` as a string or
+  null, `cwd`, `hook_event_name`; the output takes `hookSpecificOutput.additionalContext` on both events), and
+  that Codex lists the installed `hooks.json` entries for both events as untrusted. Not checked: that Codex
+  runs the hook after you trust it, how the warning shows on screen, that `additionalContext` reaches the
+  model, that `decision: block` refuses a prompt (a block answer carries no `additionalContext`, so if Codex
+  ignored it an opted-in user would see neither a refusal nor a warning), and that the payload's
+  `session_id` is the id in the rollout file name (the lookup under `$CODEX_HOME/sessions` depends on it
+  when `transcript_path` is null).
 - The Codex model name is read from a `turn_context` record's `model` field on a best-effort basis;
   that record shape is an assumption, so a Codex model scope may not match until it is confirmed.
 - Copilot CLI documents `additionalContext` for `postToolUse` and `userPromptSubmitted` and a deny only

@@ -88,7 +88,7 @@ class Scoring(unittest.TestCase):
         outcomes = self.score(run.fillguard_guard())
         failed = [(o.case.name, o.problems) for o in outcomes if o.status != "pass"]
         self.assertEqual(failed, [])
-        self.assertGreaterEqual(len(outcomes), 28)
+        self.assertGreaterEqual(len(outcomes), 29)
 
     def test_the_guard_passes_every_default_case_at_its_shipped_defaults(self):
         built = [c for c in cases.build() if c.default_thresholds]

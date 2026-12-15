@@ -4,10 +4,9 @@
 |---|---|---|---|---|
 | Claude Code | yes | `harnesses/claude-code/hooks.json` | yes, on prompt events | supported once the plugin check passes |
 | Copilot CLI | yes | `harnesses/copilot/hooks.json` | no | experimental |
-| Codex | yes | none | no | reader only |
+| Codex | yes | `harnesses/codex/hooks.json` | yes, on prompt events, opt-in | experimental |
 
-"experimental" means: the reader and the harness cases are tested on synthetic data, and the hook and agent surface was seen live only in prompt mode on Copilot CLI 1.0.116 (2026-12-15), not in an interactive session. "reader only" means: the guard can read a Codex rollout file
-and the `check` command works, but no hook entry ships.
+"experimental" means: the reader and the harness cases are tested on synthetic data, and the hook and agent surface was seen live only in prompt mode on Copilot CLI 1.0.116 (2026-12-15), not in an interactive session. For Codex "experimental" means more: the hook file was only checked against the schemas of the installed Codex CLI and its hook listing; no Codex session ran with the hook.
 
 ## Claude Code
 
@@ -73,9 +72,23 @@ and the `check` command works, but no hook entry ships.
 
 ## Codex
 
-- Install: nothing to install. The `check` command needs a kit checkout as its working directory.
-- Wired: the reader. Run `python3 -m guard check --harness codex --path <rollout file>`.
-- Not wired: no hook entry ships.
+- Install: `python3 install.py --harness codex` is a dry run; add `--apply` to write. The target is the Codex home
+  (`--target`, else `$CODEX_HOME`, else `~/.codex`), not a project folder. It writes `hooks.json` and a copy of the
+  guard under `kumite/` in that home; the command in `hooks.json` is `python3 <that home>/kumite/hooks/guard_hook.py --harness codex`
+  (`python3` must be on the PATH that Codex gives its hooks). An existing `hooks.json` is not merged: the install refuses
+  unless `--force` is given, and then saves it as `hooks.json.kumite-bak` first. To keep your own hooks, merge the
+  two events by hand from `harnesses/codex/hooks.json`.
+- Trust: Codex lists a new or changed hook as untrusted and asks you to review it (its startup text says
+  "Hooks need review"); trust it inside Codex. Nothing here writes Codex's trust settings.
+- Wired: `UserPromptSubmit` and `PostToolUse`, both with the wrapper `hooks/guard_hook.py`. The reader takes the figure from
+  `last_token_usage.input_tokens` in the rollout: the file named by `transcript_path`, else (null, missing or without a figure)
+  the rollout for `session_id` under `$CODEX_HOME/sessions`, with `~/.codex` when `CODEX_HOME` is unset. The warning is
+  `hookSpecificOutput.additionalContext`. The `check` command still works on a rollout file:
+  `python3 -m guard check --harness codex --path <rollout file>`.
+- Blocking: opt-in, as for Claude Code (`block_tokens`). A block is `{"decision": "block", "reason": ...}` and happens only on
+  `UserPromptSubmit`; on `PostToolUse` the same figure is a warning. A malformed or empty payload gives no output.
+- Not verified: a live Codex session with the hook (it runs after trust, how the warning shows on screen, that a block
+  refuses the prompt).
 
 ## Verified live (2026-12-15)
 
@@ -91,6 +104,7 @@ and the `check` command works, but no hook entry ships.
 
 ## Not verified
 
+- Codex: no live session with the hook. See the Codex section above and `context-guard.md`.
 - Copilot agent front matter keys.
 - Plugin hook registration.
 - Whether a spawn-time model is honoured.

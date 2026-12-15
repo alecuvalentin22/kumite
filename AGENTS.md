@@ -8,6 +8,6 @@ Find your task, then read the file named first.
 | Change the implementer or reviewer agent | `kit/agents/` |
 | Change the context-fill guard | `guard/` |
 | Change model choice or the models reader | `kumite_models/` |
-| Change Claude Code or Copilot wiring | `harnesses/` |
+| Change Claude Code, Copilot or Codex wiring | `harnesses/` |
 | Find which doc covers which part | `docs/parts.md` |
 | Change installation | `install.py` |

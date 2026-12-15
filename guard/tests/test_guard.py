@@ -172,6 +172,33 @@ class CodexReader(Base):
         lines(rollout, [cases.codex(70_000)])
         self.assertEqual(codex.read({"session_id": SID}, {"CODEX_HOME": str(home)}).tokens, 70_000)
 
+    def rollout_for(self, home, fill):
+        rollout = home / "sessions" / "2000" / "01" / "01" / ("rollout-2000-01-01T00-00-00-%s.jsonl" % SID)
+        lines(rollout, [cases.codex(fill)])
+        return rollout
+
+    def test_a_null_or_missing_transcript_path_falls_back_to_the_session_id(self):
+        home = self.tmp / "codex"
+        self.rollout_for(home, 90_000)
+        for named in (None, "", 7, str(self.tmp / "gone.jsonl")):
+            reading = codex.read({"session_id": SID, "transcript_path": named}, {"CODEX_HOME": str(home)})
+            self.assertEqual(reading.tokens, 90_000, named)
+
+    def test_a_named_rollout_with_a_figure_wins_over_the_session_lookup(self):
+        home = self.tmp / "codex"
+        self.rollout_for(home, 90_000)
+        lines(self.transcript, [cases.codex(60_000)])
+        payload = {"session_id": SID, "transcript_path": str(self.transcript)}
+        self.assertEqual(codex.read(payload, {"CODEX_HOME": str(home)}).tokens, 60_000)
+
+    def test_a_named_rollout_without_a_figure_falls_back_and_keeps_its_own_reason_if_none_is_found(self):
+        home = self.tmp / "codex"
+        lines(self.transcript, [cases.codex(0, null_info=True)])
+        payload = {"session_id": SID, "transcript_path": str(self.transcript)}
+        self.assertEqual(codex.read(payload, {"CODEX_HOME": str(home)}).kind, measure.UNKNOWN)
+        self.rollout_for(home, 80_000)
+        self.assertEqual(codex.read(payload, {"CODEX_HOME": str(home)}).tokens, 80_000)
+
     def test_an_unsafe_session_id_never_reaches_a_path(self):
         for bad in ("../x", "a/b", "a b", "", "x" * 200, None, 7):
             self.assertEqual(codex.read({"session_id": bad}, {"CODEX_HOME": str(self.tmp)}).kind, measure.UNKNOWN)
@@ -268,11 +295,30 @@ class Decisions(Base):
 
     def test_a_harness_without_a_confirmed_block_form_gets_a_warning(self):
         self.write_config({"settings": {"block_tokens": 200_000}})
-        lines(self.tmp / "r.jsonl", [cases.codex(250_000)])
+        lines(self.tmp / "r.jsonl", [cases.copilot(250_000)])
         result = guard.evaluate({"hook_event_name": "UserPromptSubmit", "session_id": SID,
-                                     "transcript_path": str(self.tmp / "r.jsonl")}, "codex", self.cfg)
+                                 "copilot_events": str(self.tmp / "r.jsonl")}, "copilot", self.cfg)
         self.assertEqual(result.action, "warn")
         self.assertIn("no confirmed way to refuse", result.text)
+
+    def test_codex_blocks_only_when_opted_in_and_only_on_a_prompt(self):
+        lines(self.tmp / "r.jsonl", [cases.codex(250_000)])
+        sessions = iter("s%d" % n for n in range(10))               # a new session each time: no anchor to carry over
+
+        def evaluate(event):
+            body = {"session_id": next(sessions), "transcript_path": str(self.tmp / "r.jsonl"),
+                    "hook_event_name": event}
+            return guard.evaluate(body, "codex", self.cfg)
+
+        def run(event):
+            return evaluate(event).action
+        self.assertEqual(run("UserPromptSubmit"), "warn")               # no block_tokens: a warning
+        self.write_config({"settings": {"block_tokens": 200_000}})
+        self.assertEqual(run("PostToolUse"), "warn")                    # never a refusal after a tool call
+        self.assertEqual(run("UserPromptSubmit"), "block")
+        out = respond.hook_output(evaluate("UserPromptSubmit"), "UserPromptSubmit")
+        self.assertEqual(sorted(out), ["decision", "reason"])
+        self.assertEqual(out["decision"], "block")
 
     def test_a_subagent_call_and_a_disabled_guard_say_nothing(self):
         self.assertEqual(self.say(300_000, agent_id="a1").action, "none")
@@ -291,7 +337,7 @@ class Decisions(Base):
                 result = guard.evaluate({"hook_event_name": "PostToolUse", "session_id": SID}, harness,
                                             self.cfg, state_dir=self.state_dir, environ=environ)
                 self.assertEqual((result.action, result.figure), ("none", None))
-        self.assertIsNone(codex._locate({"session_id": SID}, {}))
+        self.assertEqual(codex._candidates({"session_id": SID}, {}), [])
         self.assertIsNone(copilot._locate({"session_id": SID}, None))
 
     def test_the_window_is_shown_never_decisive(self):
@@ -548,7 +594,7 @@ class Harnesses(Base):
         self.assertEqual(registry.names()[:3], ["claude-code", "codex", "copilot"])
         self.assertEqual(registry.get("claude").name, "claude-code")
         self.assertTrue(registry.get("claude-code").can_block)
-        self.assertFalse(registry.get("codex").can_block)
+        self.assertTrue(registry.get("codex").can_block)
         self.assertFalse(registry.get("copilot").can_block)
 
 
@@ -666,7 +712,7 @@ class CommandLine(Base):
 
     def test_harnesses_lists_what_is_registered(self):
         done = self.run_cli("harnesses")
-        self.assertEqual(done.stdout.split(), ["claude-code", "(can", "block)", "codex", "copilot"])
+        self.assertEqual(done.stdout.split(), ["claude-code", "(can", "block)", "codex", "(can", "block)", "copilot"])
 
 
 if __name__ == "__main__":
