@@ -111,6 +111,38 @@ class GuardState(unittest.TestCase):
         self.assertEqual(self.hook_state_dir({"HOME": home, "XDG_STATE_HOME": outside}, project),
                          os.path.join(outside, "kumite", "guard"))
 
+    def test_a_temporary_folder_inside_a_work_tree_means_no_state(self):
+        home, project, tmp_repo = self.tmp(), self.tmp(), self.tmp()
+        os.mkdir(os.path.join(home, ".git"))
+        os.mkdir(os.path.join(tmp_repo, ".git"))
+        tmp_inside = os.path.join(tmp_repo, "tmp")
+        os.mkdir(tmp_inside)
+        calls = []
+        from guard import cli
+        base = {k: v for k, v in os.environ.items() if k not in STATE_VARS}
+        base.update(HOME=home)
+        with mock.patch.dict(os.environ, base, clear=True), \
+                mock.patch.object(tempfile, "gettempdir", lambda: tmp_inside), \
+                mock.patch.object(sys, "argv", ["guard_hook.py", "--harness", "codex"]), \
+                mock.patch.object(sys, "stdin", io.StringIO(json.dumps({"cwd": project}))), \
+                mock.patch.object(cli, "main", lambda argv: calls.append(list(argv))), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(hook.main(), 0)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("--no-state", calls[0])
+        self.assertNotIn("--state-dir", calls[0])
+        self.assertEqual(os.listdir(tmp_inside), [])
+
+    def test_a_state_symlink_to_a_folder_outside_a_work_tree_gives_the_resolved_path(self):
+        home, project, xdg, real = self.tmp(), self.tmp(), self.tmp(), self.tmp()
+        os.makedirs(os.path.join(xdg, "kumite"))
+        os.symlink(real, os.path.join(xdg, "kumite", "guard"))
+        got = self.hook_state_dir({"HOME": home, "XDG_STATE_HOME": xdg}, project)
+        self.assertEqual(got, os.path.realpath(real))
+        from guard import state
+        state.save(got, "0123456789abcdef", {"anchor": 5, "blind": False, "config": None})
+        self.assertTrue(os.path.exists(os.path.join(real, "fillguard-0123456789abcdef.json")))
+
     def test_a_home_that_is_not_absolute_still_gives_an_absolute_state_folder(self):
         project = self.tmp()
         got = self.hook_state_dir({"HOME": "relative-home"}, project)

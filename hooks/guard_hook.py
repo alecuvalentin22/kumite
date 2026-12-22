@@ -21,13 +21,15 @@ def in_work_tree(path):
         here = parent
 
 
-def state_dir() -> str:
+def state_dir():
     """Per user, outside any repository, always absolute.
 
     KUMITE_STATE_DIR, else XDG_STATE_HOME/kumite/guard, else ~/.local/state/kumite/guard. A candidate
     that is relative, or whose final folder (symlinks resolved) is inside a git working tree, is
     ignored, so state never lands in a checkout, even through a symlink or a home folder that is a
-    checkout. If none is left, the state goes to a per-user folder under the temporary folder."""
+    checkout. A candidate that is a symlink is returned as its resolved path, which the state code
+    accepts. If none is left, the state goes to a per-user folder under the temporary folder; if
+    that is inside a work tree too, the result is None and the guard keeps no state."""
     candidates = []
     explicit = os.environ.get("KUMITE_STATE_DIR")
     if explicit:
@@ -38,9 +40,10 @@ def state_dir() -> str:
     candidates.append(os.path.join(os.path.expanduser("~"), ".local", "state", "kumite", "guard"))
     for path in candidates:
         if os.path.isabs(path) and not in_work_tree(path):
-            return path
+            return os.path.realpath(path) if os.path.islink(path) else path
     who = os.getuid() if hasattr(os, "getuid") else "user"
-    return os.path.join(os.path.abspath(tempfile.gettempdir()), "kumite-guard-%s" % who)
+    last = os.path.join(os.path.abspath(tempfile.gettempdir()), "kumite-guard-%s" % who)
+    return None if in_work_tree(last) else last
 
 
 def run() -> int:
@@ -55,8 +58,10 @@ def run() -> int:
     cwd = payload.get("cwd") if isinstance(payload, dict) else None
     project = cwd if isinstance(cwd, str) and cwd else os.environ.get("KUMITE_PROJECT_DIR") or os.getcwd()
     config_dir = os.path.join(project, ".kumite")
+    folder = state_dir()
     argv = ["hook", "--harness", args.harness, "--config-dir", config_dir,
-            "--state-dir", state_dir()]
+            "--state-dir", folder] if folder else ["hook", "--harness", args.harness,
+                                                   "--config-dir", config_dir, "--no-state"]
     if os.environ.get("KUMITE_USER_CONFIG"):
         argv += ["--user-config", os.environ["KUMITE_USER_CONFIG"]]
     from guard import cli

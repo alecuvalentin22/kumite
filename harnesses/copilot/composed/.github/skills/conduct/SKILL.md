@@ -22,7 +22,7 @@ Run the ready units of a feature at the same time, each as its own quick lane, a
 
 1. A unit is ready when its state is `planned` and every unit it depends on is `merged`.
 2. Before you start a unit, append a numbered entry to `log.md` with the result "running" ("start U3"; it counts in the line count that `next.md` records), and set the unit to `running` in `units.md`, both before the dispatch. If `units.md` shows that unit in another state, or `log.md` has a start entry for it with no later result, or its worktree or branch exists (`git worktree list`), stop and find out why; do not start it twice.
-3. A unit that depends on others needs a fresh base: set its base sha in `units.md` to the current tip of the target branch, which holds the merged dependencies (`split.md`: the branch the task names, main if none; under kumite, the lead's branch). Make its worktree from that sha, as the quick lane says. Write its brief, in the quick lane form, to `briefs/<unit>.md`, with the worktree path.
+3. A unit that depends on others needs a fresh base: set its base sha in `units.md` to the current tip of the target branch, which holds the merged dependencies (`split.md`: the branch the task names, else the lead's feature branch from the default branch; under kumite, the lead's branch). Make its worktree from that sha, as the quick lane says. Write its brief, in the quick lane form, to `briefs/<unit>.md`, with the worktree path.
 4. Start every ready unit up to the cap in one turn: one implementer per unit. If agents started in the background are refused, start them in the foreground; several foreground agents started in one turn still run in parallel (seen in Claude Code on 2026-12-22).
 5. Do not change tooling or shared files that a running unit reads while it runs.
 
@@ -40,7 +40,7 @@ Climb this ladder, one step at a time:
 2. A tool or model error: retry once, on another model if the tool allows it.
 3. A second failure: the unit is `blocked`, with the reason.
 
-If an implementer cannot run the check or commit because its tool is denied, do not retry the call unchanged. If the owner did not set that deny on purpose and the lead's own permissions allow it, the lead runs the check, reads `git status`, and commits the implementer's files unchanged on the unit branch, staging only the files in the brief's scope by explicit path; anything else in the worktree is reported, never committed. The lead logs who did what. Otherwise it stops and asks.
+If an implementer cannot run the check or commit because its tool is denied, do not retry the call unchanged. Only if the deny is the implementer agent's own tool list, and the lead's own permissions allow it, the lead runs the check, reads `git status`, and commits the implementer's files unchanged on the unit branch, staging only the files in the brief's scope by explicit path; anything else in the worktree is reported, never committed. The lead logs who did what. If the harness, an organization policy or the owner denied it, or in any other case, it stops and asks; it never takes over.
 
 Stall signs: the same failure output twice, the same file changed again and again, or a run far slower than the others. Mark the unit `blocked` and name the sign.
 
@@ -53,7 +53,7 @@ Update `units.md`, append a log entry, and rewrite `next.md`. Each log entry car
 - Decide routine choices inside the charter yourself. Scope, spend, acceptance, credentials and anything that leaves the machine go to the owner.
 - Write each question down when it comes up: what it blocks, the options, and your recommended default.
 - Keep the other units moving. Send the open questions together in one message, each with its default.
-- A task request is not approval to merge, unless the task itself asks the lead to merge into a named branch: that is the approval for that merge into that branch only. Under kumite, merging into the lead's branch is allowed; the default branch needs the user. Otherwise show the result and wait for the owner's word.
+- A task request is not approval to merge, unless the task itself asks the lead to merge into a named branch: that is the approval for that merge into that branch only. Merging into the lead's own feature branch (made when no target is named; under kumite, the lead's branch) is allowed; the default branch needs the user. Otherwise show the result and wait for the owner's word.
 
 ## Not for
 

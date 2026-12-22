@@ -12,7 +12,7 @@ The entry point: the user writes "use kumite: <task>" or "kumite <task>", and th
 1. **Read.** Read the task, the repo it names, and the repo's `CLAUDE.md` or `AGENTS.md`. The repo's rules win over this file, except step 4 (worktree) and step 7 (stop), which always hold.
 2. **Check the facts.** The task, the repo and a way to check the result must be known. If one is missing, ask once (see "Questions").
 3. **Pick the route** (below).
-4. **Make a worktree.** Always a new git worktree on a new branch from the default branch. This is the lead's worktree and holds the lead's branch. Never work in the user's own checkout, and never touch its files or branch. Each implementer or unit still gets its own worktree, branched from the lead's branch, as `quick-lane.md` and `split.md` say. The lead makes each worktree itself with `git worktree add`, never with a tool's own worktree option.
+4. **Make a worktree.** Always a new git worktree on a new branch from the default branch. This is the lead's worktree, a sibling folder beside the user's checkout, and holds the lead's branch. Never work in the user's own checkout, and never touch its files or branch. Each implementer or unit still gets its own worktree, branched from the lead's branch, as `quick-lane.md` and `split.md` say. The lead, or the merger it starts, makes each worktree itself with `git worktree add`, never with a tool's own worktree option.
 5. **Write the brief or the unit table.** Hard list of files, one check command, what done means. Ask the models command for each role's model and pass it when starting that agent, as `quick-lane.md` says.
 6. **Run** the route. Under kumite the target branch of every merge is the lead's branch: units merge into it, dependents start from it, and `integrate.md` lands the integration result on it. That is allowed. Kumite never merges into the default branch: the reviewed lead branch is handed to the user. This overrides the target rules in `quick-lane.md`, `split.md`, `conduct.md` and `integrate.md`. Every change gets a review by the reviewer agent, as `quick-lane.md` says.
 7. **Stop** before push, apply, deploy, or any act that leaves the machine. Do not do it, even if it looks safe.
@@ -52,4 +52,4 @@ Cost mode makes only the reviewer cheaper on Claude Code and both roles on Copil
 
 ## Not verified
 
-This skill has not been run in a live session.
+This skill ran live once (2026-12-22, `use kumite:` on a scratch clone, one unit). Not verified: more than one unit.

@@ -45,7 +45,7 @@ The front matter keys:
 
 ## Focus folder
 
-A handover is rewritten each time, so over many sessions the goal drifts. For a feature that spans many sessions, keep the parts that must not drift in a folder: `.kumite/focus/<feature>/`, in the main checkout, not in a lane's worktree. Give its full path in every brief. Do not commit it unless the team wants it shared; otherwise never commit `.kumite/`: stage by explicit path, never `git add -A` or `git add .`. A team that wants it ignored adds `.kumite/` to `.gitignore` as a normal reviewed change. Templates: `examples/focus/` in the kit checkout; if it is not at hand, the field lists below are enough.
+A handover is rewritten each time, so over many sessions the goal drifts. For a feature that spans many sessions, keep the parts that must not drift in a folder: `.kumite/focus/<feature>/`, in the main checkout, not in a lane's worktree (under kumite, in the lead's worktree: `kumite.md`). Give its full path in every brief. Do not commit it unless the team wants it shared; otherwise never commit `.kumite/`: stage by explicit path, never `git add -A` or `git add .`. A team that wants it ignored adds `.kumite/` to `.gitignore` as a normal reviewed change. Templates: `examples/focus/` in the kit checkout; if it is not at hand, the field lists below are enough.
 
 - `charter.md`: the goal, the completion condition, the exit condition, the hard constraints, the limits (most units running at once, load limit, budget line) and the files in scope. The exit condition says when to stop even if the goal is not met, for example a budget, a date or a number of failed rounds. Only the main session changes it. Each change gets a dated line in its `## Changes` list: what changed, the reason and who decided.
 - `log.md`: append-only. One entry per step: a number, the date, what was done, the commit sha, each review verdict with its reviewer's model, and the result. A fail is written as a fail. A later step never edits an older entry; a fix is a new entry.
@@ -74,4 +74,4 @@ The main session can run several downstream orchestrators, one per feature folde
 
 ## Not verified
 
-Run live on 2026-12-22 in a scratch-clone test of the kit at commit 9105a0f (before the later fixes); the revised text is not yet tested live. Not verified: nothing checks the folder (it holds by instruction only), and the several-orchestrators case was not run.
+Run live on 2026-12-22 in a scratch-clone test of the kit (before the later fixes); the revised text is not yet tested live. Not verified: nothing checks the folder (it holds by instruction only), and the several-orchestrators case was not run.

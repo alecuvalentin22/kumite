@@ -384,6 +384,30 @@ class Sessions(Base):
             self.assertRegex(name, r"^fillguard-[0-9a-f]{16}\.json$")
         self.assertFalse([p for p in self.tmp.rglob("*") if p.name in ("X", "x")])
 
+    def test_a_payload_with_only_a_rollout_path_keys_on_that_whole_path(self):
+        one = guard.evaluate({"rollout_path": "/a/proj1/rollout-1.jsonl"}, "codex", self.cfg,
+                             state_dir=self.state_dir, environ={})
+        two = guard.evaluate({"rollout_path": "/b/proj2/rollout-1.jsonl"}, "codex", self.cfg,
+                             state_dir=self.state_dir, environ={})
+        again = guard.evaluate({"rolloutPath": "/a/proj1/rollout-1.jsonl"}, "codex", self.cfg,
+                               state_dir=self.state_dir, environ={})
+        self.assertNotEqual(one.key, two.key)
+        self.assertEqual(one.key, again.key)
+        self.assertNotEqual(one.key, ids.session_key(None))
+
+    def test_keep_state_false_writes_nothing_and_the_command_says_so(self):
+        result = self.say(120_000, sid="a")
+        self.assertEqual(result.action, "warn")
+        before = sorted(p.name for p in self.state_dir.iterdir())
+        fresh = self.tmp / "fresh-cfg"
+        body = {"hook_event_name": "PostToolUse", "session_id": "z", "transcript_path": str(self.transcript)}
+        off = guard.evaluate(body, "claude-code", fresh, environ={}, keep_state=False)
+        self.assertEqual(off.action, "warn")
+        self.assertIn("keeps no state", off.text)
+        self.assertNotIn("--state-dir", off.text)
+        self.assertFalse((fresh / "state").exists())
+        self.assertEqual(sorted(p.name for p in self.state_dir.iterdir()), before)
+
     def test_the_printed_command_changes_only_this_session(self):
         self.say(120_000, sid="a")
         key = ids.session_key("a")

@@ -50,11 +50,20 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
 
 
+def _identity(payload: dict):
+    """What names the session: its id, else the transcript, rollout or events path (hashed whole)."""
+    for name in ("session_id", "transcript_path", "rollout_path", "copilot_events", "events_path"):
+        value = payload.get(name)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
 def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, user_file=None,
-             environ=None, event_name=None) -> Result:
+             environ=None, event_name=None, keep_state: bool = True) -> Result:
     """The guard's answer for one hook call.
 
-    ``harness`` names a registered reader; ``config_dir`` holds the project file
+    ``keep_state=False`` keeps no state at all, even with a ``config_dir``. ``harness`` names a registered reader; ``config_dir`` holds the project file
     ``fillguard.json``; ``state_dir`` holds the per-session state (default ``<config_dir>/state``,
     and with neither the state is not kept). ``user_file`` is an optional second settings file
     below the project file. ``environ`` is the environment mapping for ``FILLGUARD_*`` and the
@@ -64,8 +73,7 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
     entry = registry.get(harness)
     payload = _normalize(payload if isinstance(payload, dict) else {})
     event = event_name or payload.get("hook_event_name")
-    sid = payload.get("session_id")
-    key = session_key(sid if isinstance(sid, str) and sid else payload.get("transcript_path"))
+    key = session_key(_identity(payload))
     quiet = Result(NONE, None, None, "", key, entry.name)
     if payload.get("agent_id"):
         return quiet                        # a subagent's tool call is not the session's context
@@ -74,7 +82,7 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
             return quiet                    # the switch wins over everything and reads nothing
     except ConfigError:
         pass                                # a malformed switch is reported below
-    if state_dir is None and config_dir is not None:
+    if state_dir is None and config_dir is not None and keep_state:
         state_dir = Path(config_dir) / "state"
     reading = entry.read(payload, environ)
     model = reading.model or (payload["model"] if isinstance(payload.get("model"), str) else None)
@@ -92,6 +100,8 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
     package = __package__ or "fillguard"
     command = decide.snooze_command(package, state_dir, key, "--off")
     extend = decide.snooze_command(package, state_dir, key, "--extend", str(settings["snooze_extend_tokens"]))
+    if not keep_state:
+        command = extend = "(not possible: the guard keeps no state here; set FILLGUARD_OFF=1 to silence it)"
     fields = decide.fields_for(reading, settings, entry, command, extend)
     action, text = NONE, None
     if problem is None:

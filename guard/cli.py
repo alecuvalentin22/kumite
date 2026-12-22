@@ -25,6 +25,7 @@ def _parser() -> argparse.ArgumentParser:
     hook = sub.add_parser("hook", help="read a hook payload on stdin, print the hook response")
     common(hook)
     hook.add_argument("--event", help="the event name when the payload carries none")
+    hook.add_argument("--no-state", action="store_true", help="keep no state at all (no state folder is safe)")
     check = sub.add_parser("check", help="print the figure and the decision for one transcript file")
     common(check, state_too=False)
     check.add_argument("--path", required=True, help="the transcript, rollout or events file")
@@ -65,7 +66,7 @@ def _hook(args) -> int:
         if not isinstance(payload, dict):
             raise ValueError("the hook input is not a JSON object")
         result = evaluate(payload, args.harness, args.config_dir, state_dir=args.state_dir,
-                          user_file=args.user_config, environ=_environ(), event_name=args.event)
+                          keep_state=not args.no_state, user_file=args.user_config, environ=_environ(), event_name=args.event)
         out = respond.hook_output(result, args.event or payload.get("hook_event_name")
                                   or payload.get("hookEventName"))
         if out is not None:

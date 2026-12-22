@@ -41,7 +41,7 @@ Two reviewers from different model families review the same change, then each an
 
 Put these lines in the round 2 brief, as written. Each answer is one finding line in the reviewer's answer format.
 
-- Answer every number once. An answer that leaves a number out is incomplete: it does not count, and that side is run again with the numbers it missed.
+- Answer every number once. A number both sides raised is answered as your own (`keep` or `withdraw`), never as the other side's. An answer that leaves a number out is incomplete: it does not count, and that side is run again with the numbers it missed.
 - The other side's finding holds: write it with your own label, its text starting `P3 agree: `.
 - A line you can quote proves the other side's finding wrong: `- [nit] P3 dispute: ` then that line in double quotes, with its file and place.
 - Your own finding still holds: write it again with its label, its text starting `P2 keep: `.
@@ -83,8 +83,8 @@ Under the table, one line: `merge: yes` or `merge: no`, and why.
 
 ## Credits
 
-Ideas from `cnp-review` and `second-opinion`; no text used.
+Ideas from `cnp-review`; no text used.
 
 ## Not verified
 
-Run live on 2026-12-22 in a scratch-clone test of the kit at commit 9105a0f (before the later fixes); the revised text is not yet tested live. Not verified: nothing checks that a side ran the model it was given.
+Run live on 2026-12-22 in a scratch-clone test of the kit (before the later fixes); the revised text is not yet tested live. Not verified: nothing checks that a side ran the model it was given.

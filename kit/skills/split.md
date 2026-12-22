@@ -27,7 +27,7 @@ Two units that may run at the same time never share a file. If they must, make o
 5. **Write the unit table** (below).
 6. **Run ready units.** Each ready unit runs as its own quick lane, in its own worktree, with its own brief. Ready units with no shared file run in parallel.
 7. **Review.** Each unit is reviewed as the quick lane says. Where two model families must agree, use `spar.md`.
-8. **Merge in dependency order.** A unit that merges alone, for example U1 of a chain whose U2 waits for it, merges as the quick lane says; then set the dependents' base sha to the new tip of the target branch (`conduct.md`). The target branch is the one the task names, main if none; under kumite, the lead's branch (`kumite.md`). When two or more units merge together, use `integrate.md`. A unit merges only after every unit it depends on has merged, and only if the target branch is an ancestor of its reviewed commit (`git merge-base --is-ancestor <target> <sha>`). If not, bring the unit onto the target, run its check on that result, and review that new commit before it merges; a review of the old commit does not carry over.
+8. **Merge in dependency order.** A unit that merges alone, for example U1 of a chain whose U2 waits for it, merges as the quick lane says; then set the dependents' base sha to the new tip of the target branch (`conduct.md`). The target branch is the one the task names; with none named, the lead makes a feature branch from the default branch and that is the target, handed over and never merged into the default branch; under kumite, the lead's branch (`kumite.md`). When two or more units merge together, use `integrate.md`. A unit merges only after every unit it depends on has merged, and only if the target branch is an ancestor of its reviewed commit (`git merge-base --is-ancestor <target> <sha>`). If not, bring the unit onto the target, run its check on that result, and review that new commit before it merges; a review of the old commit does not carry over.
 9. **Update the table** after every change of state.
 
 ## The unit table
@@ -64,4 +64,4 @@ A unit that is not done after 2 rounds for any other reason (the check still fai
 
 ## Not verified
 
-Run live on 2026-12-22 in a scratch-clone test of the kit at commit 9105a0f (before the later fixes); the revised text is not yet tested live. Not verified: nothing checks the table or the order, and it was not run with parallel units.
+Run live on 2026-12-22 in a scratch-clone test of the kit (before the later fixes); the revised text is not yet tested live. Not verified: nothing checks the table or the order, and it was not run with parallel units.
