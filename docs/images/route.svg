@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="630" viewBox="0 0 960 630" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">The route the kumite skill picks</title>
+  <desc id="d">The user writes use kumite: task. The lead reads the task and the repo's rules, picks the route without asking, and makes a new worktree. One small change with one check goes to the quick lane: brief, the check on the unchanged base, implementer, the same check on the change, reviewer. Several parts get a focus folder and charter, then split, conduct runs ready units in parallel, and integrate merges them, runs the check on the result and the base, and the integration commit gets its own review. Long work across sessions runs inside a focus folder. A risky change adds spar to the review when two model families are available. Every change is reviewed, units merge into the lead's branch, and the lead stops before push, apply or deploy.</desc>
+  <defs>
+    <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
+  </defs>
+  <rect x="2" y="2" width="956" height="626" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
+  <text x="32" y="44" font-size="20" font-weight="700" fill="#e8edf4">One entry point. The lead picks the route.</text>
+  <text x="32" y="66" font-size="14" fill="#9fb0c3">Written steps the lead follows. No command enforces them.</text>
+
+  <rect x="32" y="86" width="896" height="60" rx="14" fill="#0e121a" stroke="#2c3547" stroke-width="2"/>
+  <text x="52" y="122" font-size="18" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2ec4b6">use kumite: &lt;task&gt;</text>
+  <text x="292" y="111" font-size="14" fill="#e8edf4">The lead reads the task and the repo's rules, picks the route, and</text>
+  <text x="292" y="131" font-size="14" fill="#9fb0c3">makes a new worktree on a new branch. It never asks which route.</text>
+
+  <g stroke="#9fb0c3" stroke-width="2.5" fill="none">
+    <line x1="46" y1="146" x2="46" y2="481"/>
+    <line x1="46" y1="205" x2="62" y2="205" marker-end="url(#arr)"/>
+    <line x1="46" y1="297" x2="62" y2="297" marker-end="url(#arr)"/>
+    <line x1="46" y1="389" x2="62" y2="389" marker-end="url(#arr)"/>
+    <line x1="46" y1="481" x2="62" y2="481" marker-end="url(#arr)"/>
+  </g>
+
+  <g font-size="13" fill="#9fb0c3">
+    <rect x="66" y="166" width="184" height="78" rx="14" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
+    <text x="82" y="194" font-size="15" font-weight="700" fill="#2ec4b6">One small change</text>
+    <text x="82" y="214">and one check</text>
+    <text x="82" y="232" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#e8edf4">quick-lane</text>
+
+    <rect x="66" y="258" width="184" height="78" rx="14" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
+    <text x="82" y="286" font-size="15" font-weight="700" fill="#f2b134">Several parts</text>
+    <text x="82" y="306">charter, split,</text>
+    <text x="82" y="324">conduct, integrate</text>
+
+    <rect x="66" y="350" width="184" height="78" rx="14" fill="#1e2533" stroke="#e8edf4" stroke-opacity="0.5" stroke-width="2"/>
+    <text x="82" y="378" font-size="15" font-weight="700" fill="#e8edf4">Long work</text>
+    <text x="82" y="398">across sessions</text>
+    <text x="82" y="416">a focus folder</text>
+
+    <rect x="66" y="442" width="184" height="78" rx="14" fill="#1e2533" stroke="#ff6b6b" stroke-width="2"/>
+    <text x="82" y="470" font-size="15" font-weight="700" fill="#ff6b6b">Risky change</text>
+    <text x="82" y="490">hard to undo, security</text>
+    <text x="82" y="508">or data, easy to miss</text>
+  </g>
+
+  <g stroke="#9fb0c3" stroke-width="2.5" fill="none">
+    <line x1="250" y1="205" x2="266" y2="205" marker-end="url(#arr)"/>
+    <line x1="416" y1="205" x2="434" y2="205" marker-end="url(#arr)"/>
+    <line x1="584" y1="205" x2="602" y2="205" marker-end="url(#arr)"/>
+    <line x1="752" y1="205" x2="770" y2="205" marker-end="url(#arr)"/>
+    <line x1="250" y1="297" x2="266" y2="297" marker-end="url(#arr)"/>
+    <line x1="416" y1="297" x2="434" y2="297" marker-end="url(#arr)"/>
+    <line x1="584" y1="297" x2="602" y2="297" marker-end="url(#arr)"/>
+    <line x1="752" y1="297" x2="770" y2="297" marker-end="url(#arr)"/>
+    <line x1="250" y1="389" x2="266" y2="389" marker-end="url(#arr)"/>
+    <line x1="250" y1="481" x2="266" y2="481" marker-end="url(#arr)"/>
+  </g>
+
+  <g font-size="13" fill="#9fb0c3">
+    <rect x="270" y="166" width="146" height="78" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
+    <text x="284" y="189" font-size="15" font-weight="700" fill="#e8edf4">Brief</text>
+    <text x="284" y="207">files, one check,</text>
+    <text x="284" y="222">what done means;</text>
+    <text x="284" y="237">check run on base</text>
+    <rect x="438" y="166" width="146" height="78" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
+    <text x="452" y="194" font-size="15" font-weight="700" fill="#e8edf4">Implementer</text>
+    <text x="452" y="214">own worktree,</text>
+    <text x="452" y="232">only those files</text>
+    <rect x="606" y="166" width="146" height="78" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
+    <text x="620" y="194" font-size="15" font-weight="700" fill="#e8edf4">One check</text>
+    <text x="620" y="214">same command,</text>
+    <text x="620" y="232">now on the change</text>
+    <rect x="774" y="166" width="154" height="78" rx="12" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
+    <text x="788" y="194" font-size="15" font-weight="700" fill="#2ec4b6">Reviewer</text>
+    <text x="788" y="214">read-only, last:</text>
+    <text x="788" y="232">PASS or ISSUES</text>
+
+    <rect x="270" y="258" width="146" height="78" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
+    <text x="284" y="286" font-size="15" font-weight="700" fill="#e8edf4">Charter</text>
+    <text x="284" y="306">goal, limits, files</text>
+    <text x="284" y="324">in a focus folder</text>
+    <rect x="438" y="258" width="146" height="78" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
+    <text x="452" y="286" font-size="15" font-weight="700" fill="#e8edf4">split</text>
+    <text x="452" y="306">units that merge</text>
+    <text x="452" y="324">alone, in a table</text>
+    <rect x="606" y="258" width="146" height="78" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
+    <text x="620" y="286" font-size="15" font-weight="700" fill="#e8edf4">conduct</text>
+    <g font-size="13" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#f2b134">
+      <rect x="620" y="293" width="34" height="20" rx="10" fill="#f2b134" fill-opacity="0.18" stroke="#f2b134"/>
+      <text x="637" y="307" text-anchor="middle">U1</text>
+      <rect x="660" y="293" width="34" height="20" rx="10" fill="#f2b134" fill-opacity="0.18" stroke="#f2b134"/>
+      <text x="677" y="307" text-anchor="middle">U2</text>
+      <rect x="700" y="293" width="34" height="20" rx="10" fill="#f2b134" fill-opacity="0.18" stroke="#f2b134"/>
+      <text x="717" y="307" text-anchor="middle">U3</text>
+    </g>
+    <text x="620" y="327">parallel, capped</text>
+    <rect x="774" y="258" width="154" height="78" rx="12" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
+    <text x="788" y="286" font-size="15" font-weight="700" fill="#f2b134">integrate</text>
+    <text x="788" y="306">merger; check on</text>
+    <text x="788" y="324">result and base</text>
+
+    <rect x="270" y="350" width="658" height="78" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
+    <text x="288" y="378" font-size="15" font-weight="700" fill="#e8edf4">Focus folder <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400" fill="#9fb0c3">.kumite/focus/&lt;feature&gt;/</tspan></text>
+    <text x="288" y="398" fill="#e8edf4">Holds the charter, the unit table, the log and the next step. The routes above run inside it.</text>
+    <text x="288" y="416">A fresh session resumes from these files, not from memory.</text>
+
+    <rect x="270" y="442" width="658" height="78" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
+    <text x="288" y="470" font-size="15" font-weight="700" fill="#e8edf4">Adds spar to the review of any route</text>
+    <text x="288" y="490" fill="#e8edf4">Two model families review the same commit, at most 2 rounds, then merge: yes or merge: no.</text>
+    <text x="288" y="508">Only one family available: the lead says so and uses the single reviewer.</text>
+  </g>
+
+  <rect x="32" y="542" width="896" height="64" rx="12" fill="#0e121a" stroke="#2c3547"/>
+  <text x="52" y="568" font-size="14" fill="#e8edf4">Every change is reviewed, the integration commit too. Units merge into the lead's branch, not the default branch.</text>
+  <text x="52" y="592" font-size="15" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#ff6b6b">STOP</text>
+  <text x="100" y="592" font-size="14" fill="#9fb0c3">before push, apply or deploy. The report names the branch, the verdict and the user's next step.</text>
+</svg>

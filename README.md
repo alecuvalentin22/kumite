@@ -55,6 +55,43 @@ existing file is saved as `<name>.kumite-bak` before it is replaced.
 7. To remove an install, delete the paths that `install.py` listed in its dry run (restore any `.kumite-bak`), or run
    `claude plugin uninstall kumite@kumite`.
 
+## What a lead can do
+
+Start with one line in your project:
+
+```
+use kumite: <task>
+```
+
+The lead picks the route, works in a new worktree on its own branch, has every change reviewed, and stops before
+push, apply or deploy. You can also start one skill by name, for example `/kumite:quick-lane` in Claude Code.
+
+| Skill | When to use it | What you get |
+|---|---|---|
+| `kumite` | a task that changes files, done outside your own checkout | the route picked for you, a reviewed branch, one next step |
+| `quick-lane` | one small change with one check | an implementer in its own worktree, the check run before and after, a reviewer's verdict |
+| `split` | more work than one short brief can hold | units that each merge alone, in a unit table |
+| `conduct` | two or more units that do not depend on each other | ready units run in parallel, under a cap and a load limit |
+| `integrate` | reviewed units to merge together | a separate merger merges them in order, runs the full check on the result and on the base; the result gets its own review |
+| `spar` | a risky change, with two model families available | two reviewers answer each other's numbered findings; `merge: yes` or `merge: no` |
+| `handover` | a session fills up, or work spans sessions | a handover note; for long work also a focus folder with charter, units, log and next step |
+| `correct` | a repeated mistake that a script or test can detect | a check proven on the real past case |
+
+These are written skills that the lead follows. No command enforces or checks them. Each skill file ends with what
+was and was not tested live.
+
+<p align="center">
+  <img src="docs/images/route.svg" alt="use kumite: task. The lead reads the task and the repo's rules, picks the route without asking, and makes a new worktree. One small change with one check: quick lane, which is brief, the check on the unchanged base, implementer, the same check on the change, reviewer. Several parts: charter in a focus folder, split, conduct runs units in parallel, integrate merges, checks the result and the base, and the integration commit is reviewed. Long work: a focus folder that holds the routes. Risky change, when two model families are available: adds spar to the review. Every change is reviewed, units merge into the lead's branch, and the lead stops before push, apply or deploy." width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/images/spar.svg" alt="Spar: two reviewers from different model families review one pinned commit. Round 1 is blind. If both answers are valid passes with nothing unchecked and no carried finding open, it stops with merge: yes. An invalid or partial answer is run again, then the early-stop check is made again. Otherwise the lead numbers each blocker and important finding P1, P2 and so on. In round 2 each side gets its own numbers and the other side's numbers as data, and answers each with keep, withdraw, agree or dispute with a quote. At most 2 rounds and 6 sessions. The result is merge: yes only if, in the last round, both gave valid passes, named nothing unchecked, answered every number and no blocker or important finding is open; otherwise merge: no, and a fix needs a new spar on the owner's word. An owner decision never makes merge: yes." width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/images/focus-folder.svg" alt="The focus folder .kumite/focus/feature/; under kumite it is in the lead's worktree and never committed. charter.md: goal, completion and exit conditions, hard constraints, limits and files in scope; only the main session edits it. units.md: the unit table. log.md: append-only, one entry per step with the commit sha and each verdict and model. next.md: only the next step and the hashes it was written against. A new session reads the charter, then the log, checks next.md and the log line count and sha256 kept outside the folder, in its brief or the main session's own record, and compares the repository with the last log entry; changed old log lines mean stop." width="100%">
+</p>
+
 ## How the guard works
 
 The guard reads one number, the tokens the session holds. Below `warn_tokens` it does nothing. At `warn_tokens` it adds a
@@ -105,6 +142,9 @@ kumite was written from scratch from the author's earlier private tooling.
 - The GitHub install `copilot plugin install alecuvalentin22/kumite` and a session with an installed plugin were not run.
 - A live Codex session with the hook: that Codex runs it after you trust it, and how the warning shows on screen.
 - That the model aliases resolve for every user.
+- The lead skills hold by instruction only. `kumite` ran live once, with one unit. `split`, `spar` and `handover` ran
+  live once on a scratch clone, before later fixes. `conduct`, `integrate`, `correct` and the revised `quick-lane`
+  steps have not run live.
 
 ## Licence
 
