@@ -52,6 +52,61 @@ kit root when you run the command there, so pass `--project-dir <project folder>
 Only `version` (which must be 1), `roles`, `harness_roles` and `aliases` are allowed at the top level.
 Anything else is refused with one line on standard error naming the file and the key, and exit code 2.
 
+## Cost mode
+
+Cost mode makes the reviewer cheaper and leaves the lead as it is. On Claude Code the snippet below keeps the
+implementer on its default (`sonnet`, already the shipped default in `kit/models.default.json`) and makes only
+the reviewer cheaper; it adds no new model. On Copilot it sets both roles. It is an ad hoc setting, not a preset: the reader knows no `preset` key and no fourth role, and refuses both
+with exit code 2. Merge these keys into the project's `kumite.json`. If the file already exists, add the
+keys to it; do not replace it, or a `lead` or other value set there is lost. For example, a file that had
+`"roles": {"lead": "my-lead"}` becomes `"roles": {"lead": "my-lead", "implementer": "sonnet", "reviewer": "sonnet"}`.
+The snippet:
+
+```json
+{
+  "version": 1,
+  "roles": {"implementer": "sonnet", "reviewer": "sonnet"},
+  "harness_roles": {"copilot": {"implementer": "claude-sonnet-5.5", "reviewer": "claude-sonnet-5.5"}}
+}
+```
+
+It resolves as written for Claude Code and Copilot; whether Copilot knows the id is not verified. For Codex it is not enough: see the Codex item below.
+`python3 -m kumite_models show --harness <name> --role reviewer --project-dir <project folder>` shows what
+kumite resolves, not what the tool runs. The id `claude-sonnet-5.5` is not verified against Copilot.
+
+**Optional final reviewer.** There is no `final-reviewer` role. When a change is ready to merge, the lead
+asks for one more review of the final commit, with the same brief, on `opus` (Claude Code) or a strong id
+of the tool in use. The lead names that model by hand. It is an extra check: it adds findings, and it
+never replaces a review the work already needs. If the change also needs a spar, the spar's two passes
+must be on that same final commit.
+
+Per tool:
+
+- **Claude Code.** The lead is the main session; kumite cannot set its model (use `claude --model` or
+  `/model`). The Agent tool seen on 2026-12-22 takes only an alias at spawn (`sonnet`, `opus`, `haiku`,
+  `fable`), not a full model id, so keep aliases in `roles`; a later version may differ. The kit's agent
+  files carry no `model:` line, so an agent started with no model runs the main session's model, unless a
+  default subagent model is set for the session.
+- **Copilot.** One login can offer models from several vendors. This mixed-vendor example is not a cost
+  setting; it shows two vendors in one login (both ids not verified against Copilot):
+
+  ```json
+  {"version": 1, "harness_roles": {"copilot": {"implementer": "claude-opus-5.5", "reviewer": "gpt-6.3-astra"}}}
+  ```
+
+  GitHub's pages, read on 2026-12-22: for a custom agent, "model: Model to use when this custom agent
+  executes. If unset, inherits the default model." The CLI reference says "An explicit --model takes
+  precedence over a custom agent's model unless the agent sets model-policy: required", "When unset,
+  inherits the outer agent's model", and "When the session model is set to Auto (server-selected),
+  subagents always inherit the resolved session model regardless of this field." So with the CLI's Auto
+  model one model runs every role, whatever the agent files say; set the session model first. A separate
+  `copilot --model <id>` session per role sets the model for that whole session. Not tested here.
+- **Codex.** Codex gets no kumite agent files, and the `roles` values above are Claude Code aliases, which
+  Codex does not take. Set `harness_roles.codex` with Codex model ids, or `KUMITE_MODEL_<ROLE>_CODEX`, and
+  start each role with `codex exec -m <id>`.
+
+Not verified: that any tool runs the model named here. Where a tool shows the model in use, check it.
+
 ## Not verified
 
 That a skill-started agent accepts a model chosen at spawn time.

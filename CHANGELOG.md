@@ -4,6 +4,7 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 ## [Unreleased]
 
+- Cost mode (ad hoc): `docs/models.md` has a ready-to-copy `kumite.json` that runs the implementer and the reviewer on a cheaper model, with the limits per tool. No preset key and no code change.
 ## [0.1.3]
 
 - README visuals: a cover, a logo, and diagrams for the context-fill guard, the installer and the reviewer, as plain
