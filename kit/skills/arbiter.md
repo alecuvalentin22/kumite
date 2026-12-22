@@ -57,7 +57,7 @@ One arbiter may cover several sibling units of one chain at once. It then says w
 ## Rules
 
 - **Confirm cap.** If the confirm fails, the arbiter route runs once more on the new open findings. A second failed confirm on the same delta stops the unit. The same delta means the unit's arbiter fixes taken together: a confirm on the rerun's new commit counts, and so does a quote-only confirm with no new commit. The lead goes to the owner in 5 lines or fewer.
-- **Rounds and the merge rule.** The arbiter route and its confirms are not review rounds under `split.md`: the spar that ended `merge: no` is the round, and the cap above is this route's own limit. A confirm answer must end with one `VERDICT:` line. A confirm that ends `VERDICT: PASS` on the new head is that head's review for the merge rule in `quick-lane.md`.
+- **Rounds and the merge rule.** The arbiter route, its applied fix commits and its confirms are not rounds under `split.md` or the "Rounds" section of `quick-lane.md`: the spar that ended `merge: no` is the round, and the cap above is this route's own limit. A confirm answer must end with one `VERDICT:` line. A confirm that ends `VERDICT: PASS` on the new head is that head's review for the merge rule in `quick-lane.md`.
 - A finding that comes back each round with moving numbers, such as a hand-counted sum, is not fixed with new arithmetic. Replace it with a computed check or a test (T72).
 - The arbiter never overrules the owner and never starts a spar.
 - Silence on a number is "no answer", never agreement.
