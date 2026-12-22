@@ -45,7 +45,7 @@ Answer every `Pn` of a spar brief as it says; one left out is no answer.
 
 ## Answer format
 
-List the findings, one per item, each starting with its label and naming the file and the place it concerns:
+List the findings, one line each, starting with its label and naming the file and the place it concerns, for example `- important: src/app.py:12 the check never runs.`:
 
 - `blocker`: the change cannot be accepted as it is.
 - `important`: a real defect or gap that should be fixed.

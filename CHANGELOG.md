@@ -4,6 +4,17 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-22
+
+- Live trial fixes (ad hoc), from one multi-unit run of 0.1.5:
+  - `split.md`: a `done` column for each unit's definition of done; a `done` state for a unit that ends with nothing to merge, run by a runner in place of an implementer; `wait` paths with no `~` or shell variable; the real base of a resumed branch is checked at planning; rounds of a resumed unit count from the resume, and one that already had 2 review rounds is cut; a spar that ends `merge: no` is one round; a disputed finding still gets a unit; spec units write delta files the lead folds in.
+  - `spar.md`: read-only is enforced where the tool allows it; the author is a separate run and never runs its own spar; an uncommitted draft is pinned as a copy with sha256; where `modelUsage` sits and how to pick the main model; the tag names the answer file and the lead waits on that file; one-line findings, blank lines allowed; numbering by issue, continued across spars, highest label kept; answer forms use `Pn` and the reviewer's label form; a round 2 finding that repeats a round 1 nit is new; `merge: yes` on a claim means the claim stands; a new spar stays within `split.md`'s 2 rounds.
+  - `conduct.md`: a dependency that ended `done` counts as met; only the launch step sets `running`.
+  - `quick-lane.md`: a model pinned by the owner or the repo wins over the models command; a project's merge gate is read before the first review, so no review is run that the gate will refuse.
+  - `kumite.md`: resuming existing branches across several repos; a repo's own merge gate into another branch is the user's step.
+  - `kit/agents/reviewer.md`: one example finding line.
+- Cost tracking (ad hoc): each agent report records the token or cost figure its harness showed for that run, and each log entry's budget line sums them, tokens and dollars kept apart, with runs that showed no figure counted as unknown. No prices are assumed (`conduct.md`, `handover.md`).
+
 ## [0.1.5] - 2026-12-22
 
 - Post-merge commands (ad hoc): the quick lane brief lists the commands run after the merge (apply, deploy, migration, rollout) as part of the change, and the reviewer reviews them with the diff. `kit/agents/reviewer.md` gains a short section for every command run after the merge and its plan or diff preview: pinned target, no printed secrets, ordering and races, ports and names checked against the real config.

@@ -1,6 +1,6 @@
 {
   "name": "kumite",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "A small kit for bounded agent-coding work: lead, implementer and reviewer roles, with a context-fill guard.",
   "author": {
     "name": "Valentin Alecu"

@@ -12,7 +12,7 @@ Before any spec or lane, the lead splits a task into small units. Small units re
 Each unit:
 
 - can be merged alone, and the project still works and passes its checks after it;
-- has a hard list of files, one check command and a definition of done, as in a quick lane brief (`quick-lane.md`);
+- has a hard list of files, one check command and a definition of done, as in a quick lane brief (`quick-lane.md`); a unit that changes no file (run a gate, an audit, a diagnosis) has a runner in place of the implementer and ends `done`;
 - is small enough for one review round: aim under about 300 changed lines;
 - states which units it depends on, or "none".
 
@@ -21,9 +21,9 @@ Two units that may run at the same time never share a file. If they must, make o
 ## Steps
 
 1. **Write the outcome.** One line for what the whole task delivers. With a focus folder (`handover.md`), this is the charter's goal.
-2. **Cut it.** List the units. Name each one by what it delivers, not by the files it touches.
+2. **Cut it.** List the units. Name each one by what it delivers, not by the files it touches. A disputed finding still gets a unit or an owner decision; never drop it.
 3. **Check each unit** against the four rules above. A unit that breaks one is split again or merged with its neighbour. If the whole task is one unit, say so and use the quick lane.
-4. **Order them.** Write each unit's dependencies. A unit with no open dependency is ready.
+4. **Order them.** Write each unit's dependencies. A unit with no open dependency is ready. For a resumed branch, check its real base now: `git log <target>..<branch>`; a branch built on another unit's unmerged commits depends on that unit.
 5. **Write the unit table** (below).
 6. **Run ready units.** Each ready unit runs as its own quick lane, in its own worktree, with its own brief. Ready units with no shared file run in parallel.
 7. **Review.** Each unit is reviewed as the quick lane says. Where two model families must agree, use `spar.md`.
@@ -34,24 +34,26 @@ Two units that may run at the same time never share a file. If they must, make o
 
 Keep it in `units.md` in the feature's focus folder, `.kumite/focus/<feature>/units.md`. The lead of that feature keeps it: the main session, or the orchestrator that owns the folder. Every file in it must be inside the charter's scope.
 
-| unit | files | depends on | base sha | check | state | wait |
-|---|---|---|---|---|---|---|
-| U1 add the parser | `src/parse.py`, `tests/test_parse.py` | none | `<sha>` | `python3 -m unittest tests.test_parse` | merged | |
-| U2 use the parser in the command | `src/cli.py`, `tests/test_cli.py` | U1 | `<sha>` | `python3 -m unittest tests.test_cli` | running | `test -f /abs/.kumite/focus/<feature>/reports/U2-r1.md` |
+| unit | files | depends on | base sha | check | done | state | wait |
+|---|---|---|---|---|---|---|---|
+| U1 add the parser | `src/parse.py`, `tests/test_parse.py` | none | `<sha>` | `python3 -m unittest tests.test_parse` | parser tests pass | merged | |
+| U2 use the parser in the command | `src/cli.py`, `tests/test_cli.py` | U1 | `<sha>` | `python3 -m unittest tests.test_cli` | command uses the parser | running | `test -f /abs/.kumite/focus/<feature>/reports/U2-r1.md` |
 
-States: `planned`, `running`, `review`, `merged`, `blocked`, `split`. A unit that was split keeps its row with state `split`, and names the new units in its row. Every unit that depended on it now depends on the new units instead; check that no unit depends on itself through others.
+States: `planned`, `running`, `review`, `merged`, `done` (finished with nothing to merge), `blocked`, `split`. A unit that was split keeps its row with state `split`, and names the new units in its row. Every unit that depended on it now depends on the new units instead; check that no unit depends on itself through others.
 
 Each change of state also gets a log entry (`handover.md`), with the commit sha and the review verdicts.
 
 The base sha is the commit a unit's worktree starts from. A unit with dependencies gets its base sha only when it becomes ready, set to a commit that holds every merged dependency (check with `git merge-base --is-ancestor <dependency merge sha> <base sha>`); never keep the sha from planning time. The `check` column is the unit's one check command.
 
-Every unit that is waiting names, in `wait`, a shell command a fresh session can run to see whether the wait is over, and what its result means. `wait` commands use absolute paths. Never wait on a change of the worktree's HEAD: an implementer may commit several times before its check has run. Wait on the report file `reports/<unit>-r<n>.md` in the focus folder (`r<n>` is the run number: every new run of the unit or its review takes the next number, so a file from an earlier run never ends the wait), which the lead writes itself (the implementer works only in its own worktree) from the implementer's returned report: the head sha, the diff stat and the check output the lead read itself. For a unit in `review`, wait on the saved review answer, for example `test -s /abs/path/.kumite/focus/<feature>/reviews/<unit>-r<n>.txt`; the lead saves each review answer there. A wait with no command is a defect: fix the row.
+Every unit that is waiting names, in `wait`, a shell command a fresh session can run to see whether the wait is over, and what its result means. `wait` commands use absolute paths: no `~`, no shell variable. Never wait on a change of the worktree's HEAD: an implementer may commit several times before its check has run. Wait on the report file `reports/<unit>-r<n>.md` in the focus folder (`r<n>` is the run number: every new run of the unit or its review takes the next number, so a file from an earlier run never ends the wait), which the lead writes itself (the implementer works only in its own worktree) from the implementer's returned report: the head sha, the diff stat and the check output the lead read itself. For a unit in `review`, wait on the saved review answer, for example `test -s /abs/path/.kumite/focus/<feature>/reviews/<unit>-r<n>.txt`; the lead saves each review answer there. A wait with no command is a defect: fix the row.
 
 **The board.** Status is read from `units.md`, never kept anywhere else. Only the feature's lead writes it. To see where things stand, read `units.md` of each focus folder and run each `wait` command. Do that before asking anyone a fact; ask only what the board cannot answer.
 
 ## Split again
 
-A round is one implement or fix pass with its check, and the review of that result (the same as in `quick-lane.md`). Round 1 is the unit's first; each review after a fix is the next round. A review needed only because main moved is not a round. A whole spar counts as one review, and an agree is not a new finding.
+A round is one implement or fix pass with its check, and the review of that result (the same as in `quick-lane.md`). Round 1 is the unit's first; each review after a fix is the next round. A review needed only because main moved is not a round. A whole spar counts as one review, and an agree is not a new finding: a spar that ends `merge: no` is one round, and its fix with a new spar is the next. A unit resumed from earlier work counts rounds from the resume; if it already had 2 or more review rounds, cut it before its next review.
+
+**Spec units.** A spec unit's check is its review, and its file list may be one spec file. Spec units that run at once each write their own delta file; the lead folds them into the spec in dependency order.
 
 If the unit's second review brings a blocker or important finding that the first review did not raise, the unit is too big: stop it, mark it `split`, and cut it into smaller units. Do not start a third round.
 
