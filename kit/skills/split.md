@@ -57,6 +57,8 @@ A round is one implement or fix pass with its check, and the review of that resu
 
 If the unit's second review brings a blocker or important finding that the first review did not raise, the unit is too big: stop it, mark it `split`, and cut it into smaller units. Do not start a third round. Each cut of a spec unit adds an author and a spar (about 4 sessions): a chain deeper than 2 cuts goes to the owner before the next cut. A unit cut from a failed unit that fails its own spar or review again is not cut again: its chain stops and goes to the owner (under kumite, whoever started the lead), with the open findings.
 
+**Chain budget.** A chain is a unit and every unit split off it, by a cut, an arbiter (b) unit or a new delta. A child keeps its parent's count. A chain gets at most 8 reviews; each review, spar, arbiter pass and confirm is one. A review needed only because main moved counts too. This stops a chain like D6, which took 8 reviews by splitting off one unit after another. At the 8th, nothing more runs on the chain: the lead fixes the open findings by hand or accepts them as known limits, and logs which. A chain whose 8th review passes clean still needs the owner to merge: it goes up as "none open". Every other limit here stays; the first one reached applies.
+
 A unit that is not done after 2 rounds for any other reason (the check still fails, or an old finding is still open) is `blocked`, with the reason, as the quick lane says.
 
 ## Not for
@@ -66,4 +68,4 @@ A unit that is not done after 2 rounds for any other reason (the check still fai
 
 ## Not verified
 
-Run live on 2026-12-22 in a scratch-clone test of the kit (before the later fixes); the revised text is not yet tested live. The wait-file names, the result-only wait, the tested-clause rule and the cut limits are new and not run live. Not verified: nothing checks the table or the order, and it was not run with parallel units.
+Run live on 2026-12-22 in a scratch-clone test of the kit (before the later fixes); the revised text is not yet tested live. The wait-file names, the result-only wait, the tested-clause rule and the cut limits are new and not run live. The chain budget was not run live. Not verified: nothing checks the table or the order, and it was not run with parallel units.

@@ -9,7 +9,7 @@ Merge a feature's reviewed units together, in order, and check the result once. 
 
 ## Steps
 
-1. **Start only when ready.** Every unit in the batch has a valid `VERDICT: PASS` on its head sha with no part of the review left unchecked (the reviewer says so in its findings when it could not check something), no blocker or important finding open, recorded in `log.md` (`handover.md`). A unit that needed two model families also has the spar's `merge: yes` on that same sha; one side's PASS is not enough.
+1. **Start only when ready.** Every unit in the batch has a valid `VERDICT: PASS` on its head sha with no part of the review left unchecked (the reviewer says so in its findings when it could not check something), no blocker or important finding open, recorded in `log.md` (`handover.md`). A unit that needed two model families also has, on that same sha, either the spar's `merge: yes` or an arbiter confirm `VERDICT: PASS` from a family other than the author's; one spar side's PASS is not enough. Trial failure: A1, A3 and C1 merged on a confirm that this step did not name.
 2. **Check the heads.** For each unit, compare its branch head with the sha its review passed. If they differ, stop and report: the new commits were not reviewed. Write the reviewed shas down.
 3. **Take the order** from the dependencies in `units.md` (`split.md`). Units that do not depend on each other go in the order their rows stand in `units.md`.
 4. **Make one integration worktree** (the lead, or the merger it starts, makes it with `git worktree add`, as a sibling folder beside the checkout like the other worktrees) from the current tip of the target branch (the merge rule in `conduct.md`); write down that sha. Merge each unit in order by its reviewed sha, never by branch name (`git merge --no-ff <reviewed sha>`), and never by rewriting a unit's commits.
@@ -35,4 +35,4 @@ Before you say done, account for every path in `git status` of each worktree: co
 
 ## Not verified
 
-This skill has not been run in a live session.
+This skill has not been run in a live session, and the batch rule in step 1 was not run live.
