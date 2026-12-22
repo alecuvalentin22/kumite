@@ -350,7 +350,7 @@ class HeadroomTests(unittest.TestCase):
     def test_t4_missing_charter_and_bad_charter_values_exit_two(self):
         f = Focus(self, None, [rec()])
         self.assertEqual(call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")[0], 2)
-        for bad in ("0", "-3", "abc", "1.5", "<typo"):
+        for bad in ("0", "-3", "abc", "1.5", "<typo", "<>", "<typo><oops>"):
             with self.subTest(value=bad):
                 code, out, _ = head(self, charter(unit_tokens=bad), [], "U1")
                 self.assertEqual((code, out), (2, ""))

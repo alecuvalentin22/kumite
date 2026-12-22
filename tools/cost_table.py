@@ -238,7 +238,7 @@ def read_charter(path):
 
     def value_of(label, raw, whole):
         raw = raw.strip()
-        if raw.lower() == "none" or (raw.startswith("<") and raw.endswith(">")):
+        if raw.lower() == "none" or re.fullmatch(r"<[^<>]+>", raw):
             return None
         try:
             number = parse_number(raw, whole)

@@ -20,7 +20,7 @@ One line per agent run, in `cost/<unit>.cost` in the focus folder (`cost/feature
 Lifecycle:
 
 1. At launch, write the line with `pending:` and the expected size the check printed.
-2. When the run ends, replace each figure once. Use the harness figure whenever it showed one, whatever the answer was. Write `unknown` only when it showed none.
+2. When the run ends, replace each figure once. Use the harness figure whenever it showed one, whatever the answer was. Write `unknown` only when it showed none, or when step 3 says so for a resumed run.
 3. A resumed run may show a running total. Record only the increase: this total minus the last one shown. If the figure is lower, the earlier total is unknown, or you are not sure which kind of figure it is, write `unknown`.
 4. The lead's own session is `unit=- kind=other role=lead`, never pending. Write your own line before the hand-back table or the final report table. Later, add a line with only the increase.
 5. `next.md` lists the run ids still pending. Whoever leads next completes each one when its run ends.
