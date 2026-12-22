@@ -1,0 +1,52 @@
+name: Skill feedback
+description: One finding about one skill. Send one issue per finding.
+labels: ["skill-feedback"]
+body:
+  - type: dropdown
+    id: skill
+    attributes:
+      label: Skill
+      options:
+        - conduct
+        - correct
+        - handover
+        - integrate
+        - kumite
+        - quick-lane
+        - spar
+        - split
+        - other
+    validations:
+      required: true
+  - type: input
+    id: location
+    attributes:
+      label: File and line
+      description: "For example kit/skills/spar.md line 42."
+    validations:
+      required: true
+  - type: textarea
+    id: finding
+    attributes:
+      label: What was unclear, slow or wrong
+      description: Say which of the three it was, and what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: What you did instead
+    validations:
+      required: true
+  - type: textarea
+    id: wording
+    attributes:
+      label: Suggested wording
+      description: Optional. Your own words for the line.
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed secrets, tokens and private paths
+          required: true
