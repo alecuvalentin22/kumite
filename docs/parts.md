@@ -8,6 +8,7 @@ Start here to find the file to read first. "Works alone" says whether the part i
 | Skill: correct | turns a repeated mistake into a check | `kit/skills/correct.md` | yes |
 | Skill: handover | template for handing a session to a fresh one, and a focus folder that keeps a long feature's charter, log and next step | `kit/skills/handover.md` | yes |
 | Skill: spar | two reviewers from different model families review one change and answer each other's findings | `kit/skills/spar.md` | needs two reviewer runs |
+| Skill: arbiter | after a spar ends `merge: no`, one fresh agent sorts each open finding into fix, new unit, owner question or wrong | `kit/skills/arbiter.md` | needs a spar table |
 | Skill: split | cuts a task into small units that merge alone and runs them as quick lanes in dependency order | `kit/skills/split.md` | yes |
 | Skill: conduct | runs a feature's ready units in parallel under a cap and a load limit, with a failure ladder and a halt file | `kit/skills/conduct.md` | needs a unit table from split |
 | Skill: integrate | a separate merger merges reviewed units in order and runs the full check once | `kit/skills/integrate.md` | needs reviewed units |
