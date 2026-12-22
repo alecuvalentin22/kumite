@@ -86,6 +86,31 @@ class GuardState(unittest.TestCase):
         Path(wt, ".git").write_text("gitdir: /elsewhere\n", encoding="utf-8")
         self.assertEqual(self.hook_state_dir({"HOME": home, "KUMITE_STATE_DIR": os.path.join(wt, "s")}, project), want)
 
+    def test_a_symlinked_kumite_folder_into_a_work_tree_is_ignored(self):
+        home, project, repo, xdg = self.tmp(), self.tmp(), self.tmp(), self.tmp()
+        os.mkdir(os.path.join(repo, ".git"))
+        os.symlink(repo, os.path.join(xdg, "kumite"))
+        want = os.path.join(home, ".local", "state", "kumite", "guard")
+        self.assertEqual(self.hook_state_dir({"HOME": home, "XDG_STATE_HOME": xdg}, project), want)
+        # the same through the default folder: HOME/.local/state/kumite points into a checkout
+        home2 = self.tmp()
+        os.makedirs(os.path.join(home2, ".local", "state"))
+        os.symlink(repo, os.path.join(home2, ".local", "state", "kumite"))
+        got = self.hook_state_dir({"HOME": home2}, project)
+        self.assertTrue(got.startswith(os.path.abspath(tempfile.gettempdir())))
+        self.assertFalse(os.path.exists(os.path.join(repo, "guard")))
+
+    def test_a_home_that_is_a_work_tree_falls_back_to_the_temporary_folder(self):
+        home, project = self.tmp(), self.tmp()
+        os.mkdir(os.path.join(home, ".git"))
+        got = self.hook_state_dir({"HOME": home}, project)
+        self.assertTrue(os.path.isabs(got))
+        self.assertTrue(got.startswith(os.path.abspath(tempfile.gettempdir())))
+        self.assertFalse(os.path.exists(os.path.join(home, ".local")))
+        outside = self.tmp()
+        self.assertEqual(self.hook_state_dir({"HOME": home, "XDG_STATE_HOME": outside}, project),
+                         os.path.join(outside, "kumite", "guard"))
+
     def test_a_home_that_is_not_absolute_still_gives_an_absolute_state_folder(self):
         project = self.tmp()
         got = self.hook_state_dir({"HOME": "relative-home"}, project)

@@ -24,18 +24,21 @@ def in_work_tree(path):
 def state_dir() -> str:
     """Per user, outside any repository, always absolute.
 
-    KUMITE_STATE_DIR, else XDG_STATE_HOME/kumite/guard, else ~/.local/state/kumite/guard. A relative
-    value, or one inside a git working tree, is ignored, so state never lands in a checkout. If the
-    home folder is not absolute either, the state goes to a per-user folder under the temporary folder."""
+    KUMITE_STATE_DIR, else XDG_STATE_HOME/kumite/guard, else ~/.local/state/kumite/guard. A candidate
+    that is relative, or whose final folder (symlinks resolved) is inside a git working tree, is
+    ignored, so state never lands in a checkout, even through a symlink or a home folder that is a
+    checkout. If none is left, the state goes to a per-user folder under the temporary folder."""
+    candidates = []
     explicit = os.environ.get("KUMITE_STATE_DIR")
-    if explicit and os.path.isabs(explicit) and not in_work_tree(explicit):
-        return explicit
+    if explicit:
+        candidates.append(explicit)
     xdg = os.environ.get("XDG_STATE_HOME")
-    if xdg and os.path.isabs(xdg) and not in_work_tree(xdg):
-        return os.path.join(xdg, "kumite", "guard")
-    home = os.path.expanduser("~")
-    if os.path.isabs(home):
-        return os.path.join(home, ".local", "state", "kumite", "guard")
+    if xdg:
+        candidates.append(os.path.join(xdg, "kumite", "guard"))
+    candidates.append(os.path.join(os.path.expanduser("~"), ".local", "state", "kumite", "guard"))
+    for path in candidates:
+        if os.path.isabs(path) and not in_work_tree(path):
+            return path
     who = os.getuid() if hasattr(os, "getuid") else "user"
     return os.path.join(os.path.abspath(tempfile.gettempdir()), "kumite-guard-%s" % who)
 

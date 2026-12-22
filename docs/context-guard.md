@@ -188,7 +188,7 @@ file from `.github/kumite/hooks/`, the Codex file from `<Codex home>/kumite/hook
 that `install.py` writes). The wrapper picks the folders itself. The config folder is `.kumite` in
 the project folder. The state folder is per user and outside any repository: `KUMITE_STATE_DIR` if it is set and absolute,
 else `$XDG_STATE_HOME/kumite/guard` if `XDG_STATE_HOME` is set and absolute, else `~/.local/state/kumite/guard`
-(a relative value, or an absolute one inside a git working tree, is ignored; if the home folder is not absolute, `<temporary folder>/kumite-guard-<uid>`).
+(a relative value, or one whose final folder, after symlinks, is inside a git working tree, is ignored, and the same test applies to the `~/.local/state` default; if none is left, `<temporary folder>/kumite-guard-<uid>`).
 The project folder is the payload's `cwd`,
 else `KUMITE_PROJECT_DIR`, else the current directory. A user settings file is used only when
 `KUMITE_USER_CONFIG` is set. So with a wired install, `fillguard.json` goes in `<project>/.kumite/`.

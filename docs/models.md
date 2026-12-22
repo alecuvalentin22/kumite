@@ -96,7 +96,7 @@ Per tool:
 
   GitHub's pages, read on 2026-12-22: for a custom agent, "model: Model to use when this custom agent
   executes. If unset, inherits the default model." The CLI reference says "An explicit --model takes
-  precedence over a custom agent's model unless the agent sets model-policy: required", "When unset,
+  precedence over a custom agent's model unless the agent sets model-policy: required" (the same page's property table names the field `modelPolicy`, and the page spells it `modelPolicy: "required"` elsewhere; use that), "When unset,
   inherits the outer agent's model", and "When the session model is set to Auto (server-selected),
   subagents always inherit the resolved session model regardless of this field." So with the CLI's Auto
   model one model runs every role, whatever the agent files say; set the session model first. The CLI reference also says "A declared model or effort that can't be honored falls back to the session's value instead of failing the dispatch" unless the agent declares `modelPolicy: "required"`, so two roles can run on one model even with Auto off. A separate
