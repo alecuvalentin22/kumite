@@ -35,9 +35,8 @@ MASK = "***"
 _PAIR = re.compile(
     r"""(?ix)
     (\b[\w.-]*(?:token|secret|password|api_key|apikey)[\w.-]*["']?   # key name
-     \s*[:=]\s*)                                                      # separator
-    (["']?)                                                           # optional opening quote
-    ([^\s"',;]+)                                                      # the value
+     [ \t]*[:=][ \t]*)                                                # separator, same line
+    (?:"([^"\n]*)"|'([^'\n]*)'|([^\s"',;]+))                          # quoted value, or one word
     """)
 # Well-known token shapes.
 _SHAPES = re.compile(
@@ -49,7 +48,7 @@ _SHAPES = re.compile(
 # Long hex runs, and long base64-like runs that mix letters and digits.
 _HEX = re.compile(r"(?<![A-Za-z0-9])[0-9a-fA-F]{33,}(?![A-Za-z0-9])")
 _B64 = re.compile(
-    r"(?<![A-Za-z0-9+/_=-])(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])"
+    r"(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])"
     r"[A-Za-z0-9+/_-]{33,}={0,2}")
 
 
@@ -59,7 +58,17 @@ def mask(text, home=None):
         home = str(Path.home())
     if home and home not in ("/", "~"):
         text = re.sub(re.escape(home.rstrip("/")) + r"(?![A-Za-z0-9_.-])", "~", text)
-    text = _PAIR.sub(lambda m: m.group(1) + m.group(2) + MASK, text)
+    out, pos = [], 0
+    for m in _PAIR.finditer(text):           # key names never pass through the run patterns
+        out.append(_mask_runs(text[pos:m.start()]))
+        quote = '"' if m.group(2) is not None else "'" if m.group(3) is not None else ""
+        out.append(m.group(1) + quote + MASK + quote)
+        pos = m.end()
+    out.append(_mask_runs(text[pos:]))
+    return "".join(out)
+
+
+def _mask_runs(text):
     for pattern in (_SHAPES, _HEX, _B64):
         text = pattern.sub(MASK, text)
     return text
@@ -67,7 +76,7 @@ def mask(text, home=None):
 
 def run_command(cmd, timeout=TIMEOUT):
     """Run a command and return its stdout. Raises OSError or a subprocess error on failure."""
-    done = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    done = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=True)
     return done.stdout or done.stderr
 
 
@@ -78,15 +87,16 @@ def harness_version(name, runner=run_command):
     except (OSError, subprocess.SubprocessError):
         return NOT_FOUND
     lines = (out or "").strip().splitlines()
-    return lines[0].strip()[:120] if lines else NOT_FOUND
+    return lines[0].strip() if lines else NOT_FOUND
 
 
 def kumite_version(path=PLUGIN_JSON):
     """Read the version from plugin.json."""
     try:
-        return str(json.loads(Path(path).read_text(encoding="utf-8"))["version"])
-    except (OSError, ValueError, KeyError):
+        version = json.loads(Path(path).read_text(encoding="utf-8"))["version"]
+    except (OSError, ValueError, KeyError, TypeError):
         return NOT_FOUND
+    return version if isinstance(version, str) and version else NOT_FOUND
 
 
 def gather(runner=run_command, plugin_json=PLUGIN_JSON):
@@ -129,7 +139,7 @@ def main(argv=None, runner=run_command, home=None, plugin_json=PLUGIN_JSON):
     body = mask(build_body(gather(runner, plugin_json), args.skill), home)
     if args.out:
         Path(args.out).write_text(body, encoding="utf-8")
-        print("wrote %s" % args.out, file=sys.stderr)
+        print("wrote %s" % mask(args.out, home), file=sys.stderr)
     else:
         sys.stdout.write(body)
     return 0

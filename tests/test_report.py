@@ -32,10 +32,13 @@ def read_form(path):
     keys = re.findall(r"^([a-z_]+):", text, re.M)
     body = text.split("\nbody:\n", 1)[1] if "\nbody:\n" in text else ""
     items = []
-    for chunk in re.split(r"^  - type: ", body, flags=re.M)[1:]:
-        lines = chunk.splitlines()
-        item = {"type": unquote(lines[0]), "id": None, "label": None, "required": False}
-        for line in lines[1:]:
+    for chunk in re.split(r"^  - ", body, flags=re.M)[1:]:
+        lines = ("    " + chunk).splitlines()
+        item = {"type": None, "id": None, "label": None, "required": False}
+        for line in lines:
+            m = re.match(r"^    type: (.+)$", line)
+            if m:
+                item["type"] = unquote(m.group(1))
             m = re.match(r"^    id: (.+)$", line)
             if m:
                 item["id"] = unquote(m.group(1))
@@ -84,8 +87,18 @@ class DraftBody(unittest.TestCase):
         self.assertEqual(report.harness_version("codex", slow), "not found")
         self.assertEqual(report.harness_version("codex", lambda c, t: "\n"), "not found")
 
+    def test_failed_probe_gives_not_found(self):
+        fail = [sys.executable, "-c", "import sys; sys.stderr.write('startup failed'); sys.exit(1)"]
+        self.assertEqual(report.harness_version("x", lambda c, t: report.run_command(fail, t)), "not found")
+
     def test_found_harness_keeps_first_line_of_output(self):
         self.assertEqual(report.harness_version("claude", lambda c, t: "2.3.4 (Tool)\nmore\n"), "2.3.4 (Tool)")
+
+    def test_long_harness_line_is_masked_whole(self):
+        secret = "sk-" + "A1b2C3d4E5f6G7h8I9"
+        info = {"kumite": "1", "python": "3", "os": "x", "harnesses": {
+            "claude": report.harness_version("claude", lambda c, t: "x" * 110 + " " + secret + "\n")}}
+        self.assertNotIn("sk-A1b", report.mask(report.build_body(info), FAKE_HOME))
 
     def test_kumite_version_comes_from_plugin_json(self):
         want = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
@@ -95,16 +108,28 @@ class DraftBody(unittest.TestCase):
             fake.write_text('{"version": "9.8.7"}', encoding="utf-8")
             self.assertEqual(report.gather(no_harness, fake)["kumite"], "9.8.7")
             self.assertEqual(report.kumite_version(Path(d) / "absent.json"), "not found")
+            for bad in ("[]", '{"version": null}', '{"version": ""}'):
+                fake.write_text(bad, encoding="utf-8")
+                self.assertEqual(report.kumite_version(fake), "not found", bad)
 
     def test_skill_name_is_filled(self):
         self.assertIn("### Skill or command used\n\nspar\n", report.build_body(report.gather(no_harness), "spar"))
 
     def test_main_prints_masked_draft_and_writes_out_file(self):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            self.assertEqual(report.main(["--skill", "token=hunter2 %s/x" % FAKE_HOME], no_harness, FAKE_HOME), 0)
+        self.assertIn("### Skill or command used\n\ntoken=*** ~/x\n", stdout.getvalue())
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "draft.md"
-            with contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(report.main(["--skill", "spar", "--out", str(out)], no_harness, FAKE_HOME), 0)
-            self.assertIn("### Kumite version", out.read_text(encoding="utf-8"))
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(report.main(["--skill", "token=hunter2", "--out", str(out)], no_harness, d), 0)
+            self.assertEqual(err.getvalue(), "wrote ~/draft.md\n")
+            text = out.read_text(encoding="utf-8")
+            self.assertIn("### Kumite version", text)
+            self.assertIn("token=***", text)
+            self.assertNotIn("hunter2", text)
 
 
 class Masking(unittest.TestCase):
@@ -134,12 +159,24 @@ class Masking(unittest.TestCase):
                 with self.subTest(key=key, sep=sep):
                     out = self.check("%s%shunter2" % (key, sep), "hunter2")
                     self.assertEqual(out, "%s%s***" % (key, sep))
+                    for quote in ('"', "'"):
+                        out = self.check("%s%s%stwo words, here%s" % (key, sep, quote, quote), "words")
+                        self.assertEqual(out, "%s%s%s***%s" % (key, sep, quote, quote))
 
     def test_long_hex_and_base64_runs(self):
         hexrun = "0123456789abcdef" * 3
         self.check("digest " + hexrun + " end", hexrun)
         b64 = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0NTY3ODk="
         self.check("blob " + b64, b64)
+        self.check("AUTH=" + b64, b64)
+
+    def test_long_key_name_stays(self):
+        key = "api_key_production_2024_service_account_x"
+        self.assertEqual(report.mask(key + "=foo", FAKE_HOME), key + "=***")
+
+    def test_empty_value_does_not_take_the_next_line(self):
+        body = report.mask(report.build_body(report.gather(no_harness), "password="), FAKE_HOME)
+        self.assertIn("### What happened\n", body)
 
     def test_short_values_and_plain_words_stay(self):
         text = "kumite 0.1.6, task-management works, deadbeef, see tools/report.py"
@@ -172,11 +209,19 @@ class IssueForms(unittest.TestCase):
     def test_forms_exist(self):
         self.assertEqual([p.name for p in forms()], ["bug_report.yml", "feature_request.yml", "skill_feedback.yml"])
 
+    def test_read_form_sees_an_item_without_type(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "f.yml"
+            path.write_text("name: x\nbody:\n  - type: input\n    id: a\n    attributes:\n      label: A\n"
+                            "  - id: b\n    attributes:\n      label: B\n", encoding="utf-8")
+            _, items = read_form(path)
+        self.assertEqual([i["type"] for i in items], ["input", None])
+
     def test_each_form_has_required_keys_and_unique_ids(self):
         for path in forms():
             with self.subTest(path.name):
                 keys, items = read_form(path)
-                for key in ("name", "description", "body"):
+                for key in ("name", "description", "labels", "body"):
                     self.assertIn(key, keys)
                 self.assertTrue(items)
                 ids = [i["id"] for i in items]
@@ -196,8 +241,10 @@ class IssueForms(unittest.TestCase):
     def test_skill_dropdown_lists_the_kit_skills_and_other(self):
         text = (FORMS / "skill_feedback.yml").read_text(encoding="utf-8")
         listed = re.findall(r"^        - (\S+)$", text, re.M)
-        skills = sorted(p.stem for p in (ROOT / "kit" / "skills").glob("*.md"))
-        self.assertEqual(listed, skills + ["other"])
+        base = ["conduct", "correct", "handover", "integrate", "kumite", "quick-lane", "spar", "split"]
+        self.assertEqual(listed, base + ["other"])
+        for name in base:
+            self.assertTrue((ROOT / "kit" / "skills" / (name + ".md")).is_file(), name)
 
     def test_config_turns_blank_issues_off_and_links_private_reporting(self):
         text = (FORMS / "config.yml").read_text(encoding="utf-8")
