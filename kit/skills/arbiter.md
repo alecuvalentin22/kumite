@@ -47,7 +47,7 @@ One exception: under a `Pn (a)` line, the replacement text may follow as a fence
 2. **Check the answer.** One line per open number, every number answered once. A missing number means the arbiter runs again with the missing ones.
 3. **Apply.** If there is any (a), the author (its brief, a fresh author's too, carries the "Intent lines" section of `kit/agents/implementer.md` and names its record) applies every (a) text unchanged, as a new commit; for a spec draft, as a new pinned copy (`spar.md` step 1). It changes nothing else.
 4. **Confirm.** One fresh reviewer, one side only, reads the new diff only, plus the line each (d) quote names, and answers: each applied `Pn` closed or not closed, each (d) quote `holds` or `disputed`, plus new findings limited to the delta's lines. A new contradiction with base text counts as a finding (T70). With no (a), it answers the (d) quotes only; with no (a) and no (d), skip this step.
-5. **Route the rest.** Put every (b) into `units.md` as a new `planned` unit. Batch every (c) into one owner message, each with its default. A (d) closes when the raiser's own later answer does not dispute the quote, or the confirm answers `holds` for it. Silence closes nothing.
+5. **Route the rest.** Put every (b) into `units.md` as a new `planned` unit. Ask every (c) as `conduct.md` "Questions for the owner" says. A (d) closes when the raiser's own later answer does not dispute the quote, or the confirm answers `holds` for it. Silence closes nothing.
 6. **Merge rule.** After a passing or skipped confirm the unit may merge only if every open (c) has the owner's decision or the owner marked it not blocking. The owner merges on their own word, as `spar.md` says.
 
 ## Sibling units
