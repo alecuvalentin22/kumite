@@ -109,7 +109,7 @@ Not verified: that any tool runs the model named here. Where a tool shows the mo
 
 ## Second family
 
-A second-family review is not a cheaper review. Measured in one trial: it used about as many tokens as a strong single reviewer. Its value is coverage, not cost.
+Measured in one trial: each review, from either family, used roughly 65k-92k tokens, so the second family cost about as much as a strong single reviewer. Its value was coverage, not lower cost.
 
 ## Not verified
 

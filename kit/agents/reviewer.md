@@ -30,9 +30,9 @@ Excuses that often fail, with the check to run instead:
 - "Only a message or comment": does any code parse or search it?
 - "It worked before": compare with the brief, not with the old behaviour.
 
-## Commands that act outward
+## Commands run after the merge
 
-For any command that acts outward (apply, deploy, migrate, send), check:
+For every command run after the merge, and its plan or diff preview, check:
 
 - The target is pinned explicitly (cluster, context, account, environment), not implied by a values file or a default.
 - No command prints secrets. Plan or diff output can show old and new secret values.

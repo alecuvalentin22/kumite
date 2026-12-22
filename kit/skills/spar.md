@@ -17,11 +17,10 @@ Two reviewers from different model families review the same change, then each an
 
 1. Take the family from the model id each side runs with, never from the tool: an id that starts with `claude-` is one family, an id that starts with `gpt-` is another. A Claude Code alias counts as `claude-`.
 2. Refuse a pair from the same family. Refuse an id whose family you cannot tell; do not guess.
-3. Start each side as its own session with the model set at start, for example a Claude Code session against a `codex exec -m <id>` run. A model line in an agent file may be ignored (see `docs/models.md`, Cost mode), and then one family passes as two.
-4. A side counts only when the tool itself shows the model it ran: Claude Code `claude -p --output-format json`, field `modelUsage` (it may also list a small helper model of the same family; judge by the main one); the Agent tool's subagent transcript; the `model:` line of the `codex exec` header. A reviewer's own claim is not proof. If the tool shows no model, or another family, stop: the pair is not two families. A proxy or a provider setting that maps a name to another backend defeats this check; do not spar through one.
-5. Write down for each side: the tool, the start command and the model the tool showed.
-6. Pick the two sides from different families and, where available, from different vantage points: repo-only versus live read-only access. A repo-only side is strong on procedure and leaks. A side with live read-only access checks real state. For a change that will be applied live, one side should have live read-only access.
-7. A second family is not a cheaper review. Measured in one trial: a second-family review used about as many tokens as a strong single reviewer. Its value is coverage, not cost.
+3. Pick the two sides from different families and, where available, from different vantage points: repo-only versus live read-only access. A repo-only side is strong on procedure and leaks. A side with live read-only access checks real state. For a change that will be applied live, one side should have live read-only access, used only where the owner already allows it; never grant it for the spar. A side may name what its vantage point could not check; the lead supplies those facts (for example from the other side's live read-only output) and runs that side again, which is a rerun, not round 2 (see "Reading answers").
+4. Start each side as its own session with the model set at start, for example a Claude Code session against a `codex exec -m <id>` run. A model line in an agent file may be ignored (see `docs/models.md`, Cost mode), and then one family passes as two.
+5. A side counts only when the tool itself shows the model it ran: Claude Code `claude -p --output-format json`, field `modelUsage` (it may also list a small helper model of the same family; judge by the main one); the Agent tool's subagent transcript; the `model:` line of the `codex exec` header. A reviewer's own claim is not proof. If the tool shows no model, or another family, stop: the pair is not two families. A proxy or a provider setting that maps a name to another backend defeats this check; do not spar through one.
+6. Write down for each side: the tool, the start command and the model the tool showed.
 
 ## Steps
 
@@ -72,6 +71,10 @@ Head it with the base and head sha, and for each side the tool, the start comman
 Under the table, one line: `merge: yes` or `merge: no`, and why.
 
 `merge: yes` only when, in the last round held on this head sha, both sides gave a valid answer that says `VERDICT: PASS`, names nothing the side could not check, answered every number, and no blocker or important finding is open. A missing or invalid answer in that round means `merge: no`; an answer from an earlier round never stands in for it. An owner decision closes a finding but never makes `merge: yes`; the owner merges on their own word.
+
+## Cost
+
+Measured in one trial: each review, from either family, used roughly 65k-92k tokens, so the second family cost about as much as a strong single reviewer. Its value was coverage, not lower cost.
 
 ## Not for
 
