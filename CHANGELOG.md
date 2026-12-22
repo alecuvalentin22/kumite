@@ -7,7 +7,7 @@ All notable changes are listed here, in the keep-a-changelog style.
 ## [0.1.5] - 2026-12-22
 
 - Post-merge commands (ad hoc): the quick lane brief lists the commands run after the merge (apply, deploy, migration, rollout) as part of the change, and the reviewer reviews them with the diff. `kit/agents/reviewer.md` gains a short section for every command run after the merge and its plan or diff preview: pinned target, no printed secrets, ordering and races, ports and names checked against the real config.
-- Spar pair (ad hoc): `kit/skills/spar.md` says to pick sides from different families and, where available, different vantage points (repo-only and live read-only access), used only where the owner already allows it; a side may name what its vantage point could not check, and the lead supplies it and reruns that side.
+- Spar pair (ad hoc): `kit/skills/spar.md` says to pick sides from different families and, where available, different vantage points (repo-only and live read-only access), used only where the owner already allows it, and under kumite the owner runs the query or supplies its output; a side may name what its vantage point could not check, and the lead supplies it and reruns that side.
 - Cost note (ad hoc): `kit/skills/spar.md` and `docs/models.md` state, as measured in one trial, that reviews from both families used roughly 65k-92k tokens each; the second family's value was coverage, not lower cost.
 
 ## [0.1.4] - 2026-12-22
