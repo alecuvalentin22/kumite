@@ -107,6 +107,10 @@ Per tool:
 
 Not verified: that any tool runs the model named here. Where a tool shows the model in use, check it.
 
+## Second family
+
+A second-family review is not a cheaper review. Measured in one trial: it used about as many tokens as a strong single reviewer. Its value is coverage, not cost.
+
 ## Not verified
 
 That a skill-started agent accepts a model chosen at spawn time.

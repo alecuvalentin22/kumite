@@ -30,6 +30,15 @@ Excuses that often fail, with the check to run instead:
 - "Only a message or comment": does any code parse or search it?
 - "It worked before": compare with the brief, not with the old behaviour.
 
+## Commands that act outward
+
+For any command that acts outward (apply, deploy, migrate, send), check:
+
+- The target is pinned explicitly (cluster, context, account, environment), not implied by a values file or a default.
+- No command prints secrets. Plan or diff output can show old and new secret values.
+- Order and races: a resource and its consumers created in one apply can race.
+- Ports, endpoints and names match the real config, not a guess (a container port is not a service port).
+
 ## Peer findings
 
 Answer every `Pn` of a spar brief as it says; one left out is no answer.

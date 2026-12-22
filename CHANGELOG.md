@@ -4,6 +4,12 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-22
+
+- Post-merge commands (ad hoc): the quick lane brief lists the commands run after the merge (apply, deploy, migration, rollout) as part of the change, and the reviewer reviews them with the diff. `kit/agents/reviewer.md` gains a short section for commands that act outward: pinned target, no printed secrets, ordering and races, ports and names checked against the real config.
+- Spar pair (ad hoc): `kit/skills/spar.md` says to pick sides from different families and, where available, different vantage points (repo-only and live read-only access); for a change applied live, one side should have live read-only access.
+- Cost note (ad hoc): `kit/skills/spar.md` and `docs/models.md` state, as measured in one trial, that a second-family review used about as many tokens as a strong single reviewer; its value is coverage, not cost.
+
 ## [0.1.4] - 2026-12-22
 
 - Guard state per user (ad hoc): `hooks/guard_hook.py` keeps the session state in `KUMITE_STATE_DIR`, else `$XDG_STATE_HOME/kumite/guard` (absolute only), else `~/.local/state/kumite/guard`, so a session in another repository no longer writes `.kumite/state` there, and any candidate whose final folder (symlinks resolved) is inside a git working tree, the `~/.local/state` default included, is skipped, and a symlinked folder outside a work tree is used at its resolved path; if no candidate is usable the hook passes `--no-state` and the guard keeps no state; `fillguard.json` stays in `<project>/.kumite`.

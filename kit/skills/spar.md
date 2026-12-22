@@ -20,6 +20,8 @@ Two reviewers from different model families review the same change, then each an
 3. Start each side as its own session with the model set at start, for example a Claude Code session against a `codex exec -m <id>` run. A model line in an agent file may be ignored (see `docs/models.md`, Cost mode), and then one family passes as two.
 4. A side counts only when the tool itself shows the model it ran: Claude Code `claude -p --output-format json`, field `modelUsage` (it may also list a small helper model of the same family; judge by the main one); the Agent tool's subagent transcript; the `model:` line of the `codex exec` header. A reviewer's own claim is not proof. If the tool shows no model, or another family, stop: the pair is not two families. A proxy or a provider setting that maps a name to another backend defeats this check; do not spar through one.
 5. Write down for each side: the tool, the start command and the model the tool showed.
+6. Pick the two sides from different families and, where available, from different vantage points: repo-only versus live read-only access. A repo-only side is strong on procedure and leaks. A side with live read-only access checks real state. For a change that will be applied live, one side should have live read-only access.
+7. A second family is not a cheaper review. Measured in one trial: a second-family review used about as many tokens as a strong single reviewer. Its value is coverage, not cost.
 
 ## Steps
 
