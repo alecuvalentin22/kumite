@@ -7,7 +7,9 @@
     "split": {"name": "split", "description": "Split a task into small units that merge alone, each with a file list, one check and a definition of done, and merge them in dependency order."},
     "conduct": {"name": "conduct", "description": "Run the ready units of a feature at the same time under a cap and a machine-load limit, act on reports instead of polling, and batch questions for the owner."},
     "integrate": {"name": "integrate", "description": "Merge a feature's reviewed units in dependency order with a separate merger, check each head against the reviewed sha, run the full check once, and account for every file."},
-    "kumite": {"name": "kumite", "description": "Entry point for any request that starts with 'use kumite' or 'kumite'. It picks the route (quick lane, split, conduct, integrate, focus folder, spar), works in a new worktree, reviews, and stops before any push or deploy."}
+    "arbiter": {"name": "arbiter", "description": "Sort every open finding after a spar that ends without a merge into four kinds, and give each kind its own next step."},
+    "budget": {"name": "budget", "description": "Record what each agent run cost, check the room left before each start, and print a cost table at each checkpoint."},
+    "kumite": {"name": "kumite", "description": "Entry point for any request that starts with 'use kumite' or 'kumite'. It picks the route (quick lane, split, conduct, integrate, focus folder, spar, arbiter, budget), works in a new worktree, reviews, and stops before any push or deploy."}
   },
   "agents": {
     "implementer": {"name": "implementer", "description": "Does one bounded piece of work from a brief, inside its own worktree.", "tools": "read, search, edit, execute"},

@@ -1,0 +1,80 @@
+---
+name: budget
+description: Record what each agent run cost, check the room left before each start, and print a cost table at each checkpoint.
+---
+
+# Budget
+
+Keep a record of what each agent run cost, check the room left before each start, and print a cost table at each checkpoint. The lead follows this by hand; only `cost_table.py` computes. A feature with no focus folder has no caps and no cost files.
+
+## When to use
+
+- A lead runs agents for a feature that has a focus folder (`handover.md`, `conduct.md`).
+
+## Cost records
+
+One line per agent run, in `cost/<unit>.cost` in the focus folder (`cost/feature.cost` for the rest). Only the lead writes them.
+
+`unit=<u> kind=<k> role=<r> model=<m> tokens=<fig> usd=<fig> run=<id>`
+
+- `unit`: a name from `units.md`; several joined by `+` for a run that serves several; `-` for none (the lead's session, a merger).
+- `kind`: `implement`, `fix`, `review`, `spar`, `arbiter`, `confirm` or `other`.
+- `model`: List every model the harness reported tokens for. Sort the names and join them with `+`. Write `unknown` if none. Never write the model you only asked for.
+- `<fig>`: a number, numbers joined by `+` (one per model, same order), `unknown`, or `pending:<estimate>` (a number or `unknown`). Tokens are whole numbers.
+
+Lifecycle:
+
+1. At launch, write the line with `pending:` and the expected size the check printed.
+2. When the run ends, replace each figure once. Use the harness figure whenever it showed one, whatever the answer was. Write `unknown` only when it showed none, or when step 3 says so for a resumed run.
+3. A resumed run may show a running total. Record only the increase: this total minus the last one shown. If the figure is lower, the earlier total is unknown, or you are not sure which kind of figure it is, write `unknown`.
+4. The lead's own session is `unit=- kind=other role=lead`, never pending. Write your own line before the hand-back table or the final report table. Later, add a line with only the increase.
+5. `next.md` lists the run ids still pending. Whoever leads next completes each one when its run ends.
+
+Where the figures come from:
+
+- `claude -p --output-format json` gives `total_cost_usd` and per-model tokens in `modelUsage`. Add `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens` only. Never add `maxOutputTokens`, which is a limit, nor the `cacheCreationEphemeral*` fields, which repeat cache creation.
+- `codex exec` prints `tokens used` at the end.
+- A Claude Code Agent tool completion notice shows `subagent_tokens`. It may not cover every call.
+- An interactive session, or a background launch with no notice, shows nothing: write `unknown`.
+
+Never turn tokens into money with a price you were not given. An unknown figure is never counted as zero and never blocks a start.
+
+## Before each start
+
+A start is any launch of agent runs: implement, fix, review, spar session, arbiter, confirm. Run, once per start:
+
+`python3 <kit>/tools/cost_table.py --headroom --focus <focus> --unit <U> --kind <K> --runs <N>`
+
+`<kit>` is the kit folder the harness names. `<N>` is the number of runs this start launches now: a spar round checks both sides together with `--runs 2`, and a later round is checked when it is launched. `--unit -` checks the total caps only. Check several starts one at a time, and write each pending line before the next check.
+
+- Exit 0 (`headroom ok` or `headroom unknown`): start. Copy the expected tokens and dollars into the pending line.
+- Exit 3 (`headroom short`): refuse the start. See States.
+- Exit 1: a record is bad (stderr names the line). Repair it and check again.
+- Exit 2: the charter or the command is wrong. Report it to the main session.
+
+The caps are in the charter Limits: per unit, in total, tokens and dollars, and the expected size of a run. A unit cut from a split unit gets its own caps under its own name. The parent's records stay with the parent, and the totals count both.
+
+The check is an estimate, not a limit. Runs under way together, and runs with no figure, can take a unit past its cap. No run is killed.
+
+## States
+
+- A refused start sets each unit it names to `budget_exhausted`. The log entry names the cap, the held and expected figures, and the state the unit left. `split.md` lists the other states.
+- A refused start with `unit=-` changes no row: log it, start nothing new, write `next.md`, and ask the owner once.
+- Units that depend on it stay `planned`. Other units keep moving. A spar refused between rounds waits with its answers kept.
+- Check again when the owner raises a cap, and when any run of that kind ends, not only a run that was pending at the refusal.
+- On exit 0 the unit returns to the state the log entry named.
+- Only the owner raises a cap. The main session writes the new value and a dated Changes line in the charter. The lead never changes a cap and never splits a unit to get a new one.
+
+## Checkpoints
+
+Print the table at each state change in `units.md`, each hand-back and the final report:
+
+`python3 <kit>/tools/cost_table.py --focus <focus>`
+
+- Paste it as printed. Under a state-change table write: this lead session is not yet counted.
+- The total line is always printed. A sum of known figures shows as it is, and 0 is a real figure. A figure with none known shows `unknown`. With no records at all, the line shows zeros.
+- Copy the total line into the log entry as its budget line. It names the run ids with no token figure and with no dollar figure, each marked `pending` or `unknown`.
+
+## Not verified
+
+No lead was run against these rules. The harness figures above are copied from earlier text and not checked here. Nothing checks that a lead writes its own line, picks the models correctly or subtracts a resumed total right. This skill is not yet installed by `install.py`.
