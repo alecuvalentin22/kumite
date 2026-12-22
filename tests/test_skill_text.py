@@ -29,16 +29,23 @@ def check_title(text):
 
 
 def _headings(text):
-    """"## " headings outside fenced code; leading spaces are ignored."""
+    """Return "## " headings outside code; a heading has at most 3 leading spaces.
+
+    A fence opens on 3 or more backticks or tildes and closes only on a line of
+    the same character at least as long. A line indented 4 or more spaces is code.
+    """
     headings, fence = [], None
     for ln in text.splitlines():
+        indent = len(ln) - len(ln.lstrip(" "))
         s = ln.strip()
         if fence:
-            if s.startswith(fence):
+            if indent < 4 and s and set(s) == {fence[0]} and len(s) >= len(fence):
                 fence = None
             continue
-        if s.startswith(("```", "~~~")):
-            fence = s[:3]
+        if indent >= 4:
+            continue
+        if s[:3] in ("```", "~~~"):
+            fence = s[: len(s) - len(s.lstrip(s[0]))]
             continue
         if s.startswith("## "):
             headings.append(s)
@@ -111,6 +118,12 @@ class RuleTests(unittest.TestCase):
 
     def test_heading_in_fence_is_ignored(self):
         self.assertEqual(check_not_verified_last("# T\n\n## Not verified\n\n```\n## Goal\n```\n"), [])
+
+    def test_shorter_fence_does_not_close_longer_one(self):
+        self.assertEqual(check_not_verified_last("# T\n\n````\n```\n## Goal\n````\n\n## Not verified\n"), [])
+
+    def test_heading_in_indented_code_does_not_count(self):
+        self.assertTrue(check_not_verified_last("# T\n\n## Not for\n\n    ## Not verified\n"))
 
     def test_tabs_fail(self):
         self.assertTrue(check_no_tabs("# T\n\tindented\n"))
