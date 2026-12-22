@@ -4,6 +4,7 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 ## [Unreleased]
 
+- Kumite skill (ad hoc): `kit/skills/kumite.md` is the entry point for "use kumite" and "kumite" requests. It picks the route (quick lane, split, conduct, integrate, focus folder, spar) without asking, always works in a new worktree from the default branch, reviews every change, and stops before any push, apply or deploy.
 - Integrate skill (ad hoc): `kit/skills/integrate.md` has a separate merger check each head against its reviewed sha, merge in `units.md` order, run the full check once and account for every path in `git status`.
 - Conduct skill (ad hoc): `kit/skills/conduct.md` runs a feature's ready units in parallel under a cap, starts nothing new while the 1-minute load is over the limit, never polls agents, and has a failure ladder, a `HALT` file and a budget line. The quick lane skill gains fix-round rules (only a reviewer closes a finding; a no-progress stop) and a fail-closed verdict.
 - Split skill (ad hoc): `kit/skills/split.md` cuts a task into units that merge alone, each with a file list, one check and a definition of done, kept in a unit table in the focus folder and merged in dependency order. The installer lists the new skill.

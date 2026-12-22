@@ -1,0 +1,60 @@
+---
+name: kumite
+description: Entry point for any request that starts with 'use kumite' or 'kumite'. It picks the route (quick lane, split, conduct, integrate, focus folder, spar), works in a new worktree, reviews, and stops before any push or deploy.
+---
+
+# Kumite
+
+The entry point: the user writes "use kumite: <task>" or "kumite <task>", and the lead picks the route, works in a new worktree, reviews, and stops before anything leaves the machine.
+
+## When to use
+
+- A request starts with "use kumite" or "kumite", followed by a task.
+- The user does not name a route. The lead picks it and does not ask.
+
+## Steps
+
+1. **Read.** Read the task, the repo it names, and the repo's `CLAUDE.md` or `AGENTS.md`. The repo's rules win over this file, except step 4 (worktree) and step 7 (stop), which always hold.
+2. **Check the facts.** The task, the repo and a way to check the result must be known. If one is missing, ask once (see "Questions").
+3. **Pick the route** (below).
+4. **Make a worktree.** Always a new git worktree on a new branch from the default branch. This is the lead's worktree and holds the lead's branch. Never work in the user's own checkout, and never touch its files or branch. Each implementer or unit still gets its own worktree, branched from the lead's branch, as `quick-lane.md` and `split.md` say.
+5. **Write the brief or the unit table.** Hard list of files, one check command, what done means.
+6. **Run** the route. Kumite never merges into the default branch: unit branches merge only into the lead's branch (`integrate.md`), and the reviewed lead branch is handed to the user. This overrides "The lead merges" in `quick-lane.md`. Every change gets a review by the reviewer agent, as `quick-lane.md` says.
+7. **Stop** before push, apply, deploy, or any act that leaves the machine. Do not do it, even if it looks safe.
+8. **Report** the branch name, the review verdict and the one next step for the user.
+
+## The route
+
+| The work is | Route |
+|---|---|
+| One small change, one check | `quick-lane.md` |
+| Several parts | A focus folder and charter (`handover.md`), then `split.md`, `conduct.md`, `integrate.md` |
+| Long, across sessions | A focus folder (`handover.md`), with the routes above inside it |
+| Risky, and two model families are available | Add `spar.md` to the review |
+
+Risky means a change that is hard to undo, touches security or data, or that a single reviewer could easily miss. If only one model family is available, say so and use the single reviewer.
+
+## Focus folder
+
+Under kumite the focus folder `.kumite/focus/<feature>/` lives in the lead's own worktree, not in the user's checkout. Never commit `.kumite/`: stage files by explicit path, never with `git add -A` or `git add .`. Do not edit the user's files or the shared git exclude file.
+
+## Questions
+
+Ask only when a required fact is missing. Send one message with every question, each with a recommended default, so the user can answer "yes" to all of it. Never ask which route to use.
+
+## Headless lead
+
+A headless `claude -p` lead started from another Claude Code session can be refused by that session's auto mode. Run the work in the current session, or ask the user to start an interactive session.
+
+## Cost
+
+Cost mode runs the implementer and the reviewer on a cheaper model: see `docs/models.md`, section "Cost mode".
+
+## Not for
+
+- A task that needs no change to files, such as a question.
+- Work the user asked to do in their own checkout.
+
+## Not verified
+
+This skill has not been run in a live session.
