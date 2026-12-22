@@ -1,18 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="470" viewBox="0 0 960 470" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="494" viewBox="0 0 960 494" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">The focus folder</title>
-  <desc id="d">A long feature keeps its state in .kumite/focus/feature/ in the lead's worktree, never committed under kumite. charter.md holds the goal, the completion and exit conditions, the limits and the files in scope, and only the main session changes it. units.md is the unit table. log.md is append-only, one entry per step with the commit sha and each verdict with its model. next.md holds only the next step and the hashes it was written against. A new session reads the charter, then the log, then checks next.md's hashes: an edited log means stop, a newer log means next.md is stale.</desc>
+  <desc id="d">A long feature keeps its state in .kumite/focus/feature/ in the lead's worktree under kumite, never committed there. charter.md holds the goal, the completion and exit conditions, the hard constraints, the limits and the files in scope, and only the main session changes it. units.md is the unit table. log.md is append-only, one entry per step with the commit sha and each verdict with its model. next.md holds only the next step and the hashes it was written against. A new session reads the charter, then the log, checks next.md's hashes and the pair in its brief, then compares the repository with the last log entry so a done step is not repeated. An edited log means stop; a newer log or charter means next.md is stale.</desc>
   <defs>
     <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
   </defs>
-  <rect x="2" y="2" width="956" height="466" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
+  <rect x="2" y="2" width="956" height="490" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
   <text x="32" y="44" font-size="20" font-weight="700" fill="#e8edf4">The focus folder keeps a long feature on track</text>
-  <text x="32" y="66" font-size="14" fill="#9fb0c3"><tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#e8edf4">.kumite/focus/&lt;feature&gt;/</tspan> in the lead's worktree. Under kumite it is never committed.</text>
+  <text x="32" y="66" font-size="14" fill="#9fb0c3"><tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#e8edf4">.kumite/focus/&lt;feature&gt;/</tspan>. Under kumite: in the lead's worktree, never committed. Otherwise: in the main checkout.</text>
 
   <g font-size="13" fill="#9fb0c3">
     <rect x="32" y="88" width="212" height="150" rx="14" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
     <text x="50" y="116" font-size="16" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2ec4b6">charter.md</text>
     <text x="50" y="142" fill="#e8edf4">goal, completion condition,</text>
-    <text x="50" y="161" fill="#e8edf4">exit condition</text>
+    <text x="50" y="161" fill="#e8edf4">exit condition, constraints</text>
     <text x="50" y="180">limits: units at once,</text>
     <text x="50" y="199">load, budget; files in scope</text>
     <text x="50" y="222" font-weight="700" fill="#2ec4b6">only the main session edits</text>
@@ -44,24 +44,34 @@
 
   <text x="32" y="306" font-size="16" font-weight="700" fill="#e8edf4">A new session resumes in this order</text>
   <g font-size="13" fill="#9fb0c3">
-    <rect x="32" y="322" width="260" height="66" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
-    <text x="50" y="348" font-size="15" font-weight="700" fill="#e8edf4">1. Read the charter</text>
-    <text x="50" y="370">in full, first</text>
-    <rect x="324" y="322" width="260" height="66" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
-    <text x="342" y="348" font-size="15" font-weight="700" fill="#e8edf4">2. Read the log</text>
-    <text x="342" y="370">never rewrite or shorten it</text>
-    <rect x="616" y="322" width="312" height="66" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
-    <text x="634" y="348" font-size="15" font-weight="700" fill="#e8edf4">3. Check next.md's hashes</text>
-    <text x="634" y="370">against the log and the charter</text>
+    <rect x="32" y="322" width="203" height="92" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
+    <text x="48" y="346" font-size="15" font-weight="700" fill="#e8edf4">1. Read the charter</text>
+    <text x="48" y="368">in full, first, and again</text>
+    <text x="48" y="386">before each step</text>
+    <rect x="263" y="322" width="203" height="92" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
+    <text x="279" y="346" font-size="15" font-weight="700" fill="#e8edf4">2. Read the log</text>
+    <text x="279" y="368">in full; never rewrite,</text>
+    <text x="279" y="386">shorten or summarise it</text>
+    <rect x="494" y="322" width="203" height="92" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
+    <text x="510" y="346" font-size="15" font-weight="700" fill="#e8edf4">3. Check the hashes</text>
+    <text x="510" y="368">next.md's facts, and the</text>
+    <text x="510" y="386">pair in the brief: next.md</text>
+    <text x="510" y="404">alone is not enough</text>
+    <rect x="725" y="322" width="203" height="92" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
+    <text x="741" y="346" font-size="15" font-weight="700" fill="#e8edf4">4. Check the repo</text>
+    <text x="741" y="368">branch head and git status;</text>
+    <text x="741" y="386">a step already done is</text>
+    <text x="741" y="404">logged, not done again</text>
   </g>
   <g stroke="#9fb0c3" stroke-width="2.5" fill="none">
-    <line x1="292" y1="355" x2="320" y2="355" marker-end="url(#arr)"/>
-    <line x1="584" y1="355" x2="612" y2="355" marker-end="url(#arr)"/>
+    <line x1="235" y1="368" x2="259" y2="368" marker-end="url(#arr)"/>
+    <line x1="466" y1="368" x2="490" y2="368" marker-end="url(#arr)"/>
+    <line x1="697" y1="368" x2="721" y2="368" marker-end="url(#arr)"/>
   </g>
 
-  <rect x="32" y="406" width="896" height="44" rx="12" fill="#0e121a" stroke="#2c3547"/>
-  <text x="52" y="433" font-size="14" font-weight="700" fill="#ff6b6b">Old log lines changed:</text>
-  <text x="222" y="433" font-size="14" fill="#e8edf4">stop and tell the main session.</text>
-  <text x="500" y="433" font-size="14" font-weight="700" fill="#f2b134">Later entries or new charter:</text>
-  <text x="722" y="433" font-size="14" fill="#e8edf4">next.md is stale; rewrite it.</text>
+  <rect x="32" y="430" width="896" height="44" rx="12" fill="#0e121a" stroke="#2c3547"/>
+  <text x="52" y="457" font-size="14" font-weight="700" fill="#ff6b6b">Old log lines changed:</text>
+  <text x="222" y="457" font-size="14" fill="#e8edf4">stop and tell the main session.</text>
+  <text x="500" y="457" font-size="14" font-weight="700" fill="#f2b134">Later entries or new charter:</text>
+  <text x="722" y="457" font-size="14" fill="#e8edf4">next.md is stale; rewrite it.</text>
 </svg>

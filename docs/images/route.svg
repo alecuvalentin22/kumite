@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="630" viewBox="0 0 960 630" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">The route the kumite skill picks</title>
-  <desc id="d">The user writes use kumite: task. The lead reads the task and the repo's rules, makes a new worktree, and picks the route without asking. One small change with one check goes to the quick lane: brief, implementer, one check, reviewer. Several parts get a focus folder and charter, then split, conduct runs ready units in parallel, and integrate merges them and checks once. Long work across sessions runs inside a focus folder. A risky change adds spar to the review when two model families are available. Every change is reviewed, units merge into the lead's branch, and the lead stops before push, apply or deploy.</desc>
+  <desc id="d">The user writes use kumite: task. The lead reads the task and the repo's rules, picks the route without asking, and makes a new worktree. One small change with one check goes to the quick lane: brief, implementer, the check on the base and then on the change, reviewer. Several parts get a focus folder and charter, then split, conduct runs ready units in parallel, and integrate merges them, runs the check on the result and the base, and the integration commit gets its own review. Long work across sessions runs inside a focus folder. A risky change adds spar to the review when two model families are available. Every change is reviewed, units merge into the lead's branch, and the lead stops before push, apply or deploy.</desc>
   <defs>
     <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
   </defs>
@@ -10,8 +10,8 @@
 
   <rect x="32" y="86" width="896" height="60" rx="14" fill="#0e121a" stroke="#2c3547" stroke-width="2"/>
   <text x="52" y="122" font-size="18" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2ec4b6">use kumite: &lt;task&gt;</text>
-  <text x="292" y="111" font-size="14" fill="#e8edf4">The lead reads the task and the repo's rules, makes a new worktree</text>
-  <text x="292" y="131" font-size="14" fill="#9fb0c3">on a new branch, and picks the route. It never asks which route.</text>
+  <text x="292" y="111" font-size="14" fill="#e8edf4">The lead reads the task and the repo's rules, picks the route, and</text>
+  <text x="292" y="131" font-size="14" fill="#9fb0c3">makes a new worktree on a new branch. It never asks which route.</text>
 
   <g stroke="#9fb0c3" stroke-width="2.5" fill="none">
     <line x1="46" y1="146" x2="46" y2="481"/>
@@ -67,8 +67,8 @@
     <text x="452" y="232">only those files</text>
     <rect x="606" y="166" width="146" height="78" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
     <text x="620" y="194" font-size="15" font-weight="700" fill="#e8edf4">One check</text>
-    <text x="620" y="214">one command,</text>
-    <text x="620" y="232">pass or fail</text>
+    <text x="620" y="214">same command on</text>
+    <text x="620" y="232">base, then change</text>
     <rect x="774" y="166" width="154" height="78" rx="12" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
     <text x="788" y="194" font-size="15" font-weight="700" fill="#2ec4b6">Reviewer</text>
     <text x="788" y="214">read-only, last:</text>
@@ -84,7 +84,7 @@
     <text x="452" y="324">alone, in a table</text>
     <rect x="606" y="258" width="146" height="78" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
     <text x="620" y="286" font-size="15" font-weight="700" fill="#e8edf4">conduct</text>
-    <g font-size="12" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#f2b134">
+    <g font-size="13" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#f2b134">
       <rect x="620" y="293" width="34" height="20" rx="10" fill="#f2b134" fill-opacity="0.18" stroke="#f2b134"/>
       <text x="637" y="307" text-anchor="middle">U1</text>
       <rect x="660" y="293" width="34" height="20" rx="10" fill="#f2b134" fill-opacity="0.18" stroke="#f2b134"/>
@@ -95,8 +95,8 @@
     <text x="620" y="327">parallel, capped</text>
     <rect x="774" y="258" width="154" height="78" rx="12" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
     <text x="788" y="286" font-size="15" font-weight="700" fill="#f2b134">integrate</text>
-    <text x="788" y="306">a merger merges,</text>
-    <text x="788" y="324">full check once</text>
+    <text x="788" y="306">merger; check on</text>
+    <text x="788" y="324">result and base</text>
 
     <rect x="270" y="350" width="658" height="78" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
     <text x="288" y="378" font-size="15" font-weight="700" fill="#e8edf4">Focus folder <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400" fill="#9fb0c3">.kumite/focus/&lt;feature&gt;/</tspan></text>
@@ -110,7 +110,7 @@
   </g>
 
   <rect x="32" y="542" width="896" height="64" rx="12" fill="#0e121a" stroke="#2c3547"/>
-  <text x="52" y="568" font-size="14" fill="#e8edf4">Every change is reviewed. Units merge into the lead's branch, never into the default branch.</text>
+  <text x="52" y="568" font-size="14" fill="#e8edf4">Every change is reviewed, the integration commit too. Units merge into the lead's branch, not the default branch.</text>
   <text x="52" y="592" font-size="15" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#ff6b6b">STOP</text>
   <text x="100" y="592" font-size="14" fill="#9fb0c3">before push, apply or deploy. The report names the branch, the verdict and the user's next step.</text>
 </svg>

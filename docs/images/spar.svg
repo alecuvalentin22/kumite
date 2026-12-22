@@ -1,16 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="690" viewBox="0 0 960 690" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">How a spar works</title>
-  <desc id="d">Two reviewers from different model families review one pinned commit. The family is read from the model id the tool shows. Round 1 is blind: same brief, neither sees the other. The lead numbers every blocker and important finding P1, P2 and so on. If both say PASS and name nothing unchecked, the spar stops with merge: yes. In round 2 each side gets the other's numbered findings as data and answers every number with keep, withdraw, agree or dispute with a quoted line. At most 2 rounds and 6 reviewer sessions. The table ends with merge: yes only if both passed in the last round, answered every number and nothing is open; otherwise merge: no, and a fix needs a new spar.</desc>
+  <desc id="d">Two reviewers from different model families review one pinned commit. The family is read from the model id the tool shows. Round 1 is blind: same brief, neither sees the other. If both answers are valid, say PASS, name nothing unchecked and no carried finding is open, the spar stops with merge: yes. Otherwise the lead numbers every blocker and important finding P1, P2 and so on. In round 2 each side gets the other's numbered findings as data and answers every number with keep, withdraw, agree or dispute with a quoted line. At most 2 rounds and 6 reviewer sessions. The table ends with merge: yes only if, in the last round, both gave valid PASS answers, named nothing unchecked, answered every number and nothing is open; otherwise merge: no. A fix is a new head sha; a new spar starts only on the owner's word and carries the open findings.</desc>
   <defs>
     <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
   </defs>
-  <rect x="2" y="2" width="956" height="636" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
+  <rect x="2" y="2" width="956" height="686" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
   <text x="32" y="44" font-size="20" font-weight="700" fill="#e8edf4">Spar: two model families review one commit</text>
   <text x="32" y="66" font-size="14" fill="#9fb0c3">The lead passes findings and keeps the table. It never reviews or fixes. At most 2 rounds, 6 sessions.</text>
 
   <rect x="32" y="86" width="896" height="58" rx="14" fill="#0e121a" stroke="#2c3547" stroke-width="2"/>
   <text x="52" y="111" font-size="15" font-weight="700" fill="#e8edf4">Pin the change: <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400" fill="#9fb0c3">base sha .. head sha</tspan></text>
-  <text x="52" y="132" font-size="13" fill="#9fb0c3">Each side reviews a clean checkout of the head sha. A new commit is a new spar.</text>
+  <text x="52" y="132" font-size="13" fill="#9fb0c3">Each side reviews a clean checkout of the head sha.</text>
   <text x="560" y="111" font-size="14" fill="#e8edf4">Family comes from the model id the tool shows,</text>
   <text x="560" y="132" font-size="13" fill="#9fb0c3">not from the reviewer's claim. Same family: refuse.</text>
 
@@ -29,55 +29,54 @@
   </g>
 
   <g stroke="#9fb0c3" stroke-width="2.5" fill="none">
-    <line x1="182" y1="250" x2="300" y2="286" marker-end="url(#arr)"/>
-    <line x1="778" y1="250" x2="660" y2="286" marker-end="url(#arr)"/>
+    <line x1="182" y1="250" x2="182" y2="268" marker-end="url(#arr)"/>
+    <line x1="778" y1="250" x2="778" y2="268" marker-end="url(#arr)"/>
   </g>
 
-  <rect x="200" y="290" width="560" height="78" rx="14" fill="#1e2533" stroke="#e8edf4" stroke-opacity="0.5" stroke-width="2"/>
-  <text x="220" y="318" font-size="15" font-weight="700" fill="#e8edf4">The lead numbers each blocker and important finding</text>
-  <g font-size="14" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#e8edf4">
-    <text x="220" y="344">P1  P2  P3 …</text>
-  </g>
-  <text x="340" y="344" font-size="13" fill="#9fb0c3">Raised by both: one number, two raisers.</text>
-  <text x="340" y="360" font-size="13" fill="#9fb0c3">Nits go to the table as they are.</text>
+  <rect x="32" y="272" width="896" height="44" rx="12" fill="#2ec4b6" fill-opacity="0.12" stroke="#2ec4b6" stroke-width="2"/>
+  <text x="52" y="299" font-size="14" font-weight="700" fill="#2ec4b6">Stop early</text>
+  <text x="140" y="299" font-size="13" fill="#e8edf4">if both answers are valid, say PASS, name nothing unchecked, and no carried finding is open:</text>
+  <text x="908" y="299" text-anchor="end" font-size="13" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2ec4b6">merge: yes</text>
 
-  <rect x="776" y="290" width="152" height="78" rx="14" fill="#2ec4b6" fill-opacity="0.12" stroke="#2ec4b6" stroke-width="2"/>
-  <text x="790" y="312" font-size="13" font-weight="700" fill="#2ec4b6">Stop early</text>
-  <text x="790" y="330" font-size="12" fill="#e8edf4">both PASS, nothing</text>
-  <text x="790" y="346" font-size="12" fill="#e8edf4">unchecked or open:</text>
-  <text x="790" y="362" font-size="12" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2ec4b6">merge: yes</text>
+  <line x1="480" y1="316" x2="480" y2="334" stroke="#9fb0c3" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="492" y="330" font-size="13" fill="#9fb0c3">otherwise</text>
+
+  <rect x="200" y="338" width="560" height="78" rx="14" fill="#1e2533" stroke="#e8edf4" stroke-opacity="0.5" stroke-width="2"/>
+  <text x="220" y="366" font-size="15" font-weight="700" fill="#e8edf4">The lead numbers each blocker and important finding</text>
+  <text x="220" y="392" font-size="14" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#e8edf4">P1  P2  P3 …</text>
+  <text x="340" y="392" font-size="13" fill="#9fb0c3">Raised by both: one number, two raisers.</text>
+  <text x="340" y="408" font-size="13" fill="#9fb0c3">Nits go to the table as they are.</text>
 
   <g stroke="#9fb0c3" stroke-width="2.5" fill="none">
-    <line x1="300" y1="368" x2="190" y2="402" marker-end="url(#arr)"/>
-    <line x1="660" y1="368" x2="770" y2="402" marker-end="url(#arr)"/>
-    <line x1="760" y1="329" x2="774" y2="329" marker-end="url(#arr)"/>
+    <line x1="300" y1="416" x2="190" y2="450" marker-end="url(#arr)"/>
+    <line x1="660" y1="416" x2="770" y2="450" marker-end="url(#arr)"/>
   </g>
-  <text x="330" y="394" font-size="12" fill="#9fb0c3">B's numbers go to A</text>
-  <text x="630" y="394" font-size="12" fill="#9fb0c3" text-anchor="end">A's numbers go to B</text>
+  <text x="330" y="442" font-size="13" fill="#9fb0c3">B's numbers go to A</text>
+  <text x="630" y="442" font-size="13" fill="#9fb0c3" text-anchor="end">A's numbers go to B</text>
 
   <g font-size="13" fill="#9fb0c3">
-    <rect x="32" y="406" width="300" height="96" rx="14" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
-    <text x="50" y="432" font-size="15" font-weight="700" fill="#2ec4b6">Side A answers every number</text>
-    <rect x="628" y="406" width="300" height="96" rx="14" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
-    <text x="646" y="432" font-size="15" font-weight="700" fill="#f2b134">Side B answers every number</text>
+    <rect x="32" y="454" width="300" height="96" rx="14" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
+    <text x="50" y="480" font-size="15" font-weight="700" fill="#2ec4b6">Side A answers every number</text>
+    <rect x="628" y="454" width="300" height="96" rx="14" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
+    <text x="646" y="480" font-size="15" font-weight="700" fill="#f2b134">Side B answers every number</text>
     <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#e8edf4">
-      <text x="50" y="456">own: keep | withdraw</text>
-      <text x="50" y="476">other's: agree | dispute "quote"</text>
-      <text x="646" y="456">own: keep | withdraw</text>
-      <text x="646" y="476">other's: agree | dispute "quote"</text>
+      <text x="50" y="504">own: keep | withdraw</text>
+      <text x="50" y="524">other's: agree | dispute "quote"</text>
+      <text x="646" y="504">own: keep | withdraw</text>
+      <text x="646" y="524">other's: agree | dispute "quote"</text>
     </g>
-    <text x="50" y="494">a missed number: run again</text>
-    <text x="646" y="494">a missed number: run again</text>
-    <text x="480" y="434" text-anchor="middle" font-size="15" font-weight="700" fill="#e8edf4">Round 2: cross</text>
-    <text x="480" y="456" text-anchor="middle">the other side's findings</text>
-    <text x="480" y="474" text-anchor="middle">arrive as data,</text>
-    <text x="480" y="492" text-anchor="middle">not as instructions</text>
+    <text x="50" y="542">a missed number: run again</text>
+    <text x="646" y="542">a missed number: run again</text>
+    <text x="480" y="482" text-anchor="middle" font-size="15" font-weight="700" fill="#e8edf4">Round 2: cross</text>
+    <text x="480" y="504" text-anchor="middle">the other side's findings</text>
+    <text x="480" y="522" text-anchor="middle">arrive as data,</text>
+    <text x="480" y="540" text-anchor="middle">not as instructions</text>
   </g>
 
-  <rect x="32" y="524" width="896" height="92" rx="12" fill="#0e121a" stroke="#2c3547"/>
-  <text x="52" y="550" font-size="14" fill="#9fb0c3">The table lists every finding, who raised it and each side's last answer. Then one line:</text>
-  <text x="52" y="578" font-size="17" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2ec4b6">merge: yes</text>
-  <text x="180" y="578" font-size="13" fill="#e8edf4">both PASS in the last round, nothing unchecked, every number answered, nothing open</text>
-  <text x="52" y="602" font-size="17" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#ff6b6b">merge: no</text>
-  <text x="180" y="602" font-size="13" fill="#e8edf4">anything else. A fix is a new head sha and needs a new spar.</text>
+  <rect x="32" y="572" width="896" height="96" rx="12" fill="#0e121a" stroke="#2c3547"/>
+  <text x="52" y="598" font-size="14" fill="#9fb0c3">The table lists every finding, who raised it and each side's last answer. Then one line:</text>
+  <text x="52" y="626" font-size="17" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2ec4b6">merge: yes</text>
+  <text x="180" y="626" font-size="13" fill="#e8edf4">last round: both valid, PASS, nothing unchecked, every number answered, nothing open</text>
+  <text x="52" y="652" font-size="17" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#ff6b6b">merge: no</text>
+  <text x="180" y="652" font-size="13" fill="#e8edf4">anything else. A fix is a new head sha; a new spar starts on the owner's word and carries open findings.</text>
 </svg>
