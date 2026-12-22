@@ -5,7 +5,8 @@
     "handover": {"name": "handover", "description": "Hand a session's state to a fresh session when the context grows long, and keep a long feature's goal and log in a focus folder."},
     "spar": {"name": "spar", "description": "Have two reviewers from different model families review one change, answer each other's findings, and stop by a fixed rule."},
     "split": {"name": "split", "description": "Split a task into small units that merge alone, each with a file list, one check and a definition of done, and merge them in dependency order."},
-    "conduct": {"name": "conduct", "description": "Run the ready units of a feature at the same time under a cap and a machine-load limit, act on reports instead of polling, and batch questions for the owner."}
+    "conduct": {"name": "conduct", "description": "Run the ready units of a feature at the same time under a cap and a machine-load limit, act on reports instead of polling, and batch questions for the owner."},
+    "integrate": {"name": "integrate", "description": "Merge a feature's reviewed units in dependency order with a separate merger, check each head against the reviewed sha, run the full check once, and account for every file."}
   },
   "agents": {
     "implementer": {"name": "implementer", "description": "Does one bounded piece of work from a brief, inside its own worktree.", "tools": "Read, Grep, Glob, Bash, Edit, Write"},
