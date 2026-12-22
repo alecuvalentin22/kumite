@@ -51,21 +51,41 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
 
 
+_path = os.path                             # a seam: tests swap in ntpath to try Windows path rules
+_PATH_FIELDS = ("transcript_path", "rollout_path", "copilot_events", "events_path")
+
+
+def _resolve_paths(payload: dict) -> dict:
+    """A copy of the payload whose relative session paths are made absolute against its ``cwd``.
+
+    The key and the reader then use the same path. A path that is still not absolute after the join
+    (no usable cwd, or a Windows drive-relative path such as ``D:rollout.jsonl``) is left as it was."""
+    out = dict(payload)
+    cwd = payload.get("cwd")
+    for name in _PATH_FIELDS:
+        value = out.get(name)
+        if not (isinstance(value, str) and value) or _path.isabs(value):
+            continue
+        if isinstance(cwd, str) and _path.isabs(cwd):
+            joined = _path.normpath(_path.join(cwd, value))
+            if _path.isabs(joined):
+                out[name] = joined
+    return out
+
+
 def _identity(payload: dict):
     """What names the session: its id, else the transcript, rollout or events path (hashed whole).
 
-    A relative path is made absolute against the payload's ``cwd``. If it stays relative, or nothing
-    names the session, the answer is None and the call keeps no state: the empty key is never shared."""
-    cwd = payload.get("cwd")
-    for name in ("session_id", "transcript_path", "rollout_path", "copilot_events", "events_path"):
+    A relative path counts only after ``_resolve_paths`` made it absolute. If it stays relative, or
+    nothing names the session, the answer is None and the call keeps no state: the empty key is
+    never shared."""
+    payload = _resolve_paths(payload)
+    for name in ("session_id",) + _PATH_FIELDS:
         value = payload.get(name)
         if not (isinstance(value, str) and value):
             continue
-        if name != "session_id" and not os.path.isabs(value):
-            if isinstance(cwd, str) and os.path.isabs(cwd):
-                value = os.path.normpath(os.path.join(cwd, value))
-            else:
-                continue
+        if name != "session_id" and not _path.isabs(value):
+            continue
         return value
     return None
 
@@ -82,7 +102,7 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
     Raises ``registry.UnknownHarness`` for a name nobody registered; never ``ConfigError``.
     """
     entry = registry.get(harness)
-    payload = _normalize(payload if isinstance(payload, dict) else {})
+    payload = _resolve_paths(_normalize(payload if isinstance(payload, dict) else {}))
     event = event_name or payload.get("hook_event_name")
     identity = _identity(payload)
     key = session_key(identity)

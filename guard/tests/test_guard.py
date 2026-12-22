@@ -428,6 +428,35 @@ class Sessions(Base):
         self.assertEqual(caught.exception.code, 2)
         self.assertIn("cannot be used together", err.getvalue())
 
+    def test_the_cli_refuses_no_state_with_an_empty_state_dir(self):
+        from guard import cli
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+            cli.main(["hook", "--harness", "claude-code", "--no-state", "--state-dir", ""])
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("cannot be used together", err.getvalue())
+
+    def test_the_reader_gets_the_resolved_path_the_key_came_from(self):
+        seen = []
+        real = claude.read
+
+        def spy(payload, environ):
+            seen.append(payload.get("transcript_path"))
+            return real(payload, environ)
+
+        entry = registry.get("claude-code")._replace(read=spy)
+        with mock.patch.object(registry, "get", lambda name: entry):
+            guard.evaluate({"transcript_path": "t.jsonl", "cwd": "/a/proj1", "hook_event_name": "PostToolUse"},
+                           "claude-code", self.cfg, state_dir=self.state_dir, environ={})
+        self.assertEqual(seen, ["/a/proj1/t.jsonl"])
+
+    def test_a_drive_relative_windows_path_names_no_session(self):
+        import ntpath
+        with mock.patch.object(guard, "_path", ntpath):
+            for cwd in ("C:/project-one", "C:/project-two"):
+                self.assertIsNone(guard._identity({"rollout_path": "D:rollout.jsonl", "cwd": cwd}))
+            self.assertIsNotNone(guard._identity({"rollout_path": "rollout.jsonl", "cwd": "C:/p"}))
+
     def test_a_relative_rollout_path_is_made_absolute_against_the_payload_cwd(self):
         one = guard.evaluate({"rollout_path": "rollout.jsonl", "cwd": "/a/proj1"}, "codex", self.cfg,
                              state_dir=self.state_dir, environ={})

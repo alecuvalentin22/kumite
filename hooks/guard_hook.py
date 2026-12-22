@@ -29,7 +29,7 @@ def state_dir():
     ignored, so state never lands in a checkout, even through a symlink or a home folder that is a
     checkout. Every result is the resolved path (os.path.realpath), which the state code
     accepts, and the work-tree test runs on that resolved path. If none is left, the state goes to a per-user folder under the temporary folder; if
-    that is inside a work tree too, the result is None and the guard keeps no state."""
+    that is inside a work tree too, or the final entry is a symlink or not a folder of this user, the result is None and the guard keeps no state."""
     candidates = []
     explicit = os.environ.get("KUMITE_STATE_DIR")
     if explicit:
@@ -44,7 +44,12 @@ def state_dir():
             if not in_work_tree(real):
                 return real
     who = os.getuid() if hasattr(os, "getuid") else "user"
-    last = os.path.realpath(os.path.join(tempfile.gettempdir(), "kumite-guard-%s" % who))
+    last = os.path.join(os.path.realpath(tempfile.gettempdir()), "kumite-guard-%s" % who)
+    if os.path.lexists(last):               # never follow a symlink planted at the final entry
+        if os.path.islink(last) or not os.path.isdir(last):
+            return None                     # a symlink or a file: keep no state
+        if hasattr(os, "getuid") and os.lstat(last).st_uid != os.getuid():
+            return None                     # another user's folder: keep no state
     return None if in_work_tree(last) else last
 
 
