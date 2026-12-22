@@ -188,14 +188,14 @@ file from `.github/kumite/hooks/`, the Codex file from `<Codex home>/kumite/hook
 that `install.py` writes). The wrapper picks the folders itself. The config folder is `.kumite` in
 the project folder. The state folder is per user and outside any repository: `KUMITE_STATE_DIR` if it is set and absolute,
 else `$XDG_STATE_HOME/kumite/guard` if `XDG_STATE_HOME` is set and absolute, else `~/.local/state/kumite/guard`
-(a relative value is ignored; if the home folder is not absolute, `<temporary folder>/kumite-guard-<uid>`).
+(a relative value, or an absolute one inside a git working tree, is ignored; if the home folder is not absolute, `<temporary folder>/kumite-guard-<uid>`).
 The project folder is the payload's `cwd`,
 else `KUMITE_PROJECT_DIR`, else the current directory. A user settings file is used only when
 `KUMITE_USER_CONFIG` is set. So with a wired install, `fillguard.json` goes in `<project>/.kumite/`.
 
 The snooze command that the guard's warning prints is `<python> -m guard snooze ... --state-dir
 <state folder> ...`, where the state folder is the one above (by default `~/.local/state/kumite/guard`). Run it from the folder that holds `guard/`: the plugin root or a kit
-checkout for Claude Code, `.github/kumite/` for a Copilot install, `<Codex home>/kumite/` for a Codex install. Run from the project folder it fails
+checkout for Claude Code, the plugin root for the Copilot plugin (where `plugin-hooks.json` finds `hooks/guard_hook.py`) or `.github/kumite/` for a Copilot project install, `<Codex home>/kumite/` for a Codex install. Run from the project folder it fails
 with "No module named guard". The state folder does not depend on the payload's `cwd`. Run the printed command as it is: it carries
 `--state-dir` with the hook's absolute path and reads no variable.
 

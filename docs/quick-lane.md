@@ -32,7 +32,7 @@ Pass the printed value when you start that role. See `docs/models.md` for how th
 4. The lead asks for the reviewer's model and starts the reviewer with the change and the brief.
 5. The reviewer answers with findings and one last line, `VERDICT: PASS` or `VERDICT: ISSUES`.
 6. If there are blocker or important findings, the implementer gets one fix pass, then one recheck.
-7. The lead merges.
+7. The lead merges only if the task names a target branch; otherwise it hands over the reviewed branch.
 
 ## Labels
 

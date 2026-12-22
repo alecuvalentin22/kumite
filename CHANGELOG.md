@@ -4,14 +4,14 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 ## [Unreleased]
 
-- Guard state per user (ad hoc): `hooks/guard_hook.py` keeps the session state in `KUMITE_STATE_DIR`, else `$XDG_STATE_HOME/kumite/guard` (absolute only), else `~/.local/state/kumite/guard`, so a session in another repository no longer writes `.kumite/state` there; `fillguard.json` stays in `<project>/.kumite`.
+- Guard state per user (ad hoc): `hooks/guard_hook.py` keeps the session state in `KUMITE_STATE_DIR`, else `$XDG_STATE_HOME/kumite/guard` (absolute only), else `~/.local/state/kumite/guard`, so a session in another repository no longer writes `.kumite/state` there, and an absolute override inside a git working tree is ignored; `fillguard.json` stays in `<project>/.kumite`.
 - Kumite skill (ad hoc): `kit/skills/kumite.md` is the entry point for "use kumite" and "kumite" requests. It picks the route (quick lane, split, conduct, integrate, focus folder, spar) without asking, always works in a new worktree from the default branch, reviews every change, and stops before any push, apply or deploy.
 - Integrate skill (ad hoc): `kit/skills/integrate.md` has a separate merger check each head against its reviewed sha, merge in `units.md` order, run the full check once and account for every path in `git status`.
 - Conduct skill (ad hoc): `kit/skills/conduct.md` runs a feature's ready units in parallel under a cap, starts nothing new while the 1-minute load is over the limit, never polls agents, and has a failure ladder, a `HALT` file and a budget line. The quick lane skill gains fix-round rules (only a reviewer closes a finding; a no-progress stop) and a fail-closed verdict.
 - Split skill (ad hoc): `kit/skills/split.md` cuts a task into units that merge alone, each with a file list, one check and a definition of done, kept in a unit table in the focus folder and merged in dependency order. The installer lists the new skill.
 - Handover focus folder (ad hoc): `kit/skills/handover.md` adds `.kumite/focus/<feature>/` with a charter only the main session changes, an append-only log and a one-step `next.md`, so one main session can run several downstream orchestrators, one per feature. Templates in `examples/focus/`. Nothing checks the folder yet.
 - Spar skill (ad hoc): `kit/skills/spar.md` has two reviewers from different model families review one change and answer each other's numbered findings, at most 2 rounds per commit and 6 reviewer sessions; the reviewer agent has a short section on answering peer findings. The installer lists the new skill.
-- Cost mode (ad hoc): `docs/models.md` has a ready-to-copy `kumite.json` that runs the implementer and the reviewer on a cheaper model, with the limits per tool. No preset key and no code change.
+- Cost mode (ad hoc): `docs/models.md` has a ready-to-copy `kumite.json` that makes the reviewer cheaper on Claude Code (the implementer keeps its default) and both roles on Copilot, with the limits per tool. No preset key and no code change.
 ## [0.1.3]
 
 - README visuals: a cover, a logo, and diagrams for the context-fill guard, the installer and the reviewer, as plain

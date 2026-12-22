@@ -50,11 +50,11 @@ A handover is rewritten each time, so over many sessions the goal drifts. For a 
 
 1. Read `charter.md` first, in full.
 2. Read `log.md`. Never rewrite, shorten or summarise it.
-3. Read `next.md` and compare its facts. The first lines of `log.md`, as many as it names, must still have the sha256 it names (`head -n <count> log.md | shasum -a 256`); if not, or that entry has another sha, the log was edited: stop and tell the main session. If there are later log entries, or `charter.md` has another sha256, `next.md` is stale: work from the log and the charter, and write a new `next.md`. Also compare the log with the line count and sha256 in your brief (below): the first lines it names must still match; `next.md` alone is never enough, because the orchestrator can rewrite it.
+3. Read `next.md` and compare its facts. The first lines of `log.md`, as many as it names, must still have the sha256 it names (`head -n <count> log.md | shasum -a 256`); if not, or that entry has another sha, the log was edited: stop and tell the main session. If there are later log entries, or `charter.md` has another sha256, `next.md` is stale: work from the log and the charter, and write a new `next.md`. Also compare the log with the line count and sha256 in your brief (below): the first lines it names must still match; `next.md` alone is never enough, because the orchestrator can rewrite it. The main session on resume compares with the latest pair it recorded itself.
 4. Compare the repository with the last log entry: the branch head and `git status`. A commit or change that no entry records is logged first, as found and not reviewed, with result unknown. If the step in `next.md` is already done there (its commit exists or is merged), do not do it again: log that and write a new `next.md`.
 5. Read `charter.md` again before each step, not only at the start. Do the step. Append its log entry, then replace `next.md`.
 
-The main session writes the log's line count and sha256 into each brief it gives an orchestrator, and compares them itself each time it reads a feature's log. A log whose first lines no longer match that sha256 was edited: stop and tell the main session.
+The main session writes the log's line count and sha256 into each brief it gives an orchestrator, and keeps the latest pair it saw in its own notes, outside the focus folder. Each time it reads or resumes a feature's log it compares with that latest pair, not with `next.md`. A log that is shorter, or whose first lines no longer match that sha256, was edited: stop and tell the main session.
 
 With a focus folder, the handover template above still holds the session note, and its Goal field names the charter path instead of restating the goal.
 

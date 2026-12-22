@@ -71,6 +71,21 @@ class GuardState(unittest.TestCase):
         got = self.hook_state_dir({"HOME": home, "XDG_STATE_HOME": "relative/state"}, project)
         self.assertEqual(got, os.path.join(home, ".local", "state", "kumite", "guard"))
 
+    def test_a_state_override_inside_a_git_work_tree_is_ignored(self):
+        home, project, repo = self.tmp(), self.tmp(), self.tmp()
+        os.mkdir(os.path.join(repo, ".git"))
+        inside = os.path.join(repo, ".kumite", "state")
+        want = os.path.join(home, ".local", "state", "kumite", "guard")
+        self.assertEqual(self.hook_state_dir({"HOME": home, "KUMITE_STATE_DIR": inside}, project), want)
+        self.assertEqual(self.hook_state_dir({"HOME": home, "XDG_STATE_HOME": os.path.join(repo, "x")}, project), want)
+        outside = self.tmp()
+        self.assertEqual(self.hook_state_dir({"HOME": home, "KUMITE_STATE_DIR": inside, "XDG_STATE_HOME": outside},
+                                             project), os.path.join(outside, "kumite", "guard"))
+        # a .git file (a linked worktree) counts too
+        wt = self.tmp()
+        Path(wt, ".git").write_text("gitdir: /elsewhere\n", encoding="utf-8")
+        self.assertEqual(self.hook_state_dir({"HOME": home, "KUMITE_STATE_DIR": os.path.join(wt, "s")}, project), want)
+
     def test_a_home_that_is_not_absolute_still_gives_an_absolute_state_folder(self):
         project = self.tmp()
         got = self.hook_state_dir({"HOME": "relative-home"}, project)

@@ -99,7 +99,7 @@ Per tool:
   precedence over a custom agent's model unless the agent sets model-policy: required", "When unset,
   inherits the outer agent's model", and "When the session model is set to Auto (server-selected),
   subagents always inherit the resolved session model regardless of this field." So with the CLI's Auto
-  model one model runs every role, whatever the agent files say; set the session model first. A separate
+  model one model runs every role, whatever the agent files say; set the session model first. The CLI reference also says "A declared model or effort that can't be honored falls back to the session's value instead of failing the dispatch" unless the agent declares `modelPolicy: "required"`, so two roles can run on one model even with Auto off. A separate
   `copilot --model <id>` session per role sets the model for that whole session. Not tested here.
 - **Codex.** Codex gets no kumite agent files, and the `roles` values above are Claude Code aliases, which
   Codex does not take. Set `harness_roles.codex` with Codex model ids, or `KUMITE_MODEL_<ROLE>_CODEX`, and

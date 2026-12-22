@@ -17,14 +17,14 @@ Run the ready units of a feature at the same time, each as its own quick lane, a
 
 1. A unit is ready when its state is `planned` and every unit it depends on is `merged`.
 2. Before you start a unit, append a numbered entry to `log.md` with the result "running" ("start U3"; it counts in the line count that `next.md` records), and set the unit to `running` in `units.md`, both before the dispatch. If `units.md` shows that unit in another state, or `log.md` has a start entry for it with no later result, or its worktree or branch exists (`git worktree list`), stop and find out why; do not start it twice.
-3. A unit that depends on others needs a fresh base: set its base sha in `units.md` to the current main, which holds the merged dependencies (`split.md`). Make its worktree from that sha, as the quick lane says. Write its brief, in the quick lane form, to `briefs/<unit>.md`, with the worktree path.
+3. A unit that depends on others needs a fresh base: set its base sha in `units.md` to the current tip of the target branch, which holds the merged dependencies (`split.md`: the branch the task names, main if none; under kumite, the lead's branch). Make its worktree from that sha, as the quick lane says. Write its brief, in the quick lane form, to `briefs/<unit>.md`, with the worktree path.
 4. Start every ready unit up to the cap in one turn: one implementer per unit. If agents started in the background are refused, start them in the foreground; several foreground agents started in one turn still run in parallel (seen in Claude Code on 2026-12-22).
 5. Do not change tooling or shared files that a running unit reads while it runs.
 
 ## While units run
 
 - Never poll an agent and never ask one how it is doing. Act on its report when it ends.
-- When an implementer returns its report, read its branch yourself: the head sha, `git diff --stat` against the base, and the check output. Its words are not proof. Then write `reports/<unit>.md` in the focus folder yourself, with what you read; the `wait` command checks that file.
+- When an implementer returns its report, read its branch yourself: the head sha, `git diff --stat` against the base, and the check output. Its words are not proof. Then write `reports/<unit>-r<n>.md` in the focus folder yourself, with what you read; the `wait` command checks that file.
 - Move the unit to `review` and start its review: the quick lane review, or a spar (`spar.md`) where two model families must agree.
 
 ## When something goes wrong
@@ -48,7 +48,7 @@ Update `units.md`, append a log entry, and rewrite `next.md`. Each log entry car
 - Decide routine choices inside the charter yourself. Scope, spend, acceptance, credentials and anything that leaves the machine go to the owner.
 - Write each question down when it comes up: what it blocks, the options, and your recommended default.
 - Keep the other units moving. Send the open questions together in one message, each with its default.
-- A task request is not approval to merge, unless the task itself asks the lead to merge into a named branch: that is the approval for that merge into that branch only. Otherwise show the result and wait for the owner's word.
+- A task request is not approval to merge, unless the task itself asks the lead to merge into a named branch: that is the approval for that merge into that branch only. Under kumite, merging into the lead's branch is allowed; the default branch needs the user. Otherwise show the result and wait for the owner's word.
 
 ## Not for
 

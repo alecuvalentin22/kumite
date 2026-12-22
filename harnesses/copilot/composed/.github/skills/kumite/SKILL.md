@@ -19,7 +19,7 @@ The entry point: the user writes "use kumite: <task>" or "kumite <task>", and th
 3. **Pick the route** (below).
 4. **Make a worktree.** Always a new git worktree on a new branch from the default branch. This is the lead's worktree and holds the lead's branch. Never work in the user's own checkout, and never touch its files or branch. Each implementer or unit still gets its own worktree, branched from the lead's branch, as `quick-lane.md` and `split.md` say.
 5. **Write the brief or the unit table.** Hard list of files, one check command, what done means.
-6. **Run** the route. Kumite never merges into the default branch: unit branches merge only into the lead's branch (`integrate.md`), and the reviewed lead branch is handed to the user. This overrides "The lead merges" in `quick-lane.md`. Every change gets a review by the reviewer agent, as `quick-lane.md` says.
+6. **Run** the route. Under kumite the target branch of every merge is the lead's branch: units merge into it, dependents start from it, and `integrate.md` lands the integration result on it. That is allowed. Kumite never merges into the default branch: the reviewed lead branch is handed to the user. This overrides the target rules in `quick-lane.md`, `split.md`, `conduct.md` and `integrate.md`. Every change gets a review by the reviewer agent, as `quick-lane.md` says.
 7. **Stop** before push, apply, deploy, or any act that leaves the machine. Do not do it, even if it looks safe.
 8. **Report** the branch name, the review verdict and the one next step for the user.
 
@@ -48,7 +48,7 @@ A headless `claude -p` lead started from another Claude Code session can be refu
 
 ## Cost
 
-Cost mode runs the implementer and the reviewer on a cheaper model: see `docs/models.md`, section "Cost mode".
+Cost mode makes only the reviewer cheaper: see `docs/models.md`, section "Cost mode".
 
 ## Not for
 

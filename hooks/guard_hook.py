@@ -9,17 +9,29 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+def in_work_tree(path):
+    """True if the path or any parent holds a .git entry."""
+    here = os.path.realpath(path)
+    while True:
+        if os.path.lexists(os.path.join(here, ".git")):
+            return True
+        parent = os.path.dirname(here)
+        if parent == here:
+            return False
+        here = parent
+
+
 def state_dir() -> str:
     """Per user, outside any repository, always absolute.
 
     KUMITE_STATE_DIR, else XDG_STATE_HOME/kumite/guard, else ~/.local/state/kumite/guard. A relative
-    value is ignored, so state never lands relative to the hook's cwd. If the home folder is not
-    absolute either, the state goes to a per-user folder under the temporary folder."""
+    value, or one inside a git working tree, is ignored, so state never lands in a checkout. If the
+    home folder is not absolute either, the state goes to a per-user folder under the temporary folder."""
     explicit = os.environ.get("KUMITE_STATE_DIR")
-    if explicit and os.path.isabs(explicit):
+    if explicit and os.path.isabs(explicit) and not in_work_tree(explicit):
         return explicit
     xdg = os.environ.get("XDG_STATE_HOME")
-    if xdg and os.path.isabs(xdg):
+    if xdg and os.path.isabs(xdg) and not in_work_tree(xdg):
         return os.path.join(xdg, "kumite", "guard")
     home = os.path.expanduser("~")
     if os.path.isabs(home):
