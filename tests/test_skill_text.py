@@ -254,7 +254,7 @@ class HandBackRuleTests(unittest.TestCase):
             "A CLI wrapper is never resumed",
             "A CLI wrapper shown `running` keeps its wait",
             "whatever the read after shows",
-            "`unknown before, ended after`), is a run that ended with no result",
+            "`unknown before, ended after`) and that has no `.exit` older than that line's time, is a run that ended with no result",
             "it does not poll",
         ]
         self.assertEqual(missing_phrases(hand_back, only), [])
