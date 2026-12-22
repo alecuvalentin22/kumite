@@ -36,7 +36,7 @@ _PAIR = re.compile(
     r"""(?ix)
     (\b[\w.-]*(?:token|secret|password|api_key|apikey)[\w.-]*["']?   # key name
      [ \t]*[:=][ \t]*)                                                # separator, same line
-    (?:"([^"\n]*)"|'([^'\n]*)'|([^\s"',;]+))                          # quoted value, or one word
+    (?:(["'])[^\n]*|[^\s"',;]+)                     # a quoted value runs to the end of the line, or one word
     """)
 # Well-known token shapes.
 _SHAPES = re.compile(
@@ -50,6 +50,12 @@ _HEX = re.compile(r"(?<![A-Za-z0-9])[0-9a-fA-F]{33,}(?![A-Za-z0-9])")
 _B64 = re.compile(
     r"(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])"
     r"[A-Za-z0-9+/_-]{33,}={0,2}")
+# Long runs that mix upper and lower case, with or without digits.
+_CASED = re.compile(
+    r"(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]*[a-z])(?=[A-Za-z0-9+/_-]*[A-Z])"
+    r"[A-Za-z0-9+/_-]{33,}={0,2}")
+_RUNS = (_SHAPES, _HEX, _B64, _CASED)
+_KEY_RUNS = (_SHAPES, _HEX, _CASED)  # a long lower-case name such as api_key_production_2024_x stays
 
 
 def mask(text, home=None):
@@ -59,17 +65,17 @@ def mask(text, home=None):
     if home and home not in ("/", "~"):
         text = re.sub(re.escape(home.rstrip("/")) + r"(?![A-Za-z0-9_.-])", "~", text)
     out, pos = [], 0
-    for m in _PAIR.finditer(text):           # key names never pass through the run patterns
+    for m in _PAIR.finditer(text):
         out.append(_mask_runs(text[pos:m.start()]))
-        quote = '"' if m.group(2) is not None else "'" if m.group(3) is not None else ""
-        out.append(m.group(1) + quote + MASK + quote)
+        quote = m.group(2) or ""
+        out.append(_mask_runs(m.group(1), _KEY_RUNS) + quote + MASK + quote)
         pos = m.end()
     out.append(_mask_runs(text[pos:]))
     return "".join(out)
 
 
-def _mask_runs(text):
-    for pattern in (_SHAPES, _HEX, _B64):
+def _mask_runs(text, patterns=_RUNS):
+    for pattern in patterns:
         text = pattern.sub(MASK, text)
     return text
 
@@ -134,7 +140,7 @@ def main(argv=None, runner=run_command, home=None, plugin_json=PLUGIN_JSON):
                     "and never posts anything. Home paths become ~ and secret-looking "
                     "values become ***.")
     parser.add_argument("--skill", default="", help="name of the skill or command you used")
-    parser.add_argument("--out", metavar="FILE", help="write the draft to FILE instead of printing it")
+    parser.add_argument("--out", metavar="FILE", help="write the draft to FILE (overwrites it, no locking)")
     args = parser.parse_args(argv)
     body = mask(build_body(gather(runner, plugin_json), args.skill), home)
     if args.out:

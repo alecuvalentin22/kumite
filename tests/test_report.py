@@ -32,7 +32,7 @@ def read_form(path):
     keys = re.findall(r"^([a-z_]+):", text, re.M)
     body = text.split("\nbody:\n", 1)[1] if "\nbody:\n" in text else ""
     items = []
-    for chunk in re.split(r"^  - ", body, flags=re.M)[1:]:
+    for chunk in re.split(r"^  -(?:[ \t]|$)", body, flags=re.M)[1:]:
         lines = ("    " + chunk).splitlines()
         item = {"type": None, "id": None, "label": None, "required": False}
         for line in lines:
@@ -169,6 +169,18 @@ class Masking(unittest.TestCase):
         b64 = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0NTY3ODk="
         self.check("blob " + b64, b64)
         self.check("AUTH=" + b64, b64)
+        no_digit = "OJIUUImeoDsUmwiENdCsVBUutRtXeVDWYBA="
+        self.check("blob " + no_digit, no_digit[:-1])
+        self.check("AUTH=" + no_digit, no_digit[:-1])
+
+    def test_quoted_value_is_masked_to_the_end_of_the_line(self):
+        self.assertEqual(self.check('password="ab\\"cd ef" more\nnext', "cd ef"), 'password="***"\nnext')
+        self.assertEqual(self.check("password='abc def\nnext", "abc def"), "password='***'\nnext")
+
+    def test_token_inside_a_key_name_is_masked(self):
+        for token in ("ghp_" + "A1b2C3secretD4e5F6g7H8i9J0", "QUJDtokenREVGR0hJSktMTU5PUFFSU1RVVldYWVo"):
+            with self.subTest(token=token[:4]):
+                self.check(token + ": x", token[6:])
 
     def test_long_key_name_stays(self):
         key = "api_key_production_2024_service_account_x"
@@ -213,9 +225,10 @@ class IssueForms(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "f.yml"
             path.write_text("name: x\nbody:\n  - type: input\n    id: a\n    attributes:\n      label: A\n"
-                            "  - id: b\n    attributes:\n      label: B\n", encoding="utf-8")
+                            "  - id: b\n    attributes:\n      label: B\n"
+                            "  -\n    id: c\n    attributes:\n      label: C\n", encoding="utf-8")
             _, items = read_form(path)
-        self.assertEqual([i["type"] for i in items], ["input", None])
+        self.assertEqual([(i["type"], i["id"]) for i in items], [("input", "a"), (None, "b"), (None, "c")])
 
     def test_each_form_has_required_keys_and_unique_ids(self):
         for path in forms():
