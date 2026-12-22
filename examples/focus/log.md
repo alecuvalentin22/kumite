@@ -1,0 +1,11 @@
+# Log: <feature>
+
+Append-only. Add a new entry at the end; never edit or remove an older one. A fail stays a fail; a fix is a new entry.
+
+## 1 - <YYYY-MM-DD>
+
+- Done: <what was done, with file names>
+- Commit: <full sha, or "none">
+- Check: <command> - <pass or fail>
+- Reviews: <reviewer model>: <PASS or ISSUES>, <CHECKED line, if the reviewer has one>; one item per review, or "none"
+- Result: <pass, fail, blocked or running> - <one line why>; a start entry such as "start U3" has result running

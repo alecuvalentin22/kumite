@@ -38,6 +38,35 @@ The front matter keys:
 - `status`: `in-progress`, `blocked` or `done`.
 - `completion_condition`: the observable state that means the work is finished.
 
+## Focus folder
+
+A handover is rewritten each time, so over many sessions the goal drifts. For a feature that spans many sessions, keep the parts that must not drift in a folder: `.kumite/focus/<feature>/`, in the main checkout, not in a lane's worktree. Give its full path in every brief. Do not commit it unless the team wants it shared; otherwise never commit `.kumite/`: stage by explicit path, never `git add -A` or `git add .`. A team that wants it ignored adds `.kumite/` to `.gitignore` as a normal reviewed change. Templates: `examples/focus/` in the kit checkout; if it is not at hand, the field lists below are enough.
+
+- `charter.md`: the goal, the completion condition, the exit condition, the hard constraints, the limits (most units running at once, load limit, budget line) and the files in scope. The exit condition says when to stop even if the goal is not met, for example a budget, a date or a number of failed rounds. Only the main session changes it. Each change gets a dated line in its `## Changes` list: what changed, the reason and who decided.
+- `log.md`: append-only. One entry per step: a number, the date, what was done, the commit sha, each review verdict with its reviewer's model, and the result. A fail is written as a fail. A later step never edits an older entry; a fix is a new entry.
+- `next.md`: only the next concrete step, plus the facts it was written against: the number and commit sha of the last log entry, the line count and sha256 of `log.md`, and the sha256 of `charter.md`. It must not restate the goal or the constraints.
+
+### Each new generation
+
+1. Read `charter.md` first, in full.
+2. Read `log.md`. Never rewrite, shorten or summarise it.
+3. Read `next.md` and compare its facts. The first lines of `log.md`, as many as it names, must still have the sha256 it names (`head -n <count> log.md | shasum -a 256`); if not, or that entry has another sha, the log was edited: stop and tell the main session. If there are later log entries, or `charter.md` has another sha256, `next.md` is stale: work from the log and the charter, and write a new `next.md`. Also compare the log with the line count and sha256 in your brief (below): the first lines it names must still match; `next.md` alone is never enough, because the orchestrator can rewrite it.
+4. Compare the repository with the last log entry: the branch head and `git status`. A commit or change that no entry records is logged first, as found and not reviewed, with result unknown. If the step in `next.md` is already done there (its commit exists or is merged), do not do it again: log that and write a new `next.md`.
+5. Read `charter.md` again before each step, not only at the start. Do the step. Append its log entry, then replace `next.md`.
+
+The main session writes the log's line count and sha256 into each brief it gives an orchestrator, and compares them itself each time it reads a feature's log. A log whose first lines no longer match that sha256 was edited: stop and tell the main session.
+
+With a focus folder, the handover template above still holds the session note, and its Goal field names the charter path instead of restating the goal.
+
+### Several features at once
+
+The main session can run several downstream orchestrators, one per feature folder:
+
+- The main session writes each charter. Two charters never list the same file, so the features do not collide.
+- Each orchestrator owns exactly one folder. It reads that charter and log, and writes only log entries, `next.md`, and the working files that `split.md`, `conduct.md` and `integrate.md` name there. It never writes another feature's folder, and never edits a charter.
+- If a charter looks wrong, the orchestrator logs that as a question and stops; the main session decides.
+- The main session follows each feature from its last log entry and its `next.md`, without reading the work itself.
+
 ## Not verified
 
-This skill has not been run in a live session.
+Run live on 2026-12-22 in a scratch-clone test of the kit at commit 9105a0f (before the later fixes); the revised text is not yet tested live. Not verified: nothing checks the folder (it holds by instruction only), and the several-orchestrators case was not run.
