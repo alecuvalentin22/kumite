@@ -4,6 +4,8 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-22
+
 - Guard state per user (ad hoc): `hooks/guard_hook.py` keeps the session state in `KUMITE_STATE_DIR`, else `$XDG_STATE_HOME/kumite/guard` (absolute only), else `~/.local/state/kumite/guard`, so a session in another repository no longer writes `.kumite/state` there, and any candidate whose final folder (symlinks resolved) is inside a git working tree, the `~/.local/state` default included, is skipped, and a symlinked folder outside a work tree is used at its resolved path; if no candidate is usable the hook passes `--no-state` and the guard keeps no state; `fillguard.json` stays in `<project>/.kumite`.
 - Kumite skill (ad hoc): `kit/skills/kumite.md` is the entry point for "use kumite" and "kumite" requests. It picks the route (quick lane, split, conduct, integrate, focus folder, spar) without asking, always works in a new worktree from the default branch, reviews every change, and stops before any push, apply or deploy.
 - Integrate skill (ad hoc): `kit/skills/integrate.md` has a separate merger check each head against its reviewed sha, merge in `units.md` order, run the full check once and account for every path in `git status`.

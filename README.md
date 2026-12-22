@@ -6,7 +6,7 @@
 
 [![ci](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml/badge.svg)](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
-![version 0.1.3](https://img.shields.io/badge/version-0.1.3-informational.svg)
+![version 0.1.4](https://img.shields.io/badge/version-0.1.4-informational.svg)
 
 kumite is a small kit for bounded agent-coding work. A lead model plans, implementer models do the
 work, and a final reviewer checks it. A context-fill guard warns early, before a session runs out of room.
