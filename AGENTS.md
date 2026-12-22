@@ -4,7 +4,7 @@ Find your task, then read the file named first.
 
 | Task | Read first |
 |---|---|
-| Change a skill (quick lane, correct, handover, spar, split) | `kit/skills/` |
+| Change a skill (quick lane, correct, handover, spar, split, conduct) | `kit/skills/` |
 | Change the implementer or reviewer agent | `kit/agents/` |
 | Change the context-fill guard | `guard/` |
 | Change model choice or the models reader | `kumite_models/` |

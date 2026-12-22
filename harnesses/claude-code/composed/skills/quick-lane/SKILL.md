@@ -19,6 +19,8 @@ A fast way to do bounded work: a lead briefs, an implementer works in its own is
 - **Implementer**: works in its own worktree, on the files named in its brief, and nothing else.
 - **Reviewer**: read-only, and last.
 
+Run the lane in the current session, or have the user start an interactive session for it: a headless `claude -p` lead started from another Claude Code session can be refused by that session's auto mode.
+
 The lead asks the models command which model each role uses, run from the kit root:
 
 `python3 -m kumite_models show --harness <name> --role <role>`
@@ -29,13 +31,15 @@ The lead passes the printed model when it starts that agent. No model is named i
 
 ## Steps
 
-1. **Brief.** Write the task, the scope as a hard list of files, the one check command, and what done means.
-2. **Implement.** The implementer works in its own worktree and stays inside the scope.
-3. **Run the check.** Run the one check command from the brief and keep its output.
-4. **Review.** The reviewer reads the change and the check output, and labels every finding.
-5. **One fix pass.** The implementer fixes the blocker and important findings.
-6. **One recheck.** Run the check again and confirm the fixes.
-7. **Merge.** The lead merges once the check passes and no blocker is open.
+1. **Brief.** Write the task, the scope as a hard list of files, the one check command, what done means, and the worktree path. Mark each line that is a hard requirement with `must`; any other line is a preference. The check uses absolute paths and does not depend on `HOME`. Name the files known to hold secret literals and give a read command that shows only key names and line numbers; a rule alone does not stop a plain read from printing a value.
+2. **Worktree and baseline.** The lead makes the implementer's worktree itself, inside the project: `git worktree add <path> -b <branch> <base sha>`, and names the path in the brief. Do not rely on a tool's own worktree option: with extra folders attached it can cut the worktree from another repository. Before the implementer starts, run the check on the unchanged base. It must fail for the reason the change will fix, or show no difference where none is expected. If the check is not deterministic (generated keys, timestamps, random ids), make it stable or mask those parts before comparing.
+3. **Implement.** The implementer works in that worktree and stays inside the scope.
+4. **Run the check.** Run the one check command from the brief and keep its output. Check output, diffs and reports never print secret values, generated throwaway ones included; mask them before printing.
+   If the implementer cannot run the check or commit because its tool is denied, do not retry the call unchanged. If the owner did not set that deny on purpose and the lead's own permissions allow it, the lead runs the check, reads `git status`, and commits the implementer's files unchanged on the unit branch, staging only the files in the brief's scope by explicit path; anything else in the worktree is reported, never committed. The lead logs who did what. Otherwise it stops and asks.
+5. **Review.** The lead gives the reviewer the change, the brief and the check output. The reviewer labels every finding. It also judges the check: does it prove what done means? A check that cannot fail on the bad case is an `important` finding. A `must` line not met is a `blocker`.
+6. **One fix pass.** The implementer fixes the blocker and important findings.
+7. **One recheck.** Run the check again. After a fix, the recheck is a review of the fixed commit by a reviewer; the implementer never confirms its own fix.
+8. **Merge.** The lead merges only if the task asks for a merge into a named branch; otherwise it stops and hands over the reviewed branch. A merge needs a valid `VERDICT: PASS` on the exact commit being merged, the check passing on it, and no blocker or important finding open; also `CHECKED: all`, where the reviewer's format has a CHECKED line. After `CHECKED: partial - ` and a text (again only where the format has that line) the review is not finished: the lead supplies what was missing and asks for the review again, once per review, and the reviewer's CHECKED line says which facts the lead supplied.
 
 ## Review labels
 
@@ -47,9 +51,17 @@ Every finding is labelled `blocker`, `important` or `nit`.
 
 The recheck covers only the blocker and important fixes.
 
+A verdict fails closed. An answer with no verdict line, two verdict lines, or `VERDICT: PASS` next to a blocker or important finding is invalid: it counts as not passed, and the review is asked again.
+
+## Fix rounds
+
+- Number every blocker and important finding once. The fix brief starts with the open findings: number, file, the reviewer's words, and what would close it.
+- The implementer answers each number: changed, or rebutted with a pointer to the evidence. Only a reviewer closes a finding; the implementer never does.
+- Before the recheck, compare the tree with the one last reviewed. If nothing changed and no finding was answered, stop: the piece is blocked, no progress. Do not pay for a review of the same bytes.
+
 ## Rounds
 
-At most 2 rounds per piece of work. A round is one implement-and-check pass, or one fix pass with its recheck. A piece that is not done after 2 rounds is reported as blocked, with the reason, and is not retried.
+At most 2 rounds per piece of work. A round is one implement or fix pass with its check, and the review of that result. Asking a reviewer again after `CHECKED: partial`, with the missing facts supplied, is not a new round. A piece that is not done after 2 rounds is reported as blocked, with the reason, and is not retried.
 
 ## Not for
 
@@ -58,7 +70,7 @@ At most 2 rounds per piece of work. A round is one implement-and-check pass, or 
 
 ## Not verified
 
-This skill has not been run in a live session.
+Not verified: nothing enforces the rounds, the merge gate or the reviewer's read-only rule. The revised text of the steps, the fix rounds and the verdict rule has not been run in a live session.
 
 Kit location. The models command needs the kit root, the folder that holds `kumite_models/`. After a plugin install,
 the kit root is five folders above this skill's folder, and the command runs from any folder:

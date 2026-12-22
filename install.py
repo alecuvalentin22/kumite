@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-SKILLS = ["quick-lane", "correct", "handover", "spar", "split"]
+SKILLS = ["quick-lane", "correct", "handover", "spar", "split", "conduct"]
 AGENTS = ["implementer", "reviewer"]
 
 

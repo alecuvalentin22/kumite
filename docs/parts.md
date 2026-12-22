@@ -9,6 +9,7 @@ Start here to find the file to read first. "Works alone" says whether the part i
 | Skill: handover | template for handing a session to a fresh one, and a focus folder that keeps a long feature's charter, log and next step | `kit/skills/handover.md` | yes |
 | Skill: spar | two reviewers from different model families review one change and answer each other's findings | `kit/skills/spar.md` | needs two reviewer runs |
 | Skill: split | cuts a task into small units that merge alone and runs them as quick lanes in dependency order | `kit/skills/split.md` | yes |
+| Skill: conduct | runs a feature's ready units in parallel under a cap and a load limit, with a failure ladder and a halt file | `kit/skills/conduct.md` | needs a unit table from split |
 | Agent: implementer | works in its own worktree on the files in its brief | `kit/agents/implementer.md` | needs a brief from a lead |
 | Agent: reviewer | read-only final review with labelled findings | `kit/agents/reviewer.md` | needs a change and a brief to read |
 | Guard | context-fill guard that warns early | `guard/` (use page: `docs/context-guard.md`) | yes, standard library only |

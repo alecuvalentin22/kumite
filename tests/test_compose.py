@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SKILLS = ["quick-lane", "correct", "handover", "spar", "split"]
+SKILLS = ["quick-lane", "correct", "handover", "spar", "split", "conduct"]
 AGENTS = ["implementer", "reviewer"]
 CLAUDE = sorted([".claude/agents/%s.md" % a for a in AGENTS] + [".claude/skills/%s/SKILL.md" % s for s in SKILLS])
 
