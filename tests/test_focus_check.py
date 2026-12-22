@@ -1,0 +1,555 @@
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import focus_check  # noqa: E402
+
+SHA64 = "a" * 64
+FULL = "0123456789abcdef0123456789abcdef01234567"
+
+
+def intent(unit, run, at, files, stop):
+    return "- Intent: %s | run: %s | at: %s | files: %s | stop: %s" % (unit, run, at, files, stop)
+
+
+def entry(n, *fields):
+    return "## %d - 2026-12-23 10:%02d\n\n%s\n" % (n, n, "\n".join(fields))
+
+
+LOG = [
+    # 1-2: the first worktree, copied from the scratch folder
+    entry(1, intent("lead", "git worktree add ../wt/L -b feat 1a2b3c4", "../repo@1a2b3c4", "../wt/L/",
+                    "worktree exists"), "- Copied from: start.md"),
+    entry(2, "- Result: pass - worktree made | new files: as listed (intent 1)", "- Copied from: start.md",
+          intent("U1", "agent implementer", "../wt/U1@1a2b3c4", "src/a.py, intents/U1-1.md",
+                 "the answer is complete in its skill's form")),
+    # 3-5: a read-only dispatch with no record, closed before the first one
+    entry(3, "- Result: running - start U1 (intent 2)", "- Id: agent a1",
+          intent("U2", "agent reviewer", "../wt/U1@1a2b3c4", "answers/U2.txt, answers/U2.txt.exit",
+                 "the answer is complete in its skill's form")),
+    entry(4, "- Result: running - start U2 (intent 3)", "- Id: agent a2"),
+    entry(5, "- Result: pass - U2 reviewed | new files: as listed (intent 3)",
+          intent("U3", "agent implementer", "../wt/U3@1a2b3c4", "src/c.py, intents/U3-1.md",
+                 "the answer is complete in its skill's form")),
+    entry(6, "- Result: running - start U3 (intent 5)", "- Id: agent a3"),
+    # 7: U1 ends with a commit; a merge Intent that names a sha
+    entry(7, "- Done: U1", "- Commit: " + FULL, "- Result: pass - U1 done | new files: as listed (intent 2)",
+          intent("lead", "git merge " + FULL, "../repo@1a2b3c4", "diff 1a2b3c4.." + FULL[:7], "merge done")),
+    # 8: U3 was interrupted and left no record
+    entry(8, "- Commit: none", "- Result: interrupted: U3 stopped, no record | new files: as listed (intent 5)",
+          intent("U4", "agent runner", "../wt/U4@1a2b3c4", "intents/U4-1.md, out/",
+                 "the answer is complete in its skill's form")),
+    entry(9, "- Result: running - start U4 (intent 8)", "- Id: agent a4"),
+    entry(10, "- Commit: " + FULL[::-1], "- Result: pass - merged | new files: as listed (intent 7)",
+          intent("U5", "agent author", "../wt/U5@1a2b3c4", "intents/U5-1.md",
+                 "the answer is complete in its skill's form")),
+    entry(11, "- Result: running - start U5 (intent 10)", "- Id: agent a5"),
+    # 12: U4 ended normally, no commit, no record
+    entry(12, "- Result: pass - no actions, U4 had nothing to run | new files: as listed (intent 8)",
+          intent("lead", "write HANDED-BACK", "focus@0123abc", "HANDED-BACK", "marker written")),
+    # 13-14: the next lead renames the marker
+    entry(13, "- Done: correction entry, nothing written after the hand-back",
+          intent("lead", "mv HANDED-BACK HANDED-BACK.12", "focus@0123abc", "HANDED-BACK.12", "renamed")),
+    entry(14, "- Result: pass - renamed | new files: as listed (intent 13)"),
+    entry(15, "- Commit: " + "f" * 40, "- Result: unknown (found, not reviewed)",
+          intent("S1", "agent reviewer", "scratch/pinned@sha256:" + SHA64, "answers/S1.txt, answers/S1.txt.exit",
+                 "the answer is complete in its skill's form")),
+]
+
+RECORDS = {
+    "U1-1.md": "I1 | run: pytest | at: ../wt/U1@1a2b3c4 | files: none | stop: exit\n"
+               "R1 | pass | new files: as listed\n"
+               "I2 | run: git commit | at: ../wt/U1@1a2b3c4 | files: .git | stop: commit\n"
+               "R2 | done | new files: as listed\n",
+    "U3-1.md": "no record: died before its first action\n",
+    "U5-1.md": "I1 | run: git status | at: ../wt/U5@1a2b3c4 | files: none | stop: exit\n",
+}
+
+MARKER = ("time: 2026-12-23 10:30\nlast log entry: 12\nlog.md: 30 lines, sha256 " + SHA64 + "\n"
+          "running agents:\n- a5\n"
+          "Result: handed back | new files: as listed (intent 12)\n")
+
+def next_text(log):
+    """The `next.md` the lead would write for the last Intent of the log."""
+    last = None
+    for e in focus_check.parse_log("".join(log)):
+        if e.get("Intent"):
+            last = (e.number, e.first("Intent"))
+    return "# Next: f\n\nIntent: %d %s\n" % last
+
+
+def build(folder, log=LOG, records=RECORDS, marker=MARKER, marker_name="HANDED-BACK.12", charter=True,
+          next_md=None):
+    folder = Path(folder)
+    (folder / "intents").mkdir(parents=True, exist_ok=True)
+    (folder / "log.md").write_text("# Log: f\n\n" + "\n".join(log), encoding="utf-8")
+    (folder / "next.md").write_text(next_md if next_md is not None else next_text(log), encoding="utf-8")
+    if charter:
+        (folder / "charter.md").write_text("# Charter: f\n", encoding="utf-8")
+    for name, text in records.items():
+        (folder / "intents" / name).write_text(text, encoding="utf-8")
+    if marker is not None:
+        (folder / marker_name).write_text(marker, encoding="utf-8")
+    return folder
+
+
+def sub(log, number, old, new):
+    """The log with `old` replaced by `new` inside entry `number` only."""
+    out = []
+    for i, text in enumerate(log, 1):
+        if i == number:
+            assert old in text, (number, old)
+            text = text.replace(old, new)
+        out.append(text)
+    return out
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="focus-check-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def check(self, **kw):
+        folder = build(self.tmp, **kw)
+        checker = focus_check.Checker(folder)
+        checker.run()
+        return checker.failures
+
+    def assertOnly(self, failures, check):
+        self.assertTrue(failures, "expected a failure")
+        wrong = [f for f in failures if not f.startswith(check + " ")]
+        self.assertEqual(wrong, [], failures)
+
+
+class PassingSample(Base):
+    def test_sample_passes(self):
+        self.assertEqual(self.check(), [])
+
+    def test_open_intents_are_printed(self):
+        folder = build(self.tmp)
+        checker = focus_check.Checker(folder)
+        checker.run()
+        self.assertEqual([l.split(":")[1].strip() for l in checker.opened], ["intent 10", "intent 15"])
+
+    def test_cli_exit_zero(self):
+        folder = build(self.tmp)
+        proc = subprocess.run([sys.executable, str(ROOT / "tools" / "focus_check.py"), str(folder)],
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("focus_check: ok", proc.stdout)
+
+    def test_entries_before_the_first_intent_are_not_checked(self):
+        old = "## 1 - old\n\n- Id: agent x\n- Commit: " + FULL + "\n- Result: pass - old style\n"
+        log = [old] + [re.sub(r"^## (\d+)", lambda m: "## %d" % (int(m.group(1)) + 1), t, flags=re.M)
+                       for t in LOG]
+        log = [re.sub(r"\(intent (\d+)\)", lambda m: "(intent %d)" % (int(m.group(1)) + 1), t) for t in log]
+        marker = MARKER.replace("(intent 12)", "(intent 13)")
+        self.assertEqual(self.check(log=log, marker=marker, marker_name="HANDED-BACK.13"), [])
+
+    def test_a_pipe_inside_run_is_part_of_run(self):
+        log = sub(LOG, 1, "git worktree add ../wt/L -b feat 1a2b3c4",
+                  "git worktree add ../wt/L -b feat 1a2b3c4 | tee x.log")
+        self.assertEqual(self.check(log=log), [])
+
+    def test_numbered_list_log_style(self):
+        log = ["1. 2026-12-23 10:00 " + intent("lead", "make x", "../r@abcdef1", "x", "done").lstrip("- ") + "\n"
+               "- Intent: lead | run: make x | at: ../r@abcdef1 | files: x | stop: done\n",
+               "2. 2026-12-23 10:01 done\n- Result: pass | new files: as listed (intent 1)\n"]
+        folder = build(self.tmp, log=log, records={}, marker=None)
+        checker = focus_check.Checker(folder)
+        checker.run()
+        self.assertEqual(checker.failures, [])
+
+
+class K1Form(Base):
+    def test_empty_stop(self):
+        failures = self.check(log=sub(LOG, 1, "| stop: worktree exists", "| stop: "))
+        self.assertOnly(failures, "K1")
+        self.assertIn("`stop:` is empty", failures[0])
+
+    def test_missing_part(self):
+        failures = self.check(log=sub(LOG, 7, " | files: diff 1a2b3c4.." + FULL[:7], ""))
+        self.assertOnly(failures, "K1")
+
+    def test_parts_out_of_order(self):
+        failures = self.check(log=sub(LOG, 1, "at: ../repo@1a2b3c4 | files: ../wt/L/",
+                                      "files: ../wt/L/ | at: ../repo@1a2b3c4"))
+        self.assertOnly(failures, "K1")
+
+    def test_no_unit(self):
+        failures = self.check(log=sub(LOG, 1, "- Intent: lead |", "- Intent: |"))
+        self.assertOnly(failures, "K1")
+
+    def test_bad_at(self):
+        for bad in ("../repo", "../repo@xyz", "../repo@123456", "../repo@" + "a" * 41, "../repo@sha256:abc"):
+            with self.subTest(at=bad):
+                failures = self.check(log=sub(LOG, 7, "../repo@1a2b3c4", bad))
+                self.assertOnly(failures, "K1")
+
+    def test_good_at_forms(self):
+        for good in ("../repo@1a2b3c4", "../repo@" + "a" * 40, "../repo@sha256:" + SHA64, "scratch@none"):
+            with self.subTest(at=good):
+                self.assertEqual(self.check(log=sub(LOG, 7, "../repo@1a2b3c4", good)), [])
+
+    def test_merge_without_sha(self):
+        failures = self.check(log=sub(LOG, 7, "git merge " + FULL, "git merge feature"))
+        self.assertOnly(failures, "K1")
+        self.assertIn("names no sha", failures[0])
+
+
+class K2Pairing(Base):
+    def test_result_names_no_intent(self):
+        failures = self.check(log=sub(LOG, 5, "(intent 3)", "(intent 4)"))
+        self.assertOnly(failures, "K2")
+
+    def test_result_names_a_later_entry(self):
+        failures = self.check(log=sub(LOG, 4, "(intent 3)", "(intent 5)"))
+        self.assertOnly(failures, "K2")
+
+    def test_two_closing_results(self):
+        log = list(LOG)
+        log[13] = log[13].replace("(intent 13)", "(intent 13)\n- Result: pass - again | new files: as listed (intent 3)")
+        failures = self.check(log=log)
+        self.assertOnly(failures, "K2")
+
+    def test_two_running_entries(self):
+        log = sub(LOG, 6, "(intent 5)", "(intent 3)")
+        failures = self.check(log=log)
+        self.assertOnly(failures, "K2")
+        self.assertTrue(any("more than one `running`" in f for f in failures))
+
+    def test_id_entry_without_intent(self):
+        failures = self.check(log=sub(LOG, 4, "(intent 3)", ""))
+        self.assertOnly(failures, "K2")
+
+    def test_commit_entry_without_intent(self):
+        log = sub(LOG, 10, "(intent 7)", "")
+        failures = self.check(log=log)
+        self.assertOnly(failures, "K2")
+
+    def test_found_not_reviewed_is_exempt(self):
+        # entry 15 holds a commit and names no Intent, and passes
+        self.assertEqual(self.check(), [])
+
+    def test_next_line_differs(self):
+        failures = self.check(next_md="# Next: f\n\nIntent: 15 something else\n")
+        self.assertOnly(failures, "K2")
+
+    def test_next_line_has_an_older_intent(self):
+        failures = self.check(next_md=next_text(LOG[:14]))
+        self.assertOnly(failures, "K2")
+
+    def test_next_line_missing(self):
+        failures = self.check(next_md="# Next: f\n")
+        self.assertOnly(failures, "K2")
+
+    def test_next_not_compared_without_charter(self):
+        self.assertEqual(self.check(next_md="# Next: f\n", charter=False), [])
+
+    def test_entry_one_is_not_exempt(self):
+        failures = self.check(log=[LOG[0]], records={}, marker=None, next_md="# Next: f\n\nIntent: 1 other\n")
+        self.assertOnly(failures, "K2")
+
+
+class K3NewFiles(Base):
+    def test_closing_result_without_new_files(self):
+        failures = self.check(log=sub(LOG, 5, " | new files: as listed", ""))
+        self.assertOnly(failures, "K3")
+
+    def test_malformed_new_files(self):
+        failures = self.check(log=sub(LOG, 5, "new files: as listed", "new files: none"))
+        self.assertOnly(failures, "K3")
+
+    def test_undeclared_fails(self):
+        failures = self.check(log=sub(LOG, 5, "new files: as listed", "new files: undeclared: x.txt"))
+        self.assertOnly(failures, "K3")
+
+    def test_undeclared_with_later_handled_passes(self):
+        log = sub(LOG, 5, "new files: as listed", "new files: undeclared: x.txt")
+        log[13] += "- Handled: intent 3\n"
+        self.assertEqual(self.check(log=log), [])
+
+    def test_handled_before_the_result_does_not_count(self):
+        log = sub(LOG, 5, "new files: as listed", "new files: undeclared: x.txt")
+        log[3] += "- Handled: intent 3\n"
+        self.assertOnly(self.check(log=log), "K3")
+
+    def test_running_entry_needs_no_new_files(self):
+        self.assertEqual(self.check(), [])
+
+    def test_answer_hash_after_the_intent_number(self):
+        log = sub(LOG, 5, "(intent 3)", "(intent 3) | answer-sha256: " + SHA64)
+        self.assertEqual(self.check(log=log), [])
+
+    def test_marker_without_new_files(self):
+        failures = self.check(marker=MARKER.replace(" | new files: as listed", ""))
+        self.assertOnly(failures, "K3")
+
+
+class K4Records(Base):
+    def records(self, **changes):
+        out = dict(RECORDS)
+        for key, text in changes.items():
+            name = key.replace("_md", ".md").replace("_", "-", 1)
+            if text is None:
+                out.pop(name, None)
+            else:
+                out[name] = text
+        return out
+
+    def test_normal_end_with_commit_and_open_last_i(self):
+        text = RECORDS["U1-1.md"].replace("R2 | done | new files: as listed\n", "")
+        failures = self.check(records=self.records(U1_1_md=text))
+        self.assertOnly(failures, "K4")
+        self.assertIn("I2 has no R2", failures[0])
+
+    def test_normal_end_with_no_record_and_no_no_actions(self):
+        failures = self.check(records=self.records(U1_1_md=None))
+        self.assertOnly(failures, "K4")
+        self.assertIn("is missing", failures[0])
+
+    def test_empty_record_and_no_record_line_need_the_exemption(self):
+        for text in ("", "no record: nothing ran\n"):
+            with self.subTest(text=text):
+                failures = self.check(records=self.records(U1_1_md=text))
+                self.assertOnly(failures, "K4")
+
+    def test_undeclared_in_r(self):
+        text = RECORDS["U1-1.md"].replace("R2 | done | new files: as listed", "R2 | done | new files: undeclared: z.txt")
+        failures = self.check(records=self.records(U1_1_md=text))
+        self.assertOnly(failures, "K4")
+        self.assertIn("undeclared", failures[0])
+
+    def test_failure_stays_until_handled(self):
+        text = RECORDS["U1-1.md"].replace("R2 | done | new files: as listed", "R2 | done | new files: undeclared: z.txt")
+        log = list(LOG)
+        log[13] += "- Handled: intent 2\n"
+        self.assertEqual(self.check(records=self.records(U1_1_md=text), log=log), [])
+
+    def test_k_must_count_from_one(self):
+        text = RECORDS["U1-1.md"].replace("I1 |", "I3 |").replace("R1 |", "R3 |")
+        self.assertOnly(self.check(records=self.records(U1_1_md=text)), "K4")
+
+    def test_r_before_i_plus_one(self):
+        text = ("I1 | run: a | at: w@abcdef1 | files: none | stop: s\n"
+                "I2 | run: b | at: w@abcdef1 | files: none | stop: s\n"
+                "R1 | ok | new files: as listed\nR2 | ok | new files: as listed\n")
+        self.assertOnly(self.check(records=self.records(U1_1_md=text)), "K4")
+
+    def test_two_r_for_one_i(self):
+        text = RECORDS["U1-1.md"] + "R2 | again | new files: as listed\n"
+        self.assertOnly(self.check(records=self.records(U1_1_md=text)), "K4")
+
+    def test_i_with_bad_form(self):
+        text = RECORDS["U1-1.md"].replace("| stop: exit", "| stop: ").replace("../wt/U1@1a2b3c4 | files: none",
+                                                                            "../wt/U1 | files: none")
+        self.assertOnly(self.check(records=self.records(U1_1_md=text)), "K4")
+
+    def test_dispatch_must_list_exactly_one_record(self):
+        for files in ("src/a.py", "src/a.py, intents/U1-1.md, intents/U1-2.md"):
+            with self.subTest(files=files):
+                failures = self.check(log=sub(LOG, 2, "src/a.py, intents/U1-1.md", files))
+                self.assertOnly(failures, "K4")
+
+    def test_record_name_starts_with_the_unit(self):
+        failures = self.check(log=sub(LOG, 2, "intents/U1-1.md", "intents/U9-1.md"))
+        self.assertOnly(failures, "K4")
+
+    def test_interrupted_allows_open_last_i(self):
+        text = RECORDS["U1-1.md"].replace("R2 | done | new files: as listed\n", "")
+        log = sub(LOG, 7, "Result: pass - U1 done", "Result: interrupted: U1 stopped")
+        self.assertEqual(self.check(records=self.records(U1_1_md=text), log=log), [])
+
+    def test_no_actions_with_a_commit_is_not_exempt(self):
+        log = sub(LOG, 12, "- Result:", "- Commit: " + FULL + "\n- Result:")
+        self.assertOnly(self.check(log=log), "K4")
+
+    def test_open_intent_may_have_no_record(self):
+        folder = build(self.tmp)
+        (folder / "intents" / "U5-1.md").unlink()
+        checker = focus_check.Checker(folder)
+        checker.run()
+        self.assertEqual(checker.failures, [])
+
+    def test_read_only_agent_needs_no_record(self):
+        self.assertNotIn("U2-1.md", RECORDS)
+        self.assertEqual(self.check(), [])
+
+
+class K5HandBack(Base):
+    def test_marker_names_a_non_marker_intent(self):
+        failures = self.check(marker=MARKER.replace("(intent 12)", "(intent 10)"))
+        self.assertOnly(failures, "K5")
+
+    def test_marker_names_no_intent(self):
+        failures = self.check(marker=MARKER.replace("(intent 12)", "(intent 99)"))
+        self.assertOnly(failures, "K5")
+
+    def test_last_line_is_not_a_result(self):
+        failures = self.check(marker=MARKER + "time: later\n")
+        self.assertOnly(failures, "K5")
+
+    def test_empty_marker(self):
+        self.assertOnly(self.check(marker=""), "K5")
+
+    def test_two_markers_close_one_intent(self):
+        folder = build(self.tmp)
+        (folder / "HANDED-BACK.9").write_text(MARKER, encoding="utf-8")
+        checker = focus_check.Checker(folder)
+        checker.run()
+        self.assertOnly(checker.failures, "K5")
+
+    def test_marker_and_log_both_close(self):
+        log = sub(LOG, 13, "Intent: lead", "Result: pass - x | new files: as listed (intent 12)\n- Intent: lead")
+        self.assertOnly(self.check(log=log), "K5")
+
+    def test_open_intent_without_id_when_marker_is_present(self):
+        failures = self.check(marker_name="HANDED-BACK")
+        self.assertOnly(failures, "K5")
+        self.assertEqual(len(failures), 1)
+        self.assertIn("Intent 15", failures[0])
+
+    def test_open_intent_with_id_is_allowed_when_marker_is_present(self):
+        log = list(LOG)
+        log.append(entry(16, "- Result: running - start S1 (intent 15)", "- Id: agent a6"))
+        self.assertEqual(self.check(log=log, marker_name="HANDED-BACK", records=RECORDS), [])
+
+    def test_open_intent_without_marker_does_not_fail(self):
+        self.assertEqual(self.check(marker=None), [])
+
+
+class Usage(Base):
+    def test_unreadable_folder_is_exit_two(self):
+        proc = subprocess.run([sys.executable, str(ROOT / "tools" / "focus_check.py"),
+                               os.path.join(self.tmp, "nowhere")], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 2)
+
+    def test_folder_without_log_is_exit_two(self):
+        proc = subprocess.run([sys.executable, str(ROOT / "tools" / "focus_check.py"), self.tmp],
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 2)
+
+    def test_no_argument_is_exit_two(self):
+        proc = subprocess.run([sys.executable, str(ROOT / "tools" / "focus_check.py")],
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 2)
+
+    def test_failure_is_exit_one_with_one_line_each(self):
+        folder = build(self.tmp, log=sub(LOG, 1, "| stop: worktree exists", "| stop: "))
+        proc = subprocess.run([sys.executable, str(ROOT / "tools" / "focus_check.py"), str(folder)],
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual([l for l in proc.stdout.splitlines() if l.startswith("K")],
+                         ["K1 log.md entry 1: Intent: `stop:` is empty"])
+
+    def test_the_tool_changes_nothing(self):
+        folder = build(self.tmp)
+        before = sorted((p.name, p.stat().st_mtime_ns) for p in Path(folder).rglob("*"))
+        focus_check.Checker(folder).run()
+        after = sorted((p.name, p.stat().st_mtime_ns) for p in Path(folder).rglob("*"))
+        self.assertEqual(before, after)
+
+
+def kit_text(*parts):
+    return (ROOT.joinpath(*parts)).read_text(encoding="utf-8")
+
+
+def part_order(line):
+    return [m.group(1) for m in re.finditer(r"\b(run|at|files|stop):", line)]
+
+
+class PartOrder(unittest.TestCase):
+    """The four part names stand in the same order in the three places that show the form."""
+
+    def first_form_line(self, text, start):
+        for line in text.splitlines():
+            if start in line and part_order(line)[:4] == list(focus_check.PARTS):
+                return line
+        self.fail("no line with %r and the four parts in order" % start)
+
+    def test_same_order_in_conduct_implementer_and_example(self):
+        forms = {
+            "conduct": self.first_form_line(kit_text("kit", "skills", "conduct.md"), "- Intent, a field"),
+            "implementer": self.first_form_line(kit_text("kit", "agents", "implementer.md"), "I<k> |"),
+            "example": self.first_form_line(kit_text("examples", "focus", "log.md"), "- Intent:"),
+        }
+        for name, line in forms.items():
+            self.assertEqual(part_order(line)[:4], ["run", "at", "files", "stop"], name)
+
+    def test_a_swapped_order_is_found(self):
+        self.assertNotEqual(part_order("x | run: a | files: b | at: c | stop: d")[:4], list(focus_check.PARTS))
+
+    def test_next_example_has_the_intent_line(self):
+        self.assertTrue(any(l.startswith("Intent: ") for l in kit_text("examples", "focus", "next.md").splitlines()))
+
+
+def conduct_find_command():
+    text = kit_text("kit", "skills", "conduct.md")
+    found = re.search(r"`(find <the at: folder>[^`]*-cnewer[^`]*)`", text)
+    return found.group(1) if found else None
+
+
+@unittest.skipUnless(shutil.which("find"), "no find on this machine")
+class FindCnewerStep(unittest.TestCase):
+    """The compare of conduct.md ("After the run") on this machine's find.
+
+    The Linux step: run this file on a Linux machine (GNU find). On BSD find
+    the same assertions hold."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="cnewer-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        base = Path(self.tmp)
+        self.work = base / "work"
+        self.focus = base / "focus"
+        self.scratch = base / "scratch"
+        for d in (self.work, self.focus / "intents", self.scratch, self.work / ".git"):
+            d.mkdir(parents=True)
+
+    def listed(self):
+        command = conduct_find_command()
+        self.assertIsNotNone(command, "conduct.md has no find compare")
+        command = command.replace("<the at: folder> <focus folder> <its scratch folder>",
+                                  "%s %s %s" % (self.work, self.focus, self.scratch))
+        command = command.replace("<n>", "1")
+        proc = subprocess.run(command, shell=True, cwd=str(self.focus), capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        paths = sorted(os.path.relpath(p, self.tmp) for p in proc.stdout.split("\n") if p)
+        # the stamp may be listed: conduct.md puts it on the closed list
+        return [p for p in paths if p != os.path.join("focus", "intents", "1.stamp")]
+
+    def test_cnewer_lists_what_changed_after_the_stamp(self):
+        (self.work / "before.txt").write_text("x")
+        (self.work / ".git" / "before-git").write_text("x")
+        time.sleep(1.2)
+        (self.focus / "intents" / "1.stamp").write_text("")
+        time.sleep(1.2)
+        (self.work / "new.txt").write_text("x")
+        (self.work / ".git" / "obj").write_text("x")
+        (self.scratch / "run.log").write_text("x")
+        (self.work / "newdir").mkdir()
+        (self.work / "newdir" / "inside.txt").write_text("x")
+        # a copy that keeps an old modification time (cp -p, rsync -t, tar x)
+        old = self.work / "copied.txt"
+        old.write_text("x")
+        os.utime(str(old), (1_000_000_000, 1_000_000_000))
+        self.assertEqual(self.listed(), sorted([
+            "work/new.txt", "scratch/run.log", "work/newdir/inside.txt", "work/copied.txt"]))
+
+    def test_nothing_after_the_stamp_lists_nothing(self):
+        (self.work / "before.txt").write_text("x")
+        time.sleep(1.2)
+        (self.focus / "intents" / "1.stamp").write_text("")
+        self.assertEqual(self.listed(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
