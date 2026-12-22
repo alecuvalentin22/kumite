@@ -206,6 +206,80 @@ class HandBackRuleTests(unittest.TestCase):
         only = ["no file", "test -s", "writes no result file"]
         self.assertEqual(missing_phrases(hand_back, only), [])
 
+    def test_stop_waits_for_tasks(self):
+        hand_back, running = self.sections()
+        self.assertEqual(missing_phrases(hand_back, ["also interrupts"]), [])
+        running_has = ["also interrupts", "only after those agents have ended", "or at once if it cannot wait"]
+        self.assertEqual(missing_phrases(running, running_has), [])
+        only = [
+            "only after every task the marker lists has ended",
+            "or its task shows ended",
+            "It stops none of those tasks itself",
+            "The wait has no time limit",
+            "again after it",
+            "with `stopped`",
+            "`finished before the stop`",
+            "`interrupted`",
+            "`running`",
+            "`unknown before, ended after`",
+            "`unknown before, running after`",
+            "`running before, unknown after`",
+            "`unknown before and after`",
+        ]
+        self.assertEqual(missing_phrases(hand_back, only), [])
+
+    def test_resume_rule_is_in_both_sections(self):
+        hand_back, running = self.sections()
+        both = [
+            "by its id",
+            "ended before its final answer",
+            "not only its result file",
+            "before the scan",
+            "at once resumes",
+            "reads its state again",
+        ]
+        self.assertEqual(missing_phrases(hand_back, both), [])
+        self.assertEqual(missing_phrases(running, both), [])
+        only = [
+            "goes through every stop line of this marker",
+            "from the harness or the end of its transcript",
+            "never sends anything to the old lead's id",
+            "no `resumed <id>` entry citing that line's count closes yet",
+            "shows an ordinary failure",
+            "started again under a fresh tag or run number",
+            "is still open",
+            "`resumed <id>: running`",
+            "the ladder applies",
+            "A resume is not a start",
+            "A CLI wrapper is never resumed",
+            "A CLI wrapper shown `running` keeps its wait",
+            "whatever the read after shows",
+            "`unknown before, ended after`), is a run that ended with no result",
+            "it does not poll",
+        ]
+        self.assertEqual(missing_phrases(hand_back, only), [])
+
+    def test_no_file_result_is_an_exception(self):
+        hand_back, running = self.sections()
+        handover = (ROOT / "kit" / "skills" / "handover.md").read_text(encoding="utf-8")
+        focus = section(handover, "## Focus folder")
+        phrase = "or, for a `no file` agent, from the agent itself or the end of its transcript"
+        self.assertEqual(missing_phrases(focus, [phrase]), [])
+        hand_back_has = ["the one exception is a `no file` agent", "takes that answer from the end of its transcript"]
+        self.assertEqual(missing_phrases(hand_back, hand_back_has), [])
+        self.assertEqual(missing_phrases(running, ["the one exception: a `no file` agent"]), [])
+
+    def test_old_stop_text_is_gone(self):
+        hand_back, _ = self.sections()
+        handover = (ROOT / "kit" / "skills" / "handover.md").read_text(encoding="utf-8")
+        not_verified = section(handover, NOT_VERIFIED)
+        self.assertNotIn("and each `no file` agent (the harness's stop", hand_back)
+        self.assertNotIn("is never run again", hand_back)
+        self.assertNotIn("shows as running or unknown", hand_back)
+        self.assertNotIn("as a mismatch", hand_back)
+        self.assertNotIn("also stops its children", not_verified)
+        self.assertEqual(missing_phrases(not_verified, ["also interrupted"]), [])
+
     def test_missing_phrase_is_found(self):
         text = "# T\n\n### Hand-back\n\nthe old lead stops\n\n### Next\n\nother words\n"
         body = section(text, HAND_BACK)
