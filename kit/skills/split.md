@@ -39,7 +39,7 @@ Keep it in `units.md` in the feature's focus folder, `.kumite/focus/<feature>/un
 | U1 add the parser | `src/parse.py`, `tests/test_parse.py` | none | `<sha>` | `python3 -m unittest tests.test_parse` | parser tests pass | merged | |
 | U2 use the parser in the command | `src/cli.py`, `tests/test_cli.py` | U1 | `<sha>` | `python3 -m unittest tests.test_cli` | command uses the parser | running | `test -f /abs/.kumite/focus/<feature>/reports/U2-r1.md` |
 
-States: `planned`, `running`, `review`, `merged`, `done` (finished with nothing to merge), `blocked`, `split`. A unit that was split keeps its row with state `split`, and names the new units in its row. Every unit that depended on it now depends on the new units instead; check that no unit depends on itself through others.
+States: `planned`, `running`, `review`, `merged`, `done` (finished with nothing to merge), `blocked`, `split`, `budget_exhausted`. A unit that was split keeps its row with state `split`, and names the new units in its row. Every unit that depended on it now depends on the new units instead; check that no unit depends on itself through others.
 
 Each change of state also gets a log entry (`handover.md`), with the commit sha and the review verdicts.
 

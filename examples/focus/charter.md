@@ -22,7 +22,13 @@ Only the main session changes this file. Every change gets a line under Changes.
 
 - Most units running at once: <number; with none named, one at a time>
 - Load limit: <1-minute load average; with none named, the number of CPU cores>
-- Budget line: <what may be spent, or "unknown">
+- Token cap per unit: <whole number, or "none">
+- Dollar cap per unit: <number, or "none">
+- Total token cap: <whole number, or "none">
+- Total dollar cap: <number, or "none">
+- Expected run tokens: <whole number, or "none">
+- Expected run dollars: <number, or "none">
+- Token cap for <unit>: <whole number; optional, one line per unit that differs>
 
 ## Scope
 

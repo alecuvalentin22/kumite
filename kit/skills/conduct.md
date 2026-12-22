@@ -10,7 +10,7 @@ Run the ready units of a feature at the same time, each as its own quick lane, a
 
 1. Read `charter.md`, `units.md` and `log.md` in the focus folder (`handover.md`).
 2. If a file named `HALT` is in the focus folder, stop. Only the owner or the main session writes or removes it.
-3. Read the limits from the charter: the most units running at once, the load limit, and the budget line. If the charter has no load limit, use the number of CPU cores; if it names no cap, run one unit at a time. Write a cost you do not know as "unknown", never as zero.
+3. Read the limits from the charter: the most units running at once, the load limit, and the cost caps (`budget.md`). If the charter has no load limit, use the number of CPU cores; if it names no unit cap, run one unit at a time. Write a cost you do not know as "unknown", never as zero.
 4. Check the machine: the 1-minute load average (`uptime`). Above the limit, start nothing new: no lane, review, spar round 2, rerun or full test run. Let what is running finish; never kill a run to lower the load. Look again when a run ends and when a session resumes. If the load is over the limit and nothing is running, no run will end: write the step "check `uptime`, then start what waits: <the units, reviews, spar rounds, reruns or test runs>" in `next.md`, tell the main session or the owner, and stop; do not poll.
 
 ## Launch
@@ -48,7 +48,7 @@ Stall signs: the same failure output twice, the same file changed again and agai
 
 Update `units.md`, append a log entry, and rewrite `next.md`.
 
-**Budget line.** For every agent run (implementer, runner, reviewer, spar side) the lead records the figure the harness showed for it in that run's report (`reports/<unit>-r<n>.md`, or a `.cost` file beside a saved answer, never inside it): `claude -p --output-format json` gives `total_cost_usd` and per-model tokens in `modelUsage`; `codex exec` prints `tokens used` at the end; a Claude Code Agent tool completion notice shows `subagent_tokens` (a token total; it may not cover every call). A resumed session can show a running total: record only the increase. A harness or session that shows no figure, such as an interactive session or a background launch with no completion notice, gives "unknown" for that run. Each log entry's budget line sums the runs so far, tokens with tokens and dollars with dollars, and says which runs lack each: for example `Budget: 412k tokens (2 runs unknown); $1.84 from 3 runs, the others show no dollar figure`. Tokens are the total the harness shows; from `modelUsage`, add `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens` only (never `maxOutputTokens`, a limit, nor the `cacheCreationEphemeral*` fields, which repeat cache creation). Never turn tokens into money with a price you were not given.
+**Budget line.** Check headroom before each start, keep cost records in `cost/` in the focus folder, print the cost table at each checkpoint: `budget.md`.
 
 ## Questions for the owner
 

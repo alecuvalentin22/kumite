@@ -1,0 +1,433 @@
+import contextlib
+import io
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import cost_table  # noqa: E402
+
+CHARTER_HEAD = "# Charter: t\n\n## Limits\n\n"
+
+
+def rec(unit="U1", kind="implement", role="implementer", model="A", tokens="10", usd="1.00", run="r1"):
+    return "unit=%s kind=%s role=%s model=%s tokens=%s usd=%s run=%s" % (unit, kind, role, model, tokens, usd, run)
+
+
+def charter(**caps):
+    """A charter text; caps maps the six labels (underscored) to values."""
+    names = {"unit_tokens": "Token cap per unit", "unit_usd": "Dollar cap per unit",
+             "total_tokens": "Total token cap", "total_usd": "Total dollar cap",
+             "expect_tokens": "Expected run tokens", "expect_usd": "Expected run dollars"}
+    lines = ["- %s: %s" % (label, caps.get(key, "none")) for key, label in names.items()]
+    for unit, value in caps.get("overrides", {}).items():
+        lines.append("- Token cap for %s: %s" % (unit, value))
+    return CHARTER_HEAD + "\n".join(lines) + "\n"
+
+
+class Focus:
+    """A temporary focus folder."""
+
+    def __init__(self, test, charter_text=None, records=()):
+        self.tmp = tempfile.TemporaryDirectory()
+        test.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        if charter_text is not None:
+            (self.root / "charter.md").write_text(charter_text, encoding="utf-8")
+        if records:
+            self.write("feature.cost", records)
+
+    def write(self, name, records):
+        d = self.root / "cost"
+        d.mkdir(exist_ok=True)
+        (d / name).write_text("\n".join(records) + "\n", encoding="utf-8")
+
+
+def call(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = cost_table.main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
+def table(test, records):
+    f = Focus(test, None, records)
+    code, out, err = call("--focus", str(f.root))
+    test.assertEqual(code, 0, err)
+    return out
+
+
+def head(test, charter_text, records, unit, kind="implement", runs=None):
+    f = Focus(test, charter_text, records)
+    argv = ["--headroom", "--focus", str(f.root), "--unit", unit, "--kind", kind]
+    if runs:
+        argv += ["--runs", str(runs)]
+    return call(*argv)
+
+
+class TableTests(unittest.TestCase):
+    def test_t1_sums_per_role_and_model_are_exact(self):
+        out = table(self, [
+            rec(model="A", tokens="100", usd="0.10", run="r1"),
+            rec(model="A", tokens="50", usd="0.20", run="r2"),
+            rec(role="reviewer", model="B", tokens="7", usd="0.30", run="r3"),
+        ])
+        self.assertIn("| implementer | A | 150 | 0 | 0.30 | 0 |", out)
+        self.assertIn("| reviewer | B | 7 | 0 | 0.30 | 0 |", out)
+        self.assertIn("Total: tokens=157; no tokens figure: none; usd=0.60; no usd figure: none", out)
+
+    def test_t1_split_run_goes_to_each_model_row(self):
+        out = table(self, [rec(model="A+B", tokens="30+70", usd="0.5+1.5", run="r1")])
+        self.assertIn("| implementer | A | 30 | 0 | 0.5 | 0 |", out)
+        self.assertIn("| implementer | B | 70 | 0 | 1.5 | 0 |", out)
+        self.assertIn("tokens=100;", out)
+        self.assertIn("usd=2.0;", out)
+
+    def test_t1_dollars_use_decimal_not_float(self):
+        out = table(self, [rec(usd="0.1", run="r1"), rec(usd="0.2", run="r2")])
+        self.assertIn("usd=0.3;", out)
+
+    def test_t1_unsplit_figure_for_several_models_goes_to_joined_row(self):
+        out = table(self, [rec(model="A+B", tokens="100", run="r1")])
+        self.assertIn("| implementer | A+B | 100 | 0 |", out)
+
+    def test_t1_shared_run_counts_once(self):
+        out = table(self, [rec(unit="U1+U2", tokens="40", run="r1")])
+        self.assertIn("Total: tokens=40;", out)
+
+    def test_t2_unknown_and_pending_are_never_zero(self):
+        out = table(self, [
+            rec(tokens="100", usd="1.00", run="r1"),
+            rec(tokens="unknown", usd="unknown", run="r2"),
+            rec(tokens="pending:50", usd="pending:unknown", run="r3"),
+        ])
+        self.assertIn("| implementer | A | 100 | 2 | 1.00 | 2 |", out)
+        self.assertIn("tokens=100; no tokens figure: r2 (unknown), r3 (pending)", out)
+        self.assertIn("usd=1.00; no usd figure: r2 (unknown), r3 (pending)", out)
+
+    def test_t2_cell_with_no_known_figure_prints_unknown(self):
+        out = table(self, [rec(role="reviewer", model="B", tokens="unknown", usd="unknown", run="r1")])
+        self.assertIn("| reviewer | B | unknown | 1 | unknown | 1 |", out)
+        self.assertIn("Total: tokens=unknown; no tokens figure: r1 (unknown); usd=unknown;", out)
+
+    def test_t2_tokens_create_no_dollars(self):
+        out = table(self, [rec(tokens="999", usd="unknown", run="r1")])
+        self.assertIn("usd=unknown;", out)
+        self.assertNotIn("usd=0", out)
+
+    def test_total_line_keeps_a_real_zero_dollar_figure(self):
+        # v5 must: a sum of known figures prints as it is, 0 included.
+        out = table(self, [rec(tokens="5", usd="0.00", run="r1")])
+        self.assertIn("usd=0.00; no usd figure: none", out)
+
+    def test_total_line_with_no_records_prints_zeros(self):
+        f = Focus(self, None)
+        code, out, _ = call("--focus", str(f.root))
+        self.assertEqual(code, 0)
+        self.assertIn("Total: tokens=0; no tokens figure: none; usd=0; no usd figure: none", out)
+
+    def test_table_reads_files_and_folders(self):
+        f = Focus(self, None, [rec(tokens="1", run="r1")])
+        code, out, _ = call(str(f.root / "cost"))
+        self.assertEqual(code, 0)
+        self.assertIn("tokens=1;", out)
+        code, out, _ = call(str(f.root / "cost" / "feature.cost"))
+        self.assertIn("tokens=1;", out)
+
+    def test_lead_record_is_listed_under_its_role(self):
+        out = table(self, [rec(unit="-", kind="other", role="lead", model="unknown", tokens="unknown", usd="unknown", run="lead1")])
+        self.assertIn("| lead | unknown | unknown | 1 |", out)
+
+
+class BadRecordTests(unittest.TestCase):
+    def bad(self, line, other=None):
+        f = Focus(self, None, [other, line] if other else [line])
+        code, out, err = call("--focus", str(f.root))
+        self.assertEqual(code, 1, line)
+        self.assertEqual(out, "", line)
+        self.assertRegex(err, r"feature\.cost:\d+")
+        return err
+
+    def test_t3_each_defect_names_file_and_line_and_prints_nothing(self):
+        good = rec(run="r0")
+        cases = [
+            "unit=U1 kind=implement role=r model=A tokens=1 usd=1 ",                     # missing run
+            rec() + " extra=1",                                                           # extra field
+            rec() + " tokens=2",                                                          # repeated field
+            rec(kind="build"),                                                            # bad kind
+            rec(run="r0"),                                                                # repeated run id
+            rec(tokens="-5"),                                                             # negative
+            rec(usd="abc"),                                                               # non-numeric
+            rec(tokens="1.5"),                                                            # tokens not whole
+            rec(tokens="pending:1.5"),                                                    # estimate not whole
+            rec(model="A", tokens="1+2"),                                                 # parts vs models
+            rec(model="unknown", tokens="1+2"),                                           # parts, no models
+            rec(usd="1e3"),
+            "not a record",
+        ]
+        for line in cases:
+            with self.subTest(line=line):
+                self.bad(line, other=good)
+
+    def test_t3_line_number_is_the_bad_line(self):
+        err = self.bad(rec(kind="build"), other=rec(run="r0"))
+        self.assertIn("feature.cost:2", err)
+
+    def test_blank_and_comment_lines_are_skipped(self):
+        f = Focus(self, None, ["", "# note", rec(run="r1")])
+        code, _, _ = call("--focus", str(f.root))
+        self.assertEqual(code, 0)
+
+    def test_pending_estimate_may_have_a_decimal_point_for_dollars(self):
+        f = Focus(self, None, [rec(usd="pending:1.25", run="r1")])
+        self.assertEqual(call("--focus", str(f.root))[0], 0)
+
+
+class HeadroomTests(unittest.TestCase):
+    def test_t4_ok_short_and_unknown(self):
+        c = charter(unit_tokens="100", expect_tokens="30")
+        code, out, _ = head(self, c, [rec(tokens="40")], "U1")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("headroom ok"), out)
+        code, out, _ = head(self, c, [rec(tokens="80")], "U1")
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("headroom short"), out)
+
+    def test_t4_unknown_run_makes_unknown_and_exit_zero(self):
+        c = charter(unit_tokens="100", expect_tokens="30")
+        code, out, _ = head(self, c, [rec(tokens="40", run="r1"), rec(tokens="unknown", run="r2")], "U1")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("headroom unknown"), out)
+        self.assertIn("r2", out)
+
+    def test_t4_short_with_unknown_runs_when_known_figures_do_not_fit(self):
+        c = charter(unit_tokens="100", expect_tokens="30")
+        code, out, _ = head(self, c, [rec(tokens="80", run="r1"), rec(tokens="unknown", run="r2")], "U1")
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("headroom short"), out)
+
+    def test_t4_expected_from_largest_finished_run_of_that_kind(self):
+        c = charter(unit_tokens="100", expect_tokens="5")
+        records = [rec(tokens="20", run="r1"), rec(tokens="60", run="r2"), rec(kind="fix", tokens="90", run="r3"),
+                   rec(tokens="pending:99", run="r4")]
+        code, out, _ = head(self, c, [r for r in records if "r4" not in r], "U1")
+        self.assertIn("expect per run: tokens=60", out)
+        code, out, _ = head(self, c, records, "U1")
+        self.assertIn("expect per run: tokens=60", out)
+
+    def test_t4_expected_from_default_and_unknown(self):
+        code, out, _ = head(self, charter(unit_tokens="100", expect_tokens="25"), [], "U1")
+        self.assertIn("tokens=25 usd=unknown", out)
+        code, out, _ = head(self, charter(unit_tokens="100"), [rec(tokens="10")], "U1", kind="fix")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("headroom unknown"), out)
+        self.assertIn("tokens=unknown", out)
+
+    def test_t4_unknown_expectation_is_short_when_held_reaches_cap(self):
+        code, out, _ = head(self, charter(unit_tokens="100"), [rec(tokens="100")], "U1", kind="fix")
+        self.assertEqual(code, 3)
+
+    def test_t4_runs_multiplies_expected(self):
+        c = charter(unit_tokens="100", expect_tokens="30")
+        self.assertEqual(head(self, c, [], "U1", runs=3)[0], 0)
+        self.assertEqual(head(self, c, [], "U1", runs=4)[0], 3)
+
+    def test_t4_each_cap_alone_can_be_short(self):
+        base = dict(expect_tokens="30", expect_usd="3")
+        cases = [
+            dict(unit_tokens="50"), dict(total_tokens="50"),
+            dict(unit_usd="5"), dict(total_usd="5"),
+        ]
+        for caps in cases:
+            with self.subTest(caps=caps):
+                code, out, _ = head(self, charter(**base, **caps), [rec(tokens="40", usd="4")], "U1")
+                self.assertEqual(code, 3, out)
+                self.assertTrue(out.startswith("headroom short"))
+
+    def test_t4_total_dollar_cap_with_a_run_without_dollars(self):
+        c = charter(total_usd="10", expect_usd="3")
+        records = [rec(usd="4", run="r1"), rec(usd="unknown", run="r2")]
+        code, out, _ = head(self, c, records, "-")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("headroom unknown"), out)
+        self.assertIn("1 run(s) not counted (r2)", out)
+        records[0] = rec(usd="8", run="r1")
+        code, out, _ = head(self, c, records, "-")
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("headroom short"), out)
+
+    def test_t4_per_unit_line_and_other_units_are_not_charged(self):
+        c = charter(unit_tokens="100", expect_tokens="30")
+        records = [rec(unit="U1", tokens="90", run="r1"), rec(unit="U2", tokens="10", run="r2")]
+        self.assertEqual(head(self, c, records, "U1")[0], 3)
+        self.assertEqual(head(self, c, records, "U2")[0], 0)
+
+    def test_t4_override_cap_for_one_unit_wins(self):
+        c = charter(unit_tokens="100", expect_tokens="30", overrides={"U1": "200"})
+        records = [rec(unit="U1", tokens="90", run="r1"), rec(unit="U2", tokens="90", run="r2")]
+        self.assertEqual(head(self, c, records, "U1")[0], 0)
+        self.assertEqual(head(self, c, records, "U2")[0], 3)
+
+    def test_t4_cut_unit_has_its_own_cap_and_the_total_counts_both(self):
+        records = [rec(unit="P", tokens="90", run="r1")]
+        c = charter(unit_tokens="100", total_tokens="100", expect_tokens="30")
+        # the cut unit "P-a" is not charged the parent's records ...
+        code, out, _ = head(self, charter(unit_tokens="100", expect_tokens="30"), records, "P-a")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("headroom ok"), out)
+        # ... while the total counts the parent's records too.
+        code, out, _ = head(self, c, records, "P-a")
+        self.assertEqual(code, 3)
+        self.assertIn("total tokens short", out)
+
+    def test_t4_pending_run_is_held(self):
+        c = charter(total_tokens="100", expect_tokens="70")
+        code, out, _ = head(self, c, [rec(tokens="pending:70", run="r1")], "-")
+        self.assertEqual(code, 3)
+        self.assertEqual(head(self, c, [], "-")[0], 0)
+
+    def test_t4_pending_estimate_stays_when_another_run_ends(self):
+        c = charter(total_tokens="140", expect_tokens="70")
+        records = [rec(tokens="pending:70", run="r1"), rec(kind="review", tokens="10", run="r2")]
+        code, out, _ = head(self, c, records, "-", kind="fix")
+        self.assertEqual(code, 3, out)
+
+    def test_t4_shared_run_charged_to_both_units_and_once_in_total(self):
+        c = charter(unit_tokens="100", total_tokens="100", expect_tokens="20")
+        records = [rec(unit="U1+U2", tokens="60", run="r1")]
+        self.assertEqual(head(self, c, records, "U1", kind="fix")[0], 0)
+        self.assertEqual(head(self, c, records, "U2", kind="fix")[0], 0)
+        code, out, _ = head(self, c, records, "U1+U2", kind="fix")
+        self.assertEqual(code, 0, out)
+        self.assertIn("unit U1 tokens ok", out)
+        self.assertIn("unit U2 tokens ok", out)
+        self.assertIn("total tokens ok: held 60 +", out)
+
+    def test_t4_missing_cost_folder_is_no_records(self):
+        f = Focus(self, charter(unit_tokens="100", expect_tokens="30"))
+        code, out, _ = call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("headroom ok"), out)
+
+    def test_t4_exit_two_cases(self):
+        f = Focus(self, charter(unit_tokens="100"))
+        base = ["--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix"]
+        cases = [
+            base + ["--runs", "0"],
+            base + ["extra-file"],
+            ["--headroom", "--focus", str(f.root), "--unit", "U1"],
+            ["--headroom", "--focus", str(f.root / "nope"), "--unit", "U1", "--kind", "fix"],
+            ["--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "build"],
+            ["--focus", str(f.root / "nope")],
+            [str(f.root / "missing.cost")],
+            [],
+        ]
+        for argv in cases:
+            with self.subTest(argv=argv):
+                code, out, _ = call(*argv)
+                self.assertEqual((code, out), (2, ""))
+
+    def test_t4_missing_charter_and_bad_charter_values_exit_two(self):
+        f = Focus(self, None, [rec()])
+        self.assertEqual(call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")[0], 2)
+        for bad in ("0", "-3", "abc", "1.5"):
+            with self.subTest(value=bad):
+                code, out, _ = head(self, charter(unit_tokens=bad), [], "U1")
+                self.assertEqual((code, out), (2, ""))
+        code, out, _ = head(self, charter(total_usd="0"), [], "U1")
+        self.assertEqual(code, 2)
+        self.assertEqual(head(self, charter(total_usd="2.5"), [], "U1", kind="fix")[0], 0)
+
+    def test_headroom_bad_record_exits_one_and_prints_nothing(self):
+        code, out, err = head(self, charter(unit_tokens="100"), [rec(tokens="1.5")], "U1")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("feature.cost:1", err)
+
+    def test_t5_charter_reader_on_the_shipped_example(self):
+        text = (ROOT / "examples" / "focus" / "charter.md").read_text(encoding="utf-8")
+        for label in ("Token cap per unit", "Dollar cap per unit", "Total token cap",
+                      "Total dollar cap", "Expected run tokens", "Expected run dollars"):
+            self.assertIn(label, text)
+        f = Focus(self, text)
+        code, out, _ = call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("headroom ok: no cap"), out)
+        values, overrides = cost_table.read_charter(f.root / "charter.md")
+        self.assertEqual(set(values.values()), {None})
+        self.assertEqual(overrides, {})
+
+    def test_t5_expected_default_is_printed_on_the_no_cap_line(self):
+        text = (ROOT / "examples" / "focus" / "charter.md").read_text(encoding="utf-8")
+        text = re.sub(r"(Expected run tokens:).*", r"\1 70", text)
+        f = Focus(self, text)
+        code, out, _ = call("--headroom", "--focus", str(f.root), "--unit", "-", "--kind", "fix")
+        self.assertEqual(code, 0)
+        self.assertIn("headroom ok: no cap", out)
+        self.assertIn("tokens=70", out)
+
+    def test_unit_dash_checks_totals_only(self):
+        c = charter(unit_tokens="10", expect_tokens="30")
+        self.assertEqual(head(self, c, [], "-")[1].split(":")[0], "headroom ok")
+
+    def test_expected_size_is_read_again_so_a_later_run_end_can_lift_a_refusal(self):
+        # v5 must (text rule in budget.md, T6): check again when any run of that kind ends.
+        # The tool side: the same unit is short, then ok once a run of that kind has ended
+        # with a smaller figure, because expected size comes from the records.
+        c = charter(unit_tokens="100", expect_tokens="60")
+        code, _, _ = head(self, c, [rec(tokens="60", run="r0", kind="fix")], "U1", kind="fix")
+        self.assertEqual(code, 3)
+        code, out, _ = head(self, c, [rec(tokens="30", run="r0", kind="fix")], "U1", kind="fix")
+        self.assertEqual(code, 0, out)
+        self.assertIn("tokens=30", out)
+
+
+class KitTextTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.budget = (ROOT / "kit" / "skills" / "budget.md").read_text(encoding="utf-8")
+        cls.flat = " ".join(cls.budget.split())
+
+    def test_t6_budget_is_90_lines_or_fewer(self):
+        self.assertLessEqual(len(self.budget.splitlines()), 90)
+
+    def test_t6_budget_holds_the_named_words(self):
+        for word in ("unit=<u> kind=<k> role=<r> model=<m> tokens=<fig> usd=<fig> run=<id>", "role=lead",
+                     "inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens",
+                     "maxOutputTokens", "budget_exhausted", "split.md",
+                     "state change", "hand-back", "final report", "python3 <kit>/tools/cost_table.py"):
+            self.assertIn(word, self.budget)
+
+    def test_t6_budget_holds_the_whole_sentences(self):
+        for sentence in (
+            "Write your own line before the hand-back table or the final report table.",
+            "Only the owner raises a cap.",
+            "The main session writes the new value and a dated Changes line in the charter.",
+            "On exit 0 the unit returns to the state the log entry named.",
+            "Never turn tokens into money with a price you were not given.",
+            "An unknown figure is never counted as zero and never blocks a start.",
+            "List every model the harness reported tokens for.",
+            "Check again when the owner raises a cap, and when any run of that kind ends, not only a run that was pending at the refusal.",
+            "A unit cut from a split unit gets its own caps under its own name.",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, self.flat)
+
+    def test_t6_budget_has_no_price(self):
+        self.assertIsNone(re.search(r"\$\s?\d", self.budget))
+
+    def test_t6_conduct_points_to_budget_and_no_longer_holds_model_usage(self):
+        conduct = (ROOT / "kit" / "skills" / "conduct.md").read_text(encoding="utf-8")
+        self.assertIn("budget.md", conduct)
+        self.assertIn("**Budget line.**", conduct)
+        self.assertNotIn("modelUsage", conduct)
+
+    def test_split_lists_budget_exhausted(self):
+        split = (ROOT / "kit" / "skills" / "split.md").read_text(encoding="utf-8")
+        self.assertIn("`budget_exhausted`", split)
+
+
+if __name__ == "__main__":
+    unittest.main()
