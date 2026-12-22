@@ -56,8 +56,8 @@ One arbiter may cover several sibling units of one chain at once. It then says w
 
 ## Rules
 
-- **Confirm cap.** If the confirm fails, the arbiter route runs once more on the new open findings. A second failed confirm on the same delta stops the unit. The same delta means the unit's arbiter fixes taken together: a confirm on the rerun's new commit counts, and so does a quote-only confirm with no new commit. The lead goes to the owner in 5 lines or fewer.
-- **Rounds and the merge rule.** The arbiter route, its applied fix commits and its confirms are not rounds under `split.md` or the "Rounds" section of `quick-lane.md`: the spar that ended `merge: no` is the round, and the cap above is this route's own limit. A confirm answer must end with one `VERDICT:` line. A confirm that ends `VERDICT: PASS` on the new head is that head's review for the merge rule in `quick-lane.md`.
+- **Confirm cap.** If the confirm fails, the arbiter route runs once more on the new open findings, unless the chain has had its 8 reviews (`split.md`, chain budget). A second failed confirm on the same delta stops the unit. The same delta means the unit's arbiter fixes taken together: a confirm on the rerun's new commit counts, and so does a quote-only confirm with no new commit. The lead goes to the owner in 5 lines or fewer.
+- **Rounds and the merge rule.** The arbiter route, its applied fix commits and its confirms are not rounds under `split.md` or the "Rounds" section of `quick-lane.md`: the spar that ended `merge: no` is the round, and the cap above is this route's own limit. A confirm answer must end with one `VERDICT:` line. A confirm that ends `VERDICT: PASS` on the new head is that head's review for the merge rule in `quick-lane.md`. They still count toward the chain's 8 reviews (`split.md`, chain budget): D6 reached 8 by chaining arbiter units.
 - A finding that comes back each round with moving numbers, such as a hand-counted sum, is not fixed with new arithmetic. Replace it with a computed check or a test (T72).
 - The arbiter never overrules the owner and never starts a spar.
 - Silence on a number is "no answer", never agreement.
@@ -74,4 +74,4 @@ In one trial an arbiter run used about 94k tokens and took about 4 minutes. Reco
 
 ## Not verified
 
-Used by hand in a live trial on 2026-12-22 before it was written down. This text is new and has not been run.
+Used by hand in a live trial on 2026-12-22 before it was written down. This text is new and has not been run. The chain count and the confirm as batch evidence (`integrate.md`) were not run live.
