@@ -58,6 +58,8 @@ _READ_FIRST = {"claude-code": ("transcript_path",),
 
 
 _PATH_NAMES = ("transcript_path", "rollout_path", "copilot_events", "events_path")
+# Every spelling of those keys in the raw payload: _normalize keeps only one of two spellings.
+_RAW_PATH_NAMES = _PATH_NAMES + tuple(c for c, s in _CAMEL.items() if s in _PATH_NAMES)
 
 
 def _can_name(value) -> bool:
@@ -104,14 +106,15 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
     Raises ``registry.UnknownHarness`` for a name nobody registered; never ``ConfigError``.
     """
     entry = registry.get(harness)
-    payload = _normalize(payload if isinstance(payload, dict) else {})
+    raw = payload if isinstance(payload, dict) else {}
+    payload = _normalize(raw)
     event = event_name or payload.get("hook_event_name")
     identity = _identity(payload, entry.name)
     key = session_key(identity)
     if identity is None:
         keep_state = False                  # nothing names this session: no state, never the shared empty key
     quiet = Result(NONE, None, None, "", key, entry.name)
-    if any(isinstance(payload.get(n), str) and "\0" in payload[n] for n in _PATH_NAMES):
+    if any(isinstance(raw.get(n), str) and "\0" in raw[n] for n in _RAW_PATH_NAMES):
         return quiet                        # a path with a NUL: no warning, no state, the reader is not called
     if payload.get("agent_id"):
         return quiet                        # a subagent's tool call is not the session's context

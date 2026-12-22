@@ -20,13 +20,24 @@ def in_work_tree(path):
         here = parent
 
 
+def _nearest_existing(path):
+    """The path itself if it exists, else its nearest ancestor that does."""
+    while not os.path.lexists(path):
+        parent = os.path.dirname(path)
+        if parent == path:
+            break
+        path = parent
+    return path
+
+
 def state_dir():
     """Per user, outside any repository, always absolute.
 
     The first of KUMITE_STATE_DIR, XDG_STATE_HOME/kumite/guard, ~/.local/state/kumite/guard that is
-    usable. A candidate is not usable if it is relative, if it exists but is not a directory after
-    os.path.realpath, or if its resolved path is inside a git working tree. The result is that resolved path, so a symlinked folder outside a
-    work tree is used where it points. If no candidate is usable, the result is None and the guard
+    usable. A candidate is not usable if it is relative, if its nearest existing ancestor after
+    os.path.realpath (the path itself when it exists) is not a directory, or if its resolved path is
+    inside a git working tree. The result is that resolved path, so a symlinked folder outside a work
+    tree is used where it points. If no candidate is usable, the result is None and the guard
     keeps no state."""
     candidates = []
     explicit = os.environ.get("KUMITE_STATE_DIR")
@@ -39,7 +50,7 @@ def state_dir():
     for path in candidates:
         if os.path.isabs(path):
             real = os.path.realpath(path)
-            if os.path.lexists(real) and not os.path.isdir(real):
+            if not os.path.isdir(_nearest_existing(real)):
                 continue
             if not in_work_tree(real):
                 return real

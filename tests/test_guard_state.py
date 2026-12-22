@@ -159,6 +159,18 @@ class GuardState(unittest.TestCase):
         with open(plain) as handle:
             self.assertEqual(handle.read(), "x")
 
+    def test_a_folder_under_a_regular_file_is_ignored(self):
+        home, project, other = self.tmp(), self.tmp(), self.tmp()
+        plain = os.path.join(other, "file")
+        with open(plain, "w") as handle:
+            handle.write("x")
+        want = os.path.join(home, ".local", "state", "kumite", "guard")
+        self.assertEqual(self.hook_state_dir({"HOME": home, "XDG_STATE_HOME": plain}, project), want)
+        self.assertEqual(self.hook_state_dir({"HOME": home, "KUMITE_STATE_DIR": os.path.join(plain, "a", "b")},
+                                             project), want)
+        with open(plain) as handle:
+            self.assertEqual(handle.read(), "x")
+
     def test_a_home_that_is_not_absolute_means_no_state(self):
         project = self.tmp()
         self.assertIsNone(self.hook_state_dir({"HOME": "relative-home"}, project))

@@ -445,17 +445,16 @@ class Sessions(Base):
             return real(payload, environ)
 
         entry = registry.get("codex")._replace(read=spy)
-        payload = {"rollout_path": "/a/proj1/r.jsonl", "transcript_path": "/b/other.jsonl",
-                   "hook_event_name": "PostToolUse"}
+        rollout, other = os.path.abspath("r.jsonl"), os.path.abspath("other.jsonl")
+        events, copilot = os.path.abspath("events.jsonl"), os.path.abspath("c.jsonl")
+        payload = {"rollout_path": rollout, "transcript_path": other, "hook_event_name": "PostToolUse"}
         with mock.patch.object(registry, "get", lambda name: entry):
             result = guard.evaluate(payload, "codex", self.cfg, state_dir=self.state_dir, environ={})
-        self.assertEqual(seen, ["/a/proj1/r.jsonl"])
-        self.assertEqual(result.key, ids.session_key("/a/proj1/r.jsonl"))
-        self.assertEqual(guard._identity(payload, "codex"), "/a/proj1/r.jsonl")
-        self.assertEqual(guard._identity({"events_path": "/e/events.jsonl", "transcript_path": "/t.jsonl"},
-                                         "copilot"), "/e/events.jsonl")
-        self.assertEqual(guard._identity({"copilot_events": "/c.jsonl", "events_path": "/e.jsonl"},
-                                         "copilot"), "/c.jsonl")
+        self.assertEqual(seen, [rollout])
+        self.assertEqual(result.key, ids.session_key(rollout))
+        self.assertEqual(guard._identity(payload, "codex"), rollout)
+        self.assertEqual(guard._identity({"events_path": events, "transcript_path": other}, "copilot"), events)
+        self.assertEqual(guard._identity({"copilot_events": copilot, "events_path": events}, "copilot"), copilot)
 
     def test_a_relative_path_names_no_session(self):
         self.say(120_000, sid="a")
@@ -506,6 +505,20 @@ class Sessions(Base):
             self.assertEqual((result.action, result.text), ("none", None))
         self.assertEqual(reads, [])
         self.assertEqual(sorted(p.name for p in self.state_dir.iterdir()), before)
+
+    def test_a_nul_in_a_camel_case_path_spelling_is_caught_too(self):
+        good = os.path.abspath("good.jsonl")
+        reads = []
+        entry = registry.get("codex")._replace(read=lambda payload, environ: reads.append(payload))
+        for body in ({"rollout_path": good, "rolloutPath": os.path.abspath("r") + "\0.jsonl"},
+                     {"transcript_path": good, "transcriptPath": os.path.abspath("t") + "\0.jsonl"},
+                     {"rollout_path": good, "events_path": good, "copilot_events": good,
+                      "rolloutPath": "r\0"}):
+            with mock.patch.object(registry, "get", lambda name: entry):
+                result = guard.evaluate(dict(body, hook_event_name="PostToolUse"), "codex", self.cfg,
+                                        state_dir=self.state_dir, environ={})
+            self.assertEqual((result.action, result.text), ("none", None))
+        self.assertEqual(reads, [])
 
     def test_the_printed_command_changes_only_this_session(self):
         self.say(120_000, sid="a")
