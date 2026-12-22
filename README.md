@@ -6,7 +6,7 @@
 
 [![ci](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml/badge.svg)](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
-![version 0.1.6](https://img.shields.io/badge/version-0.1.6-informational.svg)
+![version 0.1.7](https://img.shields.io/badge/version-0.1.7-informational.svg)
 
 kumite is a small kit for bounded agent-coding work. A lead model plans, implementer models do the
 work, and a final reviewer checks it. A context-fill guard warns early, before a session runs out of room.
@@ -76,6 +76,8 @@ push, apply or deploy. You can also start one skill by name, for example `/kumit
 | `spar` | a risky change, with two model families available | two reviewers answer each other's numbered findings; `merge: yes` or `merge: no` |
 | `handover` | a session fills up, or work spans sessions | a handover note; for long work also a focus folder with charter, units, log and next step |
 | `correct` | a repeated mistake that a script or test can detect | a check proven on the real past case |
+| `arbiter` | a spar ended `merge: no` | one fresh agent sorts each open finding: fix, new unit, owner question or wrong; each kind has its next step |
+| `budget` | a lead runs agents for a feature with a focus folder | a cost record for each agent run, a room check before each start, a cost table at each checkpoint |
 
 These are written skills that the lead follows. No command enforces or checks them. Each skill file ends with what
 was and was not tested live.
@@ -85,7 +87,7 @@ was and was not tested live.
 </p>
 
 <p align="center">
-  <img src="docs/images/spar.svg" alt="Spar: two reviewers from different model families review one pinned commit. Round 1 is blind. If both answers are valid passes with nothing unchecked and no carried finding open, it stops with merge: yes. An invalid or partial answer is run again, then the early-stop check is made again. Otherwise the lead numbers each blocker and important finding P1, P2 and so on. In round 2 each side gets its own numbers and the other side's numbers as data, and answers each with keep, withdraw, agree or dispute with a quote. At most 2 rounds and 6 sessions. The result is merge: yes only if, in the last round, both gave valid passes, named nothing unchecked, answered every number and no blocker or important finding is open; otherwise merge: no, and a fix needs a new spar on the owner's word. An owner decision never makes merge: yes." width="100%">
+  <img src="docs/images/spar.svg" alt="Spar: two reviewers from different model families review one pinned commit. Round 1 is blind. If both answers are valid passes with nothing unchecked and no carried finding open, it stops with merge: yes. An invalid or partial answer is run again, then the early-stop check is made again. Otherwise the lead numbers each blocker and important finding P1, P2 and so on. In round 2 each side gets its own numbers and the other side's numbers as data, and answers each with keep, withdraw, agree or dispute with a quote. At most 2 rounds and 6 sessions. The result is merge: yes only if, in the last round, both gave valid passes, named nothing unchecked, answered every number open at the start of that round, and no blocker or important finding is open; otherwise merge: no, and a fix needs a new spar on the owner's word. An owner decision never makes merge: yes." width="100%">
 </p>
 
 <p align="center">
@@ -116,6 +118,18 @@ that proves it wrong, and ends with `VERDICT: PASS` or `VERDICT: ISSUES`. Detail
 Start at `docs/parts.md`: it lists every part and the page that explains it. Other pages: `docs/quick-lane.md`,
 `docs/models.md`, `docs/context-guard.md`, `docs/harnesses.md`.
 
+## Report a bug
+
+Open an issue on GitHub and pick a form:
+
+- Bug report: something in the kit did not work as written.
+- Skill feedback: a skill's text was unclear or gave a poor result.
+- Feature request: something the kit should do.
+
+For a bug, first run `python3 tools/report.py` (add `--skill <name>` for one skill). It drafts the report on your machine: the kit version, the Python version, the operating system and each harness version. It posts nothing, so paste the text into the form yourself.
+
+Attach the steps that show the problem and a few lines of output. Read the draft first and take out secrets, tokens and private paths. A security problem does not go in a public issue; see `SECURITY.md`.
+
 ## Support
 
 | Tool | Reader | Hook wiring | Can block | Level for v0.1 |
@@ -143,8 +157,8 @@ kumite was written from scratch from the author's earlier private tooling.
 - A live Codex session with the hook: that Codex runs it after you trust it, and how the warning shows on screen.
 - That the model aliases resolve for every user.
 - The lead skills hold by instruction only. `kumite` ran live once, with one unit. `split`, `spar` and `handover` ran
-  live once on a scratch clone, before later fixes. `conduct`, `integrate`, `correct` and the revised `quick-lane`
-  steps have not run live.
+  live once on a scratch clone, before later fixes. `conduct`, `integrate`, `correct`, `budget` and the revised
+  `quick-lane` steps have not run live. `arbiter` was used by hand in one trial; the written text has not run.
 
 ## Licence
 
