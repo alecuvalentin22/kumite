@@ -4,6 +4,7 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 ## [Unreleased]
 
+- Split skill (ad hoc): `kit/skills/split.md` cuts a task into units that merge alone, each with a file list, one check and a definition of done, kept in a unit table in the focus folder and merged in dependency order. The installer lists the new skill.
 - Handover focus folder (ad hoc): `kit/skills/handover.md` adds `.kumite/focus/<feature>/` with a charter only the main session changes, an append-only log and a one-step `next.md`, so one main session can run several downstream orchestrators, one per feature. Templates in `examples/focus/`. Nothing checks the folder yet.
 - Spar skill (ad hoc): `kit/skills/spar.md` has two reviewers from different model families review one change and answer each other's numbered findings, at most 2 rounds per commit and 6 reviewer sessions; the reviewer agent has a short section on answering peer findings. The installer lists the new skill.
 - Cost mode (ad hoc): `docs/models.md` has a ready-to-copy `kumite.json` that runs the implementer and the reviewer on a cheaper model, with the limits per tool. No preset key and no code change.

@@ -2,7 +2,9 @@
   "skills": {
     "quick-lane": {"name": "quick-lane", "description": "Run one bounded piece of work, where a lead briefs, an implementer works in an isolated worktree, one check runs, one review follows."},
     "correct": {"name": "correct", "description": "Turn a repeated mistake into a check, proven on the real past case."},
-    "handover": {"name": "handover", "description": "Hand a session's state to a fresh session when the context grows long, and keep a long feature's goal and log in a focus folder."}
+    "handover": {"name": "handover", "description": "Hand a session's state to a fresh session when the context grows long, and keep a long feature's goal and log in a focus folder."},
+    "spar": {"name": "spar", "description": "Have two reviewers from different model families review one change, answer each other's findings, and stop by a fixed rule."},
+    "split": {"name": "split", "description": "Split a task into small units that merge alone, each with a file list, one check and a definition of done, and merge them in dependency order."}
   },
   "agents": {
     "implementer": {"name": "implementer", "description": "Does one bounded piece of work from a brief, inside its own worktree.", "tools": "read, search, edit, execute"},
