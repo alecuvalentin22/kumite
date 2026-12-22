@@ -7,6 +7,7 @@ Start here to find the file to read first. "Works alone" says whether the part i
 | Skill: quick lane | the lead / implementer / reviewer workflow | `kit/skills/quick-lane.md` | yes, as instructions to an agent |
 | Skill: correct | turns a repeated mistake into a check | `kit/skills/correct.md` | yes |
 | Skill: handover | template for handing a session to a fresh one | `kit/skills/handover.md` | yes |
+| Skill: spar | two reviewers from different model families review one change and answer each other's findings | `kit/skills/spar.md` | needs two reviewer runs |
 | Agent: implementer | works in its own worktree on the files in its brief | `kit/agents/implementer.md` | needs a brief from a lead |
 | Agent: reviewer | read-only final review with labelled findings | `kit/agents/reviewer.md` | needs a change and a brief to read |
 | Guard | context-fill guard that warns early | `guard/` (use page: `docs/context-guard.md`) | yes, standard library only |

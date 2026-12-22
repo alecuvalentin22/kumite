@@ -18,7 +18,7 @@ class CopilotPluginManifest(unittest.TestCase):
         for key in ("skills", "agents"):
             self.assertTrue((ROOT / copilot[key]).is_dir(), key)
         self.assertEqual(sorted(p.parent.name for p in (ROOT / copilot["skills"]).glob("*/SKILL.md")),
-                         ["correct", "handover", "quick-lane"])
+                         ["correct", "handover", "quick-lane", "spar"])
         self.assertEqual(sorted(p.name for p in (ROOT / copilot["agents"]).glob("*.agent.md")),
                          ["implementer.agent.md", "reviewer.agent.md"])
         self.assertTrue((ROOT / copilot["hooks"]).is_file())

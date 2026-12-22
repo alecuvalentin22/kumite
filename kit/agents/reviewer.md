@@ -30,6 +30,10 @@ Excuses that often fail, with the check to run instead:
 - "Only a message or comment": does any code parse or search it?
 - "It worked before": compare with the brief, not with the old behaviour.
 
+## Peer findings
+
+Answer every `Pn` of a spar brief as it says; one left out is no answer.
+
 ## Answer format
 
 List the findings, one per item, each starting with its label and naming the file and the place it concerns:

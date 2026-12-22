@@ -4,6 +4,7 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 ## [Unreleased]
 
+- Spar skill (ad hoc): `kit/skills/spar.md` has two reviewers from different model families review one change and answer each other's numbered findings, at most 2 rounds per commit and 6 reviewer sessions; the reviewer agent has a short section on answering peer findings. The installer lists the new skill.
 - Cost mode (ad hoc): `docs/models.md` has a ready-to-copy `kumite.json` that runs the implementer and the reviewer on a cheaper model, with the limits per tool. No preset key and no code change.
 ## [0.1.3]
 
