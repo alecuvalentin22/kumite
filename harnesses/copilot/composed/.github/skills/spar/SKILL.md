@@ -15,8 +15,8 @@ Two reviewers from different model families review the same change, then each an
 ## Roles
 
 - **Lead**: picks the two reviewers, writes the briefs, passes findings between them, keeps the table. The lead never reviews and never fixes.
-- **Side A and side B**: two reviewer runs, read-only: enforced where the tool allows it (`codex exec -s read-only`, `claude -p --tools Read,Grep,Glob --strict-mcp-config`), by instruction otherwise. A side started with the Agent tool can still write through Bash: its brief says "write no files", and after each side the lead checks `git status` and its own scratch folder for new files. Neither is told the other's name or model; anything carried in from an earlier spar (tables, findings) is masked: tools and models become "side A" and "side B". A side that is not started as the kit's reviewer agent (for example a `codex exec` run) gets the whole text of `kit/agents/reviewer.md` at the top of its brief.
-- **Author**: writes or fixes the change, as its own agent run that ends before a spar starts. The author never runs its own spar.
+- **Side A and side B**: two reviewer runs, read-only: enforced where the tool allows it (`codex exec -s read-only`, `claude -p --tools Read,Grep,Glob --strict-mcp-config`), by instruction otherwise. A side started with the Agent tool can still write through Bash: its brief says "write no files", and after each side the lead runs the after-run compare of `conduct.md` against the `files:` of that side's dispatch Intent. A side takes no action and writes no Intent line; a command that is not a read is named `could not check`, and the lead supplies its output. Neither is told the other's name or model; anything carried in from an earlier spar (tables, findings) is masked: tools and models become "side A" and "side B". A side that is not started as the kit's reviewer agent (for example a `codex exec` run) gets the whole text of `kit/agents/reviewer.md` at the top of its brief.
+- **Author**: writes or fixes the change, as its own agent run that ends before a spar starts. The author never runs its own spar. Its brief, a fresh author's too, carries the "Intent lines" section of `kit/agents/implementer.md` and names its record.
 
 ## Pick the pair
 
@@ -89,4 +89,4 @@ Ideas from `cnp-review`; no text used.
 
 ## Not verified
 
-Run live on 2026-12-22 in a scratch-clone test of the kit (before the later fixes); the revised text, including the scope rule, the masking and the hand-off to the arbiter route, is not yet tested live. Not verified: nothing checks the scope rule or the masking; no command checks that a side ran the model it was given; step 5 of "Pick the pair" is the lead's check by hand.
+Run live on 2026-12-22 in a scratch-clone test of the kit (before the later fixes); the revised text, including the scope rule, the masking and the hand-off to the arbiter route, is not yet tested live. Not verified: nothing checks the scope rule or the masking; no command checks that a side ran the model it was given; step 5 of "Pick the pair" is the lead's check by hand; nothing checks the after-run compare (its limits: `conduct.md`, "Not verified").

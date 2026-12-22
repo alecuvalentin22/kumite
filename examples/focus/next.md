@@ -5,6 +5,9 @@ Written against:
 - log.md: <line count> lines, sha256 <hash of those lines>
 - charter.md: sha256 <hash>
 
+Intent: <n> <the text of the latest "- Intent:" field of log.md>
+Scratch: <path> (<repo path>, <branch>)
+
 Running agents (one line each; "none" if empty):
 - <address: agent id, session id, or shell job and its answer file> - <unit> - waits on: <what> - result lands in: <file in the focus folder>
 

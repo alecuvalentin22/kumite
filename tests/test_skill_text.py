@@ -215,5 +215,90 @@ class HandBackRuleTests(unittest.TestCase):
         self.assertEqual(missing_phrases(body, ["other words"]), ["missing: other words"])
 
 
+def read_kit(rel):
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+class IntentLineTests(unittest.TestCase):
+    """Key phrases of the intent line rule (conduct.md "Around every action")."""
+
+    def test_conduct_has_the_two_forms_and_the_steps(self):
+        text = read_kit("kit/skills/conduct.md")
+        body = section(text, "## Around every action")
+        phrases = [
+            "- Intent: <unit or \"lead\"> | run:",
+            "| at: <where> | files:",
+            "| stop: <what ends it>",
+            "new files:",
+            "(intent <n>)",
+            "intents/<n>.stamp",
+            "closed list",
+            "rev-parse HEAD",
+            "-cnewer intents/<n>.stamp",
+            "undeclared:",
+            "Handled: intent <n>",
+            "dispatch Intent lists in `files:`",
+            "kumite-scratch-",
+        ]
+        self.assertEqual(missing_phrases(body, phrases), [])
+
+    def test_conduct_has_record_handling(self):
+        text = read_kit("kit/skills/conduct.md")
+        running = section(text, WHILE_RUNNING)
+        phrases = ["intents/<unit>-<run>.md", "mask a copy in the scratch folder", "interrupted:", "no actions", "no record:"]
+        self.assertEqual(missing_phrases(running, phrases), [])
+        launch = section(text, "## Launch")
+        self.assertEqual(missing_phrases(launch, ["dispatch Intent", ".kumite/intents-<unit>-<run>.md", "\"Intent lines\""]), [])
+
+    def test_conduct_not_verified_names_the_limits(self):
+        text = read_kit("kit/skills/conduct.md")
+        body = section(text, "## Not verified")
+        self.assertEqual(missing_phrases(body, ["-cnewer", "`Intent:` line of `next.md`", "`new files:` is true"]), [])
+
+    def test_handover_carries_the_fields(self):
+        text = read_kit("kit/skills/handover.md")
+        phrases = [
+            "- Intent:",
+            "Intent: <n> <the text of the latest \"- Intent:\" field>",
+            "Scratch: <path> (<repo path>, <branch>)",
+            "Result: unknown (found, not reviewed)",
+            "`intents/`",
+        ]
+        self.assertEqual(missing_phrases(text, phrases), [])
+        hand_back = section(text, HAND_BACK)
+        phrases = ["run: write HANDED-BACK", "Result: handed back", "The rename is an action"]
+        self.assertEqual(missing_phrases(hand_back, phrases), [])
+
+    def test_lane_and_start_text(self):
+        quick = read_kit("kit/skills/quick-lane.md")
+        phrases = ["the base sha and the path of the agent's record", ".kumite/lane/<branch>/", "under an Intent that names that sha"]
+        self.assertEqual(missing_phrases(quick, phrases), [])
+        kumite = read_kit("kit/skills/kumite.md")
+        self.assertEqual(missing_phrases(kumite, ["`start.md`", "`start.stamp`", "- Copied from: start.md"]), [])
+        self.assertNotIn("or the merger it starts", kumite)
+        self.assertNotIn("or the merger it starts", read_kit("kit/skills/integrate.md"))
+
+    def test_agent_briefs_carry_the_intent_lines(self):
+        for name in ("spar", "arbiter"):
+            with self.subTest(skill=name):
+                text = read_kit(f"kit/skills/{name}.md")
+                self.assertIn("after-run compare", text)
+                self.assertIn("\"Intent lines\" section of `kit/agents/implementer.md`", text)
+        self.assertIn("\"Intent lines\" section", read_kit("kit/skills/integrate.md"))
+        implementer = read_kit("kit/agents/implementer.md")
+        phrases = ["the files named in your brief and the intent record it names", "## Intent lines", "I<k> | run:", "R<k> |", "undeclared:"]
+        self.assertEqual(missing_phrases(implementer, phrases), [])
+        self.assertLess(implementer.index("## Intent lines"), implementer.index("## Report"))
+        self.assertIn("You take no action", read_kit("kit/agents/reviewer.md"))
+
+    def test_examples_show_the_fields(self):
+        log = read_kit("examples/focus/log.md")
+        self.assertEqual(missing_phrases(log, ["- Intent:", "new files:", "(intent <n>)"]), [])
+        self.assertEqual(missing_phrases(read_kit("examples/focus/next.md"), ["Intent: <n>", "Scratch: <path>"]), [])
+        brief = read_kit("examples/lane-brief.md")
+        self.assertEqual(missing_phrases(brief, ["Base sha:", "Intent record:"]), [])
+        self.assertLess(brief.index("Intent record:"), brief.index("Do not edit any other file."))
+
+
 if __name__ == "__main__":
     unittest.main()
