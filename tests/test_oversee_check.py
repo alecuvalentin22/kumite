@@ -1,0 +1,325 @@
+import contextlib
+import io
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import oversee_check  # noqa: E402
+
+HEADER = ("| feature | focus folder | scope | hand-over | lead | session | cap | budget | reported | state |\n"
+          "|---|---|---|---|---|---|---|---|---|---|\n")
+BUDGET = "tokens=1; unknown 0, pending 0; usd=0.01; unknown 0, pending 0"
+
+
+def run_tool(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = oversee_check.main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
+class World:
+    """A temporary `.kumite` folder: portfolio.md and focus/<feature>/ folders."""
+
+    def __init__(self, test):
+        self.tmp = tempfile.TemporaryDirectory()
+        test.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.rows = []
+        self.portfolio = self.root / "portfolio.md"
+
+    def feature(self, name, cap=1, agora=True, units=(), charter_cap=None):
+        folder = self.root / "focus" / name
+        folder.mkdir(parents=True)
+        lines = ["# Charter: %s" % name, "", "## Limits", "",
+                 "- Most units running at once: %s" % (cap if charter_cap is None else charter_cap),
+                 "- Load limit: 4"]
+        if agora:
+            lines.append("- Agora: http://127.0.0.1:8080, demo, main, owner")
+        (folder / "charter.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        if units is not None:
+            table = ["| unit | state |", "|---|---|"] + ["| U%d | %s |" % (i, s) for i, s in enumerate(units, 1)]
+            (folder / "units.md").write_text("\n".join(table) + "\n", encoding="utf-8")
+
+    def row(self, name, state="offered", cap=1, scope=None, handover="th_1", lead="lead-1",
+            session="none", budget="none", reported="none", folder=None):
+        scope = "component:demo/%s" % name if scope is None else scope
+        folder = "focus/%s" % name if folder is None else folder
+        cells = [name, folder, scope, handover, lead, session, str(cap), budget, reported, state]
+        self.rows.append("| " + " | ".join(cells) + " |")
+
+    def write(self, leads=3, units=4, load=4):
+        text = "# Portfolio\n\nleads: %s\nunits: %s\nload: %s\n\n%s%s\n" % (
+            leads, units, load, HEADER, "\n".join(self.rows))
+        self.portfolio.write_text(text, encoding="utf-8")
+        return str(self.portfolio)
+
+    def check(self, *extra, **heads):
+        return run_tool("--portfolio", self.write(**heads), *extra)
+
+    def start(self, feature, offered_at="T1", load="1", **heads):
+        return self.check("--start", feature, "--offered-at", offered_at, "--load", load, **heads)
+
+
+class CheckTests(unittest.TestCase):
+    def test_offered_row_is_valid(self):
+        w = World(self)
+        w.feature("a")
+        w.row("a")
+        code, out, err = w.check()
+        self.assertEqual((code, err), (0, ""), out)
+
+    def test_bad_row_is_named(self):
+        w = World(self)
+        w.feature("a")
+        w.feature("b")
+        w.row("a", scope="demo/a")
+        w.row("b")
+        code, out, err = w.check()
+        self.assertEqual(code, 1)
+        self.assertIn("row a: scope", err)
+        self.assertNotIn("row b", err)
+
+    def test_bad_state_and_shape_are_named(self):
+        w = World(self)
+        w.feature("a")
+        w.row("a", state="sleeping")
+        code, _, err = w.check()
+        self.assertEqual(code, 1)
+        self.assertIn("row a: state `sleeping`", err)
+        w.rows = ["| a | focus/a | component:demo/a |"]
+        code, _, err = w.check()
+        self.assertEqual(code, 1)
+        self.assertIn("row a: has 3 cells", err)
+
+    def test_missing_folder_is_named(self):
+        w = World(self)
+        w.row("ghost")
+        code, _, err = w.check()
+        self.assertEqual(code, 1)
+        self.assertIn("row ghost: focus folder focus/ghost does not exist", err)
+
+    def test_cap_must_match_charter(self):
+        w = World(self)
+        w.feature("a", charter_cap=2)
+        w.row("a", cap=1)
+        code, _, err = w.check()
+        self.assertEqual(code, 1)
+        self.assertIn("row a: cap 1 differs from the charter's 2", err)
+
+    def test_none_is_allowed_without_progress_and_empty_is_named(self):
+        w = World(self)
+        w.feature("a")
+        w.row("a", state="running", session="ses_1", budget="none", reported="none")
+        self.assertEqual(w.check()[0], 0)
+        w.rows = []
+        w.row("a", state="running", session="ses_1", budget="", reported="")
+        code, _, err = w.check()
+        self.assertEqual(code, 1)
+        self.assertIn("row a: budget is empty", err)
+        self.assertIn("row a: reported is empty", err)
+
+    def test_head_lines_must_be_numbers(self):
+        w = World(self)
+        w.feature("a")
+        w.row("a")
+        code, _, err = w.check(leads="many")
+        self.assertEqual(code, 1)
+        self.assertIn("`leads:`", err)
+
+    def test_fallback_row_skips_agora_columns(self):
+        w = World(self)
+        w.feature("a", agora=False)
+        w.row("a", scope="", handover="", lead="", session="", budget="", reported="", state="running")
+        code, _, err = w.check()
+        self.assertEqual((code, err), (0, ""))
+        w2 = World(self)
+        w2.feature("a", agora=False)
+        w2.row("a", scope="", handover="", lead="", session="", budget="", reported="", state="sleeping")
+        self.assertEqual(w2.check()[0], 1)
+
+    def test_unreadable_charter_is_exit_2(self):
+        w = World(self)
+        w.feature("a")
+        w.row("a")
+        (w.root / "focus" / "a" / "charter.md").unlink()
+        code, out, err = w.check()
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("cannot read charter", err)
+
+    def test_unreadable_portfolio_and_usage_are_exit_2(self):
+        self.assertEqual(run_tool("--portfolio", str(ROOT / "no-such-file.md"))[0], 2)
+        self.assertEqual(run_tool()[0], 2)
+        w = World(self)
+        w.feature("a")
+        w.row("a")
+        path = w.write()
+        self.assertEqual(run_tool("--portfolio", path, "--start", "a")[0], 2)
+        self.assertEqual(run_tool("--portfolio", path, "--offered-at", "T1")[0], 2)
+        self.assertEqual(run_tool("--portfolio", path, "--start", "zzz", "--offered-at", "T1", "--load", "1")[0], 2)
+        self.assertEqual(run_tool("--portfolio", path, "--agora", "up")[0], 2)
+
+    def test_template_passes_with_its_folders(self):
+        w = World(self)
+        w.feature("search", cap=2)
+        w.feature("billing", cap=1)
+        w.portfolio.write_text((ROOT / "examples" / "portfolio.md").read_text(encoding="utf-8"), encoding="utf-8")
+        code, out, err = run_tool("--portfolio", str(w.portfolio))
+        self.assertEqual((code, err), (0, ""), out)
+
+
+class CountTests(unittest.TestCase):
+    def count_over(self, units_rows, units_limit):
+        w = World(self)
+        w.feature("a", cap=1, units=units_rows)
+        w.row("a", state="offered", cap=1)
+        return w.check(units=units_limit)
+
+    def test_orphaned_and_dispatching_rows_count(self):
+        code, _, err = self.count_over(["blocked (orphaned)", "planned (dispatching)", "running", "review"], 3)
+        self.assertEqual(code, 1)
+        self.assertIn("4 units are held or active, over units: 3", err)
+        self.assertEqual(self.count_over(["blocked (orphaned)", "planned (dispatching)", "running", "review"], 4)[0], 0)
+
+    def test_bare_blocked_row_does_not_count(self):
+        self.assertEqual(self.count_over(["blocked", "blocked (stopped)", "planned", "merged", "done"], 0)[0], 0)
+
+    def test_done_and_dead_rows_count_active_only(self):
+        w = World(self)
+        w.feature("a", cap=3, units=["merged"])
+        w.feature("b", cap=3, units=["running"])
+        w.row("a", state="done", cap=3)
+        w.row("b", state="dead", cap=3)
+        self.assertEqual(w.check(units=1)[0], 0)
+        self.assertEqual(w.check(units=0)[0], 1)
+
+    def test_offered_row_counts_active_only(self):
+        w = World(self)
+        w.feature("a", cap=3, units=[])
+        w.row("a", state="offered (try 1)", cap=3)
+        self.assertEqual(w.check(units=0)[0], 0)
+
+    def test_running_row_counts_the_larger_of_cap_and_active(self):
+        w = World(self)
+        w.feature("a", cap=2, units=["running"])
+        w.feature("b", cap=1, units=["running", "review", "running"])
+        w.row("a", state="running", cap=2, session="s1")
+        w.row("b", state="paused", cap=1)
+        self.assertEqual(w.check(units=5)[0], 0)
+        code, _, err = w.check(units=4)
+        self.assertEqual(code, 1)
+        self.assertIn("5 units", err)
+
+    def test_leads_count_starting_and_running_rows(self):
+        w = World(self)
+        for n in "abc":
+            w.feature(n)
+        w.row("a", state="running", session="s1")
+        w.row("b", state="starting (try 1, offered_at T1)")
+        w.row("c", state="paused")
+        self.assertEqual(w.check(leads=2, units=9)[0], 0)
+        code, _, err = w.check(leads=1, units=9)
+        self.assertEqual(code, 1)
+        self.assertIn("2 starting and running rows, over leads: 1", err)
+
+    def test_starting_cell_carries_offered_at(self):
+        w = World(self)
+        w.feature("a")
+        w.row("a", state="starting (try 2, offered_at 2026-12-23T10:00:00Z)")
+        self.assertEqual(w.check()[0], 0)
+        w.rows = []
+        w.row("a", state="starting (try 2)")
+        code, _, err = w.check()
+        self.assertEqual(code, 1)
+        self.assertIn("row a: state", err)
+
+
+class StartTests(unittest.TestCase):
+    def two(self, units_a=(), state_a="offered"):
+        w = World(self)
+        w.feature("a", cap=2, units=list(units_a))
+        w.feature("b", cap=2, units=["running"])
+        w.row("a", state=state_a, cap=2)
+        w.row("b", state="running", cap=2, session="s1")
+        return w
+
+    def test_start_prints_the_cell_to_write(self):
+        w = self.two()
+        code, out, err = w.start("a", offered_at="T9", units=4)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("write state: starting (try 1, offered_at T9)", out)
+
+    def test_try_count_goes_up_after_a_never_accepted_start(self):
+        w = self.two(state_a="offered (try 1)")
+        self.assertIn("(try 2, offered_at T1)", w.start("a", units=4)[1])
+
+    def test_paused_row_may_start_and_other_states_may_not(self):
+        w = self.two(state_a="paused")
+        self.assertEqual(w.start("a", units=4)[0], 0)
+        for state in ("running", "done", "dead", "halted", "starting (try 1, offered_at T1)"):
+            w = self.two(state_a=state)
+            code, out, _ = w.start("a", units=4)
+            self.assertEqual(code, 3, state)
+            self.assertIn("refused", out)
+
+    def test_start_checks_prospective_allocation(self):
+        w = self.two()
+        self.assertEqual(w.start("a", units=4)[0], 0)
+        code, out, _ = w.start("a", units=3)
+        self.assertEqual(code, 3)
+        self.assertIn("no free slot", out)
+
+    def test_start_refused_when_no_slot_is_free(self):
+        w = self.two(units_a=["running"])
+        code, out, _ = w.start("a", units=3)
+        self.assertEqual(code, 3)
+        self.assertIn("no free slot", out)
+
+    def test_starting_row_takes_a_lead_slot(self):
+        w = World(self)
+        for n in "abc":
+            w.feature(n)
+        w.row("a", state="starting (try 1, offered_at T1)")
+        w.row("b", state="running", session="s1")
+        w.row("c", state="offered")
+        code, out, _ = w.start("c", leads=2, units=9)
+        self.assertEqual(code, 3)
+        self.assertIn("leads: 2", out)
+        self.assertEqual(w.start("c", leads=3, units=9)[0], 0)
+
+    def test_start_refused_above_load_limit(self):
+        w = self.two()
+        code, out, _ = w.start("a", load="4.5", units=4)
+        self.assertEqual(code, 3)
+        self.assertIn("load 4.5 is above the limit 4", out)
+        self.assertEqual(w.start("a", load="4", units=4)[0], 0)
+
+    def test_start_refused_when_agora_is_down(self):
+        w = self.two()
+        code, out, _ = w.check("--start", "a", "--offered-at", "T1", "--load", "1", "--agora", "down", units=4)
+        self.assertEqual(code, 3)
+        self.assertIn("Agora cannot be reached", out)
+
+    def test_a_bad_row_blocks_every_start(self):
+        w = self.two()
+        w.rows[1] = w.rows[1].replace("component:demo/b", "demo/b")
+        self.assertEqual(w.start("a", units=4)[0], 1)
+
+    def test_start_reads_the_machine_load_when_none_is_given(self):
+        w = self.two()
+        code, _, _ = w.check("--start", "a", "--offered-at", "T1", units=4, load=100000)
+        self.assertEqual(code, 0)
+
+    def test_tool_never_writes_the_portfolio(self):
+        w = self.two()
+        path = w.write(units=4)
+        before = Path(path).read_text(encoding="utf-8")
+        run_tool("--portfolio", path, "--start", "a", "--offered-at", "T1", "--load", "1")
+        self.assertEqual(Path(path).read_text(encoding="utf-8"), before)
+
+
+if __name__ == "__main__":
+    unittest.main()

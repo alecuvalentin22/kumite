@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""Portfolio check for `oversee` (standard library only, read-only, no network).
+
+  oversee_check.py --portfolio <file> [--start <feature> --offered-at <value>]
+                   [--load <n>] [--agora down]
+
+Without --start it checks the portfolio:
+  V1  each row: shape, the focus folder exists, the scope starts with `component:`, the
+      state is one of the seven, the budget and report cells are filled or `none`.
+      A row whose charter has no `Agora:` line skips the scope, hand-over, lead,
+      session, budget and report checks.
+  V2  each row's cap equals "Most units running at once" in its charter.
+  V3  the count: the sum stays at or under `units:`, and `starting` plus `running`
+      rows number at most `leads:`.
+With --start it also checks that the named row (state `offered` or `paused`) may start
+now: the prospective count, the load, and Agora being reachable. The tool never writes
+the portfolio; on exit 0 it prints the state cell the main session writes.
+
+Exit codes: 0 ok, 1 a bad row or a count over its limit (one line per problem on
+stderr), 2 a usage error or a file that cannot be read, 3 --start refused (the reason
+is on stdout).
+"""
+import argparse
+import os
+import re
+import sys
+from pathlib import Path
+
+COLUMNS = ("feature", "focus folder", "scope", "hand-over", "lead", "session",
+           "cap", "budget", "reported", "state")
+HEADS = ("leads", "units", "load")
+ACTIVE_PLAIN = ("running", "review")
+ACTIVE_EXACT = ("planned (dispatching)", "blocked (orphaned)")
+BIG = ("starting", "running", "paused", "halted")      # count the larger of cap and active units
+STATE_PATTERNS = (
+    ("offered", re.compile(r"^offered(?: \(try ([0-9]+)\))?$")),
+    ("starting", re.compile(r"^starting \(try ([0-9]+), offered_at (\S(?:.*\S)?)\)$")),
+    ("running", re.compile(r"^running$")),
+    ("paused", re.compile(r"^paused$")),
+    ("halted", re.compile(r"^halted$")),
+    ("done", re.compile(r"^done$")),
+    ("dead", re.compile(r"^dead$")),
+)
+CAP_LINE = re.compile(r"^\s*[-*]?\s*Most units running at once:\s*(.*?)\s*$", re.I)
+AGORA_LINE = re.compile(r"^\s*[-*]?\s*Agora:\s*\S", re.I)
+WHOLE = re.compile(r"^[0-9]+")
+
+
+class Usage(Exception):
+    """A usage error or an unreadable file: exit 2."""
+
+
+class Row:
+    def __init__(self, number, cells):
+        self.number = number
+        self.cells = cells
+        self.feature = cells[0] if cells else ""
+        self.name = self.feature or "line %d" % number
+        self.state = None            # (name, try or None, offered_at or None)
+        self.cap = None
+        self.charter_cap = None
+        self.agora = True
+        self.active = 0
+
+
+def cell_text(raw):
+    text = raw.strip()
+    if len(text) >= 2 and text[0] == "`" and text[-1] == "`":
+        text = text[1:-1].strip()
+    return text
+
+
+def read(path, what):
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        raise Usage("cannot read %s %s: %s" % (what, path, err.__class__.__name__))
+
+
+def split_row(line):
+    parts = line.strip().strip("|").split("|")
+    return [cell_text(p) for p in parts]
+
+
+def parse_portfolio(text):
+    """Return (heads, rows, problems)."""
+    heads, rows, problems = {}, [], []
+    header_seen = False
+    for number, line in enumerate(text.splitlines(), 1):
+        s = line.strip()
+        if s.startswith("|"):
+            cells = split_row(s)
+            if not header_seen:
+                header_seen = True
+                if tuple(c.lower() for c in cells) != COLUMNS:
+                    problems.append("table header must be: " + " | ".join(COLUMNS))
+                continue
+            if cells and all(set(c) <= set("-: ") for c in cells):
+                continue
+            rows.append(Row(number, cells))
+            continue
+        m = re.match(r"^(leads|units|load):\s*(\S*)\s*$", s)
+        if m and m.group(1) not in heads:
+            heads[m.group(1)] = m.group(2)
+    for key in HEADS:
+        value = heads.get(key, "")
+        pattern = r"^[0-9]+(\.[0-9]+)?$" if key == "load" else r"^[0-9]+$"
+        if not re.match(pattern, value):
+            problems.append("head line `%s:` is missing or is not a number" % key)
+    if not header_seen:
+        problems.append("no table")
+    return heads, rows, problems
+
+
+def parse_state(cell):
+    for name, pattern in STATE_PATTERNS:
+        m = pattern.match(cell)
+        if m:
+            tries = int(m.group(1)) if m.groups() and m.group(1) else None
+            offered_at = m.group(2) if name == "starting" else None
+            return name, tries, offered_at
+    return None
+
+
+def charter_facts(text):
+    cap, agora = None, False
+    for line in text.splitlines():
+        m = CAP_LINE.match(line)
+        if m and cap is None:
+            n = WHOLE.match(m.group(1))
+            cap = int(n.group(0)) if n else 1       # no number named: one unit at a time
+        if AGORA_LINE.match(line):
+            agora = True
+    return (1 if cap is None else cap), agora
+
+
+def count_active(text):
+    """Active units of a units.md: running, review, planned (dispatching), blocked (orphaned)."""
+    column, active, table = None, 0, False
+    for line in text.splitlines():
+        s = line.strip()
+        if not s.startswith("|"):
+            continue
+        table = True
+        cells = split_row(s)
+        if column is None:
+            names = [c.lower() for c in cells]
+            if "state" in names:
+                column = names.index("state")
+            continue
+        if all(set(c) <= set("-: ") for c in cells) or column >= len(cells):
+            continue
+        state = " ".join(cells[column].lower().split())
+        if state in ACTIVE_EXACT or state in ACTIVE_PLAIN or any(state.startswith(p + " ") for p in ACTIVE_PLAIN):
+            active += 1
+    if table and column is None:
+        raise Usage("units.md has a table with no state column")
+    return active
+
+
+def weight(row):
+    state = row.state[0]
+    if state in BIG:
+        return max(row.cap or 0, row.active)
+    return row.active
+
+
+def check_row(row, base, problems):
+    """V1 and V2 for one row; fills cap, charter_cap, agora and active."""
+    where = "row %s" % row.name
+
+    def bad(msg):
+        problems.append("%s: %s" % (where, msg))
+
+    if len(row.cells) != len(COLUMNS):
+        bad("has %d cells, expected %d" % (len(row.cells), len(COLUMNS)))
+        return False
+    cells = dict(zip(COLUMNS, row.cells))
+    if not cells["feature"]:
+        bad("feature is empty")
+    if not re.fullmatch(r"[0-9]+", cells["cap"]):
+        bad("cap is not a whole number")
+    else:
+        row.cap = int(cells["cap"])
+    row.state = parse_state(cells["state"])
+    if row.state is None:
+        bad("state `%s` is not one of the seven" % cells["state"])
+    if row.state and row.state[0] == "starting" and not row.state[2]:
+        bad("starting cell has no offered_at")
+    folder = cells["focus folder"]
+    if not folder:
+        bad("focus folder is empty")
+        return False
+    path = (base / folder)
+    if not path.is_dir():
+        bad("focus folder %s does not exist" % folder)
+        return False
+    row.charter_cap, row.agora = charter_facts(read(path / "charter.md", "charter"))
+    units = path / "units.md"
+    row.active = count_active(read(units, "units file")) if units.is_file() else 0
+    if row.cap is not None and row.cap != row.charter_cap:
+        bad("cap %d differs from the charter's %d" % (row.cap, row.charter_cap))
+    if row.agora:
+        if not cells["scope"].startswith("component:") or "/" not in cells["scope"][len("component:"):]:
+            bad("scope `%s` does not start with component:<project>/<feature>" % cells["scope"])
+        for name in ("hand-over", "lead", "session", "budget", "reported"):
+            if not cells[name]:
+                bad("%s is empty (write none when there is nothing yet)" % name)
+    return True
+
+
+def evaluate(portfolio, load_now, agora_down, start, offered_at):
+    base = Path(portfolio).resolve().parent
+    heads, rows, problems = parse_portfolio(read(portfolio, "portfolio"))
+    seen = set()
+    for row in rows:
+        if row.feature in seen:
+            problems.append("row %s: feature appears twice" % row.name)
+        seen.add(row.feature)
+        check_row(row, base, problems)
+    if problems:
+        return 1, problems, []
+    leads, units, load = int(heads["leads"]), int(heads["units"]), float(heads["load"])
+    total = sum(weight(r) for r in rows)
+    live = sum(1 for r in rows if r.state[0] in ("starting", "running"))
+    if total > units:
+        problems.append("count: %d units are held or active, over units: %d" % (total, units))
+    if live > leads:
+        problems.append("count: %d starting and running rows, over leads: %d" % (live, leads))
+    if problems:
+        return 1, problems, []
+    if start is None:
+        return 0, [], ["ok: %d rows; units %d of %d; leads %d of %d" % (len(rows), total, units, live, leads)]
+    row = next((r for r in rows if r.feature == start), None)
+    if row is None:
+        raise Usage("no row for feature %s" % start)
+    state, tries, _ = row.state
+    if state not in ("offered", "paused"):
+        return 3, [], ["refused: row %s is %s; only an offered or paused row starts" % (start, state)]
+    if agora_down:
+        return 3, [], ["refused: Agora cannot be reached; start no lead until the main session can read it"]
+    if load_now > load:
+        return 3, [], ["refused: load %s is above the limit %s; look again when a lead ends or the session resumes"
+                       % (format(load_now, "g"), format(load, "g"))]
+    others = total - weight(row)
+    need = max(row.cap, row.active)
+    if others + need > units:
+        return 3, [], ["refused: no free slot; %d held by other rows plus %d for this row is over units: %d"
+                       % (others, need, units)]
+    if live + 1 > leads:
+        return 3, [], ["refused: %d leads are starting or running; leads: %d allows no more" % (live, leads)]
+    n = (tries or 0) + 1 if state == "offered" else 1
+    return 0, [], ["ok: start %s; write state: starting (try %d, offered_at %s)" % (start, n, offered_at)]
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise Usage(message)
+
+
+def run(argv):
+    ap = Parser(prog="oversee_check.py", description=__doc__.splitlines()[0])
+    ap.add_argument("--portfolio", required=True)
+    ap.add_argument("--start")
+    ap.add_argument("--offered-at", dest="offered_at")
+    ap.add_argument("--load", type=float)
+    ap.add_argument("--agora", choices=("down",))
+    args = ap.parse_args(argv)
+    if args.start is not None:
+        offered = (args.offered_at or "").strip()
+        if not offered or "|" in offered or "\n" in offered:
+            raise Usage("--start needs --offered-at with the hand-over's offered_at (no `|`)")
+    elif args.offered_at is not None:
+        raise Usage("--offered-at belongs to --start")
+    else:
+        offered = None
+    load = args.load
+    if load is None:
+        try:
+            load = os.getloadavg()[0]
+        except (OSError, AttributeError):
+            raise Usage("cannot read the load average; pass --load <n>")
+    return evaluate(args.portfolio, load, args.agora == "down", args.start, offered)
+
+
+def main(argv=None):
+    try:
+        code, errors, lines = run(sys.argv[1:] if argv is None else argv)
+    except Usage as err:
+        print("oversee_check: %s" % err, file=sys.stderr)
+        return 2
+    for line in errors:
+        print("oversee_check: " + line, file=sys.stderr)
+    if lines:
+        print("\n".join(lines))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

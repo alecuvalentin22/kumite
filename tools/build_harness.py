@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-NEEDS_KIT_ROOT = ("quick-lane", "budget")     # skills that run a kit command; the note comes from harnesses/<name>/kit-location.md
+NEEDS_KIT_ROOT = ("quick-lane", "budget", "oversee")     # skills that run a kit command; the note comes from harnesses/<name>/kit-location.md
 
 
 def compose(front, text):

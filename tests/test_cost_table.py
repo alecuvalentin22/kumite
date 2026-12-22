@@ -445,6 +445,60 @@ class KitTextTests(unittest.TestCase):
         split = (ROOT / "kit" / "skills" / "split.md").read_text(encoding="utf-8")
         self.assertIn("`budget_exhausted`", split)
 
+class ShortTests(unittest.TestCase):
+    """`--short`: the bounded line that goes into a hand-over note."""
+
+    def short(self, *records):
+        f = Focus(self, None, list(records))
+        code, out, err = call("--short", "--focus", str(f.root))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.count("\n"), 1)
+        self.assertLess(len(out.strip()), 120)
+        return out.strip()
+
+    def test_short_form_has_totals_and_counts(self):
+        line = self.short(rec(tokens="10", usd="1.00", run="r1"),
+                          rec(tokens="unknown", usd="pending:0.5", run="r2", unit="U2"))
+        self.assertEqual(line, "tokens=10; unknown 1, pending 0; usd=1.00; unknown 0, pending 1")
+
+    def test_short_form_never_names_a_run(self):
+        line = self.short(rec(tokens="unknown", usd="unknown", run="run-with-a-long-name"))
+        self.assertNotIn("run-with", line)
+        self.assertEqual(line, "tokens=unknown; unknown 1, pending 0; usd=unknown; unknown 1, pending 0")
+
+    def test_short_form_without_records_prints_zeros(self):
+        f = Focus(self, None, [])
+        self.assertEqual(call("--short", "--focus", str(f.root))[1].strip(),
+                         "tokens=0; unknown 0, pending 0; usd=0.00; unknown 0, pending 0")
+
+    def test_short_cost_form_is_bounded(self):
+        big_tokens = "9" * 20
+        big_usd = "9" * 14 + ".50"
+        line = self.short(rec(tokens=big_tokens, usd=big_usd))
+        self.assertEqual(line, "tokens=>999999999999999; unknown 0, pending 0; usd=>999999999999.99; unknown 0, pending 0")
+        edge = self.short(rec(tokens="9" * 15, usd="999999999999.99"))
+        self.assertIn("tokens=" + "9" * 15 + ";", edge)
+        self.assertIn("usd=999999999999.99;", edge)
+
+    def test_short_form_caps_counts_at_999(self):
+        records = [rec(unit="U%d" % i, tokens="unknown", usd="pending:1", run="r%d" % i) for i in range(1000)]
+        line = self.short(*records)
+        self.assertEqual(line, "tokens=unknown; unknown 999+, pending 0; usd=unknown; unknown 0, pending 999+")
+        some = self.short(*records[:999])
+        self.assertIn("unknown 999,", some)
+
+    def test_short_form_rounds_dollars_to_two_decimals(self):
+        self.assertIn("usd=0.01;", self.short(rec(usd="0.005")))
+        self.assertIn("usd=0.00;", self.short(rec(usd="0.004")))
+        self.assertIn("usd=3.10;", self.short(rec(usd="3.1")))
+        self.assertIn("usd=3.10;", self.short(rec(usd="1.05"), rec(usd="2.05", unit="U2", run="r2")))
+
+    def test_short_belongs_to_table_mode(self):
+        f = Focus(self, charter(), [rec()])
+        code, _, err = call("--short", "--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "implement")
+        self.assertEqual(code, 2)
+        self.assertIn("--short", err)
+
 
 if __name__ == "__main__":
     unittest.main()

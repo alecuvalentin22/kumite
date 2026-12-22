@@ -94,6 +94,13 @@ was and was not tested live.
   <img src="docs/images/focus-folder.svg" alt="The focus folder .kumite/focus/feature/; under kumite it is in the lead's worktree and never committed. charter.md: goal, completion and exit conditions, hard constraints, limits and files in scope; only the main session edits it. units.md: the unit table. log.md: append-only, one entry per step with the commit sha and each verdict and model. next.md: only the next step and the hashes it was written against. A new session reads the charter, then the log, checks next.md and the log line count and sha256 kept outside the folder, in its brief or the main session's own record, and compares the repository with the last log entry; changed old log lines mean stop." width="100%">
 </p>
 
+## Agora
+
+The `oversee` skill uses Agora, part of Data Olympus (https://github.com/knaisoma/data-olympus), as it ships, for its
+inbox, decisions, approvals and hand-overs. Kumite builds none of these. It is pinned to data-olympus 0.13.0rc12, a
+release candidate: the Agora calls were tried on that version, and the skill itself has not run live. Use page:
+`docs/oversee.md`.
+
 ## How the guard works
 
 The guard reads one number, the tokens the session holds. Below `warn_tokens` it does nothing. At `warn_tokens` it adds a

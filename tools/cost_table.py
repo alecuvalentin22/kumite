@@ -2,6 +2,7 @@
 """Cost table and headroom check for a focus folder (standard library only).
 
 Table mode:    cost_table.py <files or folders> | --focus <folder>
+Short mode:    cost_table.py --short (<files or folders> | --focus <folder>)
 Headroom mode: cost_table.py --headroom --focus <folder> --unit <U> --kind <K> [--runs N]
 
 A cost record is one line:
@@ -226,6 +227,41 @@ def total_line(records):
     return "Total: " + "; ".join(parts)
 
 
+SHORT_TOKENS_MAX = 15       # characters of a value; longer prints the marker below
+SHORT_TOKENS_OVER = ">" + "9" * 15
+SHORT_USD_OVER = ">999999999999.99"
+SHORT_COUNT_MAX = 999
+
+
+def short_count(n):
+    return "%d" % n if n <= SHORT_COUNT_MAX else "%d+" % SHORT_COUNT_MAX
+
+
+def short_line(records):
+    """One bounded line (under 120 characters) for a hand-over note: per metric the total,
+    then the runs with no figure as counts, never as names. Dollars have two decimals
+    (rounded half up); a value over 15 characters prints an overflow marker."""
+    parts = []
+    for which in ("tokens", "usd"):
+        known = [r.fig(which).total() for r in records if r.fig(which).state == "known"]
+        unknown = sum(1 for r in records if r.fig(which).state == "unknown")
+        pending = sum(1 for r in records if r.fig(which).state == "pending")
+        if known:
+            total = sum(known, start=Decimal(0))
+            if which == "usd":
+                value = fmt(total.quantize(Decimal("0.01"), rounding=decimal.ROUND_HALF_UP))
+            else:
+                value = fmt(total)
+        elif records:
+            value = "unknown"
+        else:
+            value = "0.00" if which == "usd" else "0"
+        if len(value) > SHORT_TOKENS_MAX:
+            value = SHORT_USD_OVER if which == "usd" else SHORT_TOKENS_OVER
+        parts.append("%s=%s; unknown %s, pending %s" % (which, value, short_count(unknown), short_count(pending)))
+    return "; ".join(parts)
+
+
 # ------------------------------------------------------------ headroom mode
 
 def read_charter(path):
@@ -358,6 +394,7 @@ def run(argv):
     ap.add_argument("--unit")
     ap.add_argument("--kind")
     ap.add_argument("--runs", type=int, default=1)
+    ap.add_argument("--short", action="store_true")
     args = ap.parse_args(argv)
 
     if not args.headroom:
@@ -365,8 +402,11 @@ def run(argv):
             raise Usage("--unit, --kind and --runs belong to --headroom")
         if not args.paths and args.focus is None:
             raise Usage("give files or folders, or --focus <folder>")
-        return 0, table(read_records(collect_files(args.paths, args.focus)))
+        records = read_records(collect_files(args.paths, args.focus))
+        return 0, ([short_line(records)] if args.short else table(records))
 
+    if args.short:
+        raise Usage("--short belongs to table mode")
     if args.paths:
         raise Usage("--headroom takes no file list")
     if args.focus is None or args.unit is None or args.kind is None:

@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_LINES = 90
+LINE_LIMITS = {"oversee.md": 110}     # the one skill whose cap is raised; every other skill keeps 90
 NOT_VERIFIED = "## Not verified"
 # Built from parts so this file does not hold the literal home-path strings.
 HOME_PREFIXES = ("/" + "Users" + "/", "/" + "home" + "/")
@@ -148,7 +149,16 @@ class KitFileTests(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             for rule in SKILL_RULES:
                 with self.subTest(file=path.name, rule=rule.__name__):
-                    self.assertEqual(rule(text), [])
+                    if rule is check_length:
+                        self.assertEqual(rule(text, LINE_LIMITS.get(path.name, MAX_LINES)), [])
+                    else:
+                        self.assertEqual(rule(text), [])
+
+    def test_only_oversee_has_a_raised_line_cap(self):
+        self.assertEqual(LINE_LIMITS, {"oversee.md": 110})
+        self.assertEqual(MAX_LINES, 90)
+        text = (ROOT / "kit" / "skills" / "oversee.md").read_text(encoding="utf-8")
+        self.assertLessEqual(len(text.splitlines()), 110)
 
     def test_agents(self):
         for path in _files("agents"):

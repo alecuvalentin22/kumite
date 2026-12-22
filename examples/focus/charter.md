@@ -29,6 +29,7 @@ Only the main session changes this file. Every change gets a line under Changes.
 - Expected run tokens: <whole number, or "none">
 - Expected run dollars: <number, or "none">
 - Token cap for <unit>: <whole number; optional, one line per unit that differs>
+- Agora: <base URL (loopback), project, main-session participant, owner; omit the line to run without Agora; only the owner adds `approved <date> <endpoint>` for a remote endpoint>
 
 ## Scope
 
