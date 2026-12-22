@@ -57,18 +57,36 @@ _READ_FIRST = {"claude-code": ("transcript_path",),
                "copilot": ("copilot_events", "events_path")}
 
 
-def _identity(payload: dict, harness: str):
-    """What names the session: its id, else the path the reader reads first (hashed whole).
+_PATH_NAMES = ("transcript_path", "rollout_path", "copilot_events", "events_path")
 
-    That path counts only if it is absolute and has no NUL. If it is relative, or nothing names
-    the session, the answer is None and the call keeps no state: the empty key is never shared."""
+
+def _can_name(value) -> bool:
+    """True if a payload value can be a session identity: a non-empty string that is an absolute
+    path (os.path.isabs) with no NUL and, on Windows, a non-empty drive (os.path.splitdrive), so
+    ``\\rollout.jsonl`` does not count. It does not check that the file exists."""
+    if not isinstance(value, str) or not value or "\0" in value or not os.path.isabs(value):
+        return False
+    return os.name != "nt" or bool(os.path.splitdrive(value)[0])
+
+
+def _identity(payload: dict, harness: str):
+    """What names the session: its id, else a path (hashed whole).
+
+    For a harness in ``_READ_FIRST`` the path is the first one its reader reads; it counts only if
+    ``_can_name`` accepts it, else the answer is None. For any other harness it is the first path
+    among ``_PATH_NAMES`` that ``_can_name`` accepts. If nothing names the session the answer is
+    None and the call keeps no state: the empty key is never shared."""
     sid = payload.get("session_id")
     if isinstance(sid, str) and sid:
         return sid
-    for name in _READ_FIRST.get(harness, ("transcript_path",)):
+    names = _READ_FIRST.get(harness)
+    for name in names or _PATH_NAMES:
         value = payload.get(name)
-        if isinstance(value, str) and value:
-            return value if os.path.isabs(value) and "\0" not in value else None
+        if names is None:
+            if _can_name(value):
+                return value
+        elif isinstance(value, str) and value:
+            return value if _can_name(value) else None
     return None
 
 
@@ -76,7 +94,9 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
              environ=None, event_name=None, keep_state: bool = True) -> Result:
     """The guard's answer for one hook call.
 
-    ``keep_state=False`` keeps no state at all, even with a ``config_dir`` or a ``state_dir``; a payload that names no session (no id, no absolute path) keeps none either. ``harness`` names a registered reader; ``config_dir`` holds the project file
+    ``keep_state=False`` keeps no state at all, even with a ``config_dir`` or a ``state_dir``; a payload
+    that names no session (no id, no usable absolute path) keeps none either, and a payload with a NUL
+    in any session path gets no warning, keeps no state and is not read. ``harness`` names a registered reader; ``config_dir`` holds the project file
     ``fillguard.json``; ``state_dir`` holds the per-session state (default ``<config_dir>/state``,
     and with neither the state is not kept). ``user_file`` is an optional second settings file
     below the project file. ``environ`` is the environment mapping for ``FILLGUARD_*`` and the
@@ -91,6 +111,8 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
     if identity is None:
         keep_state = False                  # nothing names this session: no state, never the shared empty key
     quiet = Result(NONE, None, None, "", key, entry.name)
+    if any(isinstance(payload.get(n), str) and "\0" in payload[n] for n in _PATH_NAMES):
+        return quiet                        # a path with a NUL: no warning, no state, the reader is not called
     if payload.get("agent_id"):
         return quiet                        # a subagent's tool call is not the session's context
     try:

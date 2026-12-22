@@ -24,8 +24,8 @@ def state_dir():
     """Per user, outside any repository, always absolute.
 
     The first of KUMITE_STATE_DIR, XDG_STATE_HOME/kumite/guard, ~/.local/state/kumite/guard that is
-    usable. A candidate is not usable if it is relative, or if its resolved path (os.path.realpath)
-    is inside a git working tree. The result is that resolved path, so a symlinked folder outside a
+    usable. A candidate is not usable if it is relative, if it exists but is not a directory after
+    os.path.realpath, or if its resolved path is inside a git working tree. The result is that resolved path, so a symlinked folder outside a
     work tree is used where it points. If no candidate is usable, the result is None and the guard
     keeps no state."""
     candidates = []
@@ -39,6 +39,8 @@ def state_dir():
     for path in candidates:
         if os.path.isabs(path):
             real = os.path.realpath(path)
+            if os.path.lexists(real) and not os.path.isdir(real):
+                continue
             if not in_work_tree(real):
                 return real
     return None

@@ -472,6 +472,41 @@ class Sessions(Base):
         self.assertEqual(sorted(p.name for p in self.state_dir.iterdir()), before)
         self.assertIsNone(guard._identity({"transcript_path": "/a/t\0.jsonl"}, "claude-code"))
 
+    def test_an_unknown_harness_takes_the_first_path_that_can_name_a_session(self):
+        first, second = os.path.abspath("first.jsonl"), os.path.abspath("second.jsonl")
+        self.assertEqual(guard._identity({"transcript_path": "rel.jsonl", "events_path": first}, "other"), first)
+        self.assertEqual(guard._identity({"rollout_path": second, "events_path": first}, "other"), second)
+        self.assertEqual(guard._identity({"copilot_events": first}, "other"), first)
+        self.assertIsNone(guard._identity({"transcript_path": "rel.jsonl", "events_path": "e.jsonl"}, "other"))
+        self.assertIsNone(guard._identity({"transcript_path": first + "\0"}, "other"))
+
+    def test_a_drive_less_path_is_not_an_identity_on_windows(self):
+        sep = chr(92)
+        with_drive, no_drive = "D:" + sep + "rollout.jsonl", sep + "rollout.jsonl"
+        with mock.patch.object(guard.os, "name", "nt"), \
+                mock.patch.object(guard.os.path, "isabs", lambda p: p[:1] in (sep, "/") or p[1:2] == ":"), \
+                mock.patch.object(guard.os.path, "splitdrive", lambda p: (p[:2], p[2:]) if p[1:2] == ":" else ("", p)):
+            self.assertFalse(guard._can_name(no_drive))
+            self.assertTrue(guard._can_name(with_drive))
+            self.assertIsNone(guard._identity({"rollout_path": no_drive}, "codex"))
+            self.assertEqual(guard._identity({"rollout_path": with_drive}, "codex"), with_drive)
+
+    def test_a_nul_in_a_session_path_gives_no_warning_no_state_and_no_read(self):
+        self.say(120_000, sid="a")
+        before = sorted(p.name for p in self.state_dir.iterdir())
+        good = os.path.abspath("good.jsonl")
+        reads = []
+        entry = registry.get("codex")._replace(read=lambda payload, environ: reads.append(payload))
+        for body in ({"rollout_path": os.path.abspath("r") + "\0.jsonl"},
+                     {"rollout_path": good, "transcript_path": os.path.abspath("t") + "\0"},
+                     {"session_id": "sid-1", "events_path": "e\0.jsonl"}):
+            with mock.patch.object(registry, "get", lambda name: entry):
+                result = guard.evaluate(dict(body, hook_event_name="PostToolUse"), "codex", self.cfg,
+                                        state_dir=self.state_dir, environ={})
+            self.assertEqual((result.action, result.text), ("none", None))
+        self.assertEqual(reads, [])
+        self.assertEqual(sorted(p.name for p in self.state_dir.iterdir()), before)
+
     def test_the_printed_command_changes_only_this_session(self):
         self.say(120_000, sid="a")
         key = ids.session_key("a")
