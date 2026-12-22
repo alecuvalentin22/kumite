@@ -40,7 +40,7 @@ Climb this ladder, one step at a time:
 
 If an implementer cannot run the check or commit because its tool is denied, do not retry the call unchanged. Only if the deny is the implementer agent's own tool list, and the lead's own permissions allow it, the lead runs the check, reads `git status`, and commits the implementer's files unchanged on the unit branch, staging only the files in the brief's scope by explicit path; anything else in the worktree is reported, never committed. The lead logs who did what. If the harness, an organization policy or the owner denied it, or in any other case, it stops and asks; it never takes over.
 
-A check that fails only on a test outside the unit's files gets one rerun; that rerun is not a stall sign. If the same test fails again, run the check on the base. If the base run finishes and the same test fails there too, log it as already present, naming the test; it does not block, and for the merge the check counts as passing when no other test fails. Otherwise the unit is `blocked`.
+A check that fails only on a test outside the unit's files gets one rerun; that rerun is not a stall sign. If the same test fails again, run the check on the base. If the base run finishes and the same test fails there too, log it as already present, naming the test; it does not block, and for the merge the check counts as passing when no other test and no other part of the check fails. Otherwise the unit is `blocked`.
 
 Stall signs: the same failure output twice, the same file changed again and again, or a run far slower than the others. Mark the unit `blocked` and name the sign.
 
