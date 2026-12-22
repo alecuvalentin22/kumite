@@ -54,8 +54,12 @@ class ComposeTests(unittest.TestCase):
             self.assertEqual(sorted(data["skills"]), sorted(SKILLS), h)
         text = (ROOT / "kit" / "skills" / "kumite.md").read_text(encoding="utf-8")
         route = text.split("## The route")[1].split("\n## ")[0]
+        rows = [l.split("|") for l in route.splitlines() if l.startswith("|") and not l.startswith("|---")]
+        named = set()
+        for cells in rows[1:]:
+            named.update(re.findall(r"`([^`]+)`", cells[2]))
         for name in ("arbiter.md", "budget.md"):
-            self.assertIn(name, route)
+            self.assertIn(name, named)
 
     def test_reviewer_has_no_write_tool(self):
         text = (ROOT / "harnesses/claude-code/composed/agents/reviewer.md").read_text(encoding="utf-8")
