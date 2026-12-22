@@ -6,19 +6,19 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 ## [0.1.7] - 2026-12-22
 
-- Arbiter skill: `kit/skills/arbiter.md`. After a spar ends `merge: no`, one fresh agent sorts each open finding into fix, new unit, owner question or wrong. Confirm rounds and fix commits are not quick-lane or split rounds; a passing confirm counts as the head's review.
+- Arbiter skill: `kit/skills/arbiter.md`. After a spar ends `merge: no` with a blocker or important finding open, one fresh agent sorts each open finding into fix, new unit, owner question or wrong. Confirm rounds and fix commits are not quick-lane or split rounds; a passing confirm counts as the head's review.
 - Spar: convergence and trial fixes in `kit/skills/spar.md`. Scope on round 2 findings, a could-not-check form, the hand-off to the arbiter, rules for masking and numbering. Carried findings get a prefix of their source spar when two sources bring the same number. `merge: yes` needs every number open at the start of the final round answered.
-- Split and quick lane: defects found in the live trial are fixed, and the composed skill files are regenerated.
+- Split and quick lane: fixes for defects found in the live trial. A wait ends only on a result, such as the full `VERDICT:` line of a saved review answer, never on a bare heading or on a file from an earlier run. In a quick-lane fix pass the baseline is the reviewed head: the new or changed tests run there first and must fail. The composed skill files are regenerated.
 - Cost controls: `kit/skills/budget.md` keeps a cost record for each agent run, checks the room before each start and prints a cost table at each checkpoint. `tools/cost_table.py` computes the table, with tests.
-- Conduct and handover: fixes from the live trial; a refused background start is not a dispatch with no id; an already-present test excuses only itself.
+- Conduct and handover: fixes from the live trial. Results go to files first: `next.md` lists each running agent with its address and what it waits on, and a lead that hands back lists them. A refused background start is not a dispatch with no id; an already-present test excuses only itself.
 - Bug reports: forms for a bug report, skill feedback and a feature request under `.github/ISSUE_TEMPLATE/`, a pull request template, and `tools/report.py`, which drafts a report on your machine and posts nothing.
 - Skill text check: `tests/test_skill_text.py` checks skill and agent text by computation (titles, headings, fences, literal limits).
-- Lead rules: a unit is `started` only with an id; the lead freezes the unit at hand-back; a chain of reviews is limited to 8; `integrate.md` states what batch integration accepts.
+- Lead rules: a unit is `started` only with an id; a lead that hands back writes `HANDED-BACK`, naming the answer files its running agents will still write, and then stops writing; a chain of reviews is limited to 8; for a unit that needed two model families, batch integration (`integrate.md`) accepts, on the same sha, the spar's `merge: yes` or an arbiter confirm `VERDICT: PASS` from a family other than that of whoever made the head commit.
 - The arbiter and budget skills are registered for both harnesses and listed in the skill feedback form.
 
 ### Known limits
 
-- Skill text check: a fence closer indented 4 spaces inside a list under a 2-space opener is not seen as a close; a line like ```` ```x``` ```` (inline code) is read as a fence.
+- Skill text check: when a fence opens with a 2-space indent in a list, a closing fence indented 4 spaces is missed. Inline code wrapped in three backticks on its own line, such as ```` ```x``` ````, is taken for a fence.
 - Hand-back retry after a stop in the middle of a correction: a file written again after the first correction, or more than one earlier correction, is not handled.
 - No test checks the key phrases of the lead rules.
 - `budget.md` is composed but was not run live.

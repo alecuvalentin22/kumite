@@ -76,7 +76,7 @@ push, apply or deploy. You can also start one skill by name, for example `/kumit
 | `spar` | a risky change, with two model families available | two reviewers answer each other's numbered findings; `merge: yes` or `merge: no` |
 | `handover` | a session fills up, or work spans sessions | a handover note; for long work also a focus folder with charter, units, log and next step |
 | `correct` | a repeated mistake that a script or test can detect | a check proven on the real past case |
-| `arbiter` | a spar ended `merge: no` | one fresh agent sorts each open finding: fix, new unit, owner question or wrong; each kind has its next step |
+| `arbiter` | a spar ended `merge: no` with a blocker or important finding open | one fresh agent sorts each open finding: fix, new unit, owner question or wrong; each kind has its next step |
 | `budget` | a lead runs agents for a feature with a focus folder | a cost record for each agent run, a room check before each start, a cost table at each checkpoint |
 
 These are written skills that the lead follows. No command enforces or checks them. Each skill file ends with what
@@ -87,7 +87,7 @@ was and was not tested live.
 </p>
 
 <p align="center">
-  <img src="docs/images/spar.svg" alt="Spar: two reviewers from different model families review one pinned commit. Round 1 is blind. If both answers are valid passes with nothing unchecked and no carried finding open, it stops with merge: yes. An invalid or partial answer is run again, then the early-stop check is made again. Otherwise the lead numbers each blocker and important finding P1, P2 and so on. In round 2 each side gets its own numbers and the other side's numbers as data, and answers each with keep, withdraw, agree or dispute with a quote. At most 2 rounds and 6 sessions. The result is merge: yes only if, in the last round, both gave valid passes, named nothing unchecked, answered every number open at the start of that round, and no blocker or important finding is open; otherwise merge: no, and a fix needs a new spar on the owner's word. An owner decision never makes merge: yes." width="100%">
+  <img src="docs/images/spar.svg" alt="Spar: two reviewers from different model families review one pinned commit. Round 1 is blind. If both answers are valid passes with nothing unchecked and no carried finding open, it stops with merge: yes. An invalid or partial answer is run again, then the early-stop check is made again. Otherwise the lead numbers each blocker and important finding P1, P2 and so on. In round 2 each side gets its own numbers and the other side's numbers as data, and answers each with keep, withdraw, agree or dispute with a quote. At most 2 rounds and 6 sessions. The result is merge: yes only if, in the last round, both gave valid passes, named nothing unchecked, answered every number open at the start of that round, and no blocker or important finding is open; otherwise merge: no; with a blocker or important finding open the lead takes the arbiter route, and a fix outside that route needs a new spar on the owner's word. An owner decision never makes merge: yes." width="100%">
 </p>
 
 <p align="center">
