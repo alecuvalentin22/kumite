@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="630" viewBox="0 0 960 630" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">The route the kumite skill picks</title>
-  <desc id="d">The user writes use kumite: task. The lead reads the task and the repo's rules, picks the route without asking, and makes a new worktree. One small change with one check goes to the quick lane: brief, implementer, the check on the base and then on the change, reviewer. Several parts get a focus folder and charter, then split, conduct runs ready units in parallel, and integrate merges them, runs the check on the result and the base, and the integration commit gets its own review. Long work across sessions runs inside a focus folder. A risky change adds spar to the review when two model families are available. Every change is reviewed, units merge into the lead's branch, and the lead stops before push, apply or deploy.</desc>
+  <desc id="d">The user writes use kumite: task. The lead reads the task and the repo's rules, picks the route without asking, and makes a new worktree. One small change with one check goes to the quick lane: brief, the check on the unchanged base, implementer, the same check on the change, reviewer. Several parts get a focus folder and charter, then split, conduct runs ready units in parallel, and integrate merges them, runs the check on the result and the base, and the integration commit gets its own review. Long work across sessions runs inside a focus folder. A risky change adds spar to the review when two model families are available. Every change is reviewed, units merge into the lead's branch, and the lead stops before push, apply or deploy.</desc>
   <defs>
     <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
   </defs>
@@ -59,16 +59,16 @@
   <g font-size="13" fill="#9fb0c3">
     <rect x="270" y="166" width="146" height="78" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
     <text x="284" y="194" font-size="15" font-weight="700" fill="#e8edf4">Brief</text>
-    <text x="284" y="214">files, one check,</text>
-    <text x="284" y="232">what done means</text>
+    <text x="284" y="214">files, one check;</text>
+    <text x="284" y="232">check run on base</text>
     <rect x="438" y="166" width="146" height="78" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
     <text x="452" y="194" font-size="15" font-weight="700" fill="#e8edf4">Implementer</text>
     <text x="452" y="214">own worktree,</text>
     <text x="452" y="232">only those files</text>
     <rect x="606" y="166" width="146" height="78" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
     <text x="620" y="194" font-size="15" font-weight="700" fill="#e8edf4">One check</text>
-    <text x="620" y="214">same command on</text>
-    <text x="620" y="232">base, then change</text>
+    <text x="620" y="214">same command,</text>
+    <text x="620" y="232">now on the change</text>
     <rect x="774" y="166" width="154" height="78" rx="12" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
     <text x="788" y="194" font-size="15" font-weight="700" fill="#2ec4b6">Reviewer</text>
     <text x="788" y="214">read-only, last:</text>
