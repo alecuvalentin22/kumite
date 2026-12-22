@@ -175,7 +175,10 @@ def _harnesses(_args) -> int:
 
 
 def main(argv=None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if args.command == "hook" and args.no_state and args.state_dir:
+        parser.error("--no-state and --state-dir cannot be used together")   # exit 2
     try:
         return {"hook": _hook, "check": _check, "snooze": _snooze, "config": _config,
                 "harnesses": _harnesses}[args.command](args)

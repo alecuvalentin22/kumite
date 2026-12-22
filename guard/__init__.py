@@ -10,6 +10,7 @@ figure. Python standard library only. See ``config`` for the settings and how th
 from __future__ import annotations
 
 import hashlib
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -51,11 +52,21 @@ def _digest(text: str) -> str:
 
 
 def _identity(payload: dict):
-    """What names the session: its id, else the transcript, rollout or events path (hashed whole)."""
+    """What names the session: its id, else the transcript, rollout or events path (hashed whole).
+
+    A relative path is made absolute against the payload's ``cwd``. If it stays relative, or nothing
+    names the session, the answer is None and the call keeps no state: the empty key is never shared."""
+    cwd = payload.get("cwd")
     for name in ("session_id", "transcript_path", "rollout_path", "copilot_events", "events_path"):
         value = payload.get(name)
-        if isinstance(value, str) and value:
-            return value
+        if not (isinstance(value, str) and value):
+            continue
+        if name != "session_id" and not os.path.isabs(value):
+            if isinstance(cwd, str) and os.path.isabs(cwd):
+                value = os.path.normpath(os.path.join(cwd, value))
+            else:
+                continue
+        return value
     return None
 
 
@@ -63,7 +74,7 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
              environ=None, event_name=None, keep_state: bool = True) -> Result:
     """The guard's answer for one hook call.
 
-    ``keep_state=False`` keeps no state at all, even with a ``config_dir``. ``harness`` names a registered reader; ``config_dir`` holds the project file
+    ``keep_state=False`` keeps no state at all, even with a ``config_dir`` or a ``state_dir``; a payload that names no session (no id, no absolute path) keeps none either. ``harness`` names a registered reader; ``config_dir`` holds the project file
     ``fillguard.json``; ``state_dir`` holds the per-session state (default ``<config_dir>/state``,
     and with neither the state is not kept). ``user_file`` is an optional second settings file
     below the project file. ``environ`` is the environment mapping for ``FILLGUARD_*`` and the
@@ -73,7 +84,10 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
     entry = registry.get(harness)
     payload = _normalize(payload if isinstance(payload, dict) else {})
     event = event_name or payload.get("hook_event_name")
-    key = session_key(_identity(payload))
+    identity = _identity(payload)
+    key = session_key(identity)
+    if identity is None:
+        keep_state = False                  # nothing names this session: no state, never the shared empty key
     quiet = Result(NONE, None, None, "", key, entry.name)
     if payload.get("agent_id"):
         return quiet                        # a subagent's tool call is not the session's context
@@ -82,7 +96,9 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
             return quiet                    # the switch wins over everything and reads nothing
     except ConfigError:
         pass                                # a malformed switch is reported below
-    if state_dir is None and config_dir is not None and keep_state:
+    if not keep_state:
+        state_dir = None                    # keeps no state at all, whatever state_dir says
+    elif state_dir is None and config_dir is not None:
         state_dir = Path(config_dir) / "state"
     reading = entry.read(payload, environ)
     model = reading.model or (payload["model"] if isinstance(payload.get("model"), str) else None)

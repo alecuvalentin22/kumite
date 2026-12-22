@@ -27,8 +27,8 @@ def state_dir():
     KUMITE_STATE_DIR, else XDG_STATE_HOME/kumite/guard, else ~/.local/state/kumite/guard. A candidate
     that is relative, or whose final folder (symlinks resolved) is inside a git working tree, is
     ignored, so state never lands in a checkout, even through a symlink or a home folder that is a
-    checkout. A candidate that is a symlink is returned as its resolved path, which the state code
-    accepts. If none is left, the state goes to a per-user folder under the temporary folder; if
+    checkout. Every result is the resolved path (os.path.realpath), which the state code
+    accepts, and the work-tree test runs on that resolved path. If none is left, the state goes to a per-user folder under the temporary folder; if
     that is inside a work tree too, the result is None and the guard keeps no state."""
     candidates = []
     explicit = os.environ.get("KUMITE_STATE_DIR")
@@ -39,10 +39,12 @@ def state_dir():
         candidates.append(os.path.join(xdg, "kumite", "guard"))
     candidates.append(os.path.join(os.path.expanduser("~"), ".local", "state", "kumite", "guard"))
     for path in candidates:
-        if os.path.isabs(path) and not in_work_tree(path):
-            return os.path.realpath(path) if os.path.islink(path) else path
+        if os.path.isabs(path):
+            real = os.path.realpath(path)
+            if not in_work_tree(real):
+                return real
     who = os.getuid() if hasattr(os, "getuid") else "user"
-    last = os.path.join(os.path.abspath(tempfile.gettempdir()), "kumite-guard-%s" % who)
+    last = os.path.realpath(os.path.join(tempfile.gettempdir(), "kumite-guard-%s" % who))
     return None if in_work_tree(last) else last
 
 

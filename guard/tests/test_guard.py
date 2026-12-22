@@ -5,7 +5,9 @@ No network, no model, no real home folder: ``Path.home`` raises while these run.
 
 from __future__ import annotations
 
+import contextlib
 import importlib
+import io
 import json
 import os
 import shlex
@@ -407,6 +409,45 @@ class Sessions(Base):
         self.assertNotIn("--state-dir", off.text)
         self.assertFalse((fresh / "state").exists())
         self.assertEqual(sorted(p.name for p in self.state_dir.iterdir()), before)
+
+    def test_keep_state_false_ignores_an_explicit_state_dir(self):
+        self.say(120_000, sid="a")
+        before = sorted(p.name for p in self.state_dir.iterdir())
+        self.assertTrue(before)
+        body = {"hook_event_name": "PostToolUse", "session_id": "q", "transcript_path": str(self.transcript)}
+        off = guard.evaluate(body, "claude-code", self.cfg, state_dir=self.state_dir, environ={}, keep_state=False)
+        self.assertEqual(off.action, "warn")
+        self.assertIn("keeps no state", off.text)
+        self.assertEqual(sorted(p.name for p in self.state_dir.iterdir()), before)
+
+    def test_the_cli_refuses_no_state_with_state_dir(self):
+        from guard import cli
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+            cli.main(["hook", "--harness", "claude-code", "--no-state", "--state-dir", str(self.state_dir)])
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("cannot be used together", err.getvalue())
+
+    def test_a_relative_rollout_path_is_made_absolute_against_the_payload_cwd(self):
+        one = guard.evaluate({"rollout_path": "rollout.jsonl", "cwd": "/a/proj1"}, "codex", self.cfg,
+                             state_dir=self.state_dir, environ={})
+        two = guard.evaluate({"rollout_path": "rollout.jsonl", "cwd": "/b/proj2"}, "codex", self.cfg,
+                             state_dir=self.state_dir, environ={})
+        same = guard.evaluate({"rollout_path": "/a/proj1/rollout.jsonl"}, "codex", self.cfg,
+                              state_dir=self.state_dir, environ={})
+        self.assertNotEqual(one.key, two.key)
+        self.assertEqual(one.key, same.key)
+
+    def test_no_identity_keeps_no_state_for_the_call(self):
+        self.say(120_000, sid="a")
+        before = sorted(p.name for p in self.state_dir.iterdir())
+        for body in ({"rollout_path": "rollout.jsonl"}, {"transcript_path": "t.jsonl", "cwd": "rel"}, {}):
+            result = guard.evaluate(dict(body, hook_event_name="PostToolUse"), "claude-code", self.cfg,
+                                    state_dir=self.state_dir, environ={})
+            self.assertNotIn("--state-dir", result.text or "")
+        self.assertEqual(sorted(p.name for p in self.state_dir.iterdir()), before)
+        self.assertIsNone(guard._identity({"rollout_path": "rollout.jsonl"}))
+        self.assertIsNone(guard._identity({"transcript_path": "t.jsonl", "cwd": "rel"}))
 
     def test_the_printed_command_changes_only_this_session(self):
         self.say(120_000, sid="a")

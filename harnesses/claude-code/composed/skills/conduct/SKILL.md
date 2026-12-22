@@ -53,7 +53,7 @@ Update `units.md`, append a log entry, and rewrite `next.md`. Each log entry car
 - Decide routine choices inside the charter yourself. Scope, spend, acceptance, credentials and anything that leaves the machine go to the owner.
 - Write each question down when it comes up: what it blocks, the options, and your recommended default.
 - Keep the other units moving. Send the open questions together in one message, each with its default.
-- A task request is not approval to merge, unless the task itself asks the lead to merge into a named branch: that is the approval for that merge into that branch only. Merging into the lead's own feature branch (made when no target is named; under kumite, the lead's branch) is allowed; the default branch needs the user. Otherwise show the result and wait for the owner's word.
+- Merge rule: the target is the branch the task explicitly asks to merge into; if none, the lead's own feature branch from the default branch (under kumite, the lead's branch). Merging into the lead's own branch needs no approval. Merging into any other branch needs the task to ask for that merge in words; naming a branch is not asking. The default branch is never merged into unless the task asks for exactly that. Otherwise show the result and wait for the owner's word.
 
 ## Not for
 

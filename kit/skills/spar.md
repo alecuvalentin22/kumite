@@ -65,7 +65,7 @@ Head it with the base and head sha, and for each side the tool, the start comman
 
 | finding | raised by | A's last answer | B's last answer | status |
 |---|---|---|---|---|
-| P1 `file:line` text | A, B | raised / keep / withdraw | agree / dispute "quote" / no answer / not asked | open / withdrawn / owner decided |
+| P1 `file:line` text | A, B | raised / keep / withdraw | agree / dispute "quote" / keep / withdraw / no answer / not asked | open / withdrawn / owner decided |
 
 Under the table, one line: `merge: yes` or `merge: no`, and why.
 
