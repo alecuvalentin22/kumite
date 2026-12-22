@@ -297,6 +297,40 @@ class StartTests(unittest.TestCase):
         self.assertIn("load 4.5 is above the limit 4", out)
         self.assertEqual(w.start("a", load="4", units=4)[0], 0)
 
+    def test_escaped_pipe_in_a_cell_does_not_shift_the_state_column(self):
+        self.assertEqual(oversee_check.split_row("| a | `x \\| y` | z |"), ["a", "x | y", "z"])
+        w = World(self)
+        w.feature("a", cap=2, units=None)
+        units = ("| unit | check | state |\n|---|---|---|\n"
+                 "| U1 | `make test \\| tail -2` | running |\n"
+                 "| U2 | `make lint \\| tail -2` | running |\n"
+                 "| U3 | `make e2e \\| tail -2` | running |\n")
+        (w.root / "focus" / "a" / "units.md").write_text(units, encoding="utf-8")
+        w.feature("b")
+        w.row("a", state="running", cap=2, session="s1")
+        w.row("b")
+        code, out, _ = w.start("b", units=3)
+        self.assertEqual(code, 3, out)
+        self.assertIn("no free slot", out)
+
+    def test_start_refuses_a_load_that_is_not_a_number(self):
+        w = self.two()
+        for bad in ("nan", "inf"):
+            code, _, err = w.start("a", load=bad, units=4)
+            self.assertEqual(code, 2, bad)
+            self.assertIn("--load", err)
+
+    def test_start_without_agora_takes_offered_at_none(self):
+        w = World(self)
+        w.feature("a", agora=False)
+        w.row("a", scope="", handover="", lead="", session="", budget="", reported="")
+        code, out, err = w.start("a", offered_at="none")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("write state: starting (try 1, offered_at none)", out)
+        w.rows = []
+        w.row("a", scope="", handover="", lead="", session="", budget="", reported="", state="starting (try 1, offered_at none)")
+        self.assertEqual(w.check()[0], 0)
+
     def test_start_refused_when_agora_is_down(self):
         w = self.two()
         code, out, _ = w.check("--start", "a", "--offered-at", "T1", "--load", "1", "--agora", "down", units=4)

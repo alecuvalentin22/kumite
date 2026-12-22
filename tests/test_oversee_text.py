@@ -313,6 +313,15 @@ class WithoutAgoraTests(Base):
         self.has(self.text, "A ruling (stop, restart, `ended`) is a charter edit with its `## Changes` line, which the lead reads before each launch",
                  "Questions go in one message, and a lead is replaced only on the owner's word")
 
+    def test_without_agora_start_passes_offered_at_none(self):
+        self.has(self.text, "A start still needs `--offered-at`: pass `none`, and the cell reads `starting (try <n>, offered_at none)`")
+        self.has(USE_PAGE, "`--offered-at none`")
+
+    def test_exit_2_covers_usage_and_the_5000_row_limit_is_named(self):
+        self.has(SKILL, "2 also covers a usage error, such as a `--start` feature with no row",
+                 "Agora stops its own fetch at 5,000 rows")
+        self.has(USE_PAGE, "2 a file that cannot be read or a usage error")
+
     def test_fallback_skips_agora_checks_in_the_tool_too(self):
         self.has(self.text, "`oversee_check.py` then skips the scope, hand-over, budget and report checks for that row")
 

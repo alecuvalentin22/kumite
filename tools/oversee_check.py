@@ -21,6 +21,7 @@ stderr), 2 a usage error or a file that cannot be read, 3 --start refused (the r
 is on stdout).
 """
 import argparse
+import math
 import os
 import re
 import sys
@@ -78,8 +79,11 @@ def read(path, what):
 
 
 def split_row(line):
-    parts = line.strip().strip("|").split("|")
-    return [cell_text(p) for p in parts]
+    # A backslash before a pipe keeps the pipe inside the cell (GFM), as in a `check` command.
+    s = line.strip()
+    s = s[1:] if s.startswith("|") else s
+    s = s[:-1] if s.endswith("|") and not s.endswith("\\|") else s
+    return [cell_text(p.replace("\\|", "|")) for p in re.split(r"(?<!\\)\|", s)]
 
 
 def parse_portfolio(text):
@@ -280,6 +284,8 @@ def run(argv):
             load = os.getloadavg()[0]
         except (OSError, AttributeError):
             raise Usage("cannot read the load average; pass --load <n>")
+    if not math.isfinite(load):
+        raise Usage("--load must be a finite number")
     return evaluate(args.portfolio, load, args.agora == "down", args.start, offered)
 
 

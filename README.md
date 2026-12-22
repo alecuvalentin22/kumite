@@ -98,8 +98,9 @@ was and was not tested live.
 
 The `oversee` skill uses Agora, part of Data Olympus (https://github.com/knaisoma/data-olympus), as it ships, for its
 inbox, decisions, approvals and hand-overs. Kumite builds none of these. It is pinned to data-olympus 0.13.0rc12, a
-release candidate: the Agora calls were tried on that version, and the skill itself has not run live. Use page:
-`docs/oversee.md`.
+release candidate. One trial on that version tried posts, decisions, inbox reads, session start and a hand-over's
+accept, progress and done. Release, heartbeat, session end, open-discussion lists and closing a discussion were read
+from the source and not tried, and the skill itself has not run live. Use page: `docs/oversee.md`.
 
 ## How the guard works
 

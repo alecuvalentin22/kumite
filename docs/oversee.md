@@ -4,8 +4,10 @@
 approvals and hand-overs come from Agora, part of Data Olympus (https://github.com/knaisoma/data-olympus), used as it
 ships. Kumite builds none of them. This page is for the person who sets it up.
 
-Tested against data-olympus 0.13.0rc12, a release candidate. The Agora calls below were tried on that version. The
-skill itself has not run live.
+Pinned to data-olympus 0.13.0rc12, a release candidate. One trial on that version tried `agora_post`, `agora_inbox`,
+`agora_decide`, `agora_threads` without a state filter, `agora_session_start` and `agora_handover_respond` with
+`accept`, `progress` and `done`. The other calls below were read from the source and not tried. The skill itself has
+not run live.
 
 ## Set up
 
@@ -42,8 +44,8 @@ and paths, never file content or secrets.
 
 `python3 <kit>/tools/oversee_check.py --portfolio .kumite/portfolio.md` checks the rows, the caps and the count.
 Add `--start <feature> --offered-at <value>` before a lead starts; `--load <n>` sets the load average and
-`--agora down` refuses every start. Exit 0 is ok, 1 a bad row, 2 a file that cannot be read, 3 a refused start. It
-reads files only and never writes the portfolio. The template is `examples/portfolio.md`. The short cost line for each
+`--agora down` refuses every start. Exit 0 is ok, 1 a bad row, 2 a file that cannot be read or a usage error, 3 a refused start. It
+reads files only and never writes the portfolio. A row without an `Agora:` line starts with `--offered-at none`. The template is `examples/portfolio.md`. The short cost line for each
 `progress` note comes from `python3 <kit>/tools/cost_table.py --short --focus <focus>`.
 
 ## Known problems in Agora
