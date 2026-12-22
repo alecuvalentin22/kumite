@@ -10,7 +10,7 @@ Append-only. Add a new entry at the end; never edit or remove an older one. A fa
 - Check: <command> - <pass or fail>
 - Reviews: <reviewer model>: <PASS or ISSUES>, <anything the reviewer could not check, or "nothing">; one item per review, or "none"
 - Budget: <runs so far: tokens and the runs with no token figure; dollars and the runs with no dollar figure, as conduct.md says>
-- Result: <pass, fail, blocked or running> - <one line why> | new files: <"as listed" or "undeclared: <paths>"> (intent <n>); a start entry such as "start U3" has result running
+- Result: <pass, fail, blocked or running> - <one line why> | new files: <"as listed" or "undeclared: <paths>"> (intent <n>); a start entry such as "start U3" has result running and no `new files:` part, as the run has not ended: "running - start U3 (intent <n>)"
 - Id: <agent id or process id the harness returned; only a start entry has it, and it may not be written without one>
 
 The Intent is written before the action, the Result after it in a later entry: `(intent <n>)` names an earlier entry's Intent. Only a Result that is not `running` closes it, and an entry may hold one action's Result and the next Intent. Example start entry: `Result: running - start U3 (intent 4)` with `Id: agent a1b2c3`; it states no `new files:`, as the run has not ended. Last entry of a lead: its Intent `run: write HANDED-BACK`; the last line of the marker is `Result: handed back | new files: as listed (intent <n>)`.
