@@ -69,4 +69,4 @@ At most 2 rounds per piece of work. A round is one implement or fix pass with it
 
 ## Not verified
 
-Not verified: nothing enforces the rounds, the merge gate or the reviewer's read-only rule. The revised text of the steps, the fix rounds and the verdict rule has not been run in a live session. The fix-pass baseline and the implementer-start rule are new and not run live. Nothing checks the Intent and Result lines; the limits of the compare are in `conduct.md`, "Not verified".
+Not verified: nothing enforces the rounds, the merge gate or the reviewer's read-only rule. The revised text of the steps, the fix rounds and the verdict rule has not been run in a live session. The fix-pass baseline and the implementer-start rule are new and not run live. `tools/focus_check.py` checks the form of the Intent and Result lines, not their truth; the limits of the compare are in `conduct.md`, "Not verified".

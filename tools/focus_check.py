@@ -42,6 +42,7 @@ NEW_FILES = re.compile(
     r"new files:\s*(.*?)(?=\s*\(intent\s+\d+\)|\s*\|\s*answer-sha256|\s*$)")
 RECORD_PATH = re.compile(r"(?:^|/)intents/([^/]+\.md)$")
 MARKER_NAME = re.compile(r"^HANDED-BACK(?:\.\d+)?$")
+LAST_ENTRY = re.compile(r"^last log entry:\s*(\d+)\b")
 
 
 class Entry:
@@ -65,9 +66,11 @@ def read_text(path):
 def parse_log(text):
     entries = []
     current = None
-    for lineno, raw in enumerate(text.splitlines(), 1):
+    lines = text.splitlines()
+    hashed = any(re.match(r"^##\s+\d+\b", l) for l in lines)
+    for lineno, raw in enumerate(lines, 1):
         head = ENTRY.match(raw)
-        if head:
+        if head and (head.group(1) is not None or not hashed):
             number = int(head.group(1) or head.group(2))
             current = Entry(number, lineno)
             entries.append(current)
@@ -151,6 +154,7 @@ class Checker:
         start = next((i for i, e in enumerate(entries) if e.get("Intent")), None)
         entries = entries[start:] if start is not None else []
         self.entries = entries
+        self.first = entries[0].number if entries else None
         self.intents = {}
         for e in entries:
             if e.get("Intent"):
@@ -160,7 +164,7 @@ class Checker:
         self.handled = {}   # intent n -> [entry numbers]
         for e in entries:
             for value in e.get("Handled"):
-                for n in re.findall(r"\d+", value):
+                for n in re.findall(r"\bintent\s+(\d+)", value):
                     self.handled.setdefault(int(n), []).append(e.number)
             for value in e.get("Result"):
                 for n in (int(x) for x in REF.findall(value)):
@@ -183,10 +187,12 @@ class Checker:
     # -- K1 -------------------------------------------------------------
     def k1(self):
         for e in self.entries:
+            if len(e.get("Intent")) > 1:
+                self.fail("K1", self.entry_label(e), "more than one `- Intent:` in one entry")
             for text in e.get("Intent"):
                 unit, values, problems = split_intent(text)
                 run = values.get("run", "")
-                if run.startswith("git merge") and not SHA.search(run):
+                if run.startswith("git merge") and not SHA.search(re.split(r"&&|\|\||;|\|", run)[0]):
                     problems.append("a `git merge` run names no sha")
                 for p in problems:
                     self.fail("K1", self.entry_label(e), "Intent: " + p)
@@ -195,6 +201,8 @@ class Checker:
     def k2(self):
         for e in self.entries:
             for value in e.get("Result"):
+                if len(REF.findall(value)) > 1:
+                    self.fail("K2", self.entry_label(e), "one Result names more than one `(intent <n>)`")
                 for n in (int(x) for x in REF.findall(value)):
                     if n not in self.intents:
                         self.fail("K2", self.entry_label(e), "(intent %d) names no Intent" % n)
@@ -220,14 +228,14 @@ class Checker:
         if not self.intents:
             return
         last = max(self.intents)
-        text = " ".join(self.intents[last].first("Intent").split())
+        text = self.intents[last].first("Intent")
         nxt = self.folder / "next.md"
         found = None
         if nxt.is_file():
             for line in read_text(nxt).splitlines():
                 m = re.match(r"^Intent:\s*(\d+)\s+(.*)$", line)
                 if m:
-                    found = (int(m.group(1)), " ".join(m.group(2).split()))
+                    found = (int(m.group(1)), m.group(2).strip())
                     break
         if found is None:
             self.fail("K2", "next.md", "has no `Intent: <n> <text>` line")
@@ -239,7 +247,7 @@ class Checker:
         for n in sorted(self.closing):
             for e in self.closing[n]:
                 for value in e.get("Result"):
-                    if not REF.search(value) or is_running(value):
+                    if n not in [int(x) for x in REF.findall(value)] or is_running(value):
                         continue
                     problem = new_files_problem(value)
                     if problem:
@@ -266,7 +274,13 @@ class Checker:
 
     def record_problems(self, n, e, unit, values):
         tokens = [t for t in re.split(r"[,\s]+", values.get("files", "").replace("`", "")) if t]
-        records = [RECORD_PATH.search(t).group(1) for t in tokens if RECORD_PATH.search(t)]
+        here = (self.folder / "intents").resolve()
+        records = []
+        for t in tokens:
+            m = RECORD_PATH.search(t)
+            if m and (t == "intents/" + m.group(1)
+                      or (Path(t).is_absolute() and Path(t).parent.resolve() == here)):
+                records.append(m.group(1))
         if len(records) != 1:
             return ["`files:` lists %d intents/<unit>-<run>.md files, not one" % len(records)]
         name = records[0]
@@ -296,6 +310,9 @@ class Checker:
         for path in sorted(self.folder.iterdir()):
             if path.is_file() and MARKER_NAME.match(path.name):
                 lines = [l.strip() for l in read_text(path).splitlines() if l.strip()]
+                last = next((int(m.group(1)) for m in map(LAST_ENTRY.match, lines) if m), None)
+                if last is not None and (self.first is None or last < self.first):
+                    continue  # written before the first Intent (a marker from before 0.1.8)
                 markers.append((path.name, lines[-1] if lines else ""))
         return markers
 
@@ -304,7 +321,7 @@ class Checker:
         for name, last in self.markers:
             line = re.sub(r"^-\s+", "", last)
             refs = [int(x) for x in REF.findall(line)]
-            if not line.startswith("Result:") or not refs:
+            if not line.startswith("Result:") or not refs or is_running(line[len("Result:"):]):
                 self.fail("K5", name, "last line is not a `Result: ... (intent <n>)` line")
                 continue
             n = refs[0]
@@ -319,7 +336,7 @@ class Checker:
             problem = new_files_problem(line)
             if problem:
                 self.fail("K3", name, "closing Result of intent %d: %s" % (n, problem))
-            elif undeclared(line) and not self.handled.get(n):
+            elif undeclared(line) and not self.is_handled(n, n):
                 self.fail("K3", name, "intent %d: undeclared files, no later `- Handled: intent %d`" % (n, n))
         for n, names in sorted(marker_closed.items()):
             total = len(names) + len(self.closing.get(n, []))
@@ -381,7 +398,7 @@ def check_record(lines, allow_open_last):
 
 def main(argv):
     if len(argv) != 2 or argv[1] in ("-h", "--help"):
-        print(__doc__.split("\n\n")[0], file=sys.stderr)
+        print("\n\n".join(__doc__.split("\n\n")[:2]), file=sys.stderr)
         return 2
     folder = Path(argv[1])
     try:

@@ -168,6 +168,10 @@ class PassingSample(Base):
         checker.run()
         self.assertEqual(checker.failures, [])
 
+    def test_numbered_list_inside_a_hash_entry_is_not_an_entry(self):
+        log = sub(LOG, 5, "- Result: pass - U2 reviewed", "1. a note line\n- Result: pass - U2 reviewed")
+        self.assertEqual(self.check(log=log), [])
+
 
 class K1Form(Base):
     def test_empty_stop(self):
@@ -203,6 +207,18 @@ class K1Form(Base):
         failures = self.check(log=sub(LOG, 7, "git merge " + FULL, "git merge feature"))
         self.assertOnly(failures, "K1")
         self.assertIn("names no sha", failures[0])
+
+    def test_merge_sha_must_be_in_the_merge_command(self):
+        failures = self.check(log=sub(LOG, 7, "git merge " + FULL, "git merge feature && echo " + FULL))
+        self.assertOnly(failures, "K1")
+        self.assertIn("names no sha", failures[0])
+
+    def test_two_intents_in_one_entry(self):
+        log = list(LOG)
+        log[12] += intent("lead", "make y", "focus@0123abc", "y", "done") + "\n"
+        failures = self.check(log=log)
+        self.assertOnly(failures, "K1")
+        self.assertIn("more than one", failures[0])
 
 
 class K2Pairing(Base):
@@ -258,6 +274,17 @@ class K2Pairing(Base):
         failures = self.check(log=[LOG[0]], records={}, marker=None, next_md="# Next: f\n\nIntent: 1 other\n")
         self.assertOnly(failures, "K2")
 
+    def test_one_result_names_two_intents(self):
+        log = list(LOG) + [entry(16, "- Result: pass - S1 reviewed | new files: as listed (intent 15) (intent 13)")]
+        failures = self.check(log=log)
+        self.assertOnly(failures, "K2")
+        self.assertTrue(any("more than one `(intent <n>)`" in f for f in failures), failures)
+
+    def test_next_line_differs_in_inner_spaces(self):
+        log = sub(LOG, 15, "answers/S1.txt, answers", "answers/S1.txt,  answers")
+        failures = self.check(log=log, next_md=next_text(LOG))
+        self.assertOnly(failures, "K2")
+
 
 class K3NewFiles(Base):
     def test_closing_result_without_new_files(self):
@@ -292,6 +319,30 @@ class K3NewFiles(Base):
     def test_marker_without_new_files(self):
         failures = self.check(marker=MARKER.replace(" | new files: as listed", ""))
         self.assertOnly(failures, "K3")
+
+    def test_other_numbers_in_handled_do_not_count(self):
+        for handled in ("- Handled: copied 3 files\n", "- Handled: intent 9 (2026-12-23, 3 files removed)\n"):
+            with self.subTest(handled=handled):
+                log = sub(LOG, 5, "new files: as listed", "new files: undeclared: x.txt")
+                log[13] += handled
+                self.assertOnly(self.check(log=log), "K3")
+
+    def test_marker_handled_must_be_later(self):
+        marker = MARKER.replace("new files: as listed", "new files: undeclared: x.txt")
+        log = list(LOG)
+        log[10] += "- Handled: intent 12\n"
+        self.assertOnly(self.check(log=log, marker=marker), "K3")
+        log = list(LOG)
+        log[13] += "- Handled: intent 12\n"
+        self.assertEqual(self.check(log=log, marker=marker), [])
+
+    def test_one_failure_per_result_in_a_shared_entry(self):
+        log = list(LOG)
+        log[13] = log[13].replace("(intent 13)", "(intent 13)\n- Result: pass - U5 done | new files: none (intent 10)")
+        failures = self.check(log=log)
+        self.assertEqual([f for f in failures if f.startswith("K3 ")],
+                         ["K3 log.md entry 14: closing Result of intent 10: "
+                          "`new files:` is neither `as listed` nor `undeclared: <paths>`"])
 
 
 class K4Records(Base):
@@ -383,6 +434,14 @@ class K4Records(Base):
         self.assertNotIn("U2-1.md", RECORDS)
         self.assertEqual(self.check(), [])
 
+    def test_record_outside_the_focus_folder_does_not_count(self):
+        failures = self.check(log=sub(LOG, 2, "src/a.py, intents/U1-1.md", "src/a.py, other/intents/U1-1.md"))
+        self.assertOnly(failures, "K4")
+
+    def test_absolute_record_path_in_the_focus_folder_counts(self):
+        path = "%s/intents/U1-1.md" % Path(self.tmp).resolve()
+        self.assertEqual(self.check(log=sub(LOG, 2, "src/a.py, intents/U1-1.md", "src/a.py, " + path)), [])
+
 
 class K5HandBack(Base):
     def test_marker_names_a_non_marker_intent(self):
@@ -425,6 +484,29 @@ class K5HandBack(Base):
     def test_open_intent_without_marker_does_not_fail(self):
         self.assertEqual(self.check(marker=None), [])
 
+    def test_marker_from_before_the_first_intent_is_not_checked(self):
+        old = "## 1 - old\n\n- Result: pass - old style\n"
+        log = [old] + [re.sub(r"^## (\d+)", lambda m: "## %d" % (int(m.group(1)) + 1), t, flags=re.M)
+                       for t in LOG]
+        log = [re.sub(r"\(intent (\d+)\)", lambda m: "(intent %d)" % (int(m.group(1)) + 1), t) for t in log]
+        marker = MARKER.replace("(intent 12)", "(intent 13)").replace("last log entry: 12", "last log entry: 13")
+        folder = build(self.tmp, log=log, marker=marker, marker_name="HANDED-BACK.13")
+        (folder / "HANDED-BACK.1").write_text("last log entry: 1\nrunning agents:\n- a0 (old run): x.txt\n",
+                                              encoding="utf-8")
+        checker = focus_check.Checker(folder)
+        checker.run()
+        self.assertEqual(checker.failures, [])
+
+    def test_old_marker_in_a_folder_with_no_intent_passes(self):
+        failures = self.check(log=["## 29 - old\n\n- Result: pass\n"], records={}, next_md="# Next: f\n",
+                              marker="last log entry: 29\nrunning agents:\n- a1 (old run): x.txt\n",
+                              marker_name="HANDED-BACK.29")
+        self.assertEqual(failures, [])
+
+    def test_running_result_does_not_close(self):
+        failures = self.check(marker=MARKER.replace("Result: handed back", "Result: running"))
+        self.assertOnly(failures, "K5")
+
 
 class Usage(Base):
     def test_unreadable_folder_is_exit_two(self):
@@ -456,6 +538,11 @@ class Usage(Base):
         focus_check.Checker(folder).run()
         after = sorted((p.name, p.stat().st_mtime_ns) for p in Path(folder).rglob("*"))
         self.assertEqual(before, after)
+
+    def test_no_argument_prints_the_usage(self):
+        proc = subprocess.run([sys.executable, str(ROOT / "tools" / "focus_check.py")],
+                              capture_output=True, text=True)
+        self.assertIn("Usage: focus_check.py <focus folder>", proc.stderr)
 
 
 def kit_text(*parts):
