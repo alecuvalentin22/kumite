@@ -30,7 +30,7 @@ Run the ready units of a feature at the same time, each as its own quick lane, a
 
 - Never poll an agent and never ask one how it is doing. Act on its report when it ends.
 - When an implementer or runner returns its report, read its branch yourself: the head sha, `git diff --stat` against the base, and the check output. Its words are not proof. Then write `reports/<unit>-r<n>.md` in the focus folder yourself, with what you read; the `wait` command checks that file.
-- Move the unit to `review` and start its review: the quick lane review, or a spar (`spar.md`) where two model families must agree.
+- Move an implementer's unit to `review` and start its review: the quick lane review, or a spar (`spar.md`) where two model families must agree. A runner's report (diagnosis, audit) never goes to `review`; a spec unit's draft is reviewed as `split.md` says.
 
 ## When something goes wrong
 
@@ -48,7 +48,7 @@ Stall signs: the same failure output twice, the same file changed again and agai
 
 Update `units.md`, append a log entry, and rewrite `next.md`.
 
-**Budget line.** For every agent run (implementer, runner, reviewer, spar side) the lead records the figure the harness showed for it in that run's report (`reports/<unit>-r<n>.md`, or a `.cost` file beside a saved answer, never inside it): `claude -p --output-format json` gives `total_cost_usd` and per-model tokens in `modelUsage`; `codex exec` prints `tokens used` at the end; a Claude Code Agent tool completion notice shows `subagent_tokens` (a token total; it may not cover every call). A resumed session can show a running total: record only the increase. A harness or session that shows no figure, such as an interactive session or a background launch with no completion notice, gives "unknown" for that run. Each log entry's budget line sums the runs so far, tokens with tokens and dollars with dollars, and says which runs lack each: for example `Budget: 412k tokens (2 runs unknown); $1.84 from 3 runs, the others show no dollar figure`. Tokens are the total the harness shows; for `modelUsage`, add every token field. Never turn tokens into money with a price you were not given.
+**Budget line.** For every agent run (implementer, runner, reviewer, spar side) the lead records the figure the harness showed for it in that run's report (`reports/<unit>-r<n>.md`, or a `.cost` file beside a saved answer, never inside it): `claude -p --output-format json` gives `total_cost_usd` and per-model tokens in `modelUsage`; `codex exec` prints `tokens used` at the end; a Claude Code Agent tool completion notice shows `subagent_tokens` (a token total; it may not cover every call). A resumed session can show a running total: record only the increase. A harness or session that shows no figure, such as an interactive session or a background launch with no completion notice, gives "unknown" for that run. Each log entry's budget line sums the runs so far, tokens with tokens and dollars with dollars, and says which runs lack each: for example `Budget: 412k tokens (2 runs unknown); $1.84 from 3 runs, the others show no dollar figure`. Tokens are the total the harness shows; from `modelUsage`, add `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens` only (never `maxOutputTokens`, a limit, nor the `cacheCreationEphemeral*` fields, which repeat cache creation). Never turn tokens into money with a price you were not given.
 
 ## Questions for the owner
 

@@ -23,7 +23,7 @@ Two units that may run at the same time never share a file. If they must, make o
 1. **Write the outcome.** One line for what the whole task delivers. With a focus folder (`handover.md`), this is the charter's goal.
 2. **Cut it.** List the units. Name each one by what it delivers, not by the files it touches. A disputed finding still gets a unit or an owner decision; never drop it.
 3. **Check each unit** against the four rules above. A unit that breaks one is split again or merged with its neighbour. If the whole task is one unit, say so and use the quick lane.
-4. **Order them.** Write each unit's dependencies. A unit with no open dependency is ready. For a resumed branch, check its real base now: `git log <target>..<branch>`; a branch built on another unit's unmerged commits depends on that unit. Its worktree checks out that branch (`git worktree add <path> <branch>`, no `-b`).
+4. **Order them.** Write each unit's dependencies. A unit with no open dependency is ready. For a resumed branch, check its real base now: `git log <target>..<branch>`; a branch built on another unit's unmerged commits depends on that unit. Its worktree checks out that branch (`git worktree add <path> <branch>`, no `-b`), and it is rebased or merged onto its fresh base sha before its check runs.
 5. **Write the unit table** (below).
 6. **Run ready units.** Each ready unit runs as its own quick lane, in its own worktree, with its own brief. Ready units with no shared file run in parallel.
 7. **Review.** Each unit is reviewed as the quick lane says. Where two model families must agree, use `spar.md`.

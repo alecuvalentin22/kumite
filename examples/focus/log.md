@@ -8,5 +8,5 @@ Append-only. Add a new entry at the end; never edit or remove an older one. A fa
 - Commit: <full sha, or "none">
 - Check: <command> - <pass or fail>
 - Reviews: <reviewer model>: <PASS or ISSUES>, <anything the reviewer could not check, or "nothing">; one item per review, or "none"
-- Budget: <runs so far: tokens, dollars, count of runs with no figure, as conduct.md says>
+- Budget: <runs so far: tokens and the runs with no token figure; dollars and the runs with no dollar figure, as conduct.md says>
 - Result: <pass, fail, blocked or running> - <one line why>; a start entry such as "start U3" has result running
