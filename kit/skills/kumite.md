@@ -16,7 +16,7 @@ The entry point: the user writes "use kumite: <task>" or "kumite <task>", and th
 5. **Write the brief or the unit table.** Hard list of files, one check command, what done means. Ask the models command for each role's model and pass it when starting that agent, as `quick-lane.md` says.
 6. **Run** the route. Under kumite the target of every merge is the lead's branch: units merge into it, dependents start from it, and `integrate.md` lands the integration result on it. That is allowed without approval. If the task asks to merge into another branch, or into the default branch, kumite does not do it: the report names that merge as the user's next step, and the reviewed lead branch is handed to the user. The same holds for a repo's own merge gate that merges into another branch: the report gives its command as the user's step. Every change gets a review by the reviewer agent, as `quick-lane.md` says.
 7. **Stop** before push, apply, deploy, or any act that leaves the machine. Do not do it, even if it looks safe.
-8. **Report** the branch name, the review verdict and the one next step for the user.
+8. **Report** the branch name, the review verdict, the budget line (`conduct.md`) and the one next step for the user.
 
 ## The route
 
