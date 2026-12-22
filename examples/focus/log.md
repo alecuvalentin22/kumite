@@ -2,7 +2,7 @@
 
 Append-only. Add a new entry at the end; never edit or remove an older one. A fail stays a fail; a fix is a new entry.
 
-## 1 - <YYYY-MM-DD>
+## 1 - <YYYY-MM-DD HH:MM, copied from `date`; never typed from memory>
 
 - Done: <what was done, with file names>
 - Commit: <full sha, or "none">
