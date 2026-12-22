@@ -11,7 +11,7 @@ Run the ready units of a feature at the same time, each as its own quick lane, a
 1. Read `charter.md`, `units.md` and `log.md` in the focus folder (`handover.md`).
 2. If a file named `HALT` is in the focus folder, stop. Only the owner or the main session writes or removes it.
 3. Read the limits from the charter: the most units running at once, the load limit, and the budget line. If the charter has no load limit, use the number of CPU cores; if it names no cap, run one unit at a time. Write a cost you do not know as "unknown", never as zero.
-4. Check the machine: the 1-minute load average (`uptime`). Above the limit, start nothing new: no lane, review, spar round 2, rerun or full test run. Let what is running finish; never kill a run to lower the load. Look again when a run ends and when a session resumes. If the load is over the limit and nothing is running, no run will end: write the step "check `uptime`, then launch the ready units" in `next.md`, tell the main session or the owner, and stop; do not poll.
+4. Check the machine: the 1-minute load average (`uptime`). Above the limit, start nothing new: no lane, review, spar round 2, rerun or full test run. Let what is running finish; never kill a run to lower the load. Look again when a run ends and when a session resumes. If the load is over the limit and nothing is running, no run will end: write the step "check `uptime`, then start what waits: <the units, reviews, spar rounds, reruns or test runs>" in `next.md`, tell the main session or the owner, and stop; do not poll.
 
 ## Launch
 
@@ -26,7 +26,7 @@ Run the ready units of a feature at the same time, each as its own quick lane, a
 - Never poll an agent and never ask one how it is doing. Act on its report when it ends.
 - When an implementer or runner returns its report, read its branch yourself: the head sha, `git diff --stat` against the base, and the check output. Its words are not proof. Then write `reports/<unit>-r<n>.md` in the focus folder yourself, with what you read; the `wait` command checks that file.
 - Results are file-first. The lead writes each agent's result into the focus folder when it arrives, because a hand-back to a lead that has ended is lost. `next.md` lists every running agent: its address (agent id, session id, or the shell job and its answer file) and what it waits on. A lead that hands back lists them.
-- Before you write an agent's output into the focus folder or a commit, grep it for the words the owner forbids. Keep that list outside the repo and never print it. Mask each hit.
+- Before you write an agent's output into the focus folder or a commit, or use an answer a tool saved there (`codex exec -o`), grep it for the words the owner forbids. Keep that list outside the repo and never print it. Mask each hit.
 - Move an implementer's unit to `review` and start its review: the quick lane review, or a spar (`spar.md`) where two model families must agree. A runner's report (diagnosis, audit) never goes to `review`; a spec unit's draft is reviewed as `split.md` says.
 - When a unit moves to `review`, write its head sha in `units.md`. Send the author no message that would make it edit after that pin. Any later edit is a new head and needs a new review.
 
@@ -40,7 +40,7 @@ Climb this ladder, one step at a time:
 
 If an implementer cannot run the check or commit because its tool is denied, do not retry the call unchanged. Only if the deny is the implementer agent's own tool list, and the lead's own permissions allow it, the lead runs the check, reads `git status`, and commits the implementer's files unchanged on the unit branch, staging only the files in the brief's scope by explicit path; anything else in the worktree is reported, never committed. The lead logs who did what. If the harness, an organization policy or the owner denied it, or in any other case, it stops and asks; it never takes over.
 
-A check that fails only on a test outside the unit's files gets one rerun. If it fails again, run it on the base. If it fails there too, log it as already present; it does not block. Otherwise the unit is `blocked`.
+A check that fails only on a test outside the unit's files gets one rerun; that rerun is not a stall sign. If the same test fails again, run the check on the base. If the base run finishes and the same test fails there too, log it as already present, naming the test; it does not block, and for the merge the check counts as passing when no other test fails. Otherwise the unit is `blocked`.
 
 Stall signs: the same failure output twice, the same file changed again and again, or a run far slower than the others. Mark the unit `blocked` and name the sign.
 
