@@ -7,6 +7,8 @@ body:
     attributes:
       label: Skill
       options:
+        - arbiter
+        - budget
         - conduct
         - correct
         - handover
