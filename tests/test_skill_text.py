@@ -158,5 +158,62 @@ class KitFileTests(unittest.TestCase):
                     self.assertEqual(rule(text), [])
 
 
+def section(text, heading):
+    """Return the text under a heading, up to the next heading of the same or higher level."""
+    level = len(heading) - len(heading.lstrip("#"))
+    lines = text.splitlines()
+    out = []
+    inside = False
+    for line in lines:
+        if not inside:
+            if line.strip() == heading:
+                inside = True
+            continue
+        stripped = line.lstrip("#")
+        hashes = len(line) - len(stripped)
+        if 0 < hashes <= level and stripped.startswith(" "):
+            break
+        out.append(line)
+    return "\n".join(out)
+
+
+def missing_phrases(text, phrases):
+    return [f"missing: {p}" for p in phrases if p not in text]
+
+
+HAND_BACK = "### Hand-back"
+WHILE_RUNNING = "## While units run"
+
+
+class HandBackRuleTests(unittest.TestCase):
+    def sections(self):
+        handover = (ROOT / "kit" / "skills" / "handover.md").read_text(encoding="utf-8")
+        conduct = (ROOT / "kit" / "skills" / "conduct.md").read_text(encoding="utf-8")
+        return section(handover, HAND_BACK), section(conduct, WHILE_RUNNING)
+
+    def test_stop_rule_is_in_both_sections(self):
+        hand_back, running = self.sections()
+        both = ["stops the old lead's task", "next lead is running", "sends the old lead nothing"]
+        self.assertEqual(missing_phrases(hand_back, both), [])
+        self.assertEqual(missing_phrases(running, both), [])
+        only = ["old lead stopped <n>:", "stop failed <n>:", "write nothing"]
+        self.assertEqual(missing_phrases(hand_back, only), [])
+
+    def test_file_only_rule_is_in_both_sections(self):
+        hand_back, running = self.sections()
+        self.assertEqual(missing_phrases(hand_back, ["report by file only"]), [])
+        self.assertEqual(missing_phrases(running, ["report by file only"]), [])
+        only = ["no file", "test -s", "writes no result file"]
+        self.assertEqual(missing_phrases(hand_back, only), [])
+
+    def test_missing_phrase_is_found(self):
+        text = "# T\n\n### Hand-back\n\nthe old lead stops\n\n### Next\n\nother words\n"
+        body = section(text, HAND_BACK)
+        self.assertIn("old lead", body)
+        self.assertNotIn("other words", body)
+        self.assertEqual(missing_phrases(body, ["old lead"]), [])
+        self.assertEqual(missing_phrases(body, ["other words"]), ["missing: other words"])
+
+
 if __name__ == "__main__":
     unittest.main()

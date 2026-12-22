@@ -30,7 +30,7 @@ Run the ready units of a feature at the same time, each as its own quick lane, a
 
 - Never poll an agent and never ask one how it is doing. Act on its report when it ends.
 - When an implementer or runner returns its report, read its branch yourself: the head sha, `git diff --stat` against the base, and the check output. Its words are not proof. Then write `reports/<unit>-r<n>.md` in the focus folder yourself, with what you read; the `wait` command checks that file.
-- Results are file-first. The lead writes each agent's result into the focus folder when it arrives, because a hand-back to a lead that has ended is lost. `next.md` lists every running agent: its address (agent id, session id, or the shell job and its answer file) and what it waits on. A lead that hands back lists them.
+- Results are file-first. The lead writes each agent's result into the focus folder when it arrives, because a hand-back to a lead that has ended is lost. `next.md` lists every running agent: its address (agent id, session id, or the shell job and its answer file) and what it waits on. A lead that hands back lists them, after it has saved every result only it can save; from then on they report by file only, the main session sends the old lead nothing and, once the next lead is running, stops the old lead's task (`handover.md`, "Hand-back").
 - Before you write an agent's output into the focus folder or a commit, or use an answer a tool saved there (`codex exec -o`), grep it for the words the owner forbids. Keep that list outside the repo and never print it. Mask each hit.
 - Move an implementer's unit to `review` and start its review: the quick lane review, or a spar (`spar.md`) where two model families must agree. A runner's report (diagnosis, audit) never goes to `review`; a spec unit's draft is reviewed as `split.md` says.
 - When a unit moves to `review`, write its head sha in `units.md`. Send the author no message that would make it edit after that pin. Any later edit is a new head and needs a new review.
@@ -69,4 +69,4 @@ Update `units.md`, append a log entry, and rewrite `next.md`.
 
 ## Not verified
 
-A live trial on 2026-12-22 found the defects these rules fix; the revised text has not been run live, and the start-needs-an-id rule was not run live either. Nothing checks the cap, the load rule, the `HALT` file, the `HANDED-BACK` pointer, the start id, the sha pin, the word scan or the rerun rule.
+A live trial on 2026-12-22 found the defects these rules fix; the revised text has not been run live, and the start-needs-an-id rule was not run live either. Nothing checks the cap, the load rule, the `HALT` file, the `HANDED-BACK` pointer, the stop of the old lead, the file-only reports, the start id, the sha pin, the word scan or the rerun rule.
