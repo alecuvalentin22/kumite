@@ -34,7 +34,7 @@ The lead passes the printed model when it starts that agent. No model is named i
 5. **Review.** The lead gives the reviewer the change, the brief and the check output. The reviewer labels every finding. The lead's review brief asks it, in so many words, whether the check proves what done means (a check that cannot fail on the bad case is `important`) and whether every `must` line is met (a miss is a `blocker`).
 6. **One fix pass.** The implementer fixes the blocker and important findings.
 7. **One recheck.** Run the check again. After a fix, the recheck is a review of the fixed commit by a reviewer; the implementer never confirms its own fix.
-8. **Merge.** The lead merges only if the task asks for a merge into a named branch (under kumite, the lead's branch: `kumite.md`); otherwise it stops and hands over the reviewed branch. Merge with `git merge --ff-only <reviewed sha>`. If the target moved and a fast-forward is not possible, the merge result is a new commit: it needs the check and a review before it lands. A merge needs a valid `VERDICT: PASS` on the exact commit being merged, the check passing on it, and no blocker or important finding open; also `CHECKED: all`, where the reviewer's format has a CHECKED line. After `CHECKED: partial - ` and a text (again only where the format has that line) the review is not finished: the lead supplies what was missing and asks for the review again, once per review. The lead logs which facts it supplied; where the format has a CHECKED line, the retried review must end with `CHECKED: all`.
+8. **Merge.** The lead merges only if the task asks for a merge into a named branch (under kumite, the lead's branch: `kumite.md`); otherwise it stops and hands over the reviewed branch. Merge with `git merge --ff-only <reviewed sha>`. If the target moved and a fast-forward is not possible, the merge result is a new commit: it needs the check and a review before it lands. A merge needs a valid `VERDICT: PASS` on the exact commit being merged, the check passing on it, and no blocker or important finding open. The reviewer says in its findings when it could not check something. A review that names something unchecked is not finished and never counts as a pass: the lead supplies what was missing and asks for the review again, once per review. The lead logs which facts it supplied; the retried review must name nothing unchecked.
 
 ## Review labels
 
@@ -56,7 +56,7 @@ A verdict fails closed. An answer with no verdict line, two verdict lines, or `V
 
 ## Rounds
 
-At most 2 rounds per piece of work. A round is one implement or fix pass with its check, and the review of that result. Asking a reviewer again after `CHECKED: partial`, with the missing facts supplied, is not a new round. A piece that is not done after 2 rounds is reported as blocked, with the reason, and is not retried.
+At most 2 rounds per piece of work. A round is one implement or fix pass with its check, and the review of that result. Asking a reviewer again after it named something it could not check, with the missing facts supplied, is not a new round. A piece that is not done after 2 rounds is reported as blocked, with the reason, and is not retried.
 
 ## Not for
 

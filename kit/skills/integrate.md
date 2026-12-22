@@ -9,7 +9,7 @@ Merge a feature's reviewed units together, in order, and check the result once. 
 
 ## Steps
 
-1. **Start only when ready.** Every unit in the batch has a valid `VERDICT: PASS` on its head sha (also `CHECKED: all`, where the reviewer's format has a CHECKED line), no blocker or important finding open, recorded in `log.md` (`handover.md`). A unit that needed two model families also has the spar's `merge: yes` on that same sha; one side's PASS is not enough.
+1. **Start only when ready.** Every unit in the batch has a valid `VERDICT: PASS` on its head sha with no part of the review left unchecked (the reviewer says so in its findings when it could not check something), no blocker or important finding open, recorded in `log.md` (`handover.md`). A unit that needed two model families also has the spar's `merge: yes` on that same sha; one side's PASS is not enough.
 2. **Check the heads.** For each unit, compare its branch head with the sha its review passed. If they differ, stop and report: the new commits were not reviewed. Write the reviewed shas down.
 3. **Take the order** from the dependencies in `units.md` (`split.md`). Units that do not depend on each other go in the order their rows stand in `units.md`.
 4. **Make one integration worktree** from the current tip of the target branch (the branch the task names, main if none; under kumite, the lead's branch); write down that sha. Merge each unit in order by its reviewed sha, never by branch name (`git merge --no-ff <reviewed sha>`), and never by rewriting a unit's commits.
