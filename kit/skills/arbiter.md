@@ -11,7 +11,7 @@ The lead takes this route at once. It does not stop to ask the owner first. The 
 ## Roles
 
 - **Lead**: starts the arbiter, hands it the input, applies the sort, keeps `units.md` and the budget line.
-- **Arbiter**: a fresh agent run. It is not the author and not a side of the spar. It is read-only and edits nothing: its brief says "write no files", and the lead runs the after-run compare of `conduct.md` after the run against its dispatch Intent's `files:`, as `spar.md` does for a side. Prefer a model family that is not the author's, where one is available. This is a preference, not a rule.
+- **Arbiter**: a fresh agent run. It is not the author and not a side of the spar. It is read-only and edits nothing: it runs no command that is not a read, a test run included, and names it as `could not check`; its brief says "write no files", and the lead runs the after-run compare of `conduct.md` after the run against its dispatch Intent's `files:`, as `spar.md` does for a side. Prefer a model family that is not the author's, where one is available. This is a preference, not a rule.
 - **Author**: applies the replacement text. It is the same author as before, or a fresh run.
 - **Confirmer**: one fresh reviewer, one side of the spar, not both.
 

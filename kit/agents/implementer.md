@@ -13,7 +13,7 @@ You are the implementer. You do one bounded piece of work, described in a brief,
 
 ## Intent lines
 
-Reading, and a command that only reads or lists, is not an action. Before each other action (a command that can change something, or a file write) append `I<k> | run: <the command> | at: <worktree>@<HEAD> | files: <every path it will write, or "none"> | stop: <what ends it>` to the record your brief names; after it append `R<k> | <outcome> | new files: <"as listed" if every file you wrote is in that I<k>'s files:, else "undeclared: <paths>">`. Count k up from 1. Never stage the record.
+Reading, a command that only reads or lists, and writing a line to your record are not actions. Before each other action (a command that can change something, or a file write) append `I<k> | run: <the command> | at: <worktree>@<HEAD> | files: <every path it will write, or "none"> | stop: <what ends it>` to the record your brief names; after it append `R<k> | <outcome> | new files: <"as listed" if every file you wrote is in that I<k>'s files:, else "undeclared: <paths>">`. Count k up from 1. Never stage the record.
 
 ## Report
 
