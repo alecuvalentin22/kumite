@@ -23,13 +23,30 @@ def check_length(text, limit=MAX_LINES):
 
 def check_title(text):
     lines = text.splitlines()
-    if not lines or not lines[0].startswith("# "):
+    if not lines or not lines[0].startswith("# ") or not lines[0][2:].strip():
         return ['first line is not a "# " title']
     return []
 
 
+def _headings(text):
+    """"## " headings outside fenced code; leading spaces are ignored."""
+    headings, fence = [], None
+    for ln in text.splitlines():
+        s = ln.strip()
+        if fence:
+            if s.startswith(fence):
+                fence = None
+            continue
+        if s.startswith(("```", "~~~")):
+            fence = s[:3]
+            continue
+        if s.startswith("## "):
+            headings.append(s)
+    return headings
+
+
 def check_not_verified_last(text):
-    headings = [ln.rstrip() for ln in text.splitlines() if ln.startswith("## ")]
+    headings = _headings(text)
     if NOT_VERIFIED not in headings:
         return [f'no "{NOT_VERIFIED}" section']
     if headings[-1] != NOT_VERIFIED:
@@ -70,27 +87,38 @@ class RuleTests(unittest.TestCase):
                 self.assertEqual(rule(GOOD), [])
 
     def test_length_fails_on_long_text(self):
-        self.assertTrue(check_length("line\n" * (MAX_LINES + 1)))
-        self.assertEqual(check_length("line\n" * MAX_LINES), [])
+        self.assertEqual(MAX_LINES, 90)
+        self.assertTrue(check_length("line\n" * 91))
+        self.assertEqual(check_length("line\n" * 90), [])
 
     def test_title_fails_without_title(self):
         self.assertTrue(check_title("Body\n## Not verified\n"))
         self.assertTrue(check_title("#Title\n"))
         self.assertTrue(check_title(""))
+        self.assertTrue(check_title("# \n"))
+        self.assertTrue(check_title("#   \nBody\n"))
 
     def test_not_verified_fails_when_missing(self):
         self.assertTrue(check_not_verified_last("# T\n\n## Not for\n\nx\n"))
 
     def test_not_verified_fails_when_not_last(self):
         self.assertTrue(check_not_verified_last("# T\n\n## Not verified\n\nx\n\n## Not for\n\ny\n"))
+        self.assertTrue(check_not_verified_last("# T\n\n## Not verified\n\nx\n\n  ## Not for\n\ny\n"))
+
+    def test_not_verified_in_fence_does_not_count(self):
+        self.assertTrue(check_not_verified_last("# T\n\n```\n## Not verified\n```\n"))
+        self.assertTrue(check_not_verified_last("# T\n\n## Not verified\n\n~~~\n## Not verified\n~~~\n\n## Not for\n"))
+
+    def test_heading_in_fence_is_ignored(self):
+        self.assertEqual(check_not_verified_last("# T\n\n## Not verified\n\n```\n## Goal\n```\n"), [])
 
     def test_tabs_fail(self):
         self.assertTrue(check_no_tabs("# T\n\tindented\n"))
 
     def test_home_path_fails(self):
-        for prefix in HOME_PREFIXES:
-            with self.subTest(prefix=prefix):
-                self.assertTrue(check_no_home_path(f"# T\nsee {prefix}name/file\n"))
+        for top in ("Users", "home"):
+            with self.subTest(top=top):
+                self.assertTrue(check_no_home_path("# T\nsee /" + top + "/name/file\n"))
 
 
 def _files(sub):
