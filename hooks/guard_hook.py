@@ -4,7 +4,6 @@ import io
 import json
 import os
 import sys
-import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -24,12 +23,11 @@ def in_work_tree(path):
 def state_dir():
     """Per user, outside any repository, always absolute.
 
-    KUMITE_STATE_DIR, else XDG_STATE_HOME/kumite/guard, else ~/.local/state/kumite/guard. A candidate
-    that is relative, or whose final folder (symlinks resolved) is inside a git working tree, is
-    ignored, so state never lands in a checkout, even through a symlink or a home folder that is a
-    checkout. Every result is the resolved path (os.path.realpath), which the state code
-    accepts, and the work-tree test runs on that resolved path. If none is left, the state goes to a per-user folder under the temporary folder; if
-    that is inside a work tree too, or the final entry is a symlink or not a folder of this user, the result is None and the guard keeps no state."""
+    The first of KUMITE_STATE_DIR, XDG_STATE_HOME/kumite/guard, ~/.local/state/kumite/guard that is
+    usable. A candidate is not usable if it is relative, or if its resolved path (os.path.realpath)
+    is inside a git working tree. The result is that resolved path, so a symlinked folder outside a
+    work tree is used where it points. If no candidate is usable, the result is None and the guard
+    keeps no state."""
     candidates = []
     explicit = os.environ.get("KUMITE_STATE_DIR")
     if explicit:
@@ -43,14 +41,7 @@ def state_dir():
             real = os.path.realpath(path)
             if not in_work_tree(real):
                 return real
-    who = os.getuid() if hasattr(os, "getuid") else "user"
-    last = os.path.join(os.path.realpath(tempfile.gettempdir()), "kumite-guard-%s" % who)
-    if os.path.lexists(last):               # never follow a symlink planted at the final entry
-        if os.path.islink(last) or not os.path.isdir(last):
-            return None                     # a symlink or a file: keep no state
-        if hasattr(os, "getuid") and os.lstat(last).st_uid != os.getuid():
-            return None                     # another user's folder: keep no state
-    return None if in_work_tree(last) else last
+    return None
 
 
 def run() -> int:

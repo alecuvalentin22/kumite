@@ -436,47 +436,41 @@ class Sessions(Base):
         self.assertEqual(caught.exception.code, 2)
         self.assertIn("cannot be used together", err.getvalue())
 
-    def test_the_reader_gets_the_resolved_path_the_key_came_from(self):
+    def test_the_key_is_the_path_the_reader_reads(self):
         seen = []
-        real = claude.read
+        real = codex.read
 
         def spy(payload, environ):
-            seen.append(payload.get("transcript_path"))
+            seen.append(payload.get("rollout_path"))
             return real(payload, environ)
 
-        entry = registry.get("claude-code")._replace(read=spy)
+        entry = registry.get("codex")._replace(read=spy)
+        payload = {"rollout_path": "/a/proj1/r.jsonl", "transcript_path": "/b/other.jsonl",
+                   "hook_event_name": "PostToolUse"}
         with mock.patch.object(registry, "get", lambda name: entry):
-            guard.evaluate({"transcript_path": "t.jsonl", "cwd": "/a/proj1", "hook_event_name": "PostToolUse"},
-                           "claude-code", self.cfg, state_dir=self.state_dir, environ={})
-        self.assertEqual(seen, ["/a/proj1/t.jsonl"])
+            result = guard.evaluate(payload, "codex", self.cfg, state_dir=self.state_dir, environ={})
+        self.assertEqual(seen, ["/a/proj1/r.jsonl"])
+        self.assertEqual(result.key, ids.session_key("/a/proj1/r.jsonl"))
+        self.assertEqual(guard._identity(payload, "codex"), "/a/proj1/r.jsonl")
+        self.assertEqual(guard._identity({"events_path": "/e/events.jsonl", "transcript_path": "/t.jsonl"},
+                                         "copilot"), "/e/events.jsonl")
+        self.assertEqual(guard._identity({"copilot_events": "/c.jsonl", "events_path": "/e.jsonl"},
+                                         "copilot"), "/c.jsonl")
 
-    def test_a_drive_relative_windows_path_names_no_session(self):
-        import ntpath
-        with mock.patch.object(guard, "_path", ntpath):
-            for cwd in ("C:/project-one", "C:/project-two"):
-                self.assertIsNone(guard._identity({"rollout_path": "D:rollout.jsonl", "cwd": cwd}))
-            self.assertIsNotNone(guard._identity({"rollout_path": "rollout.jsonl", "cwd": "C:/p"}))
-
-    def test_a_relative_rollout_path_is_made_absolute_against_the_payload_cwd(self):
-        one = guard.evaluate({"rollout_path": "rollout.jsonl", "cwd": "/a/proj1"}, "codex", self.cfg,
-                             state_dir=self.state_dir, environ={})
-        two = guard.evaluate({"rollout_path": "rollout.jsonl", "cwd": "/b/proj2"}, "codex", self.cfg,
-                             state_dir=self.state_dir, environ={})
-        same = guard.evaluate({"rollout_path": "/a/proj1/rollout.jsonl"}, "codex", self.cfg,
-                              state_dir=self.state_dir, environ={})
-        self.assertNotEqual(one.key, two.key)
-        self.assertEqual(one.key, same.key)
-
-    def test_no_identity_keeps_no_state_for_the_call(self):
+    def test_a_relative_path_names_no_session(self):
         self.say(120_000, sid="a")
         before = sorted(p.name for p in self.state_dir.iterdir())
-        for body in ({"rollout_path": "rollout.jsonl"}, {"transcript_path": "t.jsonl", "cwd": "rel"}, {}):
-            result = guard.evaluate(dict(body, hook_event_name="PostToolUse"), "claude-code", self.cfg,
+        for harness, body in (("claude-code", {"transcript_path": "t.jsonl", "cwd": "/a/proj1"}),
+                              ("codex", {"rollout_path": "rollout.jsonl", "cwd": "/a/proj1"}),
+                              ("codex", {"rollout_path": "rollout.jsonl", "transcript_path": "/abs/t.jsonl"}),
+                              ("copilot", {"events_path": "e.jsonl"}),
+                              ("claude-code", {})):
+            self.assertIsNone(guard._identity(body, harness))
+            result = guard.evaluate(dict(body, hook_event_name="PostToolUse"), harness, self.cfg,
                                     state_dir=self.state_dir, environ={})
             self.assertNotIn("--state-dir", result.text or "")
         self.assertEqual(sorted(p.name for p in self.state_dir.iterdir()), before)
-        self.assertIsNone(guard._identity({"rollout_path": "rollout.jsonl"}))
-        self.assertIsNone(guard._identity({"transcript_path": "t.jsonl", "cwd": "rel"}))
+        self.assertIsNone(guard._identity({"transcript_path": "/a/t\0.jsonl"}, "claude-code"))
 
     def test_the_printed_command_changes_only_this_session(self):
         self.say(120_000, sid="a")

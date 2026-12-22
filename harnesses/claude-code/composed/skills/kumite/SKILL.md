@@ -14,7 +14,7 @@ The entry point: the user writes "use kumite: <task>" or "kumite <task>", and th
 
 ## Steps
 
-1. **Read.** Read the task, the repo it names, and the repo's `CLAUDE.md` or `AGENTS.md`. The repo's rules win over this file, except step 4 (worktree) and step 7 (stop), which always hold.
+1. **Read.** Read the task, the repo it names, and the repo's `CLAUDE.md` or `AGENTS.md`. The repo's rules win over this file, except step 4 (worktree), step 6 (the target is the lead's branch) and step 7 (stop), which always hold.
 2. **Check the facts.** The task, the repo and a way to check the result must be known. If one is missing, ask once (see "Questions").
 3. **Pick the route** (below).
 4. **Make a worktree.** Always a new git worktree on a new branch from the default branch. This is the lead's worktree, a sibling folder beside the user's checkout, and holds the lead's branch. Never work in the user's own checkout, and never touch its files or branch. Each implementer or unit still gets its own worktree, branched from the lead's branch, as `quick-lane.md` and `split.md` say. The lead, or the merger it starts, makes each worktree itself with `git worktree add`, never with a tool's own worktree option.

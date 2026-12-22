@@ -42,6 +42,9 @@ class GuardState(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         argv = calls[0]
         self.assertEqual(argv[argv.index("--config-dir") + 1], os.path.join(project, ".kumite"))
+        if "--no-state" in argv:
+            self.assertNotIn("--state-dir", argv)
+            return None
         return argv[argv.index("--state-dir") + 1]
 
     def test_the_state_folder_is_per_user_and_not_in_the_project(self):
@@ -96,42 +99,17 @@ class GuardState(unittest.TestCase):
         home2 = self.tmp()
         os.makedirs(os.path.join(home2, ".local", "state"))
         os.symlink(repo, os.path.join(home2, ".local", "state", "kumite"))
-        got = self.hook_state_dir({"HOME": home2}, project)
-        self.assertTrue(got.startswith(os.path.realpath(tempfile.gettempdir())))
+        self.assertIsNone(self.hook_state_dir({"HOME": home2}, project))
         self.assertFalse(os.path.exists(os.path.join(repo, "guard")))
 
-    def test_a_home_that_is_a_work_tree_falls_back_to_the_temporary_folder(self):
+    def test_a_home_that_is_a_work_tree_means_no_state_unless_another_folder_is_usable(self):
         home, project = self.tmp(), self.tmp()
         os.mkdir(os.path.join(home, ".git"))
-        got = self.hook_state_dir({"HOME": home}, project)
-        self.assertTrue(os.path.isabs(got))
-        self.assertTrue(got.startswith(os.path.realpath(tempfile.gettempdir())))
+        self.assertIsNone(self.hook_state_dir({"HOME": home}, project))
         self.assertFalse(os.path.exists(os.path.join(home, ".local")))
         outside = self.tmp()
         self.assertEqual(self.hook_state_dir({"HOME": home, "XDG_STATE_HOME": outside}, project),
                          os.path.join(outside, "kumite", "guard"))
-
-    def test_a_temporary_folder_inside_a_work_tree_means_no_state(self):
-        home, project, tmp_repo = self.tmp(), self.tmp(), self.tmp()
-        os.mkdir(os.path.join(home, ".git"))
-        os.mkdir(os.path.join(tmp_repo, ".git"))
-        tmp_inside = os.path.join(tmp_repo, "tmp")
-        os.mkdir(tmp_inside)
-        calls = []
-        from guard import cli
-        base = {k: v for k, v in os.environ.items() if k not in STATE_VARS}
-        base.update(HOME=home)
-        with mock.patch.dict(os.environ, base, clear=True), \
-                mock.patch.object(tempfile, "gettempdir", lambda: tmp_inside), \
-                mock.patch.object(sys, "argv", ["guard_hook.py", "--harness", "codex"]), \
-                mock.patch.object(sys, "stdin", io.StringIO(json.dumps({"cwd": project}))), \
-                mock.patch.object(cli, "main", lambda argv: calls.append(list(argv))), \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(hook.main(), 0)
-        self.assertEqual(len(calls), 1)
-        self.assertIn("--no-state", calls[0])
-        self.assertNotIn("--state-dir", calls[0])
-        self.assertEqual(os.listdir(tmp_inside), [])
 
     def test_a_state_symlink_to_a_folder_outside_a_work_tree_gives_the_resolved_path(self):
         home, project, xdg, real = self.tmp(), self.tmp(), self.tmp(), self.tmp()
@@ -158,52 +136,17 @@ class GuardState(unittest.TestCase):
         got = self.hook_state_dir({"HOME": home, "KUMITE_STATE_DIR": bad + os.sep}, project)
         self.assertEqual(got, os.path.join(home, ".local", "state", "kumite", "guard"))
 
-    def test_a_temporary_folder_that_is_a_symlink_gives_the_resolved_fallback(self):
-        home, project, real, parent = self.tmp(), self.tmp(), self.tmp(), self.tmp()
+    def test_no_usable_folder_means_no_state(self):
+        home, project, repo = self.tmp(), self.tmp(), self.tmp()
+        os.mkdir(os.path.join(repo, ".git"))
+        env = {"HOME": home, "KUMITE_STATE_DIR": "rel/state", "XDG_STATE_HOME": os.path.join(repo, "x")}
         os.mkdir(os.path.join(home, ".git"))
-        link = os.path.join(parent, "tmplink")
-        os.symlink(real, link)
-        calls = []
-        from guard import cli
-        base = {k: v for k, v in os.environ.items() if k not in STATE_VARS}
-        base.update(HOME=home)
-        with mock.patch.dict(os.environ, base, clear=True), \
-                mock.patch.object(tempfile, "gettempdir", lambda: link), \
-                mock.patch.object(sys, "argv", ["guard_hook.py", "--harness", "codex"]), \
-                mock.patch.object(sys, "stdin", io.StringIO(json.dumps({"cwd": project}))), \
-                mock.patch.object(cli, "main", lambda argv: calls.append(list(argv))), \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(hook.main(), 0)
-        got = calls[0][calls[0].index("--state-dir") + 1]
-        self.assertTrue(got.startswith(os.path.realpath(real) + os.sep))
-        self.assertFalse(os.path.islink(got))
+        self.assertIsNone(self.hook_state_dir(env, project))
+        self.assertEqual(os.listdir(project), [])
 
-    def test_a_symlink_planted_at_the_final_temporary_entry_keeps_no_state(self):
-        home, project, tmp, elsewhere = self.tmp(), self.tmp(), self.tmp(), self.tmp()
-        os.mkdir(os.path.join(home, ".git"))
-        who = os.getuid() if hasattr(os, "getuid") else "user"
-        os.symlink(elsewhere, os.path.join(tmp, "kumite-guard-%s" % who))
-        calls = []
-        from guard import cli
-        base = {k: v for k, v in os.environ.items() if k not in STATE_VARS}
-        base.update(HOME=home)
-        with mock.patch.dict(os.environ, base, clear=True), \
-                mock.patch.object(tempfile, "gettempdir", lambda: tmp), \
-                mock.patch.object(sys, "argv", ["guard_hook.py", "--harness", "codex"]), \
-                mock.patch.object(sys, "stdin", io.StringIO(json.dumps({"cwd": project}))), \
-                mock.patch.object(cli, "main", lambda argv: calls.append(list(argv))), \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(hook.main(), 0)
-        self.assertIn("--no-state", calls[0])
-        self.assertNotIn("--state-dir", calls[0])
-        self.assertEqual(os.listdir(elsewhere), [])
-
-    def test_a_home_that_is_not_absolute_still_gives_an_absolute_state_folder(self):
+    def test_a_home_that_is_not_absolute_means_no_state(self):
         project = self.tmp()
-        got = self.hook_state_dir({"HOME": "relative-home"}, project)
-        self.assertTrue(os.path.isabs(got))
-        self.assertTrue(got.startswith(os.path.realpath(tempfile.gettempdir())))
-        self.assertFalse(got.startswith(project))
+        self.assertIsNone(self.hook_state_dir({"HOME": "relative-home"}, project))
 
     def test_the_wrapper_end_to_end_writes_state_under_home_not_in_the_project(self):
         home, project = self.tmp(), self.tmp()
