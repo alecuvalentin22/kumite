@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import report  # noqa: E402
 
 FORMS = ROOT / ".github" / "ISSUE_TEMPLATE"
-FAKE_HOME = "/home/someone"
+FAKE_HOME = "/srv/alice"
 
 
 def unquote(value):
@@ -148,7 +148,7 @@ class Masking(unittest.TestCase):
     def test_home_path_becomes_tilde(self):
         out = report.mask("open %s/work/x.py and %s" % (FAKE_HOME, FAKE_HOME), FAKE_HOME)
         self.assertEqual(out, "open ~/work/x.py and ~")
-        self.assertEqual(report.mask("/home/someoneelse/x", FAKE_HOME), "/home/someoneelse/x")
+        self.assertEqual(report.mask("/srv/aliceblue/x", FAKE_HOME), "/srv/aliceelse/x")
 
     def test_default_home_comes_from_the_environment_not_the_test(self):
         with tempfile.TemporaryDirectory() as d:
