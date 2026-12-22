@@ -1,0 +1,99 @@
+"""The guard hook keeps its session state per user, outside any repository."""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+_spec = importlib.util.spec_from_file_location("kumite_guard_hook", ROOT / "hooks" / "guard_hook.py")
+hook = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(hook)
+
+STATE_VARS = ("KUMITE_STATE_DIR", "XDG_STATE_HOME")
+
+
+class GuardState(unittest.TestCase):
+    def tmp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        return os.path.realpath(d.name)
+
+    def hook_state_dir(self, env, project):
+        """Run the hook in-process and return the --state-dir it passes to the guard."""
+        calls = []
+        from guard import cli
+        base = {k: v for k, v in os.environ.items() if k not in STATE_VARS}
+        base.update(env)
+        with mock.patch.dict(os.environ, base, clear=True), \
+                mock.patch.object(sys, "argv", ["guard_hook.py", "--harness", "codex"]), \
+                mock.patch.object(sys, "stdin", io.StringIO(json.dumps({"cwd": project}))), \
+                mock.patch.object(cli, "main", lambda argv: calls.append(list(argv))), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(hook.main(), 0)
+        self.assertEqual(len(calls), 1)
+        argv = calls[0]
+        self.assertEqual(argv[argv.index("--config-dir") + 1], os.path.join(project, ".kumite"))
+        return argv[argv.index("--state-dir") + 1]
+
+    def test_the_state_folder_is_per_user_and_not_in_the_project(self):
+        home, project = self.tmp(), self.tmp()
+        got = self.hook_state_dir({"HOME": home}, project)
+        self.assertEqual(got, os.path.join(home, ".local", "state", "kumite", "guard"))
+        self.assertFalse(os.path.exists(os.path.join(project, ".kumite", "state")))
+        self.assertEqual(os.listdir(project), [])
+
+    def test_kumite_state_dir_wins_over_xdg_state_home(self):
+        home, project, want, xdg = self.tmp(), self.tmp(), self.tmp(), self.tmp()
+        got = self.hook_state_dir({"HOME": home, "KUMITE_STATE_DIR": want, "XDG_STATE_HOME": xdg}, project)
+        self.assertEqual(got, want)
+        self.assertEqual(self.hook_state_dir({"HOME": home, "KUMITE_STATE_DIR": "", "XDG_STATE_HOME": xdg}, project),
+                         os.path.join(xdg, "kumite", "guard"))
+
+    def test_a_relative_kumite_state_dir_is_ignored(self):
+        home, project = self.tmp(), self.tmp()
+        got = self.hook_state_dir({"HOME": home, "KUMITE_STATE_DIR": "rel/state"}, project)
+        self.assertEqual(got, os.path.join(home, ".local", "state", "kumite", "guard"))
+        xdg = self.tmp()
+        self.assertEqual(self.hook_state_dir({"HOME": home, "KUMITE_STATE_DIR": "rel", "XDG_STATE_HOME": xdg}, project),
+                         os.path.join(xdg, "kumite", "guard"))
+
+    def test_a_relative_xdg_state_home_is_ignored(self):
+        home, project = self.tmp(), self.tmp()
+        got = self.hook_state_dir({"HOME": home, "XDG_STATE_HOME": "relative/state"}, project)
+        self.assertEqual(got, os.path.join(home, ".local", "state", "kumite", "guard"))
+
+    def test_a_home_that_is_not_absolute_still_gives_an_absolute_state_folder(self):
+        project = self.tmp()
+        got = self.hook_state_dir({"HOME": "relative-home"}, project)
+        self.assertTrue(os.path.isabs(got))
+        self.assertTrue(got.startswith(os.path.abspath(tempfile.gettempdir())))
+        self.assertFalse(got.startswith(project))
+
+    def test_the_wrapper_end_to_end_writes_state_under_home_not_in_the_project(self):
+        home, project = self.tmp(), self.tmp()
+        rollout = Path(home) / "rollout.jsonl"
+        rollout.write_text(json.dumps({"type": "event_msg", "payload": {"type": "token_count", "info": {
+            "last_token_usage": {"input_tokens": 227001}, "model_context_window": 258400}}}) + "\n", encoding="utf-8")
+        payload = {"cwd": project, "session_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                   "transcript_path": str(rollout), "hook_event_name": "UserPromptSubmit"}
+        env = {k: v for k, v in os.environ.items() if k not in STATE_VARS}
+        env.update(HOME=home, CODEX_HOME=str(Path(home) / "codex"))
+        r = subprocess.run([sys.executable, str(ROOT / "hooks" / "guard_hook.py"), "--harness", "codex"],
+                           input=json.dumps(payload).encode(), env=env, cwd=project, capture_output=True, timeout=60)
+        self.assertEqual(r.returncode, 0)
+        state = Path(home) / ".local" / "state" / "kumite" / "guard"
+        self.assertTrue(state.is_dir() and any(state.rglob("*")), r.stderr.decode()[:300] + r.stdout.decode()[:300])
+        self.assertEqual(os.listdir(project), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

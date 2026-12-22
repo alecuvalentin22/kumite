@@ -4,8 +4,28 @@ import io
 import json
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def state_dir() -> str:
+    """Per user, outside any repository, always absolute.
+
+    KUMITE_STATE_DIR, else XDG_STATE_HOME/kumite/guard, else ~/.local/state/kumite/guard. A relative
+    value is ignored, so state never lands relative to the hook's cwd. If the home folder is not
+    absolute either, the state goes to a per-user folder under the temporary folder."""
+    explicit = os.environ.get("KUMITE_STATE_DIR")
+    if explicit and os.path.isabs(explicit):
+        return explicit
+    xdg = os.environ.get("XDG_STATE_HOME")
+    if xdg and os.path.isabs(xdg):
+        return os.path.join(xdg, "kumite", "guard")
+    home = os.path.expanduser("~")
+    if os.path.isabs(home):
+        return os.path.join(home, ".local", "state", "kumite", "guard")
+    who = os.getuid() if hasattr(os, "getuid") else "user"
+    return os.path.join(os.path.abspath(tempfile.gettempdir()), "kumite-guard-%s" % who)
 
 
 def run() -> int:
@@ -21,7 +41,7 @@ def run() -> int:
     project = cwd if isinstance(cwd, str) and cwd else os.environ.get("KUMITE_PROJECT_DIR") or os.getcwd()
     config_dir = os.path.join(project, ".kumite")
     argv = ["hook", "--harness", args.harness, "--config-dir", config_dir,
-            "--state-dir", os.path.join(config_dir, "state")]
+            "--state-dir", state_dir()]
     if os.environ.get("KUMITE_USER_CONFIG"):
         argv += ["--user-config", os.environ["KUMITE_USER_CONFIG"]]
     from guard import cli

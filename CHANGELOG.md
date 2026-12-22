@@ -4,6 +4,7 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 ## [Unreleased]
 
+- Guard state per user (ad hoc): `hooks/guard_hook.py` keeps the session state in `KUMITE_STATE_DIR`, else `$XDG_STATE_HOME/kumite/guard` (absolute only), else `~/.local/state/kumite/guard`, so a session in another repository no longer writes `.kumite/state` there; `fillguard.json` stays in `<project>/.kumite`.
 - Kumite skill (ad hoc): `kit/skills/kumite.md` is the entry point for "use kumite" and "kumite" requests. It picks the route (quick lane, split, conduct, integrate, focus folder, spar) without asking, always works in a new worktree from the default branch, reviews every change, and stops before any push, apply or deploy.
 - Integrate skill (ad hoc): `kit/skills/integrate.md` has a separate merger check each head against its reviewed sha, merge in `units.md` order, run the full check once and account for every path in `git status`.
 - Conduct skill (ad hoc): `kit/skills/conduct.md` runs a feature's ready units in parallel under a cap, starts nothing new while the 1-minute load is over the limit, never polls agents, and has a failure ladder, a `HALT` file and a budget line. The quick lane skill gains fix-round rules (only a reviewer closes a finding; a no-progress stop) and a fail-closed verdict.

@@ -30,7 +30,7 @@
   to `<name>`. A plugin install is removed with `claude plugin uninstall kumite@kumite`.
 - The skill `quick-lane` runs the models command and tells the lead where the kit root is. After a plugin
   install it is five folders above the skill's own folder; after a project install it is the kit checkout.
-- The guard keeps its state in `<project>/.kumite/state`. Add `.kumite/` to the project's `.gitignore`.
+- The guard keeps its state per user, in `~/.local/state/kumite/guard`, not in the project. Add `.kumite/` to the project's `.gitignore` (it holds `fillguard.json`).
 - Wired by the plugin: the skills and the two agents from `harnesses/claude-code/composed/`, and the
   guard hook from `harnesses/claude-code/hooks.json`.
 - Not wired by the project-level install: the guard hook. Use the plugin for that. A guard block applies
@@ -86,7 +86,7 @@
   "Hooks need review"; no review prompt was seen. A changed hook was not tested (the status enum has `modified`).
   Nothing here writes Codex's trust settings.
 - State: the hook is per user, so it runs in every project Codex is used in and, when it has a reading, writes
-  `<cwd>/.kumite/state` there, also in projects that never installed kumite. Add `.kumite/` to your global gitignore.
+  its state to `~/.local/state/kumite/guard`, not into the project. It reads `<cwd>/.kumite/fillguard.json` only if that file exists.
 - Wired: `UserPromptSubmit` and `PostToolUse`, both with the wrapper `hooks/guard_hook.py`. The reader takes the figure from
   `last_token_usage.input_tokens` in the rollout: the file named by `transcript_path`, else (null, missing or without a figure)
   the rollout for `session_id` under `$CODEX_HOME/sessions`, with `~/.codex` when `CODEX_HOME` is unset. The warning is
