@@ -90,6 +90,13 @@ class TableTests(unittest.TestCase):
         out = table(self, [rec(usd="0.1", run="r1"), rec(usd="0.2", run="r2")])
         self.assertIn("usd=0.3;", out)
 
+    def test_t1_dollar_sums_are_exact_beyond_28_digits(self):
+        tiny = "0.0000000000000000000000000001"
+        out = table(self, [rec(usd="1", run="r1"), rec(usd=tiny, run="r2")])
+        self.assertIn("usd=1.0000000000000000000000000001;", out)
+        code, out, _ = head(self, charter(total_usd="1", expect_usd=tiny), [rec(usd="1")], "-", kind="fix")
+        self.assertEqual(code, 3, out)
+
     def test_t1_unsplit_figure_for_several_models_goes_to_joined_row(self):
         out = table(self, [rec(model="A+B", tokens="100", run="r1")])
         self.assertIn("| implementer | A+B | 100 | 0 |", out)
@@ -198,9 +205,10 @@ class HeadroomTests(unittest.TestCase):
 
     def test_t4_unknown_run_makes_unknown_and_exit_zero(self):
         c = charter(unit_tokens="100", expect_tokens="30")
-        code, out, _ = head(self, c, [rec(tokens="40", run="r1"), rec(tokens="unknown", run="r2")], "U1")
+        code, out, _ = head(self, c, [rec(tokens="40", run="r1"), rec(tokens="unknown", run="r2")], "U1", kind="fix")
         self.assertEqual(code, 0)
         self.assertTrue(out.startswith("headroom unknown"), out)
+        self.assertIn("held 40 + expected 30", out)
         self.assertIn("r2", out)
 
     def test_t4_short_with_unknown_runs_when_known_figures_do_not_fit(self):
@@ -250,14 +258,16 @@ class HeadroomTests(unittest.TestCase):
     def test_t4_total_dollar_cap_with_a_run_without_dollars(self):
         c = charter(total_usd="10", expect_usd="3")
         records = [rec(usd="4", run="r1"), rec(usd="unknown", run="r2")]
-        code, out, _ = head(self, c, records, "-")
+        code, out, _ = head(self, c, records, "-", kind="fix")
         self.assertEqual(code, 0)
         self.assertTrue(out.startswith("headroom unknown"), out)
+        self.assertIn("total usd unknown: held 4 + expected 3", out)
         self.assertIn("1 run(s) not counted (r2)", out)
         records[0] = rec(usd="8", run="r1")
-        code, out, _ = head(self, c, records, "-")
+        code, out, _ = head(self, c, records, "-", kind="fix")
         self.assertEqual(code, 3)
         self.assertTrue(out.startswith("headroom short"), out)
+        self.assertIn("total usd short: held 8 + expected 3", out)
 
     def test_t4_per_unit_line_and_other_units_are_not_charged(self):
         c = charter(unit_tokens="100", expect_tokens="30")
@@ -272,16 +282,23 @@ class HeadroomTests(unittest.TestCase):
         self.assertEqual(head(self, c, records, "U2")[0], 3)
 
     def test_t4_cut_unit_has_its_own_cap_and_the_total_counts_both(self):
-        records = [rec(unit="P", tokens="90", run="r1")]
+        records = [rec(unit="P", tokens="60", run="r1"), rec(unit="P-a", tokens="20", run="r2")]
         c = charter(unit_tokens="100", total_tokens="100", expect_tokens="30")
         # the cut unit "P-a" is not charged the parent's records ...
-        code, out, _ = head(self, charter(unit_tokens="100", expect_tokens="30"), records, "P-a")
+        code, out, _ = head(self, charter(unit_tokens="100", expect_tokens="30"), records, "P-a", kind="fix")
         self.assertEqual(code, 0)
         self.assertTrue(out.startswith("headroom ok"), out)
-        # ... while the total counts the parent's records too.
-        code, out, _ = head(self, c, records, "P-a")
+        self.assertIn("unit P-a tokens ok: held 20 + expected 30", out)
+        # ... while the total counts the parent's and the child's records.
+        code, out, _ = head(self, c, records, "P-a", kind="fix")
         self.assertEqual(code, 3)
-        self.assertIn("total tokens short", out)
+        self.assertIn("total tokens short: held 80 + expected 30", out)
+
+    def test_t4_lead_record_counts_for_the_expected_size_of_other(self):
+        lead = rec(unit="-", kind="other", role="lead", model="unknown", tokens="unknown", usd="6", run="lead1")
+        code, out, _ = head(self, charter(total_usd="10", expect_usd="2"), [lead], "-", kind="other")
+        self.assertEqual(code, 3, out)
+        self.assertIn("expect per run: tokens=unknown usd=6", out)
 
     def test_t4_pending_run_is_held(self):
         c = charter(total_tokens="100", expect_tokens="70")
@@ -302,8 +319,8 @@ class HeadroomTests(unittest.TestCase):
         self.assertEqual(head(self, c, records, "U2", kind="fix")[0], 0)
         code, out, _ = head(self, c, records, "U1+U2", kind="fix")
         self.assertEqual(code, 0, out)
-        self.assertIn("unit U1 tokens ok", out)
-        self.assertIn("unit U2 tokens ok", out)
+        self.assertIn("unit U1 tokens ok: held 60 + expected 20", out)
+        self.assertIn("unit U2 tokens ok: held 60 + expected 20", out)
         self.assertIn("total tokens ok: held 60 +", out)
 
     def test_t4_missing_cost_folder_is_no_records(self):
@@ -333,7 +350,7 @@ class HeadroomTests(unittest.TestCase):
     def test_t4_missing_charter_and_bad_charter_values_exit_two(self):
         f = Focus(self, None, [rec()])
         self.assertEqual(call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")[0], 2)
-        for bad in ("0", "-3", "abc", "1.5"):
+        for bad in ("0", "-3", "abc", "1.5", "<typo"):
             with self.subTest(value=bad):
                 code, out, _ = head(self, charter(unit_tokens=bad), [], "U1")
                 self.assertEqual((code, out), (2, ""))

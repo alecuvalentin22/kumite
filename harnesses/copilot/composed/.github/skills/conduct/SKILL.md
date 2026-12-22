@@ -15,7 +15,7 @@ Run the ready units of a feature at the same time, each as its own quick lane, a
 
 1. Read `charter.md`, `units.md` and `log.md` in the focus folder (`handover.md`).
 2. If a file named `HALT` is in the focus folder, stop. Only the owner or the main session writes or removes it.
-3. Read the limits from the charter: the most units running at once, the load limit, and the cost caps (`budget.md`). If the charter has no load limit, use the number of CPU cores; if it names no unit cap, run one unit at a time. Write a cost you do not know as "unknown", never as zero.
+3. Read the limits from the charter: the most units running at once, the load limit, and the cost caps (`budget.md`). If the charter has no load limit, use the number of CPU cores; if it names no number for the most units running at once, run one unit at a time. Write a cost you do not know as "unknown", never as zero.
 4. Check the machine: the 1-minute load average (`uptime`). Above the limit, start nothing new: no lane, review, spar round 2, rerun or full test run. Let what is running finish; never kill a run to lower the load. Look again when a run ends and when a session resumes. If the load is over the limit and nothing is running, no run will end: write the step "check `uptime`, then start what waits: <the units, reviews, spar rounds, reruns or test runs>" in `next.md`, tell the main session or the owner, and stop; do not poll.
 
 ## Launch

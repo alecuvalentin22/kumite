@@ -14,14 +14,14 @@ One line per agent run, in `cost/<unit>.cost` in the focus folder (`cost/feature
 
 - `unit`: a name from `units.md`; several joined by `+` for a run that serves several; `-` for none (the lead's session, a merger).
 - `kind`: `implement`, `fix`, `review`, `spar`, `arbiter`, `confirm` or `other`.
-- `model`: List every model the harness reported tokens for. Join the names with `+`. Write `unknown` if none. Never write the model you only asked for.
+- `model`: List every model the harness reported tokens for. Sort the names and join them with `+`. Write `unknown` if none. Never write the model you only asked for.
 - `<fig>`: a number, numbers joined by `+` (one per model, same order), `unknown`, or `pending:<estimate>` (a number or `unknown`). Tokens are whole numbers.
 
 Lifecycle:
 
 1. At launch, write the line with `pending:` and the expected size the check printed.
 2. When the run ends, replace each figure once. Use the harness figure whenever it showed one, whatever the answer was. Write `unknown` only when it showed none.
-3. A resumed run shows a running total. Record only the increase: this total minus the last one shown. If the figure is lower, or the earlier total is unknown, write `unknown`.
+3. A resumed run may show a running total. Record only the increase: this total minus the last one shown. If the figure is lower, the earlier total is unknown, or you are not sure which kind of figure it is, write `unknown`.
 4. The lead's own session is `unit=- kind=other role=lead`, never pending. Write your own line before the hand-back table or the final report table. Later, add a line with only the increase.
 5. `next.md` lists the run ids still pending. Whoever leads next completes each one when its run ends.
 
@@ -40,7 +40,7 @@ A start is any launch of agent runs: implement, fix, review, spar session, arbit
 
 `python3 <kit>/tools/cost_table.py --headroom --focus <focus> --unit <U> --kind <K> --runs <N>`
 
-`<kit>` is the kit folder the harness names. `--unit -` checks the total caps only. Check several starts one at a time, and write each pending line before the next check.
+`<kit>` is the kit folder the harness names. `<N>` is the number of runs this start launches now: a spar round checks both sides together with `--runs 2`, and a later round is checked when it is launched. `--unit -` checks the total caps only. Check several starts one at a time, and write each pending line before the next check.
 
 - Exit 0 (`headroom ok` or `headroom unknown`): start. Copy the expected tokens and dollars into the pending line.
 - Exit 3 (`headroom short`): refuse the start. See States.
@@ -67,7 +67,7 @@ Print the table at each state change in `units.md`, each hand-back and the final
 `python3 <kit>/tools/cost_table.py --focus <focus>`
 
 - Paste it as printed. Under a state-change table write: this lead session is not yet counted.
-- The total line is always printed. A sum of known figures shows as it is, and 0 is a real figure. A figure with none known shows `unknown`.
+- The total line is always printed. A sum of known figures shows as it is, and 0 is a real figure. A figure with none known shows `unknown`. With no records at all, the line shows zeros.
 - Copy the total line into the log entry as its budget line. It names the run ids with no token figure and with no dollar figure, each marked `pending` or `unknown`.
 
 ## Not verified

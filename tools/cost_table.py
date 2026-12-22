@@ -14,6 +14,7 @@ Nothing is printed to stdout unless the exit code is 0 or 3.
 import argparse
 import re
 import sys
+import decimal
 from decimal import Decimal
 from pathlib import Path
 
@@ -237,7 +238,7 @@ def read_charter(path):
 
     def value_of(label, raw, whole):
         raw = raw.strip()
-        if raw.lower() == "none" or raw.startswith("<"):
+        if raw.lower() == "none" or (raw.startswith("<") and raw.endswith(">")):
             return None
         try:
             number = parse_number(raw, whole)
@@ -280,7 +281,7 @@ def expected_per_run(records, which, kind, default):
     best = None
     for rec in records:
         fig = rec.fig(which)
-        if rec.kind == kind and rec.role != "lead" and fig.state == "known":
+        if rec.kind == kind and fig.state == "known":
             if best is None or fig.total() > best:
                 best = fig.total()
     return best if best is not None else default
@@ -386,7 +387,9 @@ def run(argv):
 
 def main(argv=None):
     try:
-        code, lines = run(sys.argv[1:] if argv is None else argv)
+        with decimal.localcontext() as ctx:
+            ctx.prec = decimal.MAX_PREC    # sums and caps are exact: no rounding at 28 digits
+            code, lines = run(sys.argv[1:] if argv is None else argv)
     except Usage as err:
         print("cost_table: %s" % err, file=sys.stderr)
         return 2
