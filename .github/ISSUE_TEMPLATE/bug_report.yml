@@ -1,0 +1,82 @@
+name: Bug report
+description: Something in the kit did not work as written.
+labels: ["bug"]
+body:
+  - type: input
+    id: kumite_version
+    attributes:
+      label: Kumite version
+      description: "Run python3 tools/report.py. It reads the version from .claude-plugin/plugin.json and drafts this report on your machine. It posts nothing."
+      placeholder: "from tools/report.py"
+    validations:
+      required: true
+  - type: dropdown
+    id: harness
+    attributes:
+      label: Harness
+      description: The tool you ran the kit in.
+      options:
+        - Claude Code
+        - Codex CLI
+        - Copilot CLI
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: harness_version
+    attributes:
+      label: Harness version
+      description: "Output of the harness --version command. tools/report.py prints it."
+    validations:
+      required: true
+  - type: input
+    id: python_version
+    attributes:
+      label: Python version
+      description: "tools/report.py prints it."
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      description: "Name, release and CPU type. tools/report.py prints it."
+    validations:
+      required: true
+  - type: input
+    id: skill_or_command
+    attributes:
+      label: Skill or command used
+      description: "For example the name of a skill, or the command line you ran."
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps, starting from a clean checkout if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: excerpt
+    attributes:
+      label: Masked excerpt
+      description: A few lines of output or log that show the problem. Mask anything private first.
+      render: text
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed secrets, tokens and private paths
+          required: true
