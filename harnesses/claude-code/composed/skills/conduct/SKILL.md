@@ -21,9 +21,9 @@ Run the ready units of a feature at the same time, each as its own quick lane, a
 ## Launch
 
 1. A unit is ready when its state is `planned` and every unit it depends on is `merged` or `done`.
-2. Before you start a unit, append a numbered entry to `log.md` with the result "running" ("start U3"; it counts in the line count that `next.md` records), and set the unit to `running` in `units.md`, both before the dispatch. A table written at planning shows every unit `planned`; only this step sets `running`. If `units.md` shows that unit in another state, or `log.md` has a start entry for it with no later result, or its worktree or branch exists (`git worktree list`), stop and find out why; do not start it twice.
+2. Before you start a unit, append a numbered entry to `log.md` with the result "running" ("start U3"; it counts in the line count that `next.md` records), and set the unit to `running` in `units.md`, both before the dispatch. A table written at planning shows every unit `planned`; a unit moves to `running` only after its log entry. If `units.md` shows that unit in another state, or `log.md` has a start entry for it with no later result, or its worktree or branch exists (`git worktree list`), stop and find out why; do not start it twice.
 3. A unit that depends on others needs a fresh base: set its base sha in `units.md` to the current tip of the target branch (the merge rule below), which holds the merged dependencies. Make its worktree from that sha, as the quick lane says. Write its brief, in the quick lane form, to `briefs/<unit>.md`, with the worktree path.
-4. Start every ready unit up to the cap in one turn: one implementer per unit. If agents started in the background are refused, start them in the foreground; several foreground agents started in one turn still run in parallel (seen in Claude Code on 2026-12-22).
+4. Start every ready unit up to the cap in one turn: one implementer per unit, or a runner for a unit that changes no file; the runner's report, read by the lead, moves its unit to `done`. If agents started in the background are refused, start them in the foreground; several foreground agents started in one turn still run in parallel (seen in Claude Code on 2026-12-22).
 5. Do not change tooling or shared files that a running unit reads while it runs.
 
 ## While units run
@@ -48,7 +48,7 @@ Stall signs: the same failure output twice, the same file changed again and agai
 
 Update `units.md`, append a log entry, and rewrite `next.md`.
 
-**Budget line.** Each agent report the lead writes (`reports/`, saved reviews, spar answers) records the figure the harness showed for that run, as shown: `claude -p --output-format json` gives `total_cost_usd` and per-model tokens in `modelUsage`; `codex exec` prints `tokens used` at the end; a Claude Code Agent tool result shows the run's total tokens. A harness or session that shows no figure gives "unknown" for that run. Each log entry's budget line sums the runs so far, tokens with tokens and dollars with dollars, and counts the unknown ones, for example `Budget: 412k tokens, $1.84, 2 runs unknown`. Never turn tokens into money with a price you were not given.
+**Budget line.** For every agent run (implementer, runner, reviewer, spar side) the lead records, in the run's log entry and never inside a saved answer, the figure the harness showed for it: `claude -p --output-format json` gives `total_cost_usd` and per-model tokens in `modelUsage`; `codex exec` prints `tokens used` at the end; a Claude Code Agent tool completion notice shows `subagent_tokens` (a token total; it may not cover every call). A resumed session can show a running total: record only the increase. A harness or session that shows no figure, such as an interactive session or a background launch with no completion notice, gives "unknown" for that run. Each log entry's budget line sums the runs so far, tokens with tokens and dollars with dollars, and counts the unknown ones, for example `Budget: 412k tokens, $1.84, 2 runs unknown`. Never turn tokens into money with a price you were not given.
 
 ## Questions for the owner
 

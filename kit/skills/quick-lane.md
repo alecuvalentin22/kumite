@@ -36,6 +36,8 @@ The lead passes the printed model when it starts that agent. A model the owner o
 7. **One recheck.** Run the check again. After a fix, the recheck is a review of the fixed commit by a reviewer; the implementer never confirms its own fix.
 8. **Merge.** The target is set by the merge rule in `conduct.md`. Merging into the lead's own branch needs no approval. Merging into any other branch needs the task to ask for that merge in words; naming a branch is not asking. The default branch is never merged into unless the task asks for exactly that. Merge with `git merge --ff-only <reviewed sha>`. If the target moved and a fast-forward is not possible, the merge result is a new commit: it needs the check and a review before it lands. A merge needs a valid `VERDICT: PASS` on the exact commit being merged, the check passing on it, and no blocker or important finding open. The reviewer says in its findings when it could not check something. A review that names something unchecked is not finished and never counts as a pass: the lead supplies what was missing and asks for the review again, once per review. The lead logs which facts it supplied; the retried review must name nothing unchecked.
 
+Record each agent run's cost figure in the log, as `conduct.md` (Budget line) says.
+
 ## Review labels
 
 Every finding is labelled `blocker`, `important` or `nit`.
