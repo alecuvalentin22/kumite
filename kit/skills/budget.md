@@ -72,4 +72,4 @@ Print the table at each state change in `units.md`, each hand-back and the final
 
 ## Not verified
 
-No lead was run against these rules. The harness figures above are copied from earlier text and not checked here. Nothing checks that a lead writes its own line, picks the models correctly or subtracts a resumed total right. This skill is not yet installed by `install.py`.
+No lead was run against these rules. The harness figures above are copied from earlier text and not checked here. Nothing checks that a lead writes its own line, picks the models correctly or subtracts a resumed total right.
