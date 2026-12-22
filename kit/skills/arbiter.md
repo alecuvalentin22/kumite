@@ -45,14 +45,14 @@ One exception: under a `Pn (a)` line, the replacement text may follow as a fence
 
 1. **Pin and brief.** Start the arbiter with the input above and this answer form. Save its answer to a file and note its cost (see "Cost").
 2. **Check the answer.** One line per open number, every number answered once. A missing number means the arbiter runs again with the missing ones.
-3. **Apply.** The author applies every (a) text unchanged, as a new commit. It changes nothing else.
-4. **Confirm.** One fresh reviewer, one side only, reads the new diff only and answers: each applied `Pn` closed or not closed, plus new findings limited to the delta's lines. A new contradiction with base text counts as a finding (T70).
-5. **Route the rest.** Put every (b) into `units.md` as a new `planned` unit. Batch every (c) into one owner message, each with its default. A (d) closes when the raiser's own later answer, or the confirm, does not dispute the quote.
-6. **Merge rule.** After a passing confirm the unit may merge only if every open (c) has the owner's decision or the owner marked it not blocking. The owner merges on their own word, as `spar.md` says.
+3. **Apply.** If there is any (a), the author applies every (a) text unchanged, as a new commit; for a spec draft, as a new pinned copy (`spar.md` step 1). It changes nothing else.
+4. **Confirm.** One fresh reviewer, one side only, reads the new diff only and answers: each applied `Pn` closed or not closed, each (d) quote `holds` or `disputed`, plus new findings limited to the delta's lines. A new contradiction with base text counts as a finding (T70). With no (a), it answers the (d) quotes only; with no (a) and no (d), skip this step.
+5. **Route the rest.** Put every (b) into `units.md` as a new `planned` unit. Batch every (c) into one owner message, each with its default. A (d) closes when the raiser's own later answer does not dispute the quote, or the confirm answers `holds` for it. Silence closes nothing.
+6. **Merge rule.** After a passing or skipped confirm the unit may merge only if every open (c) has the owner's decision or the owner marked it not blocking. The owner merges on their own word, as `spar.md` says.
 
 ## Sibling units
 
-One arbiter may cover several sibling units of one chain at once. It then says which unit owns each item. It also checks whether a sibling's text already meets a finding, because a sibling's spar copy may not hold that text (T66, T69). Pin every sibling's head sha.
+One arbiter may cover several sibling units of one chain at once. It then says which unit owns each item. Each spar numbers from `P1`, so every answer line starts with the source unit, as `A1 P3 (a)`, and step 2 counts numbers per source unit. It also checks whether a sibling's text already meets a finding, because a sibling's spar copy may not hold that text (T66, T69). Pin every sibling's head sha.
 
 ## Rules
 
