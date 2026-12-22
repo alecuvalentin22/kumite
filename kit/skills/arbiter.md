@@ -1,0 +1,76 @@
+# Arbiter
+
+When a spar ends `merge: no`, one fresh agent sorts every open finding into four kinds, and each kind has its own next step. The lead runs it by hand; no command checks it.
+
+## When to use
+
+- A spar (`spar.md`) ended `merge: no` because a blocker or important finding is open.
+
+The lead takes this route at once. It does not stop to ask the owner first. The owner is asked only for a design choice (kind c) or after the confirm cap below.
+
+## Roles
+
+- **Lead**: starts the arbiter, hands it the input, applies the sort, keeps `units.md` and the budget line.
+- **Arbiter**: a fresh agent run. It is not the author and not a side of the spar. It is read-only and edits nothing: its brief says "write no files", and the lead checks `git status` after the run, as `spar.md` does for a side. Prefer a model family that is not the author's, where one is available. This is a preference, not a rule.
+- **Author**: applies the replacement text. It is the same author as before, or a fresh run.
+- **Confirmer**: one fresh reviewer, one side of the spar, not both.
+
+## Input
+
+Give the arbiter all four:
+
+1. The pinned change: base sha and head sha.
+2. The spar table.
+3. Every open finding, with its number (`P1`, `P2`).
+4. The brief the change was made against.
+
+## The four kinds
+
+The arbiter gives each open finding exactly one kind.
+
+- **(a) Real and small.** It gives the exact replacement text: the file, the old lines, the new lines. It reads the base lines around the place and checks by meaning that the new text does not contradict them (T70).
+- **(b) Outside the change's own lines**, and not a contradiction with them. It becomes a new unit (`split.md`), with a proposed owner unit.
+- **(c) A design choice.** It becomes one owner question: the options and a recommendation.
+- **(d) Wrong.** It quotes the line that disproves the finding, with file and place.
+
+Replacement text belongs to kind (a) only. The arbiter writes no text for (b), (c) or (d); if it does, the lead ignores that text.
+
+## Answer form
+
+One line per finding, in number order, starting `Pn (a)`, `Pn (b)`, `Pn (c)` or `Pn (d)`, then the reason or the quote. A finding that is part (a) and part (d) is split into two numbers first.
+
+One exception: under a `Pn (a)` line, the replacement text may follow as a fenced block. Every other answer is those lines and nothing more.
+
+## Steps
+
+1. **Pin and brief.** Start the arbiter with the input above and this answer form. Save its answer to a file and note its cost (see "Cost").
+2. **Check the answer.** One line per open number, every number answered once. A missing number means the arbiter runs again with the missing ones.
+3. **Apply.** The author applies every (a) text unchanged, as a new commit. It changes nothing else.
+4. **Confirm.** One fresh reviewer, one side only, reads the new diff only and answers: each applied `Pn` closed or not closed, plus new findings limited to the delta's lines. A new contradiction with base text counts as a finding (T70).
+5. **Route the rest.** Put every (b) into `units.md` as a new `planned` unit. Batch every (c) into one owner message, each with its default. A (d) closes when the raiser's own later answer, or the confirm, does not dispute the quote.
+6. **Merge rule.** After a passing confirm the unit may merge only if every open (c) has the owner's decision or the owner marked it not blocking. The owner merges on their own word, as `spar.md` says.
+
+## Sibling units
+
+One arbiter may cover several sibling units of one chain at once. It then says which unit owns each item. It also checks whether a sibling's text already meets a finding, because a sibling's spar copy may not hold that text (T66, T69). Pin every sibling's head sha.
+
+## Rules
+
+- **Confirm cap.** If the confirm fails, the arbiter route runs once more on the new open findings. A second failed confirm on the same delta stops the unit. The lead goes to the owner in 5 lines or fewer.
+- A finding that comes back each round with moving numbers, such as a hand-counted sum, is not fixed with new arithmetic. Replace it with a computed check or a test (T72).
+- The arbiter never overrules the owner and never starts a spar.
+- Silence on a number is "no answer", never agreement.
+
+## Cost
+
+In one trial an arbiter run used about 94k tokens and took about 4 minutes. Record each arbiter run and each confirm run with its figure as `conduct.md`'s budget line says: "unknown" where the harness shows none.
+
+## Not for
+
+- A spar that ended `merge: yes`.
+- A change that cannot be pinned.
+- A finding the owner has already decided.
+
+## Not verified
+
+Used by hand in a live trial on 2026-12-22 before it was written down. This text is new and has not been run.
