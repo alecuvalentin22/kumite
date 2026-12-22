@@ -26,7 +26,7 @@ The entry point: the user writes "use kumite: <task>" or "kumite <task>", and th
 | Several parts | A focus folder and charter (`handover.md`), then `split.md`, `conduct.md`, `integrate.md` |
 | Long, across sessions | A focus folder (`handover.md`), with the routes above inside it |
 | Risky, and two model families are available | Add `spar.md` to the review |
-| A spar ended `merge: no` | `arbiter.md` sorts the open findings |
+| A spar ended `merge: no` with a blocker or important finding open | `arbiter.md` sorts the open findings |
 | A feature with a focus folder runs agents | `budget.md` keeps the cost record and the caps |
 
 Risky means a change that is hard to undo, touches security or data, or that a single reviewer could easily miss. If only one model family is available, say so and use the single reviewer.

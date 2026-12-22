@@ -48,6 +48,15 @@ class ComposeTests(unittest.TestCase):
         r = run("tools/build_harness.py", "--check")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_frontmatter_lists_every_skill_and_route_names_arbiter_and_budget(self):
+        for h in ("claude-code", "copilot"):
+            data = json.loads((ROOT / "harnesses" / h / "frontmatter.json").read_text(encoding="utf-8"))
+            self.assertEqual(sorted(data["skills"]), sorted(SKILLS), h)
+        text = (ROOT / "kit" / "skills" / "kumite.md").read_text(encoding="utf-8")
+        route = text.split("## The route")[1].split("\n## ")[0]
+        for name in ("arbiter.md", "budget.md"):
+            self.assertIn(name, route)
+
     def test_reviewer_has_no_write_tool(self):
         text = (ROOT / "harnesses/claude-code/composed/agents/reviewer.md").read_text(encoding="utf-8")
         front = text.split("---\n")[1]
