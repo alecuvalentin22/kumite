@@ -46,7 +46,7 @@ One exception: under a `Pn (a)` line, the replacement text may follow as a fence
 1. **Pin and brief.** Start the arbiter with the input above and this answer form. Save its answer to a file and note its cost (see "Cost").
 2. **Check the answer.** One line per open number, every number answered once. A missing number means the arbiter runs again with the missing ones.
 3. **Apply.** If there is any (a), the author applies every (a) text unchanged, as a new commit; for a spec draft, as a new pinned copy (`spar.md` step 1). It changes nothing else.
-4. **Confirm.** One fresh reviewer, one side only, reads the new diff only and answers: each applied `Pn` closed or not closed, each (d) quote `holds` or `disputed`, plus new findings limited to the delta's lines. A new contradiction with base text counts as a finding (T70). With no (a), it answers the (d) quotes only; with no (a) and no (d), skip this step.
+4. **Confirm.** One fresh reviewer, one side only, reads the new diff only, plus the line each (d) quote names, and answers: each applied `Pn` closed or not closed, each (d) quote `holds` or `disputed`, plus new findings limited to the delta's lines. A new contradiction with base text counts as a finding (T70). With no (a), it answers the (d) quotes only; with no (a) and no (d), skip this step.
 5. **Route the rest.** Put every (b) into `units.md` as a new `planned` unit. Batch every (c) into one owner message, each with its default. A (d) closes when the raiser's own later answer does not dispute the quote, or the confirm answers `holds` for it. Silence closes nothing.
 6. **Merge rule.** After a passing or skipped confirm the unit may merge only if every open (c) has the owner's decision or the owner marked it not blocking. The owner merges on their own word, as `spar.md` says.
 
@@ -56,7 +56,7 @@ One arbiter may cover several sibling units of one chain at once. It then says w
 
 ## Rules
 
-- **Confirm cap.** If the confirm fails, the arbiter route runs once more on the new open findings. A second failed confirm on the same delta stops the unit. The lead goes to the owner in 5 lines or fewer.
+- **Confirm cap.** If the confirm fails, the arbiter route runs once more on the new open findings. A second failed confirm on the same delta stops the unit. The same delta means the unit's arbiter fixes taken together: a confirm on the rerun's new commit counts, and so does a quote-only confirm with no new commit. The lead goes to the owner in 5 lines or fewer.
 - A finding that comes back each round with moving numbers, such as a hand-counted sum, is not fixed with new arithmetic. Replace it with a computed check or a test (T72).
 - The arbiter never overrules the owner and never starts a spar.
 - Silence on a number is "no answer", never agreement.
