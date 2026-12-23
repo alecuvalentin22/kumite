@@ -182,6 +182,10 @@ class Mark(Base):
                           (["--agent", "a= x"], "answer file"), (["--agent", "a=x\u00a0"], "answer file"),
                           (["--process", "5=../x"], "output file"), (["--process", "5=x "], "output file"),
                           (["--undeclared", "x/.."], "undeclared path"), (["--undeclared", "\tx"], "undeclared path"),
+                          (["--agent", "a1= "], "answer file"), (["--agent", "a1=\u00a0"], "answer file"),
+                          (["--process", "5= "], "output file"), (["--process", "5=\t"], "output file"),
+                          (["--undeclared", " "], "undeclared path"), (["--undeclared", "x", "\n"], "undeclared path"),
+                          (["--agent", " =x"], "agent id is not one word"),
                           (["--agent", "a=x", "a=y"], "agent id is given twice"),
                           (["--process", "5=x", "5=y"], "pid is given twice")):
             with self.subTest(argv=argv):
@@ -1318,6 +1322,26 @@ class Brief(Base):
         self.assertEqual([l for l in self.brief()[1] if re.search(r"\ba1\b", l)], [
             "agent a1: answer file not known and no state given -> " + lead_handover.ACTIONS["unlisted"]])
         self.assertNotRegex(lead_handover.ACTIONS["unlisted"], "stop line|log|entry")
+
+    def test_no_stop_line_for_an_agent_of_an_older_form_that_it_leaves_out(self):
+        ask, tell = lead_handover.ACTIONS["stop failed"], lead_handover.ACTIONS["unlisted"]
+        whole = "HANDED-BACK: the stop of the old lead is not shown whole -> " + ask
+        def left(*ids):
+            return ["HANDED-BACK: agent %s: not shown as stopped -> %s" % (i, tell) for i in ids]
+        pid = ["processes:", "- pid 7: c | o"]
+        for agents, processes, want in (
+                (["Running: a1"], ["processes: none"], [whole] + left("a1")),
+                (["Running: a1", "- b2"], ["processes: none"], [whole] + left("a1", "b2")),
+                (["Running: b2 x", "agents:", "- agent a1: a1.txt"], ["processes: none"], [whole] + left("a1", "b2")),
+                (["Running: a1"], pid, ["HANDED-BACK: stop line 1 leaves out pid 7 -> " + ask] + left("a1")),
+                (["agents:", "- agent a1: no file"], pid,
+                 ["HANDED-BACK: stop line 1 leaves out a1, pid 7 -> " + ask])):
+            with self.subTest(agents=agents, processes=processes):
+                self.put_marker(agents=agents, processes=processes)
+                self.write("inbox.md", "")
+                self.stop_line()
+                code, lines, _ = self.brief()
+                self.assertEqual((code, [l for l in lines if re.search("not shown|leaves out", l)]), (1, want))
 
     def test_only_an_agent_that_a_new_line_names_for_sure_is_resumed_or_started_again(self):
         new, wrapper = ["agents:", "- agent a1: no file"], ["agents:", "- agent a1: a1.txt"]

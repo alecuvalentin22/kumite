@@ -144,7 +144,8 @@ ACTIONS = {
 
 Agent = namedtuple("Agent", "id answer")            # answer None: `no file`; "": not known, from an older form
 Process = namedtuple("Process", "pid command output")
-Reason = namedtuple("Reason", "kind text agent", defaults=(None,))      # agent: the id it is about
+# agent: the id it is about; left: what the stop line it is about leaves out
+Reason = namedtuple("Reason", "kind text agent left", defaults=(None, ()))
 
 
 class Failed(Exception):
@@ -458,9 +459,15 @@ class StopLine:
             return "is `stop failed`"
         if self.lead_state != "stopped":
             return "does not show the lead as stopped"
-        left = [i for i in marker.ids() if i not in [k for k, _ in self.agents]]
-        left += ["pid " + p.pid for p in marker.processes if p.pid not in [k for k, _ in self.pids]]
+        left = self.left_out(marker)
         return "leaves out " + ", ".join(left) if left else None
+
+    def left_out(self, marker):
+        """What the marker lists and a line that is otherwise a success does not show."""
+        if not self.success or self.lead_state != "stopped":
+            return []
+        return ([i for i in marker.ids() if i not in [k for k, _ in self.agents]]
+                + ["pid " + p.pid for p in marker.processes if p.pid not in [k for k, _ in self.pids]])
 
 
 def cut(state):
@@ -709,7 +716,8 @@ class View:
         if not stops:
             reasons.append(Reason("no stop line", "no stop line of this marker in inbox.md"))
         elif stops[-1].problem(marker):
-            reasons.append(Reason("stop failed", "stop line %d %s" % (len(stops), stops[-1].problem(marker))))
+            reasons.append(Reason("stop failed", "stop line %d %s" % (len(stops), stops[-1].problem(marker)),
+                                  left=stops[-1].left_out(marker)))
         if number is None or count is None:
             return reasons
         # 4: what each stop cut off is settled
@@ -899,10 +907,18 @@ def kit_version(harness, kit_root):
 
 
 def advice(marker, reason):
-    """A reason and what the brief says to do about it; each of its actions comes from here."""
+    """The lines for a reason, each with what the brief says to do about it; all its actions come from here.
+    A line on an agent that `Marker.names` does not know names no stop line."""
+    unsure = [i for i in reason.left if i in marker.ids() and not marker.names(i)]
+    if unsure:
+        sure = [i for i in reason.left if i not in unsure]
+        text = (reason.text.partition(" leaves out ")[0] + " leaves out " + ", ".join(sure) if sure
+                else "the stop of the old lead is not shown whole")
+        return (["%s -> %s" % (text, ACTIONS[reason.kind])]
+                + ["agent %s: not shown as stopped -> %s" % (i, ACTIONS["unlisted"]) for i in unsure])
     if reason.agent is None or marker.names(reason.agent):
-        return "%s -> %s" % (reason.text, ACTIONS[reason.kind])
-    return "%s -> %s" % (reason.text.partition(" in stop line ")[0], ACTIONS["unlisted"])      # names no stop line
+        return ["%s -> %s" % (reason.text, ACTIONS[reason.kind])]
+    return ["%s -> %s" % (reason.text.partition(" in stop line ")[0], ACTIONS["unlisted"])]
 
 
 def brief(args, out, err):
@@ -942,7 +958,7 @@ def brief(args, out, err):
     if any(r.kind == "hash" for _, _, r in reasons):
         reasons = [found for found in reasons if found[2].kind == "hash"]
     out += ["RECOVERY: start nothing else"] + lines
-    out += [name + advice(m, r) for name, m, r in reasons]
+    out += [name + line for name, m, r in reasons for line in advice(m, r)]
     return 1
 
 
@@ -1090,7 +1106,7 @@ def pairs(groups, name):
     found = []
     for item in (i for group in groups or [] for i in group):
         key, sign, value = item.partition("=") if name != "--task" else item.rpartition("=")
-        if not sign or not key.strip() or not value.strip():
+        if not sign or not key or not value:       # white space alone is a value: `mark` refuses it
             raise Usage("%s %s: not <key>=<value>" % (name, item))
         found.append((key, value))
     return found
@@ -1127,7 +1143,7 @@ def parse(argv):
         args.undeclared = [path for group in args.undeclared or [] for path in group]
         if any(not re.fullmatch(r"[1-9][0-9]*", pid) for pid, _ in args.process):
             raise Usage("--process: a pid is a number")
-        if not args.kit.strip() or any(not path.strip() for path in args.undeclared):
+        if not args.kit.strip() or not all(args.undeclared):
             raise Usage("--kit or --undeclared is empty")
         return args
     tasks = pairs(args.task, "--task")
