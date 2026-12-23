@@ -266,8 +266,15 @@ def run(guard: Guard, *, only=None) -> str:
                         format_report("guard %s, same thresholds on every case" % guard.name, same)))
 
 
+class Parser(argparse.ArgumentParser):
+    def __init__(self, **kwargs):
+        if sys.version_info >= (3, 14):      # from here on argparse colours its text in a terminal
+            kwargs["color"] = False
+        super().__init__(**kwargs)
+
+
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m %s.harness" % PACKAGE, description=__doc__.split("\n\n")[0])
+    parser = Parser(prog="python -m %s.harness" % PACKAGE, description=__doc__.split("\n\n")[0])
     parser.add_argument("--guard", choices=("fillguard", "command"), default="fillguard")
     parser.add_argument("--name", default="command", help="the guard's name in the report (with --guard command)")
     parser.add_argument("--command", help="the guard command (with --guard command); it reads the payload on stdin")

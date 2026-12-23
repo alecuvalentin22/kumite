@@ -53,8 +53,15 @@ def plan(harness, target=None):
     return m
 
 
+class Parser(argparse.ArgumentParser):
+    def __init__(self, **kwargs):
+        if sys.version_info >= (3, 14):      # from here on argparse colours its text in a terminal
+            kwargs["color"] = False
+        super().__init__(**kwargs)
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Install kumite harness files.")
+    ap = Parser(description="Install kumite harness files.")
     ap.add_argument("--harness", required=True, choices=["claude-code", "copilot", "codex"])
     ap.add_argument("--target", default=None,
                     help="project folder (codex: the Codex home, default $CODEX_HOME or ~/.codex)")

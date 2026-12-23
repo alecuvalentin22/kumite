@@ -1791,7 +1791,7 @@ class ExitTwo(Base):
         for error in (OSError, ValueError, AttributeError):
             for method in ("write", "flush"):
                 with self.subTest(error=error, method=method):
-                    stream = mock.Mock()
+                    stream = mock.Mock(spec=["write", "flush"])
                     getattr(stream, method).side_effect = [error()] + [None] * 50
                     with mock.patch.object(sys, "stdout", stream):
                         code = lead_handover.main(["check", "--focus", str(self.focus), "--saved",

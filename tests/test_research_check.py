@@ -1,4 +1,5 @@
 import contextlib
+import gc
 import io
 import os
 import re
@@ -75,6 +76,19 @@ class Drip(io.RawIOBase):
         return 1
 
 
+class Broken(io.RawIOBase):
+    """A stream whose read fails; the `makefile` of a real socket does not fail, only a read does."""
+
+    def __init__(self, error):
+        self.error = error
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        raise self.error
+
+
 class FakeSocket:
     def __init__(self, net, address, host):
         self.net, self.address, self.host = net, address, host
@@ -93,7 +107,7 @@ class FakeSocket:
         target = self.sent.split(b" ")[1].decode("ascii")
         data = self.net.pages["https://" + self.host + target]
         if isinstance(data, Exception):
-            raise data
+            return io.BufferedReader(Broken(data))
         return io.BufferedReader(Drip(data, self.shut)) if self.net.slow else io.BytesIO(data)
 
     def shutdown(self, how):
@@ -598,6 +612,23 @@ class LimitTests(Case):
             self.expect("not checked: " + line, 2)
         self.pages[URL] = b"no http\r\n\r\n"
         self.expect("not checked: read failed: BadStatusLine", 2)
+
+    def test_no_response_is_left_for_the_garbage_collection(self):
+        """A response that is not closed well is reported on stderr later, in the middle of another test."""
+        gc.collect()
+        reported = []
+        self.patch(sys, "unraisablehook", lambda found: reported.append(repr(found.exc_value)))
+        self.serve(page(), url="https://docs.example.org/b")
+        for data in (ConnectionResetError(), socket.timeout(), ssl.SSLError("x"), b"no http\r\n\r\n",
+                     response(page()), response(page())[:-1], response(page(), status="404 Not Found"),
+                     response(page(), kind="image/png"), redirect("/b"), redirect("https://other.example.org/a")):
+            self.pages[URL] = data
+            self.ask(self.claim())
+        self.patch(research_check, "SECONDS", 0.3)
+        self.slow = True
+        self.ask(self.claim())
+        gc.collect()
+        self.assertEqual(reported, [])
 
     def test_status(self):
         for status in ("404 Not Found", "500 Error", "203 Other", "206 Partial", "304 Not Modified"):
@@ -1114,7 +1145,7 @@ class OutputTests(Case):
         path.write_text("Q1: a\n" + self.claim(), encoding="utf-8")
         for error in (OSError(), ValueError(), AttributeError()):
             for name in ("write", "flush"):
-                stream = mock.Mock()
+                stream = mock.Mock(spec=["write", "flush"])
                 getattr(stream, name).side_effect = [error, None]      # only the first line fails
                 with mock.patch.object(sys, "stdout", stream):
                     try:

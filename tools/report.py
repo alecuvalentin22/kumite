@@ -134,8 +134,15 @@ def build_body(info, skill=""):
                        for title, value in sections) + "\n"
 
 
+class Parser(argparse.ArgumentParser):
+    def __init__(self, **kwargs):
+        if sys.version_info >= (3, 14):      # from here on argparse colours its text in a terminal
+            kwargs["color"] = False
+        super().__init__(**kwargs)
+
+
 def main(argv=None, runner=run_command, home=None, plugin_json=PLUGIN_JSON):
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         description="Draft a bug report body on this machine. It never uses the network "
                     "and never posts anything. Home paths become ~ and secret-looking "
                     "values become ***.")

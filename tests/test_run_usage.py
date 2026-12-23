@@ -546,7 +546,7 @@ class CommandTests(Case):
 
     def test_b9_each_line_is_written_and_flushed_alone(self):
         path = self.file([answer()])
-        stream = mock.Mock()
+        stream = mock.Mock(spec=["write", "flush"])
         with mock.patch.object(sys, "stdout", stream):
             self.assertEqual(run_usage.main([str(path)]), 0)
         self.assertEqual(stream.mock_calls, [step for line in self.lines([answer()])
@@ -556,7 +556,7 @@ class CommandTests(Case):
         path = self.file([answer()])
         count = len(self.lines([answer()]))
         self.assertGreater(count, 2)
-        stream = mock.Mock()
+        stream = mock.Mock(spec=["write", "flush"])
         stream.write.side_effect = [None, OSError()] + [None] * (count - 2)
         with mock.patch.object(sys, "stdout", stream):
             self.assertEqual(run_usage.main([str(path)]), 2)

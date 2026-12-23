@@ -10,9 +10,16 @@ import sys
 from . import config, decide, ids, registry, respond, state
 
 
+class Parser(argparse.ArgumentParser):
+    def __init__(self, **kwargs):
+        if sys.version_info >= (3, 14):      # from here on argparse colours its text in a terminal
+            kwargs["color"] = False
+        super().__init__(**kwargs)
+
+
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m %s" % (__package__ or "fillguard"),
-                                     description="Context-fill guard for long agent sessions.")
+    parser = Parser(prog="python -m %s" % (__package__ or "fillguard"),
+                    description="Context-fill guard for long agent sessions.")
     sub = parser.add_subparsers(dest="command", required=True)
 
     def common(p, *, state_too=True):
