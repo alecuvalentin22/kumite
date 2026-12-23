@@ -20,6 +20,10 @@ lead_handover.py brief --focus <folder> --saved <count>:<sha256> --harness <name
 --marker HANDED-BACK.<n> judges an archived marker in place of HANDED-BACK.
 It stops, starts and messages nothing, and writes only what `stopline` says.
 
+The first answer of check is STOP NOW only with no marker, late log lines (a newer log, if the marker has no
+line count) or newer files that nothing listed can have written. What names something that may run and cannot
+be read is WAIT; its line says what ends the wait.
+
 Exit 2: a usage error, or something could not be read, listed, run or written.
 mark: 0 printed, 1 refused. check: 0 when the answers are YES or DONE, then YES; else 1.
 stopline: 0 written, 1 no marker. brief: 0 normal, 1 recovery.
@@ -84,12 +88,12 @@ SHA_WORD = re.compile(r"sha256", re.I)
 SHA = re.compile(r"sha256:?\s+([0-9a-f]{64})(?!\w)", re.I)
 RESULT_NOW = re.compile(r"Result: handed back \| new files: (?:as listed|undeclared: \S.*) \(intent [0-9]+\)")
 TIME_NOW = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
-TIME_OLDER = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([0-9]{2}:[0-9]{2})(?::[0-9]{2})?"
-                        r"(?:\s*(?:[+-][0-9:]{4,5}|[A-Z]{1,5}))?")
+ZONE = r"(?:[+-][0-9]{2}(?::?[0-9]{2})?|(?![AP]M\b)[A-Z]{1,5})"
+TIME_OLDER = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([0-9]{2}:[0-9]{2})(?::[0-9]{2})?(?:\s*%s)?" % ZONE)
 LOG_BULLET = re.compile(r"- (?:last\s+log\s+entry|log:|log\s+entry|log\.md:?\s|sha256:?\s)", re.I)
-# A line that starts so is read in the form of `mark` only.
+# A line that starts so is read in the form of `mark` only; `Time:` may have a zone, `Log:` is read field by field.
 NEW_LINE = re.compile(r"(kit|time|log|agents|processes|result):", re.I)
-NEW_FORM = re.compile("|".join((r"Kit: \S.*", "Time: " + TIME_NOW.pattern, LOG_NOW.pattern,
+NEW_FORM = re.compile("|".join((r"Kit: \S.*", "Time: %s(?: ?%s)?" % (TIME_NOW.pattern, ZONE), LOG_NOW.pattern,
                                 "(?:agents|processes):(?: none)?", RESULT_NOW.pattern)))
 STANDS_FOR = {"kit": ("Kit",), "time": ("Time",), "log": ("entry number", "line count", "sha256"),
               "agents": ("agents",), "processes": ("processes",), "result": ("Result",)}
@@ -99,6 +103,12 @@ OLDER_AGENTS = re.compile(r"(?:running|running\s+agents|agents\s+still\s+running
 OLDER_PROCESSES = re.compile(r"background\s+processes", re.I)
 AGENT_NOW = re.compile(r"- agent ([^:]+): (.+)")
 PID_NOW = re.compile(r"- pid ([0-9]+): (.*) \| (.+)")
+# One id, then a text in brackets, `, no file` or both; a bracket that closes early would hide a second id.
+AGENT_OLDER = re.compile(r"`?[A-Za-z0-9_.@-]+`?(?: \(((?:[^()]|\([^()]*\))*)\))?(?:, no file)?\.?", re.I)
+PROCESS_LINE = re.compile(r"(?:- +)?process:|- +pid", re.I)
+PID_OLDER = re.compile(r"(?:process: pid ([0-9]+),|- pid ([0-9]+)[,:]) (\S.*)", re.I)
+# In the text behind a pid: a second one, `pid 8` anywhere or a number at the start.
+SECOND_PID = re.compile(r"\bpids?\W*[0-9]|^\W*(?:and\s+)?[0-9]+(?![\w.-])", re.I)
 NONE = re.compile(r"none\.?", re.I)
 
 ESCAPED = re.compile(r"\\x([0-9a-f]{2})|\\u([0-9a-f]{4})|\\U([0-9a-f]{8})")
@@ -125,6 +135,12 @@ WAIT_ACTION = "it keeps its row in next.md and its wait; start nothing in its pl
 CORRECT_ACTION = "log it in one correction entry by its lines below, if there are any; never edit or remove it"
 ASK_ACTION = "write and start nothing, ask the main session and end the turn"
 LOG_LINE = "log it by its line below, if there is one"
+# What ends a wait for something that could not be read.
+READ_FIELD = ("read HANDED-BACK yourself and wait for all that it names; if you cannot tell what it names, tell the owner: "
+              "only the owner's word ends this wait")
+READ_STATE = ("read its state from the harness or the end of its transcript and call again with --task; "
+              "if it cannot be read, only the owner can say that it ended (--task %s=ended)")
+READ_PS = "ps cannot be read: try again, or tell the owner"
 # The kind of a reason -> what `handover.md` says to do.
 ACTIONS = {
     "hash": STOP_AND_TELL,
@@ -158,7 +174,7 @@ IN_RESUME = "in an entry with no other field than Intent and Result"
 IF_CANCELLED = "only if the main session says that this marker is cancelled"
 
 Agent = namedtuple("Agent", "id answer")            # answer None: `no file`; "": not known, from an older form
-Process = namedtuple("Process", "pid command output")
+Process = namedtuple("Process", "pid command output")      # output "": not known, from an older form
 # agent: the id it is about; left: what the stop line it is about leaves out; write: [(when, line to write in the log)]
 Reason = namedtuple("Reason", "kind text agent left write", defaults=(None, (), ()))
 
@@ -264,8 +280,12 @@ class Marker:
         self.found = {field: [] for field in FIELDS}    # field -> [(value, in the form of `mark`)]
         self.bad = set()
         self.blocks = []                                # [heading, exact, saw none, items]
-        self.older = {"agents": [], "processes": []}    # the texts of the older lines
+        self.loose = ["processes", False, False, []]    # the process lines below no `processes:`
+        self.older = {"agents": [], "processes": []}    # the older lines: per heading its items; the texts
+        self.brackets = []                              # [(agent, the text in brackets)] of the older lines
         self.read(text.split("\n"))
+        if self.loose[3]:
+            self.blocks.append(self.loose)
         self.agents = self.collect("agents")
         self.processes = self.collect("processes")
         self.collect_older()
@@ -298,10 +318,15 @@ class Marker:
             line, bullet = plain(text.rstrip()), text.startswith("- ")
             # then each field the line gives is unreadable; so too after a dash alone, where a space would make an item
             self.odd = bool(ODD.search(raw.strip()) or ODD.match(raw.lstrip(), 1))
+            if PROCESS_LINE.match(line):        # it ends no list that it stands in
+                self.item(block if block and block[0] == "processes" else self.loose, line)
+                continue
             older = OLDER_AGENTS.match(line)
             run = bool(older or (run and bullet))
-            if run:
-                self.older["agents"].append(line[older.end() if older else 1:].strip())
+            if older:
+                self.older["agents"].append([line[older.end():].strip()] if line[older.end():].strip() else [])
+            elif run:
+                self.older["agents"][-1].append(line[1:].strip())
             elif OLDER_PROCESSES.match(line):
                 self.older["processes"].append(line.partition(":")[2].strip())
             if run or OLDER_PROCESSES.match(line):
@@ -312,6 +337,12 @@ class Marker:
             new = NEW_LINE.match(line)
             if new and (self.odd or not NEW_FORM.fullmatch(line)):
                 fields = STANDS_FOR[new.group(1).lower()]
+                if len(fields) > 1:     # `Log:`: only a field that this line does not give is unreadable
+                    had = {field: len(self.found[field]) for field in fields}
+                    self.numbers(line)
+                    fields = [field for field in fields if len(self.found[field]) == had[field]]
+                    self.bad.update(fields)
+                    continue
                 self.bad.update(fields)
                 if fields[0] not in ("agents", "processes"):    # the items below these two are still read
                     continue
@@ -421,6 +452,11 @@ class Marker:
             found = PID_NOW.fullmatch(line)
             if found and not bad_path(found.group(3)):
                 parsed = Process(str(int(found.group(1))), found.group(2), found.group(3))
+            older = PID_OLDER.fullmatch(line)
+            # `- pid <n>: ` with a ` | ` is the form of `mark`, so an output file that it cannot name stays a fault
+            if not found and older and not SECOND_PID.search(older.group(3)):
+                parsed = Process(str(int(older.group(1) or older.group(2))), older.group(3), "")
+                block[1] = False
         block[3].append(parsed)
 
     def collect(self, field):
@@ -438,12 +474,17 @@ class Marker:
 
     def collect_older(self):
         """The older lines: `none` or the ids of agents, `none` or unreadable for processes."""
-        texts = self.older["agents"]
-        if texts:
-            named = [t.split()[0].rstrip("`:,;.").lstrip("`") for t in texts if t and not NONE.fullmatch(t)]
+        groups = self.older["agents"]
+        if groups:
+            texts = [t for group in groups for t in group if not NONE.fullmatch(t)]
+            forms = [AGENT_OLDER.fullmatch(t) for t in texts]
+            # the first word of a line that cannot be read is still waited for
+            named = [t.split()[0].rstrip("`:,;.").lstrip("`") for t in texts if t]
             good = [i for i in dict.fromkeys(named) if ID.fullmatch(i)]
-            if len(good) != len(named) or (self.found["agents"] and (named or self.agents or not any(texts))):
+            if not all(groups) or not all(forms) or any(not ID.fullmatch(i) for i in named) \
+                    or (self.found["agents"] and (named or self.agents)):
                 self.bad.add("agents")
+            self.brackets = [(t.split()[0].strip("`"), form.group(1)) for t, form in zip(texts, forms) if form and form.group(1)]
             self.add("agents", tuple(sorted(named)), False)
             self.agents += [Agent(i, "") for i in good if i not in self.ids()]
         texts = self.older["processes"]
@@ -468,7 +509,10 @@ class Marker:
     def older_notes(self):
         return (["note: marker: field %s in an older form" % f for f in FIELDS if self.state[f] == "older"]
                 + ["note: marker: %s: answer file not read from an older form" % a.id
-                   for a in self.agents if a.answer == ""])
+                   for a in self.agents if a.answer == ""]
+                + ["note: marker: %s: in brackets, not read: %s" % found for found in self.brackets]
+                + ["note: marker: pid %s: output file not read from an older form" % p.pid
+                   for p in self.processes if not p.output])
 
 
 # -- the stop lines ------------------------------------------------------------
@@ -586,7 +630,7 @@ def spellings(folder, path):
 def named_files(marker):
     """The answer files, their `.exit` files and the output files that a marker names."""
     return ([a.answer + end for a in marker.agents if a.answer for end in ("", ".exit")]
-            + [p.output for p in marker.processes])
+            + [p.output for p in marker.processes if p.output])
 
 
 def newer_files(folder, marker, scanned):
@@ -622,6 +666,7 @@ class View:
         self.folder = args.focus
         self.saved = args.saved
         self.log = Log(read_text(os.path.join(self.folder, "log.md")))
+        self.log_changed = os.stat(os.path.join(self.folder, "log.md")).st_mtime_ns
         self.marker, self.tasks = pick_marker(args)
         self.unread = []        # pids that `ps` could not read
         if self.marker is None:
@@ -741,24 +786,26 @@ class View:
         """(answer, its reasons, the agents to recover, the notes on running pids)."""
         marker = self.marker
         stop, wait, recover, notes = [], [], [], []
+        unseen = False      # something that may still run can have written a file that the marker does not name
         for agent in marker.agents:
             state = self.tasks.get(agent.id)
             code = self.no_result(agent) if agent.answer else None      # with a code the run has ended
-            if state == "unreadable":
-                stop.append(Reason("recover" if code else "unreadable",
-                                   "agent %s: its state cannot be read" % agent.id, agent.id))
-            elif state == "running" and not code:
+            closed = bool(agent.answer) and self.filled(agent.answer + ".exit") is not None
+            if state == "running":
                 wait.append(Reason("running", "agent %s runs" % agent.id, agent.id))
+            elif state == "unreadable" and not code:
+                wait.append(Reason("unreadable", "agent %s: its state cannot be read: %s"
+                                   % (agent.id, READ_STATE % agent.id), agent.id))
+            elif state is None and not closed:
+                what = ("no state given and no .exit file" if agent.answer else "`no file` and no state given"
+                        if agent.answer is None else "answer file not known and no state given")
+                wait.append(Reason("running" if agent.answer else "no state", "agent %s: %s: %s"
+                                   % (agent.id, what, READ_STATE % agent.id), agent.id))
             if not agent.answer:
-                if state is None:
-                    what = "`no file`" if agent.answer is None else "answer file not known"
-                    stop.append(Reason("no state", "agent %s: %s and no state given" % (agent.id, what), agent.id))
+                unseen = unseen or state != "ended"
                 continue
-            closed = self.filled(agent.answer + ".exit") is not None
-            if state is None and not closed:
-                wait.append(Reason("running", "agent %s: no state given and no .exit file" % agent.id, agent.id))
             kind = self.left(marker, agent)
-            if kind != "saved" and (state == "ended" or closed or kind == "recover"):
+            if kind != "saved" and state != "running" and (state == "ended" or closed or kind == "recover"):
                 what = "no result (exit %s)" % code if code else "no valid answer"
                 recover.append(Reason(kind, "recover: %s ended with %s" % (agent.id, what), agent.id,
                                       write=self.recover_lines(marker, kind, agent.id)))
@@ -768,9 +815,10 @@ class View:
             return "DONE", [Reason("done", done)], recover, notes
         for process in marker.processes:
             state, command = read_ps(process.pid)
+            unseen = unseen or (state != "ended" and not process.output)
             if state == "unreadable":
                 self.unread.append(process.pid)
-                stop.append(Reason("unreadable", "pid %s: ps cannot be read" % process.pid))
+                wait.append(Reason("unreadable", "pid %s: %s" % (process.pid, READ_PS)))
             elif state == "running":
                 text = "pid %s runs: %s | in the marker: %s" % (process.pid, command, process.command)
                 wait.append(Reason("running", text))
@@ -780,14 +828,17 @@ class View:
             if lines:
                 stop.append(Reason("after", "log.md: %d lines after the marker's count: lines %s"
                                    % (len(lines), self.log.spans(lines)), write=self.correct_lines(marker)))
-        stop += [Reason("after", "newer than the marker: " + shown(path), write=self.correct_file(marker, path))
+        elif self.log_changed > marker.changed:
+            stop.append(Reason("marker", "log.md: newer than the marker, and field line count %s: late lines cannot be told"
+                               % marker.state["line count"]))
+        for field in ("agents", "processes", "entry number"):
+            state = marker.state[field]
+            if state == "unreadable" or (state == "missing" and not (field == "processes" and marker.older_processes)):
+                wait.append(Reason("marker", "marker: field %s %s: %s" % (field, state, READ_FIELD)))
+                unseen = True
+        late = wait if unseen else stop
+        late += [Reason("after", "newer than the marker: " + shown(path), write=self.correct_file(marker, path))
                  for path in self.newer]
-        for reason, field in ((r, r.text.split("field ")[1].rsplit(" ", 1)[0]) for r in marker.field_reasons()):
-            missing = marker.state[field] == "missing"
-            if missing and (field in ("Kit", "Time", "sha256", "Result")
-                            or (field == "processes" and marker.older_processes)):
-                continue
-            stop.append(reason)
         if stop:
             return "STOP NOW", stop, recover, notes
         return ("WAIT", wait, recover, []) if wait else ("YES", [], recover, [])
@@ -985,7 +1036,7 @@ def check(args, out, err):
     out += notes + view.marker.older_notes()
     out += ["%s (%s)" % (note, other.name) for other in view.others for note in other.older_notes()]
     if view.unread:
-        raise Failed("pid %s: ps cannot be read" % ", ".join(view.unread))
+        raise Failed("pid %s: %s" % (", ".join(view.unread), READ_PS))
     return 0 if answer in ("YES", "DONE") and not against else 1
 
 
@@ -1054,7 +1105,7 @@ def brief(args, out, err):
     else:
         answer, stop, recover, _ = view.stop_old()
         if view.unread:
-            raise Failed("pid %s: ps cannot be read" % ", ".join(view.unread))
+            raise Failed("pid %s: %s" % (", ".join(view.unread), READ_PS))
         against = view.next_works()
         reasons = [("", marker, r) for r in ([] if answer == "DONE" else stop) + recover]
         reasons += [(m.name + ": ", m, r) for m, r in against]
