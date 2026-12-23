@@ -21,7 +21,7 @@ The lead asks the models command which model each role uses, run from the kit ro
 
 Add `--project-dir <project folder>` so the project's `kumite.json` is read; without it the file is skipped.
 
-The lead passes the printed model when it starts that agent. A model the owner or the repo's rules pin for a role wins; pass the pin and log the override. No model is named in this file.
+The lead passes the printed model when it starts that agent. A model the owner or the repo's rules pin for a role wins; pass the pin and log the override. **Loaded kit.** Before a dispatch and before each new unit, compare the `Loaded kit:` lines of the skills you loaded yourself in this session with each other, and with the manifest in the loaded root where that root is known. Any difference means that the kit was updated in place under a running session: it is stale, `Kit:` becomes `<oldest line> (installed <manifest>)`, no new chain starts, and the user restarts. When you first read a skill, log its line with your generation (`start.md` until the log exists); from then on compare only the logged lines of your own generation. A restarted or replacing lead takes a new generation first. With `copy` or `unknown` as the value compare nothing and say so. A harness that reads `kit/` directly gets a version only from `kumite_models show`.
 
 ## Steps
 

@@ -1,5 +1,8 @@
+import contextlib
+import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -163,6 +166,63 @@ class ModelsTest(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout), (0, "claude-opus-5.5\n"))
         done = subprocess.run(args, cwd=str(ROOT), env=dict(env, KUMITE_MODELS_CONFIG=str(self.user)), capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stdout), (0, "from-models-file\n"))
+
+    def copy_command(self, manifest):
+        """A kit folder with the command, its default models and this manifest (None: no manifest)."""
+        kit = self.tmp / "other-kit"
+        shutil.copytree(str(ROOT / "kumite_models"), str(kit / "kumite_models"), ignore=shutil.ignore_patterns("__pycache__"))
+        (kit / "kit").mkdir()
+        shutil.copy(str(ROOT / "kit" / "models.default.json"), str(kit / "kit"))
+        (kit / ".claude-plugin").mkdir()
+        self.set_manifest(kit, manifest)
+        return kit
+
+    def set_manifest(self, kit, manifest):
+        path = kit / ".claude-plugin" / "plugin.json"
+        if manifest is not None:
+            path.write_bytes(manifest)
+        elif path.exists():
+            path.unlink()
+
+    def show(self, kit, role="lead"):
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": str(self.tmp), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(kit)}
+        done = subprocess.run([sys.executable, "-m", "kumite_models", "show", "--harness", "copilot", "--role", role,
+                               "--project-dir", str(self.proj)], cwd=str(self.proj), env=env, capture_output=True, text=True)
+        return done.returncode, done.stdout, done.stderr
+
+    def test_show_names_the_kit_the_command_runs_from_on_stderr_only(self):
+        version = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+        self.assertEqual(self.show(ROOT), (0, "claude-opus-5.5\n", "command kit %s\n" % version))
+        kit = self.copy_command(b'{"version": "3.2.1-rc.1"}')      # another kit: its own manifest counts
+        self.assertEqual(self.show(kit), (0, "claude-opus-5.5\n", "command kit 3.2.1-rc.1\n"))
+
+    def test_a_kit_version_that_cannot_be_read_is_unknown_and_changes_nothing_else(self):
+        kit = self.copy_command(None)
+        for manifest in (None, b"{not json", b"\xff\xfe\x80{", b'["3.2.1"]', b"{}", b'{"version": 3}', b'{"version": "3.2"}',
+                         b'{"version": "3.2.1\\n"}'):
+            with self.subTest(manifest=manifest):
+                self.set_manifest(kit, manifest)
+                self.assertEqual(self.show(kit), (0, "claude-opus-5.5\n", "command kit unknown\n"))
+
+    def test_a_refusal_keeps_its_line_and_its_exit_code_after_the_kit_line(self):
+        code, out, err = self.show(self.copy_command(b'{"version": "3.2.1"}'), role="boss")
+        self.assertEqual((code, out, err), (2, "", 'command kit 3.2.1\nunknown role "boss"\n'))
+
+    def test_a_stderr_that_takes_no_line_leaves_stdout_and_the_exit_code(self):
+        class Full(io.StringIO):
+            def write(self, text):
+                raise OSError("full")
+
+        argv = ["show", "--harness", "copilot", "--role", "lead", "--project-dir", str(self.proj)]
+        for name, stream in (("full", Full()), ("closed", None)):      # with None, print() would write to stdout
+            with self.subTest(stderr=name), mock.patch.dict(os.environ, {}, clear=True):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(stream):
+                    try:
+                        code = reader.main(argv)
+                    except OSError as exc:
+                        code = repr(exc)
+                self.assertEqual((code, out.getvalue()), (0, "claude-opus-5.5\n"))
 
 
 if __name__ == "__main__":

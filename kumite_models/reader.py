@@ -11,6 +11,8 @@ ROLES = ("lead", "implementer", "reviewer", "researcher")
 TOP_KEYS = ("version", "roles", "harness_roles", "aliases")
 HARNESS_RE = re.compile(r"^[A-Za-z0-9-]+$")
 DEFAULTS = Path(__file__).resolve().parent.parent / "kit" / "models.default.json"
+MANIFEST = Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json"
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:[A-Za-z]|[-+][0-9A-Za-z])[0-9A-Za-z.+-]*)?")     # as in tools/build_harness.py
 
 
 class Refused(Exception):
@@ -105,6 +107,26 @@ def resolve(harness, role, user_path=None, project_dir=None, environ=None):
     return value
 
 
+def kit_version():
+    """The version of the kit this command runs from, or "unknown"; it is not the kit that a session loaded."""
+    try:
+        data = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "unknown"
+    version = data.get("version") if isinstance(data, dict) else None
+    return version if isinstance(version, str) and VERSION.fullmatch(version) else "unknown"
+
+
+def say_kit():
+    """Print the kit version on stderr. It is a note: a stderr that takes no line changes nothing else."""
+    if sys.stderr is None:          # print() would then write to stdout, which holds the model name alone
+        return
+    try:
+        print("command kit " + kit_version(), file=sys.stderr)
+    except (OSError, ValueError):
+        pass
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="kumite_models")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -114,6 +136,7 @@ def main(argv=None):
     show.add_argument("--user-config")
     show.add_argument("--project-dir")
     args = parser.parse_args(argv)
+    say_kit()
     try:
         user = args.user_config or os.environ.get("KUMITE_MODELS_CONFIG") or None
         print(resolve(args.harness, args.role, user, args.project_dir))

@@ -562,6 +562,70 @@ class KitUpdateDuringSessionTests(unittest.TestCase):
                                          self.WORK_OUT), [])
 
 
+class LoadedKitRuleTests(unittest.TestCase):
+    """The `Loaded kit:` line: each rule stands in its step or section."""
+
+    def one_line(self, rel, heading, start):
+        found = [ln for ln in section(read_kit(rel), heading).splitlines() if ln.startswith(start)]
+        self.assertEqual(len(found), 1, start)
+        return found[0]
+
+    def lead_rule(self):
+        line = self.one_line("kit/skills/quick-lane.md", "## Roles", "The lead passes the printed model")
+        self.assertIn(" **Loaded kit.** ", line)
+        return line.split(" **Loaded kit.** ")[1]
+
+    def answer_rule(self):
+        return self.one_line("kit/skills/conduct.md", WHILE_RUNNING, "- Never poll an agent")
+
+    def test_the_lead_compares_the_lines_of_its_skills_and_a_difference_is_stale(self):
+        self.assertEqual(missing_phrases(self.lead_rule(), [
+            "Before a dispatch and before each new unit, compare the `Loaded kit:` lines of the skills you loaded yourself in "
+            "this session with each other, and with the manifest in the loaded root where that root is known.",
+            "Any difference means that the kit was updated in place under a running session: it is stale, `Kit:` becomes "
+            "`<oldest line> (installed <manifest>)`, no new chain starts, and the user restarts."]), [])
+
+    def test_the_lead_logs_each_line_and_compares_only_its_own_generation(self):
+        self.assertEqual(missing_phrases(self.lead_rule(), [
+            "When you first read a skill, log its line with your generation (`start.md` until the log exists); from then on "
+            "compare only the logged lines of your own generation.",
+            "A restarted or replacing lead takes a new generation first."]), [])
+
+    def test_copy_and_unknown_compare_nothing_and_a_direct_reader_has_only_the_command(self):
+        self.assertEqual(missing_phrases(self.lead_rule(), [
+            "With `copy` or `unknown` as the value compare nothing and say so.",
+            "A harness that reads `kit/` directly gets a version only from `kumite_models show`."]), [])
+
+    def test_conduct_reads_the_line_of_an_answer_and_takes_it_off(self):
+        self.assertEqual(missing_phrases(self.answer_rule(), [
+            "Before you parse a registered agent's answer, a spar or researcher answer too (before `tools/research_check.py` "
+            "reads it), compare its first line with the first word of your own `Kit:` value and take the line off.",
+            "Another version or a broken line: do not use the answer, nor that agent type until a restart."]), [])
+
+    def test_conduct_a_missing_line_is_let_through_only_after_a_match_in_this_session(self):
+        self.assertEqual(missing_phrases(self.answer_rule(), [
+            "No line: the same, unless that type already gave a matching line in this session; then use it and log `kit line missing`.",
+            "A match never covers an agent that another session registered (after a hand-back)."]), [])
+
+    def test_conduct_an_agents_line_changes_no_kit_value_and_who_is_exempt(self):
+        self.assertEqual(missing_phrases(self.answer_rule(), [
+            "An agent's line never changes your `Kit:` value.",
+            "With `copy` or `unknown` only take the line off.",
+            "A command-line run that got the role text from the lead has no line and is exempt."]), [])
+        self.assertIn("the `Loaded kit:` compare", section(read_kit("kit/skills/conduct.md"), NOT_VERIFIED))
+
+    def test_spar_answer_form_lets_the_line_stand_first(self):
+        step = self.one_line("kit/skills/spar.md", "## Steps", "3. **Round 1, blind.**")
+        self.assertIn("the answer must start, after any `Loaded kit:` line, with the first finding line or `No findings.`", step)
+
+    def test_docs_say_what_the_two_lines_mean(self):
+        self.assertEqual(missing_phrases(flat("docs/harnesses.md"), [
+            "`Loaded kit: <version>` (written by `tools/build_harness.py`", "nothing proves that an agent obeys it",
+            "a running session is not updated"]), [])
+        self.assertEqual(missing_phrases(flat("docs/models.md"), [
+            "`command kit <version>`", "`command kit unknown`", "It is not the version of the kit that a session loaded."]), [])
+
+
 class KitCheckTextTests(unittest.TestCase):
     def test_handover_runs_the_version_check_with_the_plugin_root_when_needed(self):
         gen = section(read_kit("kit/skills/handover.md"), "### Each new generation")
@@ -1317,7 +1381,7 @@ class AcceptedResidualTests(unittest.TestCase):
 
 
 BASE_KIT_LINES, BASE_KIT_WORDS = 844, 22457     # kit/skills and kit/agents at 1a68f82, before the researcher
-KIT_WORD_LIMIT = 22125                          # kit/skills and kit/agents after the hand-over text moved to tools/lead_handover.py; the lead sets the final number
+KIT_WORD_LIMIT = 22197                          # kit/skills and kit/agents with the `Loaded kit:` rules; 22123 before them
 
 
 def flat(rel):

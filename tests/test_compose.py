@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -183,6 +184,119 @@ class AgentListTests(unittest.TestCase):
             front = (ROOT / rel).read_text(encoding="utf-8").split("---\n")[1]
             self.assertEqual([l for l in front.splitlines() if l.startswith("tools:")], [want], rel)
             self.assertIn("only for a kumite lead whose brief quotes the owner's recorded word for public web reads", front, rel)
+
+
+def set_version(kit, version):
+    """Write the version into the manifest of a kit copy."""
+    path = Path(kit) / ".claude-plugin" / "plugin.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["version"] = version
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def copy_kit(folder, version):
+    """A kit folder with the parts that the composer reads, its manifest set to the version."""
+    for name in ("kit", "harnesses", ".claude-plugin"):
+        shutil.copytree(str(ROOT / name), str(Path(folder) / name))
+    (Path(folder) / "tools").mkdir()
+    shutil.copy(str(ROOT / "tools" / "build_harness.py"), str(Path(folder) / "tools"))
+    set_version(folder, version)
+    return Path(folder)
+
+
+def build(kit, *args):
+    return subprocess.run([sys.executable, str(Path(kit) / "tools" / "build_harness.py")] + list(args),
+                          cwd=str(kit), capture_output=True, text=True)
+
+
+def composed(kit):
+    """(path, kind, name) of every composed skill and agent."""
+    claude, copilot_dir = Path(kit) / "harnesses/claude-code/composed", Path(kit) / "harnesses/copilot/composed/.github"
+    return ([(base / "skills" / s / "SKILL.md", "skills", s) for base in (claude, copilot_dir) for s in SKILLS]
+            + [(claude / "agents" / (a + ".md"), "agents", a) for a in AGENTS]
+            + [(copilot_dir / "agents" / (a + ".agent.md"), "agents", a) for a in AGENTS])
+
+
+class LoadedKitLineTests(unittest.TestCase):
+    """The line `Loaded kit: <version>` in the composed files."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
+    def check_lines(self, kit, version):
+        line = "Loaded kit: " + version
+        for path, kind, name in composed(kit):
+            text = path.read_text(encoding="utf-8")
+            want = line if kind == "skills" else '%s. Put "%s" first in your answer, on its own line.' % (line, line)
+            body = text.split("\n---\n", 1)[1]
+            source = (Path(kit) / "kit" / kind / (name + ".md")).read_text(encoding="utf-8")
+            self.assertTrue(body.startswith("\n" + want + "\n\n" + source.rstrip("\n")), path)
+            self.assertEqual([ln for ln in text.splitlines() if ln.startswith("Loaded kit:")], [want], path)
+
+    def test_every_composed_skill_and_agent_starts_with_the_line_of_the_manifest_version(self):
+        manifest = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(p for base in ("claude-code/composed", "copilot/composed/.github") for kind in ("skills", "agents")
+                                for p in (ROOT / "harnesses" / base / kind).rglob("*.md")), sorted(p for p, _, _ in composed(ROOT)))
+        self.check_lines(ROOT, manifest["version"])
+
+    def test_the_neutral_kit_files_hold_no_version_line(self):
+        # Wrong version: the line written into kit/, where a harness that reads kit/ directly would keep an old one.
+        for path in sorted((ROOT / "kit").rglob("*.md")):
+            self.assertIsNone(re.search(r"(?m)^Loaded kit:|Loaded kit: [0-9]", path.read_text(encoding="utf-8")), path)
+
+    def test_a_bumped_manifest_with_old_composed_files_fails_the_check(self):
+        kit = copy_kit(self.tmp / "kit", "3.2.1")
+        self.assertEqual(build(kit).returncode, 0)
+        self.assertEqual(build(kit, "--check").returncode, 0)
+        set_version(kit, "3.2.2")
+        r = build(kit, "--check")
+        self.assertEqual((r.returncode, r.stderr), (1, ""))
+        self.assertEqual(sorted(r.stdout.splitlines()),
+                         sorted("differs or missing: " + p.relative_to(kit).as_posix() for p, _, _ in composed(kit)))
+        self.check_lines(kit, "3.2.1")                     # the check writes nothing
+        self.assertEqual(build(kit).returncode, 0)
+        self.check_lines(kit, "3.2.2")
+
+    def test_a_version_with_a_suffix_is_taken(self):
+        kit = copy_kit(self.tmp / "kit", "3.2.1")
+        for version in ("3.2.1-rc.1", "3.2.1rc1", "10.20.30+local"):
+            with self.subTest(version=version):
+                set_version(kit, version)
+                self.assertEqual(build(kit).returncode, 0)
+                self.check_lines(kit, version)
+
+    def test_a_manifest_with_no_usable_version_is_exit_2_with_one_line_and_nothing_is_written(self):
+        kit = copy_kit(self.tmp / "kit", "3.2.1")
+        manifest = kit / ".claude-plugin" / "plugin.json"
+        for harness in ("claude-code", "copilot"):
+            shutil.rmtree(str(kit / "harnesses" / harness / "composed"))
+        before = files(kit)
+        cases = [("bad JSON", b"{not json"), ("not UTF-8", b"\xff\xfe\x80{"), ("a list", b'["3.2.1"]'), ("no version", b"{}")]
+        cases += [(repr(v), json.dumps({"version": v}).encode()) for v in (None, 3, "", "3.2", "v3.2.1", "3.2.1" + ".4", "3.2.1\n", "3.2.1-")]
+        for name, content in cases + [("missing", None)]:
+            for args in ((), ("--check",)):
+                with self.subTest(manifest=name, args=args):
+                    if content is not None:
+                        manifest.write_bytes(content)
+                    elif manifest.exists():
+                        manifest.unlink()
+                        before.remove(".claude-plugin/plugin.json")
+                    r = build(kit, *args)
+                    self.assertEqual((r.returncode, r.stdout), (2, ""), r.stderr)
+                    self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)
+                    self.assertTrue(r.stderr.startswith(".claude-plugin/plugin.json: "), r.stderr)
+                    self.assertEqual(files(kit), before)
+
+    def test_a_session_folder_keeps_its_version_beside_a_newer_installed_kit(self):
+        # The case of the issue, on generic copies: the session registered 0.1.3, the installed kit is 0.1.8.
+        session, installed = copy_kit(self.tmp / "0.1.3", "0.1.3"), copy_kit(self.tmp / "0.1.8", "0.1.8")
+        self.assertEqual((build(session).returncode, build(installed).returncode), (0, 0))
+        skill = "harnesses/claude-code/composed/skills/quick-lane/SKILL.md"
+        self.assertIn("\n---\n\nLoaded kit: 0.1.3\n\n# ", (session / skill).read_text(encoding="utf-8"))
+        self.assertIn("\n---\n\nLoaded kit: 0.1.8\n\n# ", (installed / skill).read_text(encoding="utf-8"))
+        self.check_lines(session, "0.1.3")
 
 
 class InstallTests(unittest.TestCase):

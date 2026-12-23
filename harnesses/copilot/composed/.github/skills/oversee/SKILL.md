@@ -3,6 +3,8 @@ name: oversee
 description: Run several features at once, one lead each, through Agora, with a portfolio, a cap on leads and units, a load rule, rulings and stops, and one owner inbox.
 ---
 
+Loaded kit: 0.1.9
+
 # Oversee
 
 One main session runs several features at once, one lead each, and follows them through Agora without reading their work. Agora carries the inbox, the decisions, the approvals and the hand-overs as it ships; kumite builds none of them. Kumite keeps the portfolio, the caps and the load rule. The main session follows this by hand; `tools/oversee_check.py` counts the caps.

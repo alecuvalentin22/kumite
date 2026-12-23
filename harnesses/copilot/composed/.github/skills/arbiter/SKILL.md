@@ -3,6 +3,8 @@ name: arbiter
 description: Sort every open finding after a spar that ends without a merge into four kinds, and give each kind its own next step.
 ---
 
+Loaded kit: 0.1.9
+
 # Arbiter
 
 When a spar ends `merge: no`, one fresh agent sorts every open finding into four kinds, and each kind has its own next step.

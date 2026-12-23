@@ -9,6 +9,10 @@ python3 -m kumite_models show --harness <name> --role <role> [--user-config FILE
 Run it with the kit root as the working directory, and add `--project-dir <project folder>` so the
 project's `kumite.json` is read. Roles are `lead`, `implementer`, `reviewer` and `researcher`.
 
+Standard output holds the model name alone. On standard error the command prints `command kit <version>`: the kit that
+the command itself runs from, read from its own `.claude-plugin/plugin.json`, or `command kit unknown` if that cannot be
+read. It is not the version of the kit that a session loaded. It never changes the exit code.
+
 ## Defaults
 
 | role | default |
@@ -51,7 +55,7 @@ kit root when you run the command there, so pass `--project-dir <project folder>
 ```
 
 Only `version` (which must be 1), `roles`, `harness_roles` and `aliases` are allowed at the top level.
-Anything else is refused with one line on standard error naming the file and the key, and exit code 2.
+Anything else is refused with one line on standard error (after the `command kit` line) naming the file and the key, and exit code 2.
 
 ## Cost mode
 

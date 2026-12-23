@@ -3,6 +3,8 @@ name: correct
 description: Turn a repeated mistake into a check, proven on the real past case.
 ---
 
+Loaded kit: 0.1.9
+
 # Correct
 
 A repeated mistake becomes a check, proven on the real past case.

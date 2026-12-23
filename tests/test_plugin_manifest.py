@@ -14,6 +14,7 @@ class CopilotPluginManifest(unittest.TestCase):
         copilot = load(".github/plugin/plugin.json")
         claude = load(".claude-plugin/plugin.json")
         self.assertEqual((copilot["name"], copilot["license"]), ("kumite", "MIT"))
+        # Wrong version: a release that bumps one of the two manifests; the composed files take the Claude Code one.
         self.assertEqual(copilot["version"], claude["version"])
         for key in ("skills", "agents"):
             self.assertTrue((ROOT / copilot[key]).is_dir(), key)

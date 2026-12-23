@@ -3,6 +3,8 @@ name: integrate
 description: Merge a feature's reviewed units in dependency order with a separate merger, check each head against the reviewed sha, run the full check once, and account for every file.
 ---
 
+Loaded kit: 0.1.9
+
 # Integrate
 
 Merge a feature's reviewed units together, in order, and check the result once.

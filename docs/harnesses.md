@@ -32,7 +32,11 @@
   `kumite_models/` and `tools/`). After a plugin install it is five folders above the skill's own folder; after a
   project install it is the kit checkout. The kit version is `version` in `.claude-plugin/plugin.json` of that root
   (Copilot: `.github/plugin/plugin.json`). A plugin load is compared with `installed_plugins.json`; a project copy
-  has no manifest and is never compared. `tools/kit_version_check.py` warns when a focus folder or a brief names
+  has no manifest and is never compared. The first body line of every composed skill and agent is
+  `Loaded kit: <version>` (written by `tools/build_harness.py` from `version` in `.claude-plugin/plugin.json`), so a skill
+  that a session registered before an update still names the older kit; an agent is told to put that line first in its
+  answer. The line says which kit the text was composed from; nothing proves that an agent obeys it, and a running
+  session is not updated. After a version change run `python3 tools/build_harness.py`; `--check` fails until then. `tools/kit_version_check.py` warns when a focus folder or a brief names
   an older kit.
 - The guard keeps its state per user, in `~/.local/state/kumite/guard`, not in the project. Add `.kumite/` to the project's `.gitignore` (it holds `fillguard.json`).
 - Wired by the plugin: the skills and the three agents from `harnesses/claude-code/composed/`, and the
