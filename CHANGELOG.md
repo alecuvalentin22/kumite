@@ -23,6 +23,7 @@ All notable changes are listed here, in the keep-a-changelog style.
 - `oversee` has not run live. Posts, decisions, inbox reads, session start and a hand-over's accept, progress and done were tried once on Agora 0.13.0rc12, a release candidate. Release, heartbeat, session end, open-discussion lists and closing a discussion were read from the Agora source and not tried. The holder check narrows the two-leads case but does not close it. A read-only observer needs an open project (`docs/oversee.md`). Whether `install.py` installs `tools/` is not checked.
 - The hand-back stop of the old lead, the wait before it, the stop line and the resume of cut-off agents have not run live as one flow. Whether the main session or the next lead can read the state of another lead's agent by its id, and whether a resumed agent reports to the old lead, are not tested on any harness.
 - The `-cnewer` file compare was tested on BSD `find` and `bfs`, not on Linux `find`. It does not list a file whose ctime equals the stamp's time, or the old files of a folder moved whole with `mv`, and it does not tell apart same-name outputs of runs open together. Chmod, extended-attribute and some rename changes are listed and give a false `undeclared:`, closed with `Handled`.
+- S1 and S2 from the 0.1.7 list: S2 (where to record a usage figure for a background Agent run or a codex side) is covered by `budget.md` since 0.1.7. S1 (every new skill is listed in docs/parts.md in the same unit, so units that add skills share that file) is not changed in 0.1.8.
 
 ## [0.1.7] - 2026-12-22
 
