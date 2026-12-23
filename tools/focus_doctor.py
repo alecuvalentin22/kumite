@@ -209,12 +209,10 @@ def link_in(path):
 
 def cells_of(line):
     """The cells of a line of a table, else the line. `split_row` takes the backticks off a cell that starts and ends
-    with one: they are put back, as they tell where a path ends."""
+    with one, but they tell where a path ends: it gets each backtick as a character that no text read from a file has."""
     if not line.strip().startswith("|"):
         return [line]
-    whole = line.replace("\\|", "|")
-    return ["`%s`" % cell if cell and re.search(r"`\s*%s\s*`" % re.escape(cell), whole) else cell
-            for cell in split_row(line)]
+    return [cell.replace("\ud800", "`") for cell in split_row(line.replace("`", "\ud800"))]
 
 
 def paths_in(text):

@@ -1241,6 +1241,18 @@ class Left(Base):
                 self.put("units.md", UNITS + unit("U1", "running", wait=text % str(repo).replace("|", "\\|")))
                 self.only(path, "merged and clean")
 
+    def test_each_cell_tells_by_itself_where_a_path_ends(self):
+        repo, path = self.other()
+        (self.home / "other report").mkdir()        # in no repository: only the command leads to the worktree
+        command = "%s report" % repo
+        for quoted in ("`%s`", "` %s `", "see `%s`", "`%s`, `x`"):
+            for cells in ((command, quoted % command), (quoted % command, command)):
+                with self.subTest(cells=cells):
+                    self.put("units.md", UNITS + "| U1 | f | none | | %s | %s | running | |\n" % cells)
+                    self.only(path, "merged and clean")
+        self.put("units.md", UNITS + "| U1 | f | none | | `%s` | `%s` | running | |\n" % (command, command))
+        self.clean()
+
     def test_a_path_that_cannot_be_told_is_named_and_not_cut(self):
         repo, _ = self.other("Team")
         for text in ("`%s A/x.md`", "`%s/a.txt --quiet`", "`%s,/x`", "%s(old)/x.md", 'x %s/"a b"/x.md', '`test -f %s"."`',
