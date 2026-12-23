@@ -1413,7 +1413,7 @@ class AcceptedResidualTests(unittest.TestCase):
 
 
 BASE_KIT_LINES, BASE_KIT_WORDS = 844, 22457     # kit/skills and kit/agents at 1a68f82, before the researcher
-KIT_WORD_LIMIT = 22199                          # kit/skills and kit/agents with the `Loaded kit:` rules; 22125 before them
+KIT_WORD_LIMIT = 22198                          # kit/skills and kit/agents with the `Loaded kit:` rules and the tried Agora calls; 22125 before them
 
 
 def flat(rel):
@@ -1837,7 +1837,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         # Wrong version: work starts once the findings are settled, with no rename and no second answer.
         svg = read_kit("docs/images/hand-back.svg")
         self.assertIn("starts after a second YES.</text>", svg)
-        self.assertIn("renames the marker and runs check again; before that second answer is YES it starts nothing", svg)
+        self.assertIn("renames the marker and runs check --marker HANDED-BACK.&lt;n&gt; again (without it the tool looks for the old file name); before that second answer is YES it starts nothing", svg)
 
 
 class FinishedReviewRuleTests(unittest.TestCase):

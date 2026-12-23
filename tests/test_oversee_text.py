@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILL = (ROOT / "kit" / "skills" / "oversee.md").read_text(encoding="utf-8")
 USE_PAGE = (ROOT / "docs" / "oversee.md").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
-PIN = "data-olympus 0.13.0rc12"
+PIN = "data-olympus 0.13.0rc14"
 LINK = "https://github.com/knaisoma/data-olympus"
 
 
@@ -353,10 +353,10 @@ class DocsAndTemplateTests(Base):
         self.assertLess(text.index("- Agora:"), text.index("## Scope"))
 
     def test_use_page_names_the_observer_gap(self):
-        self.has(USE_PAGE, "open project", "#617", "KB_AGORA_PROJECT_VISIBILITY=open")
+        self.has(USE_PAGE, "unknown argument name", "back up the database and its audit log together")
         for need in ("agora_post", "agora_handover_respond", "agora_session_start", "agora_threads", "agora_decide"):
             self.assertIn(need, USE_PAGE)
-        self.has(USE_PAGE, "bug 01", "bug 02", "bug 03", "component:<project>/<feature>")
+        self.has(USE_PAGE, "component:<project>/<feature>")
 
     def test_readme_pins_data_olympus_version(self):
         for name, text in (("README.md", README), ("docs/oversee.md", USE_PAGE)):

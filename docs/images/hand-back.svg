@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="534" viewBox="0 0 960 534" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="552" viewBox="0 0 960 552" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">Hand-back: the old lead is stopped after its agents end, or at once if it acts or a read fails</title>
-  <desc id="d">A lead that hands back writes next.md, then the HANDED-BACK marker, which lists each agent still running with its answer file or no file, and each background process (pid, command, the file it writes) or processes: none, and then it stops writing. The main session starts the next lead and sends the old lead nothing. The main session stops the old lead's task only after every task and process the marker lists has ended, with no time limit, or at once if the old lead writes or sends anything or a listed task's state cannot be read. It reads ps -p for each listed process just before and after the stop, then writes a stop line in inbox.md: old lead stopped, or stop failed. The next lead reads the latest stop line. After old lead stopped, it reads each listed agent's state itself and resumes by id only a no-file agent the stop cut off before its final answer, with no ordinary failure and no new start under a fresh tag or run number, then settles what its check lists, renames the marker and runs check again; before that second answer is YES it starts nothing. A CLI wrapper is never resumed; one that ended with no result runs again under a fresh tag or run number. Then the next lead starts work. With no line or after stop failed, it asks the main session, writes and starts nothing, and ends its turn, and the marker stays.</desc>
+  <desc id="d">A lead that hands back writes next.md, then the HANDED-BACK marker, which lists each agent still running with its answer file or no file, and each background process (pid, command, the file it writes) or processes: none, and then it stops writing. The main session starts the next lead, unless a HALT file is there, brief exits 2 or the recovery brief says to stop and tell the main session, and sends the old lead nothing. The main session stops the old lead's task only after every task and process the marker lists has ended, with no time limit, or at once if the old lead writes or sends anything or a listed task's state cannot be read. It reads ps -p for each listed process just before and after the stop, then writes a stop line in inbox.md: old lead stopped, or stop failed. The next lead reads the latest stop line. After old lead stopped, it reads each listed agent's state itself and resumes by id only a no-file agent the stop cut off before its final answer, with no ordinary failure and no new start under a fresh tag or run number, then settles what its check lists, renames the marker and runs check --marker HANDED-BACK.&lt;n&gt; again (without it the tool looks for the old file name); before that second answer is YES it starts nothing. A CLI wrapper is never resumed; one that ended with no result runs again under a fresh tag or run number. Then the next lead starts work. With no line or after stop failed, it asks the main session, writes and starts nothing, and ends its turn, and the marker stays.</desc>
   <defs>
     <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
   </defs>
-  <rect x="2" y="2" width="956" height="530" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
+  <rect x="2" y="2" width="956" height="548" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
   <text x="32" y="44" font-size="20" font-weight="700" fill="#e8edf4">Hand-back: stop the old lead after its agents end, or at once</text>
   <text x="32" y="66" font-size="14" fill="#9fb0c3">Stopping a lead's task also stops the background agents it started. So the main session waits first.</text>
 
@@ -20,10 +20,12 @@
 
     <rect x="263" y="88" width="203" height="150" rx="12" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
     <text x="279" y="112" font-size="15" font-weight="700" fill="#f2b134">2. Main session</text>
-    <text x="279" y="136" fill="#e8edf4">starts the next lead</text>
-    <text x="279" y="154">sends the old lead nothing</text>
-    <text x="279" y="172">from now on; every message</text>
-    <text x="279" y="190">goes to the next lead</text>
+    <text x="279" y="136" fill="#e8edf4">starts the next lead, but</text>
+    <text x="279" y="154" fill="#e8edf4">not with a HALT file, a brief</text>
+    <text x="279" y="172" fill="#e8edf4">that exits 2 or one that says</text>
+    <text x="279" y="190" fill="#e8edf4">to stop and tell it</text>
+    <text x="279" y="208">Sends the old lead nothing</text>
+    <text x="279" y="226">from now on.</text>
 
     <rect x="494" y="88" width="203" height="150" rx="12" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
     <text x="510" y="112" font-size="15" font-weight="700" fill="#f2b134">3. Main session waits</text>
@@ -49,15 +51,16 @@
 
   <text x="32" y="262" font-size="16" font-weight="700" fill="#e8edf4">What the latest stop line says</text>
   <g font-size="13" fill="#9fb0c3">
-    <rect x="32" y="278" width="440" height="142" rx="12" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
+    <rect x="32" y="278" width="440" height="160" rx="12" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
     <text x="48" y="302" font-size="15" font-weight="700" fill="#2ec4b6">old lead stopped &lt;n&gt;</text>
     <text x="48" y="326" fill="#e8edf4">The next lead reads each listed agent's state itself and</text>
     <text x="48" y="344" fill="#e8edf4">resumes by id only a no-file agent that the stop cut off</text>
     <text x="48" y="362" fill="#e8edf4">before its final answer, with no ordinary failure or restart.</text>
     <text x="48" y="380">Then it settles what check lists and renames the marker.</text>
-    <text x="48" y="398">Work, a wrapper with no result too, starts after a second YES.</text>
+    <text x="48" y="398">It runs check --marker HANDED-BACK.&lt;n&gt; (the old name is gone).</text>
+    <text x="48" y="416">Work, a wrapper with no result too, starts after a second YES.</text>
 
-    <rect x="488" y="278" width="440" height="142" rx="12" fill="#1e2533" stroke="#ff6b6b" stroke-width="2"/>
+    <rect x="488" y="278" width="440" height="160" rx="12" fill="#1e2533" stroke="#ff6b6b" stroke-width="2"/>
     <text x="504" y="302" font-size="15" font-weight="700" fill="#ff6b6b">no line, or stop failed &lt;n&gt;</text>
     <text x="504" y="326" fill="#e8edf4">The next lead asks the main session.</text>
     <text x="504" y="344" fill="#e8edf4">It writes and starts nothing, and ends its turn.</text>
@@ -65,7 +68,7 @@
     <text x="504" y="380">agents is saved when a later stop line arrives.</text>
   </g>
 
-  <rect x="32" y="440" width="896" height="70" rx="12" fill="#0e121a" stroke="#2c3547"/>
-  <text x="52" y="467" font-size="14" fill="#e8edf4"><tspan font-weight="700" fill="#f2b134">Run live once,</tspan> without Agora: a hand-back with nothing running; a lead killed with a child running.</text>
-  <text x="52" y="491" font-size="14" fill="#e8edf4"><tspan font-weight="700" fill="#f2b134">Not run live:</tspan> WAIT, and a hand-back with agents or processes still running (resume, no-file, late files).</text>
+  <rect x="32" y="458" width="896" height="70" rx="12" fill="#0e121a" stroke="#2c3547"/>
+  <text x="52" y="485" font-size="14" fill="#e8edf4"><tspan font-weight="700" fill="#f2b134">Run live once,</tspan> without Agora: a hand-back with nothing running; a lead killed with a child running.</text>
+  <text x="52" y="509" font-size="14" fill="#e8edf4"><tspan font-weight="700" fill="#f2b134">Not run live:</tspan> WAIT, and a hand-back with agents or processes still running (resume, no-file, late files).</text>
 </svg>

@@ -4,10 +4,9 @@
 approvals and hand-overs come from Agora, part of Data Olympus (https://github.com/knaisoma/data-olympus), used as it
 ships. Kumite builds none of them. This page is for the person who sets it up.
 
-Pinned to data-olympus 0.13.0rc12, a release candidate. One trial on that version tried `agora_post`, `agora_inbox`,
-`agora_decide`, `agora_threads` without a state filter, `agora_session_start` and `agora_handover_respond` with
-`accept`, `progress` and `done`. The other calls below were read from the source and not tried. The skill ran live once,
-on 2026-12-23, on one harness and without Agora; it has not run with Agora.
+Pinned to data-olympus 0.13.0rc14, a release candidate. One trial on that version tried each call in the table below
+over REST, except the events stream. The skill ran live once, on 2026-12-23, on one harness and without Agora; it has not
+run with Agora.
 
 ## Set up
 
@@ -50,20 +49,16 @@ reads files only and never writes the portfolio. For a feature whose charter has
 
 ## Known problems in Agora
 
-- A read-only observer needs an open project (`KB_AGORA_PROJECT_VISIBILITY=open`) until issue
-  knaisoma/data-olympus#617 is fixed. On a restricted project it cannot accept the invitation, because accepting needs
-  write rights (bug 01).
-- A REST call with a bad argument does not say which field is wrong (bug 02). Test payloads against the MCP tool
-  schema.
-- `agora_session_start` accepts any text for `tool`, but only `claude-code`, `codex`, `opencode`, `gemini` and `other`
-  work (bug 03).
+- A REST call with an unknown argument name is refused, but the answer does not say which name.
+- The `commit` of a checkpoint must be 7 to 40 lower-case hex characters; other text is refused.
+- Before an upgrade from an older version, stop the server and back up the database and its audit log together. The
+  older version refuses the upgraded database.
 
 ## Replacing a lead after a hand-back
 
-`tools/lead_handover.py` does the reading for the main session (`kit/skills/handover.md`, "Hand-back"). `check` says whether the old lead may be stopped and whether the next lead can work; `stopline` records the stop in `inbox.md`; `brief` prints the next lead's brief, or a recovery brief. The order of the steps is in `kit/skills/oversee.md`, "Start or replace a lead". The tool stops, starts and messages nothing.
+`tools/lead_handover.py` does the reading for the main session (`kit/skills/handover.md`, "Hand-back"). `check` says whether the old lead may be stopped and whether the next lead can work; `stopline` records the stop in `inbox.md`; `brief` prints the next lead's brief, or a recovery brief. The order of the steps is in `kit/skills/oversee.md`, "Start or replace a lead". A marker that is not in the form `mark` prints gets `WAIT`, each line not read is shown, and only the owner's word ends that wait. `STOP NOW` is for no marker, log lines after the marker and newer files that nothing listed can have written, never for a doubt. The tool stops, starts and messages nothing.
 
 ## Not verified
 
-- The skill ran live once, on 2026-12-23, without Agora (see the top of this page). No run with Agora. The behaviours listed under
-  "Not verified" in `kit/skills/oversee.md` were read from the Agora source and not tried.
-- The bug numbers are the notes of one trial, not issue numbers, except #617.
+- The skill ran live once, on 2026-12-23, without Agora (see the top of this page). No run with Agora. What was tried call
+  by call is under "Not verified" in `kit/skills/oversee.md`.
