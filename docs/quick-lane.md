@@ -28,8 +28,8 @@ Pass the printed value when you start that role. See `docs/models.md` for how th
    command, and what done means.
 2. The lead asks the models command for the implementer's model and starts the implementer in a new
    worktree with the brief.
-3. The implementer edits only the listed files, runs the one check and reports its exact result. For each behaviour the change adds, it also shows one plausible wrong version failing a new test, in a scratch copy.
-4. The lead asks for the reviewer's model and starts the reviewer with the change, the brief and that list.
+3. The implementer edits only the listed files, runs the one check and reports its exact result. For each behaviour the change adds, it also shows one plausible wrong version failing a new test, in a scratch copy (a text-only unit is exempt).
+4. The lead asks for the reviewer's model and starts the reviewer with the change, the brief and that list. For a change that is applied or deployed, the brief names the CI and deploy files that apply it, or the search that shows there are none; the reviewer asks which paths apply it to the same target, and a brief with neither is an `important` finding.
 5. The reviewer answers with findings, including how the repo already does the same thing, and one last line, `VERDICT: PASS` or `VERDICT: ISSUES`.
 6. If there are blocker or important findings, the implementer gets a fix pass, then a recheck by a reviewer.
 7. The target is set by the merge rule in `kit/skills/conduct.md`; under kumite, by step 6 of `kit/skills/kumite.md`.
@@ -56,4 +56,4 @@ comes back a second time gets a design question, not another case fix. One spar 
 
 ## Not verified
 
-The revised steps, the rounds rule, the wrong-version proof and the repo-pattern question have not run in a live session.
+The quick-lane text was used in one live run, on 2026-12-23 (once, on one harness, without Agora), by two leads: implementers, reviews, a fix pass and merges into the lead's branch. That run did not exercise an accepted residual, the apply paths or a spar. Which of the revised steps, the rounds rule, the wrong-version proof and the repo-pattern question it exercised was not checked.
