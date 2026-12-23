@@ -917,3 +917,61 @@ class RoundRuleTests(unittest.TestCase):
             lines = read_kit("kit/skills/" + name).splitlines()
             self.assertIn(start, lines[int(first) - 1], name + ":" + first)
             self.assertIn(end, lines[int(last or first) - 1], name + ":" + (last or first))
+
+
+class TestAndLaunchTextTests(unittest.TestCase):
+    """One test per added rule: wrong-version proof, spar launch, file lists, merge findings, conduct entries."""
+
+    def line(self, name, start):
+        lines = [ln for ln in read_kit("kit/skills/%s.md" % name).splitlines() if ln.lstrip().startswith(start)]
+        self.assertEqual(len(lines), 1, name + ": " + start)
+        return lines[0]
+
+    def test_each_added_behaviour_gets_a_wrong_version_and_a_failing_test(self):
+        step = self.line("quick-lane", "4. **Run the check.**")
+        self.assertEqual(missing_phrases(step, [
+            "For each behaviour the change adds (a call, a comparison, a count, a branch)",
+            "the implementer makes one plausible wrong version of that behaviour alone in a scratch copy",
+            "shows a new test failing on its assertion (a syntax or import error does not count), and restores it",
+            "A behaviour no test catches is listed",
+            "The reviewer reads the list and the output and names any behaviour missing from it",
+            "A text-only unit is exempt"]), [])
+
+    def test_spar_puts_double_dash_before_the_prompt(self):
+        side = self.line("spar", "- **Side A and side B**")
+        self.assertIn("Put `--` before the prompt of a command-line side", side)
+
+    def test_spar_falls_back_when_strict_mcp_config_is_refused(self):
+        side = self.line("spar", "- **Side A and side B**")
+        self.assertIn("If `claude -p` refuses `--strict-mcp-config`, use an Agent tool side with the read-only "
+                      "brief and the after-run compare", side)
+
+    def test_spar_launch_that_failed_before_the_model_is_not_a_session(self):
+        rules = section(read_kit("kit/skills/spar.md"), "## Rules")
+        self.assertEqual(missing_phrases(rules, [
+            "every started session counted, failed ones too",
+            "A launch proven to fail before the model started is a lead error and counts neither as a session "
+            "nor in the chain; if unsure, it counts"]), [])
+
+    def test_file_list_names_generated_files_and_their_command(self):
+        phrase = "the generated files and the command that writes them"
+        self.assertIn(phrase, self.line("quick-lane", "1. **Brief.**"))
+        self.assertIn(phrase, self.line("split", "- has a hard list of files"))
+
+    def test_skill_text_unit_is_a_spec_unit_with_check_review(self):
+        self.assertIn("A skill-text unit is a spec unit, and its check line is `review`",
+                      self.line("split", "**Spec units.**"))
+        self.assertIn("a skill-text unit is a spec unit: `review`", self.line("quick-lane", "1. **Brief.**"))
+
+    def test_finding_in_a_merge_commit_goes_to_the_unit_merged(self):
+        sentence = "A finding in a merge commit goes to the unit being merged."
+        self.assertIn(sentence, self.line("quick-lane", "8. **Merge.**"))
+        self.assertIn(sentence, self.line("split", "8. **Merge in dependency order.**"))
+
+    def test_conduct_ruling_for_unit_agents_goes_into_the_shared_brief(self):
+        launch = section(read_kit("kit/skills/conduct.md"), "## Before each launch")
+        self.assertIn("A ruling that binds unit agents goes into the shared brief, not only the log.", launch)
+
+    def test_conduct_reads_an_entry_number_back_before_citing_it(self):
+        intent = self.line("conduct", "- Intent, a field of a numbered log entry")
+        self.assertIn("append the entry and read its number back before citing it", intent)

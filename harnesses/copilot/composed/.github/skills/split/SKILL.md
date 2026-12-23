@@ -17,7 +17,7 @@ Before any spec or lane, the lead splits a task into small units. Small units re
 Each unit:
 
 - can be merged alone, and the project still works and passes its checks after it;
-- has a hard list of files, one check command and a definition of done, as in a quick lane brief (`quick-lane.md`); a unit that changes no file (run a gate, an audit, a diagnosis) has a runner in place of the implementer and ends `done`;
+- has a hard list of files (it names the generated files and the command that writes them), one check command and a definition of done, as in a quick lane brief (`quick-lane.md`); a unit that changes no file (run a gate, an audit, a diagnosis) has a runner in place of the implementer and ends `done`;
 - is small enough for one review round: aim under about 300 changed lines;
 - states which units it depends on, or "none".
 
@@ -32,7 +32,7 @@ Two units that may run at the same time never share a file. If they must, make o
 5. **Write the unit table** (below).
 6. **Run ready units.** Each ready unit runs as its own quick lane, in its own worktree, with its own brief. Ready units with no shared file run in parallel.
 7. **Review.** Each unit is reviewed as the quick lane says. Where two model families must agree, use `spar.md`.
-8. **Merge in dependency order.** A unit that merges alone, for example U1 of a chain whose U2 waits for it, merges as the quick lane says; then set the dependents' base sha to the new tip of the target branch (`conduct.md`). The target is set by the merge rule in `conduct.md`. When two or more units merge together, use `integrate.md`. A unit merges only after every unit it depends on has merged or ended `done`, and only if the target branch is an ancestor of its reviewed commit (`git merge-base --is-ancestor <target> <sha>`). If not, bring the unit onto the target, run its check on that result, and review that new commit before it merges; a review of the old commit does not carry over.
+8. **Merge in dependency order.** A unit that merges alone, for example U1 of a chain whose U2 waits for it, merges as the quick lane says; then set the dependents' base sha to the new tip of the target branch (`conduct.md`). The target is set by the merge rule in `conduct.md`. When two or more units merge together, use `integrate.md`. A unit merges only after every unit it depends on has merged or ended `done`, and only if the target branch is an ancestor of its reviewed commit (`git merge-base --is-ancestor <target> <sha>`). If not, bring the unit onto the target, run its check on that result, and review that new commit before it merges; a review of the old commit does not carry over. A finding in a merge commit goes to the unit being merged.
 9. **Update the table** after every change of state.
 
 ## The unit table
@@ -58,7 +58,7 @@ Every unit that is waiting names, in `wait`, a shell command a fresh session can
 
 Rounds, extra rounds and what stops a unit are in `quick-lane.md`, "Rounds". Round 1 is the unit's first; each review after a fix is the next. A review needed only because main moved is not a round. A whole spar counts as one review, and an agree is not a new finding: a spar that ends `merge: no` is one round, and its fix with a new spar is the next. A unit resumed from earlier work keeps its earlier rounds in the count.
 
-**Spec units.** A spec unit has no check command and no baseline run: its check is its review. Its file list may be one spec file. In the quick lane it skips the baseline and the check, and merges on its review alone. A spec unit meets "tested" for a clause only by naming the test (module and name) and the assertion it makes; a clause that names neither is untested. A spec for a checker (code whose answer is "pass" or "safe") says that every error counts as unsafe, lists each call it uses that can hide an error with what the checker does instead, and names a test for each class of error, not for one case. Spec units that run at once each write their own delta file; the lead folds them into the spec in dependency order.
+**Spec units.** A spec unit has no check command and no baseline run: its check is its review. A skill-text unit is a spec unit, and its check line is `review`. Its file list may be one spec file. In the quick lane it skips the baseline and the check, and merges on its review alone. A spec unit meets "tested" for a clause only by naming the test (module and name) and the assertion it makes; a clause that names neither is untested. A spec for a checker (code whose answer is "pass" or "safe") says that every error counts as unsafe, lists each call it uses that can hide an error with what the checker does instead, and names a test for each class of error, not for one case. Spec units that run at once each write their own delta file; the lead folds them into the spec in dependency order.
 
 Splitting a unit that keeps raising new findings is the lead's choice, not a stop. Each cut of a spec unit adds an author and a spar (about 4 sessions).
 
