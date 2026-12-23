@@ -284,7 +284,8 @@ class Marker:
             # white space at the ends never hides a line; `- ` alone is still an item, `-` is none
             text = ODD.sub(" ", raw).lstrip()
             line, bullet = plain(text.rstrip()), text.startswith("- ")
-            self.odd = ODD.search(raw.strip()) is not None      # then each field the line gives is unreadable
+            # then each field the line gives is unreadable; so too after a dash alone, where a space would make an item
+            self.odd = bool(ODD.search(raw.strip()) or ODD.match(raw.lstrip(), 1))
             older = OLDER_AGENTS.match(line)
             run = bool(older or (run and bullet))
             if run:
@@ -323,6 +324,7 @@ class Marker:
                 self.item(block, line)
             else:
                 self.numbers(line)
+        self.odd = False    # what is added from here on is of no single line
 
     def word(self, line, bare, bullet):
         """Kit, Time and Result; True if the line is one of them."""
@@ -517,9 +519,10 @@ def read_ps(pid):
         return "unreadable", None
     if done.returncode == 1 and not done.stdout.strip() and not done.stderr.strip():
         return "ended", None
-    found = re.match(r"\s*([0-9]+)(?:\s+(.*))?$", done.stdout.decode("utf-8", "backslashreplace").rstrip(), re.S)
+    # only the line feed that `ps` adds and plain spaces are no part of the command
+    found = re.fullmatch(r"\s*([0-9]+)(?:\s(.*?))??\n?", done.stdout.decode("utf-8", "backslashreplace"), re.S)
     if found and found.group(1) == pid:
-        return "running", ODD.sub("?", found.group(2) or "")
+        return "running", ODD.sub("?", found.group(2) or "").strip(" ")
     return "unreadable", None
 
 

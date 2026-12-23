@@ -280,6 +280,17 @@ class ReadPs(Base):
         self.assertEqual(set(marker.state.values()), {"ok"})
         self.assertEqual(marker.processes, [("41", "a?b?c?d?e f", "o.log")])
 
+    def test_odd_white_space_at_an_end_of_a_command_is_a_question_mark_too(self):
+        for shown, want in ((r"41 a\t\n", "a?"), (r"41 a \302\240\n", "a ?"), (r"41 a\n\n", "a?"), (r"41 a\t", "a?"),
+                            (r"41 \ta\n", "?a"), (r"41 \t\n", "?"), (r"  41   a  \n", "a"), (r"41 \n", ""),
+                            (r"41\n", ""), (r"41", "")):
+            with self.subTest(shown=shown), self.fake("printf '%s'" % shown), \
+                    mock.patch.object(lead_handover, "read_ps", self.real_ps):
+                self.assertEqual(self.real_ps("41"), ("running", want))
+                code, text, err = run_tool("mark", "--focus", self.focus, "--kit", "0.1.9", "--process", "41=o.log")
+                self.assertEqual((code, err), (0, ""))
+                self.assertIn("- pid 41: %s | o.log\n" % want, text)
+
     def test_no_ps_and_a_slow_ps_are_unreadable(self):
         with mock.patch.dict(os.environ, {"PATH": str(self.tmp / "none")}):
             try:
@@ -449,6 +460,28 @@ class ReadMarker(Base):
                 self.assertEqual([f for f, s in self.state(text).items() if s == "unreadable"], fields)
                 self.put_marker(text)
                 self.assertEqual(self.check()[1], ("STOP NOW", "NO"))
+
+    def test_an_odd_last_line_with_no_line_feed_spoils_only_its_own_field(self):
+        lines = self.mark_text(["agents:", "- agent a1: no file"], ["processes:", "- pid 7: c | o"]).splitlines()
+        older = self.mark_text(["Running: a1 x"]).splitlines()
+        for field, rest, last in (("Result", lines[:-1], lines[-1].replace("handed ", "handed\t")),
+                                  ("Kit", lines[1:], "Kit: 0.1\t9"), ("Result", older[:-1], older[-1].replace("new ", "new\t")),
+                                  ("processes", lines[:5] + lines[7:], "processes:\n- pid 7: c\td | o"),
+                                  ("agents", lines[:3] + lines[5:], "agents:\n- agent a1: x\ty")):
+            for end in ("", "\n"):
+                with self.subTest(last=last, end=end):
+                    state = self.state("\n".join(rest + [last]) + end)
+                    self.assertEqual([f for f, s in state.items() if s == "unreadable"], [field])
+
+    def test_a_dash_with_only_odd_white_space_after_it_is_no_silent_item(self):
+        for odd in ("\t", "\u00a0", "\u2028", "\x1b", "\t "):
+            for lists in (["Running: none", "-" + odd, "- a2"], ["Running: a2", "-" + odd], ["Running: a2", " -" + odd],
+                          ["agents:", "- agent a2: no file", "-" + odd]):
+                with self.subTest(odd=odd, lists=lists):
+                    self.put_marker(agents=lists)
+                    code, answers, out, _ = self.check("--task", "a2=ended")
+                    self.assertEqual((code, answers), (1, ("STOP NOW", "NO")))
+                    self.assertIn("marker: field agents unreadable", self.reasons(out, "stop"))
 
     def test_older_forms_are_notes_and_change_no_answer(self):
         self.stop_line()
@@ -1267,6 +1300,15 @@ class Brief(Base):
             + ["Kit: 3.2.1", "model: model-x", "Read first: charter.md, log.md, next.md",
                "Only read until the latest stop line of the marker in inbox.md is `old lead stopped%s:`; write nothing, "
                "rename nothing and start no agent before it" % number]
+
+    def test_an_odd_result_with_no_line_feed_leaves_the_kind_of_an_agent_known(self):
+        self.put_marker(self.mark_text(["agents:", "- agent a1: no file"]).replace("handed back", "handed\tback").rstrip("\n"))
+        self.stop_line("a1 interrupted")
+        out = self.brief("--task", "a1=ended")[1]
+        self.assertIn("HANDED-BACK: marker: field Result unreadable -> " + lead_handover.ACTIONS["marker"], out)
+        self.assertEqual([line for line in out if "agent a1" in line],
+                         ["HANDED-BACK: agent a1: `interrupted` in stop line 1, not settled in log.md -> "
+                          + lead_handover.ACTIONS["unsettled"]])
 
     def test_the_normal_brief(self):
         self.write("briefs/old.md", "Kit: 0.1.7\n/x/kumite/0.1.7/tools\n", -90)
