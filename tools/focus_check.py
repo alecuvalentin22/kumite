@@ -25,7 +25,9 @@ is missing and that a path is the right one cannot be seen in files.
 Exit codes: 0 pass, 1 one or more failures (one line each), 2 the folder is
 not readable. Open Intents are printed as "open:" lines and do not fail.
 """
+import os
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -36,7 +38,7 @@ ENTRY = re.compile(r"^(?:##\s+(\d+)\b|(\d+)\.\s)")
 FIELD = re.compile(r"^-\s+([A-Za-z][A-Za-z ]*?):\s*(.*)$")
 MARK = re.compile(r"\|\s*(run|at|files|stop):")
 AT = re.compile(r"^\S.*@(?:[0-9a-fA-F]{7,40}|sha256:[0-9a-fA-F]{64}|none)$")
-SHA = re.compile(r"\b[0-9a-fA-F]{7,40}\b")
+SHA = re.compile(r"[0-9a-fA-F]{7,40}")
 REF = re.compile(r"\(intent\s+(\d+)\)")
 NEW_FILES = re.compile(
     r"new files:\s*(.*?)(?=\s*\(intent\s+\d+\)|\s*\|\s*answer-sha256|\s*$)")
@@ -67,10 +69,11 @@ def parse_log(text):
     entries = []
     current = None
     lines = text.splitlines()
-    hashed = any(re.match(r"^##\s+\d+\b", l) for l in lines)
+    heads = [m for m in map(ENTRY.match, lines) if m]
+    hashed = bool(heads) and heads[0].group(1) is not None
     for lineno, raw in enumerate(lines, 1):
         head = ENTRY.match(raw)
-        if head and (head.group(1) is not None or not hashed):
+        if head and (head.group(1) is not None) == hashed:
             number = int(head.group(1) or head.group(2))
             current = Entry(number, lineno)
             entries.append(current)
@@ -139,6 +142,40 @@ def has_commit(entry):
     return bool(value) and not value.strip().lower().startswith("none")
 
 
+def merge_names_sha(run):
+    """True if the `git merge` command itself, before the first `&&`, `||`, `;`,
+    `|` or `&`, has a sha as a whole argument. Quotes are kept together, and the
+    value of `-m`, `-F` and the like (a message) does not count."""
+    lexer = shlex.shlex(run, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        words = list(lexer)
+    except ValueError:  # an unclosed quote
+        return False
+    value_of = ("-m", "-F", "-s", "-X", "--message", "--file", "--strategy", "--strategy-option", "--into-name")
+    skip = False
+    for word in words[2:]:
+        if skip:
+            skip = False
+            continue
+        if word and set(word) <= set(lexer.punctuation_chars):
+            break
+        if word in value_of:
+            skip = True
+        elif SHA.fullmatch(word):
+            return True
+    return False
+
+
+def same_folder(a, b):
+    """True if `a` and `b` are one existing folder as the system opens them.
+    A missing or non-folder part before `..`, or a link loop, gives False."""
+    try:
+        return os.path.isdir(a) and os.path.samefile(a, b)
+    except (OSError, ValueError):
+        return False
+
+
 class Checker:
     def __init__(self, folder):
         self.folder = folder
@@ -164,7 +201,7 @@ class Checker:
         self.handled = {}   # intent n -> [entry numbers]
         for e in entries:
             for value in e.get("Handled"):
-                for n in re.findall(r"\bintent\s+(\d+)", value):
+                for n in re.findall(r"\bintent\s+(\d+)\b", value):
                     self.handled.setdefault(int(n), []).append(e.number)
             for value in e.get("Result"):
                 for n in (int(x) for x in REF.findall(value)):
@@ -192,7 +229,7 @@ class Checker:
             for text in e.get("Intent"):
                 unit, values, problems = split_intent(text)
                 run = values.get("run", "")
-                if run.startswith("git merge") and not SHA.search(re.split(r"&&|\|\||;|\|", run)[0]):
+                if run.startswith("git merge") and not merge_names_sha(run):
                     problems.append("a `git merge` run names no sha")
                 for p in problems:
                     self.fail("K1", self.entry_label(e), "Intent: " + p)
@@ -274,12 +311,12 @@ class Checker:
 
     def record_problems(self, n, e, unit, values):
         tokens = [t for t in re.split(r"[,\s]+", values.get("files", "").replace("`", "")) if t]
-        here = (self.folder / "intents").resolve()
+        here = self.folder / "intents"
         records = []
         for t in tokens:
             m = RECORD_PATH.search(t)
             if m and (t == "intents/" + m.group(1)
-                      or (Path(t).is_absolute() and Path(t).parent.resolve() == here)):
+                      or (Path(t).is_absolute() and same_folder(Path(t).parent, here))):
                 records.append(m.group(1))
         if len(records) != 1:
             return ["`files:` lists %d intents/<unit>-<run>.md files, not one" % len(records)]
@@ -311,7 +348,8 @@ class Checker:
             if path.is_file() and MARKER_NAME.match(path.name):
                 lines = [l.strip() for l in read_text(path).splitlines() if l.strip()]
                 last = next((int(m.group(1)) for m in map(LAST_ENTRY.match, lines) if m), None)
-                if last is not None and (self.first is None or last < self.first):
+                if (last is not None and (self.first is None or last < self.first)
+                        and not REF.search(lines[-1])):
                     continue  # written before the first Intent (a marker from before 0.1.8)
                 markers.append((path.name, lines[-1] if lines else ""))
         return markers

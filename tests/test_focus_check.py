@@ -172,6 +172,16 @@ class PassingSample(Base):
         log = sub(LOG, 5, "- Result: pass - U2 reviewed", "1. a note line\n- Result: pass - U2 reviewed")
         self.assertEqual(self.check(log=log), [])
 
+    def test_hash_heading_inside_a_numbered_log_is_not_an_entry(self):
+        log = ["1. 2026-12-23 10:00 make x\n"
+               "- Intent: lead | run: make x | at: ../r@abcdef1 | files: x | stop: done\n",
+               "## 2026 notes\n\nfree text\n",
+               "2. 2026-12-23 10:01 done\n- Result: pass | new files: undeclared: y.txt (intent 1)\n"]
+        folder = build(self.tmp, log=log, records={}, marker=None)
+        checker = focus_check.Checker(folder)
+        checker.run()
+        self.assertOnly(checker.failures, "K3")
+
 
 class K1Form(Base):
     def test_empty_stop(self):
@@ -219,6 +229,17 @@ class K1Form(Base):
         failures = self.check(log=log)
         self.assertOnly(failures, "K1")
         self.assertIn("more than one", failures[0])
+
+    def test_merge_sha_must_be_an_argument_of_the_merge_command(self):
+        for run in ("git merge feature & echo " + FULL, "git merge -m 'fix " + FULL + "' feature",
+                    "git merge -m " + FULL[:7] + " feature", "git merge 'feature " + FULL):
+            with self.subTest(run=run):
+                failures = self.check(log=sub(LOG, 7, "git merge " + FULL, run))
+                self.assertOnly(failures, "K1")
+                self.assertIn("names no sha", failures[0])
+        for run in ("git merge -m 'release; approved' " + FULL, "git merge --no-ff " + FULL + " && git push"):
+            with self.subTest(run=run):
+                self.assertEqual(self.check(log=sub(LOG, 7, "git merge " + FULL, run)), [])
 
 
 class K2Pairing(Base):
@@ -344,6 +365,14 @@ class K3NewFiles(Base):
                          ["K3 log.md entry 14: closing Result of intent 10: "
                           "`new files:` is neither `as listed` nor `undeclared: <paths>`"])
 
+    def test_handled_number_must_end_at_a_word_boundary(self):
+        log = sub(LOG, 5, "new files: as listed", "new files: undeclared: x.txt")
+        log[13] += "- Handled: intent 3abc\n"
+        self.assertOnly(self.check(log=log), "K3")
+        log = sub(LOG, 5, "new files: as listed", "new files: undeclared: x.txt")
+        log[13] += "- Handled: intent 3 (x.txt was the brief)\n"
+        self.assertEqual(self.check(log=log), [])
+
 
 class K4Records(Base):
     def records(self, **changes):
@@ -442,6 +471,16 @@ class K4Records(Base):
         path = "%s/intents/U1-1.md" % Path(self.tmp).resolve()
         self.assertEqual(self.check(log=sub(LOG, 2, "src/a.py, intents/U1-1.md", "src/a.py, " + path)), [])
 
+    def test_absolute_record_path_must_open_as_written(self):
+        base = Path(self.tmp).resolve()
+        (base / "afile").write_text("", encoding="utf-8")
+        os.symlink("loop", str(base / "loop"))
+        for part in ("missing/..", "afile/..", "loop"):
+            with self.subTest(part=part):
+                path = "%s/%s/intents/U1-1.md" % (base, part)
+                failures = self.check(log=sub(LOG, 2, "src/a.py, intents/U1-1.md", "src/a.py, " + path))
+                self.assertOnly(failures, "K4")
+
 
 class K5HandBack(Base):
     def test_marker_names_a_non_marker_intent(self):
@@ -506,6 +545,19 @@ class K5HandBack(Base):
     def test_running_result_does_not_close(self):
         failures = self.check(marker=MARKER.replace("Result: handed back", "Result: running"))
         self.assertOnly(failures, "K5")
+
+    def test_early_marker_that_names_an_intent_is_checked(self):
+        old = "## 1 - old\n\n- Result: pass - old style\n"
+        log = [old] + [re.sub(r"^## (\d+)", lambda m: "## %d" % (int(m.group(1)) + 1), t, flags=re.M)
+                       for t in LOG]
+        log = [re.sub(r"\(intent (\d+)\)", lambda m: "(intent %d)" % (int(m.group(1)) + 1), t) for t in log]
+        marker = MARKER.replace("(intent 12)", "(intent 13)").replace("last log entry: 12", "last log entry: 13")
+        folder = build(self.tmp, log=log, marker=marker, marker_name="HANDED-BACK.13")
+        (folder / "HANDED-BACK.1").write_text(
+            "last log entry: 1\nResult: handed back | new files: as listed (intent 99)\n", encoding="utf-8")
+        checker = focus_check.Checker(folder)
+        checker.run()
+        self.assertEqual(checker.failures, ["K5 HANDED-BACK.1: (intent 99) names no Intent"])
 
 
 class Usage(Base):
