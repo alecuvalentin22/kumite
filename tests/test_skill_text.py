@@ -1519,6 +1519,34 @@ class ResearcherTextTests(unittest.TestCase):
             self.assertLessEqual(len(p.read_text(encoding="utf-8").splitlines()), 90, p.name)
 
 
+def python_files(folder):
+    """Return the .py files of a folder; a missing, unreadable or empty folder raises."""
+    found = sorted(p for p in folder.iterdir() if p.suffix == ".py")
+    if not found:
+        raise ValueError("no .py file in %s" % folder)
+    return found
+
+
+def unclean_folders(lines):
+    """Return the line numbers that make a temp folder with no cleanup of that same folder on the next line.
+
+    Two forms need none: a with block, and a folder made inside self.tmp, whose own line is checked here.
+    """
+    bad = []
+    for n, ln in enumerate(lines, 1):
+        if not re.search(r"\b(?:mkdtemp|TemporaryDirectory)\(", ln):
+            continue
+        if re.match(r"\s*with tempfile\.TemporaryDirectory\(", ln) or re.search(r"mkdtemp\(dir=self\.tmp\)", ln):
+            continue
+        made = re.match(r"\s*([\w.]+) = tempfile\.(mkdtemp|TemporaryDirectory)\(", ln)
+        if made:
+            call = ("shutil.rmtree, %s, True" if made.group(2) == "mkdtemp" else "%s.cleanup") % made.group(1)
+            if "".join(lines[n:n + 1]).strip() in ("self.addCleanup(%s)" % call, "test.addCleanup(%s)" % call):
+                continue
+        bad.append(n)
+    return bad
+
+
 class CleanUpAndLimitsTests(unittest.TestCase):
     """Clean-up after a merge (integrate.md step 12), limits for experiments (conduct.md), temp folders of the tests."""
 
@@ -1534,9 +1562,10 @@ class CleanUpAndLimitsTests(unittest.TestCase):
 
     def test_clean_up_starts_after_the_merge_and_reads_again_before_each_removal(self):
         self.assertEqual(missing_phrases(self.clean_up(), [
-            "Once the merge is confirmed in the target",
+            "Once the merge is confirmed in the target, for each unit that landed, the lead cleans up what this unit made",
             "reading again before each removal; a failed check or an answer it cannot read means keep",
             "`log.md` shows this feature's lead created the worktree or folder",
+            "the worktree was not reused after a `restart` ruling, or the owner ruled its removal (`oversee.md`)",
             "the path is not a link",
             "no row of `units.md` or `next.md` uses it",
             "`lsof +D <path>` exits 1 with no output and no error text (any other failure counts as in use)",
@@ -1556,16 +1585,22 @@ class CleanUpAndLimitsTests(unittest.TestCase):
             "Remove only this unit's temp folders; the feature's scratch folder stays until it is closed.",
             "Log what you keep and why.",
             "Never delete a lock, a log or raw output to make a tree look clean."]), [])
-        self.assertIn("kept with a reason (step 12)", section(read_kit("kit/skills/integrate.md"), "## Close-out"))
+        self.assertIn("kept with a reason (step 12). Never delete locks, logs or raw output to make a tree look clean.",
+                      section(read_kit("kit/skills/integrate.md"), "## Close-out"))
 
     def test_clean_up_only_lists_what_others_made(self):
         self.assertIn("Only list what another unit, lead or person made.", self.clean_up())
 
+    def test_the_integration_worktree_is_a_sibling_folder(self):
+        step = [ln for ln in read_kit("kit/skills/integrate.md").splitlines() if ln.startswith("4. **Make one integration worktree**")]
+        self.assertEqual(len(step), 1)
+        self.assertIn("as a sibling folder beside the checkout like the other worktrees", step[0])
+
     def test_experiments_start_through_the_limited_tool_with_a_limit_read_back(self):
         step = self.conduct_step("5. Do not change tooling")
         self.assertEqual(missing_phrases(step, [
-            "`python3 <kit>/tools/run_limited.py --minutes 10 --files 1024 -- <command>`",
-            "ends its process group at the limit",
+            "`python3 <kit>/tools/run_limited.py --minutes 10 --files 1024 -- <command>` (`<kit>`: `budget.md`), "
+            "which ends its process group at the limit",
             "a brief may name other numbers, with a reason, up to 4096 files and 60 minutes",
             "The lead reads the limit back first (`-- sh -c \"ulimit -n\"`).",
             "At most 4 such scripts run at once.",
@@ -1581,13 +1616,28 @@ class CleanUpAndLimitsTests(unittest.TestCase):
 
     def test_test_helpers_remove_their_temp_folders_when_a_test_fails(self):
         self.assertIn("Test helpers remove their temp folders on failure too.", self.conduct_step("5. Do not change tooling"))
-        # a folder made outside a with block needs addCleanup on the next lines; a mkdtemp inside another folder needs none
         bad = []
-        for path in sorted((ROOT / "tests").glob("*.py")) + sorted((ROOT / "guard" / "tests").glob("*.py")):
-            lines = path.read_text(encoding="utf-8").splitlines()
-            for n, ln in enumerate(lines):
-                made = "mkdtemp(" in ln and "dir=" not in ln
-                made = made or ("TemporaryDirectory(" in ln and not ln.lstrip().startswith("with "))
-                if made and not any("addCleanup" in nxt for nxt in lines[n:n + 3]):
-                    bad.append(f"{path.name}:{n + 1}")
+        for folder in (ROOT / "tests", ROOT / "guard" / "tests"):
+            for path in python_files(folder):
+                lines = path.read_text(encoding="utf-8").splitlines()
+                bad += [f"{path.name}:{n}" for n in unclean_folders(lines)]
         self.assertEqual(bad, [])
+
+    def test_the_temp_folder_scan_fails_on_a_missing_or_empty_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                python_files(Path(tmp))
+            with self.assertRaises(FileNotFoundError):
+                python_files(Path(tmp) / "missing")
+
+    def test_the_temp_folder_scan_finds_a_missing_late_or_wrong_cleanup(self):
+        # the calls are built from parts so that the scan does not find them in this file
+        for kind, good in (("mkdtemp", "self.addCleanup(shutil.rmtree, tmp, True)"),
+                           ("TemporaryDirectory", "test.addCleanup(tmp.cleanup)")):
+            made = "tmp = tempfile.%s()" % kind
+            self.assertEqual(unclean_folders([made, good]), [], kind)
+            for after in ([], ["pass", good], [good.replace("tmp", "other")]):
+                self.assertEqual(unclean_folders([made] + after), [1], (kind, after))
+        self.assertEqual(unclean_folders(["tmp = tempfile.%s(dir=base)" % "mkdtemp"]), [1])
+        self.assertEqual(unclean_folders(["folder = Path(tempfile.%s(dir=self.tmp))" % "mkdtemp"]), [])
+        self.assertEqual(unclean_folders(["with tempfile.%s() as tmp:" % "TemporaryDirectory"]), [])

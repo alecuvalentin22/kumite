@@ -1,7 +1,7 @@
 # Third-party notices
 
-kumite includes text adapted from one third-party project, listed below with its licence. Three more
-projects are named for ideas only.
+kumite includes text adapted from one third-party project, listed below with its licence. Four more
+projects are named for ideas only in `README.md`.
 
 ## /correct
 

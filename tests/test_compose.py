@@ -102,9 +102,11 @@ class ComposeTests(unittest.TestCase):
         r = run("tools/build_harness.py", "--check")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
-    def test_composed_handover_holds_the_kit_location(self):
+    def test_composed_handover_and_conduct_hold_the_kit_location(self):
         for rel in ("harnesses/claude-code/composed/skills/handover/SKILL.md",
-                    "harnesses/copilot/composed/.github/skills/handover/SKILL.md"):
+                    "harnesses/copilot/composed/.github/skills/handover/SKILL.md",
+                    "harnesses/claude-code/composed/skills/conduct/SKILL.md",
+                    "harnesses/copilot/composed/.github/skills/conduct/SKILL.md"):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertIn("Kit location.", text, rel)
             self.assertIn("plugin.json", text, rel)
