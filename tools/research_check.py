@@ -97,6 +97,7 @@ CONSENT = re.compile(
 # HTML
 WS = " \t\n\r\f"
 TAG_NAME = re.compile(r"[A-Za-z][^%s/>]*" % WS)
+XML_TAG_NAME = re.compile(r"(?:[A-Za-z_]|[^\x00-\x7f])[^%s/>]*" % WS)      # a prefix may start with more than a letter
 TAG_GAP = re.compile(r"[%s/]*" % WS)
 ATTRIBUTE = re.compile(
     r"(=?[^{0}/>=]*)(?:[{0}]*=[{0}]*(?:\"([^\"]*)\"|'([^']*)'|(?![{0}\"'])([^{0}>]*)))?".format(WS))
@@ -108,6 +109,7 @@ XML_HIDDEN = r"<!\[CDATA\[.*?(?:\]\]>|\Z)|<!--.*?(?:-->|\Z)|<\?.*?(?:\?>|\Z)|"
 XML_DOCTYPE = re.compile(r"<!DOCTYPE[^\"'\[>]*(?:(?:\"[^\"]*\"|'[^']*')[^\"'\[>]*)*>")
 RAW_TAGS = ("script", "style")
 RAW_TEXT_TAGS = ("title", "textarea")      # character references count in these, tags do not
+UNSEEN_TAGS = ("head", "script", "style", "template", "noscript", "title")      # in XHTML with any prefix too
 HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
 BLOCK_TAGS = frozenset((
     "address article aside blockquote body br caption center dd details dialog dir div dl dt fieldset figcaption "
@@ -464,6 +466,7 @@ class Document:
 
     def walk(self):
         source, at = self.source, 0
+        tag_name = XML_TAG_NAME if self.xhtml else TAG_NAME
         while at < len(source):
             start = source.find("<", at)
             if start < 0:
@@ -482,14 +485,14 @@ class Document:
             elif source.startswith(("<!", "<?"), at):
                 at = self.after(">", at)
             elif source.startswith("</", at):
-                name = TAG_NAME.match(source, at + 2)
+                name = tag_name.match(source, at + 2)
                 if name:
                     at = self.attributes(name.end())[1]
-                    self.end(name.group().lower())
+                    self.end(self.local(name.group().lower()))
                 else:
                     at = self.after(">", at)
             elif at < len(source):
-                name = TAG_NAME.match(source, at + 1)
+                name = tag_name.match(source, at + 1)
                 if name:
                     at = self.tag(name.group().lower(), name.end())
                 else:
@@ -526,15 +529,22 @@ class Document:
                 return found, len(source), False        # a quote that never closes
             at = match.end()
 
-    def tag(self, name, at):
+    def local(self, name):
+        """The name with no prefix, for a tag of an XHTML page whose text is not visible."""
+        local = name.rpartition(":")[2]
+        return local if self.xhtml and local in UNSEEN_TAGS else name
+
+    def tag(self, full_name, at):
+        name = self.local(full_name)
         attributes, at, closed = self.attributes(at)
         self.start(name, attributes)
         if closed and self.xhtml:
             self.end(name)
         elif name in RAW_TAGS + RAW_TEXT_TAGS:
-            ends = re.compile((XML_HIDDEN if self.xhtml else "") + "(</%s)(?=[%s/>])" % (name, WS),
-                              re.IGNORECASE | re.DOTALL)
-            stop = next((end.start() for end in ends.finditer(self.source, at) if end.group(1)), len(self.source))
+            before, prefix = (XML_HIDDEN, "(?:[^%s/>:]*:)?" % WS) if self.xhtml else ("", "")
+            ends = re.compile(before + "</(%s%s)(?=[%s/>])" % (prefix, name, WS), re.IGNORECASE | re.DOTALL)
+            stop = next((end.start() for end in ends.finditer(self.source, at)
+                         if (end.group(1) or "").lower() == full_name), len(self.source))
             if name == "title" and not self.templates:
                 self.title = self.title or squeeze(html.unescape(self.spaced(at, stop)))
             if name in RAW_TEXT_TAGS:
@@ -560,7 +570,7 @@ class Document:
             self.templates += 1
         if name == "noscript":
             self.in_noscript = True
-            self.unscripted.append(" ")      # the texts of two elements are not one word
+            self.unscripted.append("|")      # no phrase is made up out of the texts of two elements
         if name == "head":
             self.heads += 1
         if name in HEADINGS and not self.templates and not self.in_noscript:

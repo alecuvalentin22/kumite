@@ -759,6 +759,27 @@ class PageKindTests(Case):
         for head in ("<head><title>Flags</title></head>", "<head/>"):
             self.expect_page("pass: undated", "<html>%s<body>%s%s</body></html>" % (head, body, "y" * 300), kind=kind)
 
+    def check_prefixed_xhtml(self, prefix, head, body):
+        thin, kind = "not checked: under 200 characters of visible text", "application/xhtml+xml"
+        source = ('<html xmlns="http://www.w3.org/1999/xhtml" xmlns:%s="http://www.w3.org/1999/xhtml">%s<body>%s<p>%s</p>%%s'
+                  '</body></html>' % (prefix, head, body, QUOTE.ljust(76, "x")))
+        self.expect_page(thin, source % "", kind=kind)
+        self.expect_page("pass: undated", source % ("<p>%s</p>" % ("y" * 300)), kind=kind)
+
+    def test_an_xhtml_head_with_a_prefix_is_not_visible(self):
+        for prefix in ("x", "_x", "\u00e9"):
+            head = "<{0}:head><{0}:title>Flags</{0}:title>{1}</{0}:head>".format(prefix, "y" * 300)
+            self.check_prefixed_xhtml(prefix, head, "")
+
+    def test_other_unseen_xhtml_tags_with_a_prefix_are_not_visible(self):
+        for tag in ("script", "style", "template", "noscript", "title"):
+            hidden = "<x:{0}>{1}</x:{0}>".format(tag, "y" * 300)
+            self.check_prefixed_xhtml("x", "<head><title>Flags</title></head>", hidden)
+
+    def test_no_phrase_is_made_up_out_of_two_noscript_texts(self):
+        hidden = "<noscript>Enable</noscript><noscript>JavaScript</noscript>"
+        self.expect_page("pass: undated", page("<p>%s</p>%s" % (QUOTE, hidden), filler=SHORT_FILLER))
+
     def test_two_noscript_texts_are_not_joined(self):
         hidden = "<noscript>Offline</noscript><noscript>Enable JavaScript</noscript>"
         self.expect_page("not checked: page needs a script to show its text",
