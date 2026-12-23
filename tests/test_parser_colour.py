@@ -28,6 +28,7 @@ COMMANDS = (
     ("kumite_models/reader.py", "-m kumite_models", BAD),
     ("kumite_models/reader.py", "-m kumite_models show", ""),
     ("tools/cost_table.py", "tools/cost_table.py", BAD),
+    ("tools/focus_doctor.py", "tools/focus_doctor.py", BAD),
     ("tools/kit_version_check.py", "tools/kit_version_check.py", BAD),
     ("tools/lead_handover.py", "tools/lead_handover.py", BAD),
     ("tools/lead_handover.py", "tools/lead_handover.py mark", ""),
