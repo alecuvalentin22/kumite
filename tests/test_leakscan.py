@@ -1,3 +1,4 @@
+import os
 import subprocess
 import tempfile
 import unittest
@@ -11,15 +12,19 @@ REAL_IP = ".".join(["10", "20", "30", "40"])
 REAL_12 = "12345" + "6789012"
 
 
-def scan(test, text):
-    """Run the generic scan on a one-file git repository; return (exit code, output lines)."""
+def scan(test, text, root_name=None, env=None):
+    """Run the generic scan on a one-file git repository; return (exit code, output lines).
+    TEXT is str (written as UTF-8) or bytes. With ROOT_NAME the repository is that directory,
+    given to --root as a relative path."""
     tmp = tempfile.TemporaryDirectory()
     test.addCleanup(tmp.cleanup)
-    repo = Path(tmp.name)
-    (repo / "note.txt").write_text(text, encoding="utf-8")
+    repo = Path(tmp.name) / root_name if root_name else Path(tmp.name)
+    repo.mkdir(exist_ok=True)
+    (repo / "note.txt").write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
     subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
     subprocess.run(["git", "-C", str(repo), "add", "note.txt"], check=True, capture_output=True)
-    r = subprocess.run(["sh", str(SCRIPT), "--root", str(repo), "--generic-only"], capture_output=True, text=True)
+    r = subprocess.run(["sh", str(SCRIPT), "--root", root_name or str(repo), "--generic-only"],
+                       cwd=tmp.name, env=env, capture_output=True, text=True)
     return r.returncode, r.stdout.splitlines()
 
 
@@ -35,13 +40,15 @@ class NumberRuleTests(unittest.TestCase):
 
     def test_each_near_miss_is_caught(self):
         loop = ".".join(["127", "0", "0", "1"])
-        for value, rule in ((loop + "1", "ipv4"), ("10." + loop, "ipv4"), (".".join(["0", "0", "0", "01"]), "ipv4"),
+        for value, rule in ((loop + "1", "ipv4"), (".".join(["0", "0", "0", "01"]), "ipv4"),
                             (".".join(["127", "0", "1", "1"]), "ipv4"), ("99999999" + "9998", "number-12"),
-                            (REAL_12, "number-12"), ("99999999" + "99999", None)):
+                            (REAL_12, "number-12"), ("99999999" + "99999", None), ("10." + loop, None),
+                            (".".join(["1", "2", "3", "4", "5"]), None)):
             with self.subTest(value=value):
                 code, out = scan(self, "value %s here\n" % value)
                 if rule is None:
-                    self.assertEqual(code, 0)   # 13 digits: not a 12-digit run
+                    # 13 digits, or 5 groups: no 12-digit run and no dotted quad, as with the old rules
+                    self.assertEqual((code, out), (0, ["leakscan: 0 hits"]))
                 else:
                     self.assertEqual((code, out), (1, ["note.txt:1: " + rule, "leakscan: 1 hits"]))
 
@@ -61,6 +68,15 @@ class NumberRuleTests(unittest.TestCase):
     def test_other_rules_are_unchanged(self):
         code, out = scan(self, "mail someone@" + "example.com\n")
         self.assertEqual((code, out), (1, ["note.txt:1: email", "leakscan: 1 hits"]))
+
+    def test_a_byte_that_is_not_utf8_hides_no_value(self):
+        text = b"caf\xe9 at " + REAL_IP.encode() + b"\nid " + REAL_12.encode() + b"\n"
+        code, out = scan(self, text, env=dict(os.environ, LC_ALL="en_US.UTF-8"))
+        self.assertEqual((code, out), (1, ["note.txt:1: ipv4", "note.txt:2: number-12", "leakscan: 2 hits"]))
+
+    def test_a_root_that_looks_like_an_assignment_is_still_scanned(self):
+        code, out = scan(self, "id %s\n" % REAL_12, root_name="repo=review")
+        self.assertEqual((code, out), (1, ["note.txt:1: number-12", "leakscan: 1 hits"]))
 
     def test_the_worktree_has_no_generic_hit(self):
         r = subprocess.run(["sh", str(SCRIPT), "--root", str(ROOT), "--generic-only"], capture_output=True, text=True)

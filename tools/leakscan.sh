@@ -98,21 +98,22 @@ while IFS= read -r f; do
 done < "$tmp/files"
 
 # scan_numbers FILE: print "N: ipv4" or "N: number-12" for each line N of a text file that holds
-# a run of digits and dots with 4 or more groups of 1 to 3 digits (an address), or a run of
-# exactly 12 digits. The decision is per match, never per line. These whole matches are
-# allowed: 127.0.0.1 and 0.0.0.0 (loopback and any-address literals) and 999999999999 (the
-# overflow marker of the short cost line). Any other value on the same line is still a hit.
+# a whole run of digits and dots that is exactly 4 groups of 1 to 3 digits (an address), or a
+# whole run of exactly 12 digits, as the old rules did. The decision is per match, never per
+# line. These whole matches are allowed: 127.0.0.1 and 0.0.0.0 (loopback and any-address
+# literals) and 999999999999 (the overflow marker of the short cost line). Any other value on
+# the same line is still a hit.
 tab=$(printf '\t')
 scan_numbers() {
     grep -Iq . "$1" 2>/dev/null || return 0
-    awk '{
+    LC_ALL=C awk '{
         s = $0
         while (match(s, /[0-9.]+/)) { print NR "\td\t" substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) }
         s = $0
         while (match(s, /[0-9]+/)) { print NR "\tn\t" substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) }
-    }' "$1" 2>/dev/null > "$tmp/runs"
+    }' < "$1" > "$tmp/runs"
     {
-        grep -E "^[0-9]+${tab}d${tab}([0-9]{1,3}\.){3,}[0-9]{1,3}\$" "$tmp/runs" |
+        grep -E "^[0-9]+${tab}d${tab}([0-9]{1,3}\.){3}[0-9]{1,3}\$" "$tmp/runs" |
             grep -Ev "${tab}(127\.0\.0\.1|0\.0\.0\.0)\$" | cut -f1 | sed 's/$/: ipv4/'
         grep -E "^[0-9]+${tab}n${tab}[0-9]{12}\$" "$tmp/runs" |
             grep -Ev "${tab}999999999999\$" | cut -f1 | sed 's/$/: number-12/'
