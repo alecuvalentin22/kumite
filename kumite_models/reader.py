@@ -12,7 +12,7 @@ TOP_KEYS = ("version", "roles", "harness_roles", "aliases")
 HARNESS_RE = re.compile(r"^[A-Za-z0-9-]+$")
 DEFAULTS = Path(__file__).resolve().parent.parent / "kit" / "models.default.json"
 MANIFEST = Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json"
-VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:[A-Za-z]|[-+][0-9A-Za-z])[0-9A-Za-z.+-]*)?")     # as in tools/build_harness.py
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:\.?[A-Za-z]|[-+][0-9A-Za-z])[0-9A-Za-z.+-]*)?")     # as in tools/build_harness.py
 
 
 class Refused(Exception):

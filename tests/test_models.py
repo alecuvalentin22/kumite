@@ -184,9 +184,9 @@ class ModelsTest(unittest.TestCase):
         elif path.exists():
             path.unlink()
 
-    def show(self, kit, role="lead"):
+    def show(self, kit, role="lead", harness="copilot"):
         env = {"PATH": os.environ.get("PATH", ""), "HOME": str(self.tmp), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(kit)}
-        done = subprocess.run([sys.executable, "-m", "kumite_models", "show", "--harness", "copilot", "--role", role,
+        done = subprocess.run([sys.executable, "-m", "kumite_models", "show", "--harness", harness, "--role", role,
                                "--project-dir", str(self.proj)], cwd=str(self.proj), env=env, capture_output=True, text=True)
         return done.returncode, done.stdout, done.stderr
 
@@ -195,6 +195,27 @@ class ModelsTest(unittest.TestCase):
         self.assertEqual(self.show(ROOT), (0, "claude-opus-5.5\n", "command kit %s\n" % version))
         kit = self.copy_command(b'{"version": "3.2.1-rc.1"}')      # another kit: its own manifest counts
         self.assertEqual(self.show(kit), (0, "claude-opus-5.5\n", "command kit 3.2.1-rc.1\n"))
+        self.set_manifest(kit, b'{"version": "3.2.1.dev1"}')
+        self.assertEqual(self.show(kit), (0, "claude-opus-5.5\n", "command kit 3.2.1.dev1\n"))
+
+    def test_show_names_the_kit_for_every_harness_and_role(self):
+        # Wrong version: the line printed for one harness only.
+        kit = self.copy_command(b'{"version": "3.2.1"}')
+        for harness in ("claude-code", "copilot", "codex"):
+            for role in reader.ROLES:
+                with self.subTest(harness=harness, role=role):
+                    model = self.get(harness, role)
+                    self.assertEqual(self.show(kit, role, harness), (0, model + "\n", "command kit 3.2.1\n"))
+
+    def test_show_never_reads_the_manifest_of_the_working_directory(self):
+        # Wrong version: a reader that takes the manifest of the folder it is called from (`show` runs in the project).
+        for rel in (".claude-plugin", ".github/plugin"):
+            (self.proj / rel).mkdir(parents=True)
+            (self.proj / rel / "plugin.json").write_text('{"version": "9.9.9"}', encoding="utf-8")
+        kit = self.copy_command(b'{"version": "3.2.1"}')
+        self.assertEqual(self.show(kit), (0, "claude-opus-5.5\n", "command kit 3.2.1\n"))
+        self.set_manifest(kit, None)
+        self.assertEqual(self.show(kit), (0, "claude-opus-5.5\n", "command kit unknown\n"))
 
     def test_a_kit_version_that_cannot_be_read_is_unknown_and_changes_nothing_else(self):
         kit = self.copy_command(None)

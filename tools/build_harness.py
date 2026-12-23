@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 NEEDS_KIT_ROOT = ("quick-lane", "budget", "oversee", "handover", "kumite", "conduct")     # skills that run a kit command; the note comes from harnesses/<name>/kit-location.md
 MANIFEST = ".claude-plugin/plugin.json"
-VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:[A-Za-z]|[-+][0-9A-Za-z])[0-9A-Za-z.+-]*)?")     # as in kumite_models/reader.py
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:\.?[A-Za-z]|[-+][0-9A-Za-z])[0-9A-Za-z.+-]*)?")     # as in kumite_models/reader.py
 
 
 class Refused(Exception):

@@ -583,7 +583,7 @@ class LoadedKitRuleTests(unittest.TestCase):
             "Before any use of the version (`Kit changed:` too), before a dispatch and before each new unit, compare the "
             "`Loaded kit:` lines of the skills you loaded yourself in this session with each other, and with the manifest in "
             "the loaded root, if known.",
-            "Any difference means the kit was updated in place under a running session: it is stale, `Kit:` becomes "
+            "Any difference means an update in place under a running session: stale, `Kit:` becomes "
             "`<oldest line> (installed <manifest>)`, no new chain starts, and the user restarts."]), [])
 
     def test_the_lead_logs_each_line_and_compares_only_its_own_generation(self):
@@ -593,15 +593,24 @@ class LoadedKitRuleTests(unittest.TestCase):
             "A restarted or replacing lead takes a new generation first."]), [])
         self.assertNotIn("then its first entry", self.lead_rule())     # `log.md` is append-only (`handover.md`)
 
-    def test_copy_and_unknown_compare_nothing_and_a_direct_reader_has_only_the_command(self):
+    def test_each_new_generation_points_to_the_compare_before_kit_changed_is_logged(self):
+        # Wrong version: step 3 without the pointer, so a new lead goes on to log `Kit changed:` with no compare of the lines.
+        step = self.one_line("kit/skills/handover.md", "### Each new generation", "3. ")
+        pointer = 'Then compare the kit (`quick-lane.md`, "Roles"): '
+        self.assertIn(pointer, step)
+        self.assertLess(step.index(pointer), step.index("`Kit changed: "))
+        self.assertNotIn("Loaded kit:", step)              # it only points: the rule stands once
+
+    def test_who_compares_nothing_who_is_exempt_and_what_a_direct_reader_has(self):
         self.assertEqual(missing_phrases(self.lead_rule(), [
-            "With `copy` or `unknown` compare nothing and say so.",
+            "With `copy` or `unknown` compare nothing (only take an answer's line off) and say so.",
+            "A command-line agent that got the role text from the lead has no line: exempt.",
             "A harness that reads `kit/` directly gets a version only from `kumite_models show`."]), [])
 
     def test_conduct_reads_the_line_of_an_answer_and_takes_it_off(self):
         self.assertEqual(missing_phrases(self.answer_rule(), [
-            "Before you parse a registered agent's answer, a spar or researcher answer too (before `tools/research_check.py` "
-            "reads it), compare its first line with the first word of your own `Kit:` value and take the line off.",
+            "Before you parse a registered agent's answer, a spar or researcher answer too (before "
+            "`tools/research_check.py`), compare its first line with the first word of your own `Kit:` value and take the line off.",
             "Another version or a broken line: do not use the answer, nor that agent type until a restart."]), [])
 
     def test_conduct_a_missing_line_is_let_through_only_after_a_match_in_this_session(self):
@@ -609,11 +618,10 @@ class LoadedKitRuleTests(unittest.TestCase):
             "No line: the same, unless that type already gave a matching line in this session; then use it and log `kit line missing`.",
             "A match never covers an agent that another session registered (after a hand-back)."]), [])
 
-    def test_conduct_an_agents_line_changes_no_kit_value_and_who_is_exempt(self):
+    def test_conduct_an_agents_line_changes_no_kit_value_and_the_exceptions_stand_in_roles(self):
         self.assertEqual(missing_phrases(self.answer_rule(), [
-            "An agent's line never changes your `Kit:` value.",
-            "With `copy` or `unknown` only take the line off.",
-            "A command-line run that got the role text from the lead has no line and is exempt."]), [])
+            "An agent's line never changes your `Kit:` value. Exceptions: `quick-lane.md`, \"Roles\"."]), [])
+        self.assertNotIn("exempt", self.answer_rule())     # rule 9 stands once, in quick-lane.md
         self.assertIn("the `Loaded kit:` compare", section(read_kit("kit/skills/conduct.md"), NOT_VERIFIED))
 
     def test_spar_answer_form_lets_the_line_stand_first(self):
@@ -1405,7 +1413,7 @@ class AcceptedResidualTests(unittest.TestCase):
 
 
 BASE_KIT_LINES, BASE_KIT_WORDS = 844, 22457     # kit/skills and kit/agents at 1a68f82, before the researcher
-KIT_WORD_LIMIT = 22198                          # kit/skills and kit/agents with the `Loaded kit:` rules; 22123 before them
+KIT_WORD_LIMIT = 22199                          # kit/skills and kit/agents with the `Loaded kit:` rules; 22125 before them
 
 
 def flat(rel):

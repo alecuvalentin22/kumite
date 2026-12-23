@@ -265,9 +265,34 @@ class LoadedKitLineTests(unittest.TestCase):
         self.assertEqual(build(kit).returncode, 0)
         self.check_lines(kit, "3.2.2")
 
+    def test_one_stale_or_missing_composed_file_fails_the_check(self):
+        # Wrong version: a check that lets a single bad file pass.
+        kit = copy_kit(self.tmp / "kit", "3.2.1")
+        self.assertEqual(build(kit).returncode, 0)
+        path = kit / "harnesses/claude-code/composed/skills/spar/SKILL.md"
+        text = path.read_text(encoding="utf-8")
+        want = (1, "differs or missing: harnesses/claude-code/composed/skills/spar/SKILL.md\n", "")
+        path.write_text(text.replace("Loaded kit: 3.2.1\n", "Loaded kit: 3.2.0\n"), encoding="utf-8")
+        r = build(kit, "--check")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), want)
+        path.unlink()
+        r = build(kit, "--check")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), want)
+
+    def test_a_build_with_no_composed_folders_writes_them_and_nothing_else(self):
+        # Wrong versions: a writer that skips a file that is not there yet; a build that adds or changes a file under kit/.
+        kit = copy_kit(self.tmp / "kit", "3.2.1")
+        for harness in ("claude-code", "copilot"):
+            shutil.rmtree(str(kit / "harnesses" / harness / "composed"))
+        before = snapshot(kit)
+        self.assertEqual(build(kit).returncode, 0)
+        self.check_lines(kit, "3.2.1")
+        self.assertEqual({rel: got for rel, got in snapshot(kit).items() if "/composed/" not in rel}, before)
+        self.assertEqual(build(kit, "--check").returncode, 0)
+
     def test_a_version_with_a_suffix_is_taken(self):
         kit = copy_kit(self.tmp / "kit", "3.2.1")
-        for version in ("3.2.1-rc.1", "3.2.1rc1", "10.20.30+local"):
+        for version in ("3.2.1-rc.1", "3.2.1rc1", "3.2.1.dev1", "10.20.30+local"):
             with self.subTest(version=version):
                 set_version(kit, version)
                 self.assertEqual(build(kit).returncode, 0)
