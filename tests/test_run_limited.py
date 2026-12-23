@@ -163,23 +163,29 @@ class Case(unittest.TestCase):
         self.addCleanup(self.reap)               # runs before the folder is removed
 
     def reap(self, patience=5):
-        for tool in self.tools:
-            # A tool that still runs gets time to name its group, or the group could not be found after the kill.
-            tool.pump(patience, lambda: tool.group() is not None or tool.proc.poll() is not None)
-            if tool.proc.poll() is None:
-                tool.proc.kill()
-            tool.proc.wait()
-            tool.pump(0)                         # what was still in the pipe, the group line too
-            if tool.group() is not None:
-                self.kill_group(tool.group())
-            for f in (tool.proc.stdout, tool.proc.stderr, tool.proc.stdin):
-                if f is not None and not f.closed:
-                    f.close()
-        for path in self.dir.glob("pid-*"):
-            try:
-                os.kill(int(path.read_text()), signal.SIGKILL)
-            except (ValueError, OSError):
-                pass
+        try:
+            for tool in self.tools:
+                # A tool that still runs gets time to name its group, or the group could not be found after the kill.
+                tool.pump(patience, lambda: tool.group() is not None or tool.proc.poll() is not None)
+                if tool.proc.poll() is None:
+                    tool.proc.kill()
+                tool.proc.wait()
+                tool.pump(0)                         # what was still in the pipe, the group line too
+                if tool.group() is not None:
+                    self.kill_group(tool.group())
+                for f in (tool.proc.stdout, tool.proc.stderr, tool.proc.stdin):
+                    if f is not None and not f.closed:
+                        f.close()
+        finally:
+            for tool in self.tools:
+                if tool.proc.poll() is None:
+                    tool.proc.kill()
+                    tool.proc.wait()
+            for path in self.dir.glob("pid-*"):
+                try:
+                    os.kill(int(path.read_text()), signal.SIGKILL)
+                except (ValueError, OSError):
+                    pass
 
     @staticmethod
     def kill_group(pgid):
