@@ -746,7 +746,11 @@ OLD_STOPS = ["At most 2 rounds per piece of work", "Do not start a third round",
              "A chain gets at most 8 reviews", "At the 8th, nothing more is started", "if it was the 8th, nothing is started",
              "A second failed confirm", "unless the chain has had its 8 reviews", "only within its 2 rounds",
              "started only on the owner's word", "spar on the owner's word", "mark it `split` before its next review", "fix by hand", "A hand fix is unreviewed",
-             "and is not retried", "chain budget", "Confirm cap"]
+             "and is not retried", "chain budget", "Confirm cap",
+             "is not done after 2 rounds", "a chain deeper than 2 cuts goes to the owner",
+             "is not cut again", "its chain stops and goes to the owner", "still needs the owner to merge",
+             "sends the chain to the owner", "one fix pass", "one recheck",
+             "When a cap is reached, stop and give the owner the table"]
 
 
 class RoundRuleTests(unittest.TestCase):
@@ -762,13 +766,18 @@ class RoundRuleTests(unittest.TestCase):
         pointer = '`quick-lane.md`, "Rounds"'
         for rel in ("split.md", "arbiter.md", "spar.md", "handover.md"):
             self.assertIn(pointer, read_kit("kit/skills/" + rel), rel)
+        for path in _files("skills"):
+            if path.name != "quick-lane.md":
+                for phrase in ("no owner question", "can be fixed", "fixable"):
+                    self.assertNotIn(phrase, path.read_text(encoding="utf-8"), path.name + " defines the extension: " + phrase)
 
     def test_old_stop_phrases_are_gone(self):
         texts = {"kit/skills/" + p.name: p.read_text(encoding="utf-8") for p in _files("skills")}
         texts.update({rel: read_kit(rel) for rel in STOP_FILES})
         for rel, text in texts.items():
+            flat = " ".join(text.split()).lower()   # a phrase may wrap over two lines or start a sentence
             for phrase in OLD_STOPS:
-                self.assertNotIn(phrase, text, "%s still has: %s" % (rel, phrase))
+                self.assertNotIn(phrase.lower(), flat, "%s still has: %s" % (rel, phrase))
 
     def test_interrupted_review_counts_and_is_extended(self):
         self.assertEqual(missing_phrases(self.rounds(), [
@@ -777,7 +786,8 @@ class RoundRuleTests(unittest.TestCase):
         body = section(read_kit("kit/skills/handover.md"), HAND_BACK)
         self.assertEqual(missing_phrases(body, [
             'A stopped review counts, the 8th too, and is recorded as "no result"',
-            "the chain is extended while a fixable real finding is open or that review has no result",
+            'what extends the chain is in `quick-lane.md`, "Rounds"',
+            "or as `spar.md` step 8 says once the spar's 6 sessions are used up",
             "as a rerun under a fresh tag", "the start takes a new charge",
             "stays counted in the chain count"]), [])
 
@@ -795,10 +805,17 @@ class RoundRuleTests(unittest.TestCase):
 
     def test_one_spar_keeps_two_rounds_and_six_sessions(self):
         self.assertIn("One spar has at most 2 rounds and 6 sessions; an extension is a new spar or a confirm", self.rounds())
-        phrase = "One spar keeps its 2 rounds and 6 sessions; an extension is a new spar or a confirm"
-        step = [l for l in read_kit("kit/skills/spar.md").splitlines() if l.startswith("8. **After the spar.**")][0]
-        self.assertIn(phrase, step)
-        self.assertIn("one log line and no owner question", step)
+        spar = read_kit("kit/skills/spar.md")
+        self.assertEqual(missing_phrases(section(spar, "## Rules"), [
+            "One spar has at most 2 rounds", "at most 6 reviewer sessions",
+            "When the 2 rounds or 6 sessions are used up, the spar ends: make the table, then step 8."]), [])
+        self.assertNotIn("give the owner the table as it stands", spar)
+        step = [l for l in spar.splitlines() if l.startswith("8. **After the spar.**")][0]
+        self.assertEqual(missing_phrases(step, [
+            "A fix outside that route is a new head sha and needs a new spar.",
+            "With no such finding open, a side that a hand-back left with no result once the 6 sessions are used up "
+            "needs a new spar too, on the same head sha.",
+            'When the lead starts one: `quick-lane.md`, "Rounds".']), [])
 
     def test_caps_stay_and_ask_the_owner(self):
         self.assertIn("the unit stops with its findings open and the owner is asked", self.rounds())
@@ -813,7 +830,14 @@ class RoundRuleTests(unittest.TestCase):
             "The chain keeps one count of its reviews in `log.md`", "stops nothing by itself",
             "`blocked`, with the reason, only for no progress (an unchanged tree with no finding answered)",
             "a finding that cannot be fixed inside the brief",
-            "a check that fails for a reason outside the unit"]), [])
+            "a check that fails for a reason outside the unit",
+            "In the review rounds a piece is `blocked`",
+            "`conduct.md` and `oversee.md` block for their own reasons (a second agent failure, a stall sign, "
+            "an orphaned or stopped unit); a new round that answers findings is no stall sign"]), [])
+        doc = " ".join(read_kit("docs/quick-lane.md").split())
+        self.assertEqual(missing_phrases(doc, [
+            "In the review rounds a piece is blocked, with the reason, only for no progress",
+            "`kit/skills/conduct.md` and `kit/skills/oversee.md` name other reasons to block"]), [])
         split = read_kit("kit/skills/split.md")
         self.assertIn("one count of its reviews, kept in `log.md` by the lead", split)
         self.assertIn("stops nothing by itself", split)
@@ -835,6 +859,7 @@ class RoundRuleTests(unittest.TestCase):
             "**Recurring class.** Two findings are the same class when one rule sentence, and one search or test for it, "
             "would have found both, and the first was already marked fixed",
             "The same file, label or symptom alone is not enough",
+            "A finding that only says a test is missing or weak, while the code is right, never counts for this rule",
             "The lead writes the sentence and the search in the log",
             "If unsure, it asks the reviewer in the next review and treats them as the same until answered",
             "Returns are counted per chain, over reviews, gates and confirms",
@@ -846,14 +871,16 @@ class RoundRuleTests(unittest.TestCase):
 
     def test_handover_line_references_are_right(self):
         text = read_kit("kit/skills/handover.md")
-        found = sorted(set(re.findall(r"`(\w[\w-]*\.md):(\d+)(?:-(\d+))?`", text)))
-        wanted = {("split.md", "60"): "**Chain count.**", ("spar.md", "28"): "Tag each session",
-                  ("spar.md", "49"): "Run that side again", ("spar.md", "55"): "at most 6 reviewer sessions",
-                  ("arbiter.md", "59"): "**Confirms.**", ("conduct.md", "36"): None}
-        for name, first, last in found:
-            self.assertIn((name, first), wanted, name + ":" + first)
+        found = set(re.findall(r"`(\w[\w-]*\.md):(\d+)(?:-(\d+))?`", text))
+        # (skill, first line, last line or "") -> (phrase on the first line, phrase on the last line)
+        wanted = {("split.md", "60", ""): ("**Chain count.**", "**Chain count.**"),
+                  ("spar.md", "28", ""): ("Tag each session", "never restarts the side"),
+                  ("spar.md", "49", ""): ("Run that side again", "Run that side again"),
+                  ("spar.md", "55", ""): ("at most 6 reviewer sessions", "at most 6 reviewer sessions"),
+                  ("arbiter.md", "59", ""): ("**Confirms.**", "**Confirms.**"),
+                  ("conduct.md", "37", "41"): ("Climb this ladder", "3. A second failure: the unit is `blocked`")}
+        self.assertEqual(found, set(wanted))
+        for (name, first, last), (start, end) in wanted.items():
             lines = read_kit("kit/skills/" + name).splitlines()
-            if wanted[(name, first)]:
-                self.assertIn(wanted[(name, first)], lines[int(first) - 1], name + ":" + first)
-        self.assertIn("never restarts the side", read_kit("kit/skills/spar.md").splitlines()[27])
-        self.assertIn("retry once", read_kit("kit/skills/conduct.md").splitlines()[39])
+            self.assertIn(start, lines[int(first) - 1], name + ":" + first)
+            self.assertIn(end, lines[int(last or first) - 1], name + ":" + (last or first))

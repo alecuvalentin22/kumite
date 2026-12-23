@@ -61,7 +61,7 @@ One arbiter may cover several sibling units of one chain at once. It then says w
 
 ## Rules
 
-- **Confirms.** If a confirm fails and a real blocker or important finding is open and can be fixed, the arbiter route runs again on the new open findings: one log line, no owner question (`quick-lane.md`, "Rounds"). A confirm answer must end with one `VERDICT:` line. A confirm that ends `VERDICT: PASS` on the new head is that head's review for the merge rule in `quick-lane.md`. Each confirm, a quote-only one too, counts in the chain's count of reviews (`split.md`, "Chain count").
+- **Confirms.** If a confirm fails, the arbiter route runs again on the new open findings, as `quick-lane.md`, "Rounds", says. A confirm answer must end with one `VERDICT:` line. A confirm that ends `VERDICT: PASS` on the new head is that head's review for the merge rule in `quick-lane.md`. Each confirm, a quote-only one too, counts in the chain's count of reviews (`split.md`, "Chain count").
 - A finding that comes back each round with moving numbers, such as a hand-counted sum, is not fixed with new arithmetic. Replace it with a computed check or a test.
 - The arbiter never overrules the owner and never starts a spar.
 - Silence on a number is "no answer", never agreement.
