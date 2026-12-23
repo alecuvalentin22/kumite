@@ -72,18 +72,15 @@ def cases(kit, only=None):
 
 
 def expected_hooks(name):
-    """The whole ``hooks`` value that the file of this table row must hold."""
+    """The whole text that the file of this table row must hold: its ``hooks`` value, and for Copilot ``version`` first.
+
+    The text is compared, not the parsed value: Python takes 10.0 as equal to 10."""
     _, command, events, extra = HOOK_TABLE[name]
     if name.startswith("copilot"):
-        return {event: [{"type": "command", "bash": command}] for event in events}
-    return {event: [{"hooks": [dict({"type": "command", "command": command}, **extra)]}] for event in events}
-
-
-def pinned(name, text):
-    """(found, expected) ``hooks`` value of a hook file's text, both as JSON text.
-
-    Python takes 10.0 as equal to 10; their JSON texts differ."""
-    return tuple(json.dumps(hooks, indent=1, sort_keys=True) for hooks in (json.loads(text)["hooks"], expected_hooks(name)))
+        data = {"version": 1, "hooks": {event: [{"type": "command", "bash": command}] for event in events}}
+    else:
+        data = {"hooks": {event: [{"hooks": [dict({"type": "command", "command": command}, **extra)]}] for event in events}}
+    return json.dumps(data, indent=2) + "\n"
 
 
 def unlisted(root=ROOT):
@@ -202,19 +199,11 @@ class HookCommands(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(json.loads(r.stdout)["decision"], "block")
 
-    def test_each_hook_file_holds_exactly_its_hooks_from_the_table(self):
+    def test_each_hook_file_holds_exactly_its_text_from_the_table(self):
+        # Wrong version that fails it: "timeout": 10.0 in the Codex hook file.
         for name, (rel, _, _, _) in HOOK_TABLE.items():
             with self.subTest(name):
-                self.assertEqual(*pinned(name, (ROOT / rel).read_text(encoding="utf-8")))
-
-    def test_a_number_that_python_only_rounds_to_the_expected_one_is_not_accepted(self):
-        text = (ROOT / HOOK_FILES["codex"]).read_text(encoding="utf-8")
-        self.assertEqual(*pinned("codex", text))
-        for number in ("10.0000000000000001", "10.0", "1e1"):
-            with self.subTest(number):
-                changed = text.replace('"timeout": 10,', '"timeout": %s,' % number, 1)
-                self.assertNotEqual(changed, text)
-                self.assertNotEqual(*pinned("codex", changed))
+                self.assertEqual((ROOT / rel).read_text(encoding="utf-8"), expected_hooks(name))
 
     def test_every_command_of_the_table_ends_with_0(self):
         self.assertEqual([c for _, c, _, _ in HOOK_TABLE.values() if not c.endswith(END)], [])
