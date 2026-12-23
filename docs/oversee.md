@@ -56,25 +56,8 @@ reads files only and never writes the portfolio. For a feature whose charter has
 
 ## Replacing a lead after a hand-back
 
-`tools/lead_handover.py` does the reading for the main session (`kit/skills/handover.md`, "Hand-back"). `check` says whether the old lead may be stopped and whether the next lead can work; `stopline` records the stop in `inbox.md`; `brief` prints the next lead's brief, or a recovery brief. The tool stops, starts and messages nothing, and exit 2 is never a yes. The order of the steps is in `kit/skills/oversee.md`, "Start or replace a lead". The conditions are listed here; the README and the pictures only point to this list.
-
-May the old lead be stopped?
-
-- `WAIT`: a listed agent or process runs, or nothing shows that it ended (a state that cannot be read too; then only the owner can say that it ended). Wait with no time limit: the stop of a lead also stops its agents.
-- `WAIT` also when the marker is not in the form `mark` prints. `check` then shows every line of the marker, and only the owner's word ends that wait. A file newer than the marker is `WAIT` too, not `STOP NOW`, while the marker is not in that form or a listed agent without an answer file may still run.
-- `STOP NOW`, also when a reason to wait is there: no marker; log lines after the marker; for a marker that is not in the form `mark` prints, a `log.md` newer than the marker, because late lines cannot be told; or a file newer than the marker that nothing listed can have written. Not counted: the answer, `.exit` and output files that the marker names, `inbox.md`, `HALT`, the marker files and the records in `stop/`. A doubt alone is never `STOP NOW`.
-- `YES`: none of these. `DONE`: a success stop line is there.
-- If the old lead writes or sends anything after the marker, do not wait, whatever `check` said.
-
-May the next lead start? It only reads until the stop line is there. Start no lead when:
-
-- it already runs;
-- a `HALT` file is there;
-- `brief` exits 2;
-- the recovery brief says `stop and tell the main session`;
-- there is no marker, until the harness was asked whether the old lead ended and the owner gave the word (with Agora: released the hand-over).
-
-`brief` exits 1 with a recovery brief when there is no marker, or when the second answer of `check` (can the next lead work) lists a reason beyond the missing stop line of the marker; the first answer does not change that exit. Nothing else starts before what the recovery brief names is settled.
+`tools/lead_handover.py` does the reading for the main session; its `check` gives two answers, and `--help` has the calls and exit codes. The main session reads both answers and then follows `kit/skills/oversee.md`, "Start or replace a lead"; an answer alone permits nothing.
+The next lead starts no new work before the second answer is `YES`; what it does before that is in `kit/skills/handover.md`, "Hand-back".
 
 ## Not verified
 

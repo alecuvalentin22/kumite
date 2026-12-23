@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="664" viewBox="0 0 960 664" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">Kit version: write what you run, compare it with what is installed</title>
-  <desc id="d">The lead reads the version in the manifest of the kit it loaded. A load from the Claude Code plugin folder is compared with the plugin registry; no other load is. Four cases. Current: the Loaded kit lines agree with each other and with the manifest, and the loaded folder is an installed one, or a load that is not compared with the registry and whose version can be read; the lead writes Kit with the version; if the charter says the same it goes on, if not it logs Kit changed and asks the main session to change the charter. Stale: the folder was compared and is not an installed one, or the Loaded kit lines differ, in an installed folder too; the lead writes Kit with the loaded version and the installed version, starts no new chain and tells the user to restart; an open chain that started on the loaded version may finish on it, with a Kit kept line in the log. Copy: an install.py copy in the project; the registry is not read; the lead writes Kit copy with the checkout version; a copy is never called stale. Unknown: the folder or the version cannot be found or read; the lead writes Kit unknown with the reason, never a guess, asks the user where the kit is, and a new lead generation stops and tells the user to restart. Each composed skill and agent starts with the line Loaded kit and the version, which the build reads from the manifest; a manifest that cannot be read stops the build. The lead compares the Loaded kit lines of the skills it loaded with each other and with the manifest, before any use of the version, before a dispatch and before each new unit. A difference means an update in place under a running session: stale, no new chain, and the user restarts. An installed folder alone does not show that the loaded kit is current. A lead that goes on then runs tools/kit_version_check.py, with --kit-root unless the kit was loaded from the Claude Code plugin folder. Exit 1 is a warning: a Kit value is older, newer, unknown or malformed, the charter or a brief has none, a line names an older kit path, or the tool itself belongs to a kit older than the installed one. A Kit kept line is printed as a note and clears no warning. Exit 2 is a usage error or a read failure.</desc>
+  <desc id="d">The lead reads the version in the manifest of the kit it loaded. Four cases. Current: a known kit other than a copy passes all comparisons that apply; the lead writes Kit with the version and goes on, or logs Kit changed and asks the main session to change the charter. Stale: a loaded version or folder fails a comparison that applies: the lead starts no new chain and the user restarts; it writes the loaded and the installed version. Copy: an install.py copy in the project; the registry is not read; the lead writes Kit copy with the checkout version; a copy is never called stale. Unknown: the folder or the version cannot be found or read; the lead writes Kit unknown with the reason, never a guess, asks the user where the kit is, and a new lead generation stops and tells the user to restart. Each composed skill and agent starts with the line Loaded kit and the version, which the build reads from the manifest; a manifest that cannot be read stops the build. The exact comparison is in kit/skills/quick-lane.md, "Roles", and harnesses/&lt;name&gt;/kit-location.md. An installed folder alone does not show that the loaded kit is current. A lead that goes on then runs tools/kit_version_check.py, with --kit-root unless the kit was loaded from the Claude Code plugin folder. Exit 1 is a warning: a Kit value is older, newer, unknown or malformed, the charter or a brief has none, a line names an older kit path, or the tool itself belongs to a kit older than the installed one. A Kit kept line is printed as a note and clears no warning. Exit 2 is a usage error or a read failure.</desc>
   <defs>
     <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
   </defs>
@@ -10,17 +10,17 @@
 
   <rect x="32" y="84" width="896" height="58" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
   <g font-size="13">
-    <text x="48" y="108" fill="#e8edf4">The lead reads <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">version</tspan> in the plugin.json of the kit it loaded. A load from the Claude Code plugin folder is</text>
-    <text x="48" y="128" fill="#9fb0c3">compared with the plugin registry; no other load is. The result is one <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#e8edf4">Kit:</tspan> value, in four cases.</text>
+    <text x="48" y="108" fill="#e8edf4">The lead reads <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">version</tspan> in the plugin.json of the kit it loaded.</text>
+    <text x="48" y="128" fill="#9fb0c3">The result is one <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#e8edf4">Kit:</tspan> value, in four cases.</text>
   </g>
   <line x1="480" y1="144" x2="480" y2="162" stroke="#9fb0c3" stroke-width="2.5" marker-end="url(#arr)"/>
 
   <g font-size="13" fill="#9fb0c3">
     <rect x="32" y="166" width="203" height="212" rx="12" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
     <text x="48" y="190" font-size="15" font-weight="700" fill="#2ec4b6">Current</text>
-    <text x="48" y="212" fill="#e8edf4">Loaded kit lines agree; the</text>
-    <text x="48" y="230" fill="#e8edf4">folder is installed, or not</text>
-    <text x="48" y="248" fill="#e8edf4">compared and has a version.</text>
+    <text x="48" y="212" fill="#e8edf4">A known kit other than a</text>
+    <text x="48" y="230" fill="#e8edf4">copy passes all comparisons</text>
+    <text x="48" y="248" fill="#e8edf4">that apply.</text>
     <text x="48" y="270" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2ec4b6">Kit: 0.1.8</text>
     <text x="48" y="292">Charter says the same:</text>
     <text x="48" y="310">go on. It differs: log</text>
@@ -30,16 +30,13 @@
 
     <rect x="263" y="166" width="203" height="212" rx="12" fill="#1e2533" stroke="#ff6b6b" stroke-width="2"/>
     <text x="279" y="190" font-size="15" font-weight="700" fill="#ff6b6b">Stale</text>
-    <text x="279" y="210" fill="#e8edf4">The folder was compared: not</text>
-    <text x="279" y="227" fill="#e8edf4">an installed one. Or Loaded</text>
-    <text x="279" y="244" fill="#e8edf4">kit lines differ.</text>
+    <text x="279" y="210" fill="#e8edf4">A loaded version or folder</text>
+    <text x="279" y="227" fill="#e8edf4">fails a comparison that</text>
+    <text x="279" y="244" fill="#e8edf4">applies.</text>
     <text x="279" y="264" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#ff6b6b">Kit: 0.1.7</text>
     <text x="279" y="280" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#ff6b6b">(installed 0.1.8)</text>
-    <text x="279" y="300">No new chain: tell the</text>
-    <text x="279" y="317">user to restart. An open</text>
-    <text x="279" y="334">chain that began on this</text>
-    <text x="279" y="351">version may finish on it:</text>
-    <text x="279" y="368">log a Kit kept line.</text>
+    <text x="279" y="300">The lead starts no new</text>
+    <text x="279" y="317">chain and the user restarts.</text>
 
     <rect x="494" y="166" width="203" height="212" rx="12" fill="#1e2533" stroke="#e8edf4" stroke-opacity="0.5" stroke-width="2"/>
     <text x="510" y="190" font-size="15" font-weight="700" fill="#e8edf4">Copy</text>
@@ -75,8 +72,8 @@
   <rect x="32" y="540" width="896" height="102" rx="12" fill="#0e121a" stroke="#2c3547"/>
   <g font-size="13">
     <text x="52" y="564" fill="#e8edf4">Each composed skill and agent starts with <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">Loaded kit: &lt;version&gt;</tspan>, read by the build from the manifest;</text>
-    <text x="52" y="584" fill="#e8edf4">a manifest it cannot read stops the build. The lead compares those lines of the skills it loaded with each other</text>
-    <text x="52" y="604" fill="#e8edf4">and with the manifest before each new unit. A difference is an update in place under a running session: stale.</text>
+    <text x="52" y="584" fill="#e8edf4">a manifest it cannot read stops the build.</text>
+    <text x="52" y="604" fill="#e8edf4">The exact comparison is in kit/skills/quick-lane.md, "Roles", and harnesses/&lt;name&gt;/kit-location.md.</text>
     <text x="52" y="626" font-weight="700" fill="#f2b134">An installed folder alone does not show that the loaded kit is current.</text>
   </g>
 </svg>

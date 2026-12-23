@@ -1834,10 +1834,10 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             "into each brief for an orchestrator", "in its own notes, outside the focus folder"]), [])
 
     def test_the_hand_back_image_shows_the_second_yes(self):
-        # Wrong version: work starts once the findings are settled, with no rename and no second answer.
+        # Wrong version: work starts with no word of the second answer, or the picture does not say where the steps before it are.
         svg = read_kit("docs/images/hand-back.svg")
-        self.assertIn("starts after a second YES.</text>", svg)
-        self.assertIn("renames the marker and runs check --marker HANDED-BACK.&lt;n&gt; again (without it the tool looks for the old file name); before that second answer is YES it starts nothing", svg)
+        self.assertIn("the second answer is YES</text>", svg)
+        self.assertIn('The next lead starts no new work before the second answer is YES; what it does before that is in kit/skills/handover.md, "Hand-back".', svg)
 
 
 class FinishedReviewRuleTests(unittest.TestCase):
