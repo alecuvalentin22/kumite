@@ -353,4 +353,5 @@ def finish(run):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # put() has flushed every line; a second flush at shutdown could change the exit code
+    os._exit(main())

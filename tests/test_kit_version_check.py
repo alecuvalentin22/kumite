@@ -557,6 +557,25 @@ class ExitTwoTests(unittest.TestCase):
         self.assertEqual(done.returncode, 2)
         self.assertEqual(self.run_child("utf-8", "--harness", "claude-code", "--focus", str(w.focus)).returncode, 0)
 
+    @unittest.skipUnless(os.name == "posix", "a pipe with a closed read end needs POSIX")
+    def test_stdout_pipe_with_no_reader_is_exit_2_not_120(self):
+        w, own = self.own_version_world()
+        w.put("log.md", "- Kit: %s\n- Kit kept: %s until U1\n" % (own, own))
+        reader, writer = os.pipe()
+        os.close(reader)
+        try:
+            done = subprocess.run([sys.executable, str(SOURCE), "--harness", "claude-code", "--focus", str(w.focus)],
+                                  stdout=writer, stderr=subprocess.PIPE)
+        finally:
+            os.close(writer)
+        self.assertEqual(done.returncode, 2)
+        self.assertNotIn(b"Traceback", done.stderr)
+
+    def test_help_still_prints_and_exits_0(self):
+        done = subprocess.run([sys.executable, str(SOURCE), "--help"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        self.assertIn(b"usage:", done.stdout)
+
     def test_folder_inside_briefs_is_exit_2(self):
         w = World(self)
         w.good()
