@@ -301,7 +301,7 @@ WORD = re.compile(r"\s*([a-z0-9][a-z0-9-]*(?=[\s;)]|$)|--(?:version|help)(?=[\s;
 FORM = re.compile(r"git(?:\s+-C\s+%s)?\s+merge(?:\s+--(?:abort|quit)"
                   r"|(?:\s+(?:--ff-only|--no-ff|--no-edit|--quiet|-q))*\s+(?:[0-9a-fA-F]{64}|[0-9a-fA-F]{7,40})"
                   r"(?:\s+-m\s+(?P<text>'[^']*'|\"[^\"$`\\]*\"))?)(?=\s*$|\s+&&\s+\S|\s*;)" % PATH)
-EXPANDS = re.compile(r"[`$*?\[{]|<\(|>\(|(?<![\w./-])~")
+EXPANDS = re.compile(r"[`$*?\[{]|<\(|>\(|(?:^|[\s;&|()<>])~")
 UNCLEAR = "a `git merge` run cannot be analysed: %s"
 NO_SHA = ("a `git merge` run names no sha in the one form allowed: `git [-C <path>] merge "
           "[--ff-only | --no-ff | --no-edit | --quiet | -q] <sha> [-m '<text>']`, then the end, ` && ` or `;`")

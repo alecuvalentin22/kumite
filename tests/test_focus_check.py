@@ -532,6 +532,10 @@ class K1Form(Base):
                 self.assertIn("cannot be analysed", failures[0])
         failures = self.merge_log("git -C /a/b~old merge abcdef1")
         self.assertOnly(failures, "K1")
+        self.assertEqual(self.merge_log("git merge abcdef1 && printf %s build+~/stamp"), [])
+        failures = self.merge_log("git merge abcdef1 && x >~/log")
+        self.assertOnly(failures, "K1")
+        self.assertIn("cannot be analysed", failures[0])
 
     def test_a_chain_needs_a_command_after_the_and(self):
         for run in ("git merge abcdef1 &&", "git merge abcdef1 && "):
