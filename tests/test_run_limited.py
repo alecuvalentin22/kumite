@@ -1,7 +1,7 @@
 """Tests for tools/run_limited.py, with real child processes.
 
 A test that does not wait for the limit gives the tool 20 seconds (ROOM), so that a slow start on a
-loaded machine does not reach it. A test that waits for the limit gives it 2.1 seconds (UP) when it
+loaded machine does not reach it. A test that waits for the limit gives it 2.7 seconds (UP) when it
 needs a child that is up before the limit, and 0.06 seconds when it needs no child up. The time
 bounds of those tests are computed from the limit.
 
@@ -32,8 +32,8 @@ FAST_GRACE = 1.0
 # machine does not reach it.
 ROOM = 1 / 3
 # --minutes for a test that waits for the limit and needs a child that is up before it (a pid file is
-# read, or the child must have set its signal handler): 2.1 seconds, a decimal number of minutes.
-UP = 0.035
+# read, or the child must have set its signal handler): 2.7 seconds, a decimal number of minutes.
+UP = 0.045
 UP_SECONDS = UP * 60
 # The tool with a short GRACE and a patch (Python code, may be empty) run before main.
 WRAPPER = ("import sys; sys.path.insert(0, %r); import run_limited; run_limited.GRACE = float(sys.argv[1]); "
@@ -337,7 +337,7 @@ class LimitTests(Case):
     def test_at_the_limit_the_exit_code_is_124(self):
         tool = self.run_tool(self.args(UP), self.cmd(SLEEPER), timeout=15)
         self.assertEqual(tool.code, 124)
-        self.assertGreaterEqual(tool.seconds, UP_SECONDS - 0.1)           # a decimal number of minutes, not rounded
+        self.assertGreaterEqual(tool.seconds, UP_SECONDS)                 # a decimal number of minutes, not rounded; the time is taken from before the start
         self.assertLess(tool.seconds, UP_SECONDS + 7)
         self.assertEqual(self.exit_text(), "124\n")
         self.assert_gone("pid-a")
@@ -350,7 +350,7 @@ class LimitTests(Case):
     def test_a_command_that_ignores_term_is_killed_after_the_wait(self):
         tool = self.run_tool(self.args(UP), self.cmd(STUBBORN), fast=True, timeout=15)
         self.assertEqual(tool.code, 124)
-        self.assertGreaterEqual(tool.seconds, UP_SECONDS + FAST_GRACE - 0.1)     # the whole wait was given before KILL
+        self.assertGreaterEqual(tool.seconds, UP_SECONDS + FAST_GRACE)     # the whole wait was given before KILL
         self.assertLess(tool.seconds, UP_SECONDS + FAST_GRACE + 5)
         self.assert_gone("pid-a")
         self.assertEqual(self.exit_text(), "124\n")
@@ -435,22 +435,25 @@ class GroupTests(Case):
             os.killpg(tool.group(), 0)
         self.assertEqual(os.listdir(self.out), [])
 
-    def test_signals_to_the_tool_end_the_group_and_give_128_plus_the_number(self):
-        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-            with self.subTest(sig=sig.name):
-                for path in (self.dir / "pid-kid", self.dir / "pid-a", self.exit_file):     # one failure stays one
-                    if path.exists():
-                        path.unlink()
-                tool = self.tool(self.args(ROOM), self.cmd(with_kid(KID, "mark('pid-a'); time.sleep(60)")))
-                self.assertRegex(tool.first_line(), r"^process group \d+$")
-                self.wait_file("pid-a")
-                os.kill(tool.proc.pid, sig)
-                tool.wait(15)
-                self.assertEqual(tool.code, 128 + int(sig))
-                self.assertEqual(self.exit_text(), "%d\n" % (128 + int(sig)))
-                self.assert_gone("pid-a")
-                self.assert_gone("pid-kid")
-                self.exit_file.unlink()
+    def signal_ends_the_group(self, sig):
+        tool = self.tool(self.args(ROOM), self.cmd(with_kid(KID, "mark('pid-a'); time.sleep(60)")))
+        self.assertRegex(tool.first_line(), r"^process group \d+$")
+        self.wait_file("pid-a")
+        os.kill(tool.proc.pid, sig)
+        tool.wait(15)
+        self.assertEqual(tool.code, 128 + int(sig))
+        self.assertEqual(self.exit_text(), "%d\n" % (128 + int(sig)))
+        self.assert_gone("pid-a")
+        self.assert_gone("pid-kid")
+
+    def test_a_term_to_the_tool_ends_the_group_and_gives_128_plus_the_number(self):
+        self.signal_ends_the_group(signal.SIGTERM)
+
+    def test_a_hup_to_the_tool_ends_the_group_and_gives_128_plus_the_number(self):
+        self.signal_ends_the_group(signal.SIGHUP)
+
+    def test_an_int_to_the_tool_ends_the_group_and_gives_128_plus_the_number(self):
+        self.signal_ends_the_group(signal.SIGINT)
 
     def test_a_signal_during_the_cleanup_after_a_normal_end_still_counts(self):
         tool = self.tool(self.args(ROOM), self.cmd(with_kid(SLOW_KID, "sys.exit(0)")))
