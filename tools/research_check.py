@@ -95,8 +95,9 @@ CONSENT = re.compile(
     r"\bconsent\b|\bcookies?\b|\bbefore you continue\b|\bprivacy (?:choices|preferences|settings|options)\b"
     r"|\b(?:value|respect|care about) your privacy\b", re.IGNORECASE)
 
-# HTML
+# HTML: a tag or attribute name is compared without regard to case in ASCII only, as a browser does.
 WS = " \t\n\r\f"
+ASCII_LOWER = {code: code + 32 for code in range(ord("A"), ord("Z") + 1)}
 TAG_NAME = re.compile(r"[A-Za-z][^%s/>]*" % WS)
 XML_TAG_NAME = re.compile(r"(?:[A-Za-z_]|[^\x00-\x7f])[^%s/>]*" % WS)      # an XML name may start with more than a letter
 PREFIXED_TAG = re.compile(r"<[^%s<>/:!?]*:" % WS)
@@ -118,7 +119,8 @@ BLOCK_TAGS = frozenset((
     "figure footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html legend li main menu nav ol optgroup option p "
     "pre search section summary table tbody td textarea tfoot th thead title tr ul").split())
 
-BLOCK_TAG = re.compile(r"</?(?:%s)(?=[%s/>])" % ("|".join(BLOCK_TAGS), WS), re.IGNORECASE)      # not its attributes
+BLOCK_TAG = re.compile(r"</?(?:%s)(?=[%s/>])" % ("|".join(BLOCK_TAGS), WS),      # not its attributes
+                       re.IGNORECASE | re.ASCII)
 
 Page = collections.namedtuple("Page", "text path")
 
@@ -490,7 +492,7 @@ class Document:
                 name = tag_name.match(source, at + 2)
                 if name:
                     at = self.attributes(name.end())[1]
-                    self.end(name.group().lower())
+                    self.end(name.group().translate(ASCII_LOWER))
                 else:
                     at = self.after(">", at)
             elif at < len(source):
@@ -498,7 +500,7 @@ class Document:
                     raise Unchecked(PREFIXED)
                 name = tag_name.match(source, at + 1)
                 if name:
-                    at = self.tag(name.group().lower(), name.end())
+                    at = self.tag(name.group().translate(ASCII_LOWER), name.end())
                 else:
                     self.data("<")
                     at += 1
@@ -528,7 +530,7 @@ class Document:
                 return found, at + 1, gap.group().endswith("/")
             match = ATTRIBUTE.match(source, at)
             value = match.group(2) or match.group(3) or match.group(4) or ""
-            found.setdefault(match.group(1).lower(), html.unescape(value))
+            found.setdefault(match.group(1).translate(ASCII_LOWER), html.unescape(value))
             if match.lastindex == 1 and OPEN_QUOTE.match(source, match.end()):
                 return found, len(source), False        # a quote that never closes
             at = match.end()
@@ -540,7 +542,7 @@ class Document:
             self.end(name)
         elif name in RAW_TAGS + RAW_TEXT_TAGS:
             ends = re.compile((XML_HIDDEN if self.xhtml else "") + "(</%s)(?=[%s/>])" % (name, WS),
-                              re.IGNORECASE | re.DOTALL)
+                              re.IGNORECASE | re.ASCII | re.DOTALL)
             stop = next((end.start() for end in ends.finditer(self.source, at) if end.group(1)), len(self.source))
             if self.xhtml and PREFIXED_TAG.search(XML_HIDDEN_PART.sub("", self.source[at:stop])):
                 raise Unchecked(PREFIXED)

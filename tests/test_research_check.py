@@ -759,10 +759,10 @@ class PageKindTests(Case):
         for head in ("<head><title>Flags</title></head>", "<head/>"):
             self.expect_page("pass: undated", "<html>%s<body>%s%s</body></html>" % (head, body, "y" * 300), kind=kind)
 
-    def check_prefix(self, prefix, source):
+    def check_prefix(self, prefix, source, bound="http://www.w3.org/1999/xhtml"):
         """The page is refused as XHTML; it passes with no prefix, and as HTML."""
         kind, space = "application/xhtml+xml", "http://www.w3.org/1999/xhtml"
-        source = source.replace("<html>", '<html xmlns="%s" xmlns:%s="%s">' % (space, prefix, space))
+        source = source.replace("<html>", '<html xmlns="%s" xmlns:%s="%s">' % (space, prefix, bound))
         self.expect_page("not checked: names with a prefix are not read", source, kind=kind)
         plain = source.replace("<%s:" % prefix, "<").replace("</%s:" % prefix, "</")
         self.expect_page("pass: undated", plain, kind=kind)
@@ -771,9 +771,11 @@ class PageKindTests(Case):
     def test_an_xhtml_page_with_a_prefixed_start_tag_is_refused(self):
         for prefix in ("x", "_x", "\u00e9"):
             self.check_prefix(prefix, page().replace("head>", prefix + ":head>"))
-        for prefix, tag in (("x", "<x:script>var a = 1;</x:script>"), ("x", "a<x:br/>b"), ("o", "<o:p>a</o:p>"),
-                            ("svg", '<svg:path d="M0 0"/>')):
+        for prefix, tag in (("x", "<x:script>var a = 1;</x:script>"), ("x", "a<x:br/>b"), ("o", "<o:p>a</o:p>")):
             self.check_prefix(prefix, page("<p>%s</p><div>%s</div>" % (QUOTE, tag)))
+
+    def test_an_xhtml_page_with_a_prefix_bound_to_svg_is_refused(self):
+        self.check_prefix("svg", page('<p>%s</p><div><svg:path d="M0 0"/></div>' % QUOTE), "http://www.w3.org/2000/svg")
 
     def test_a_prefixed_start_tag_in_xhtml_raw_text_is_refused(self):
         for tag in ("title", "script", "style", "textarea"):
@@ -898,6 +900,15 @@ class PageTextTests(Case):
                        "<p title=\"%s>", "<p title=\"x> %s", "<p title = 'x> %s"):
             self.assertEqual(self.text("a" + hidden % "hid" + "b").replace("b", "").strip(), "a", hidden)
             self.expect_page("not verified: quote not on the page", page().replace(QUOTE, "") + hidden % QUOTE)
+
+    def test_a_lookalike_end_tag_ends_no_script(self):
+        for tag, lookalike in (("script", "\u017fcript"), ("script", "scr\u0131pt"), ("style", "\u017ftyle")):
+            hidden = "<%s>x</%s>%s</%s>" % (tag, lookalike, QUOTE, tag)
+            self.expect_page("not verified: quote not on the page", page().replace(QUOTE, "") + hidden)
+
+    def test_a_lookalike_block_tag_is_no_space(self):
+        self.expect_page("not verified: quote not on the page", page().replace("The flag", "The<bloc\u212aquote>flag"))
+        self.expect_page("pass: undated", page(title="Sign<d\u0131v>in"))
 
     def test_end_tag_in_cdata_or_a_comment_ends_no_xhtml_script(self):
         for hidden in ("<script><![CDATA[ a = '</script>%s';\n ]]></script>", "<style><!-- </style>\n%s --></style>",
