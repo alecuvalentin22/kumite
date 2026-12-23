@@ -44,6 +44,11 @@ class ComposeTests(unittest.TestCase):
                         self.assertNotIn(": ", value, "%s %s" % (h, key))
                         self.assertNotIn(" #", value, "%s %s" % (h, key))
 
+    def test_harness_doc_lists_the_installed_skills(self):
+        doc = (ROOT / "docs" / "harnesses.md").read_text(encoding="utf-8")
+        listing = "%d skills (%s)" % (len(SKILLS), ", ".join("`%s`" % s for s in SKILLS))
+        self.assertIn(listing, doc)
+
     def test_fresh_composition_equals_committed(self):
         r = run("tools/build_harness.py", "--check")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

@@ -384,5 +384,48 @@ class IntentLineTests(unittest.TestCase):
         self.assertLess(brief.index("Intent record:"), brief.index("Do not edit any other file."))
 
 
+class R019TextTests(unittest.TestCase):
+    def test_checker_rule_is_in_reviewer_and_split(self):
+        reviewer = section(read_kit("kit/agents/reviewer.md"), "## Checkers")
+        phrases = ["Every error counts as unsafe", "No call hides an error", "Sweep the class, not one case"]
+        self.assertEqual(missing_phrases(reviewer, phrases), [])
+        self.assertIn("every error counts as unsafe", read_kit("kit/skills/split.md"))
+        self.assertIn("You take no action", read_kit("kit/agents/reviewer.md"))
+
+    def test_hand_back_lists_processes(self):
+        hand_back = section(read_kit("kit/skills/handover.md"), HAND_BACK)
+        phrases = ["each OS process", "other than a listed agent's wrapper", "processes: none",
+                   "a listed process has exited", "runs it from its own shell",
+                   "waits for each of its runners to end", "any stop line for that marker does not show",
+                   "is no result"]
+        self.assertEqual(missing_phrases(hand_back, phrases), [])
+        running = section(read_kit("kit/skills/conduct.md"), WHILE_RUNNING)
+        self.assertEqual(missing_phrases(running, ["each OS process", "not an agent's wrapper", "those processes have exited"]), [])
+        self.assertNotIn("comes before the `blocked` rule", hand_back)
+
+    def test_report_cites_the_commit(self):
+        body = section(read_kit("kit/skills/conduct.md"), "## Questions for the owner")
+        phrases = ["Before you report a unit as merged or as not started", "the target and the default branch",
+                   "cite both tip shas", "for every sha", "not only the newest", "not only its subject",
+                   "`log.md` has for the unit", "git log --name-only", "git show --stat", "as `unknown`"]
+        self.assertEqual(missing_phrases(body, phrases), [])
+        self.assertNotIn("git show <sha>", body)
+
+    def test_spar_forbids_exported_home(self):
+        steps = section(read_kit("kit/skills/spar.md"), "## Steps")
+        self.assertEqual(missing_phrases(steps, ["Never `export` a temporary `HOME`", "HOME=<dir> <command>"]), [])
+
+    def test_runner_waits_for_its_background_steps(self):
+        launch = section(read_kit("kit/skills/conduct.md"), "## Launch")
+        phrases = ["has ended and you have read its result", "its own output file", "PARTIAL"]
+        self.assertEqual(missing_phrases(launch, phrases), [])
+        self.assertIn("\"Intent lines\"", launch)
+        running = section(read_kit("kit/skills/conduct.md"), WHILE_RUNNING)
+        phrases = ["is not its result", "the unit stays `running`", "keeps its slot", "each step's own output file"]
+        self.assertEqual(missing_phrases(running, phrases), [])
+        for dropped in (".exit` is there", "meets no wait"):
+            self.assertNotIn(dropped, launch + running)
+
+
 if __name__ == "__main__":
     unittest.main()

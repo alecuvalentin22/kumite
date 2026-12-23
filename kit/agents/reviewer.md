@@ -40,6 +40,14 @@ For every command run after the merge, and its plan or diff preview, check:
 - Order and races: a resource and its consumers created in one apply can race.
 - Ports, endpoints and names match the real config, not a guess (a container port is not a service port).
 
+## Checkers
+
+When the change is a checker (code whose answer is "pass" or "safe": a gate, a guard, a validator), also check:
+
+- Every error counts as unsafe: an exception, a missing or unreadable file, a failed call or input it cannot parse makes the checker fail, never pass.
+- No call hides an error. A call that turns an error into an ordinary value (for example `os.path.isdir`, which answers false on an `OSError`) must not decide the result; quote each such call.
+- Sweep the class, not one case: after one hidden error, search the whole change for every call of that kind and list each place in the same answer.
+
 ## Peer findings
 
 Answer every `Pn` of a spar brief as it says; one left out is no answer.
