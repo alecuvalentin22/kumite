@@ -343,6 +343,8 @@ class Marker:
             if not re.match(r"handed back\b", value, re.I) or len(refs) != 1 or focus_check.new_files_problem(value):
                 self.bad.add(field)
             files = focus_check.NEW_FILES.search(value)
+            if files and any(climbs(p.strip()) for p in files.group(1).partition(":")[2].split(", ")):
+                self.bad.add(field)
             self.add(field, (int(refs[0]) if refs else None, files.group(1) if files else None),
                      RESULT_NOW.fullmatch(line) is not None)
         return True
@@ -832,6 +834,8 @@ def mark(args, out, err):
             why.append("the output file of pid %s %s" % (pid, BAD_PATH))
     if any(bad_path(p) for p in args.undeclared):
         why.append("an undeclared path " + BAD_PATH)
+    if any(", " in p for p in args.undeclared):
+        why.append("an undeclared path holds `, `, which stands between two paths in the Result")
     for what, given in (("agent id", args.agent), ("pid", args.process)):
         if len({key for key, _ in given}) != len(given):
             why.append("one %s is given twice" % what)

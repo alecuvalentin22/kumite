@@ -191,6 +191,18 @@ class Mark(Base):
             with self.subTest(argv=argv):
                 self.assertIn(why, self.refused(*argv))
 
+    def test_the_separator_is_refused_in_an_undeclared_path_only(self):
+        for path in ("out/Review, final.txt", "out/Review, .., final.txt"):
+            with self.subTest(path=path):
+                self.assertIn("undeclared path holds `, `", self.refused("--undeclared", path))
+        self.pids = {"5": ("running", "x")}
+        code, out, err = self.mark("--agent", "a1=out/Review, final.txt", "--process", "5=out/gate, 1.log",
+                                   "--undeclared", "a,b", "c")
+        self.assertEqual((code, err), (0, ""))
+        for line in ("- agent a1: out/Review, final.txt", "- pid 5: x | out/gate, 1.log",
+                     "Result: handed back | new files: undeclared: a,b, c (intent 12)"):
+            self.assertIn(line, out.splitlines())
+
     def test_a_value_that_would_not_be_read_back_is_refused(self):
         for argv in (["--agent", "a=no file"], ["--undeclared", "x (intent 3)"],
                      ["--agent", "a=last log entry"]):
@@ -335,6 +347,7 @@ class ReadMarker(Base):
                             ("Result", good.replace(" | new files: as listed", "")),
                             ("Result", good.replace("(intent 12)", "(intent 12) (intent 12)")),
                             ("Result", good + "Result: handed back | new files: undeclared: x (intent 12)\n"),
+                            ("Result", good.replace("as listed", "undeclared: x, .., y")),
                             ("agents", good.replace("agents: none", "agents:")),
                             ("agents", good.replace("agents: none", "agents: a1 no file")),
                             ("agents", good.replace("agents: none", "agents: none\n- agent a1: x")),
