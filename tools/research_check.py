@@ -43,6 +43,7 @@ import os
 import re
 import socket
 import ssl
+import stat
 import sys
 import threading
 import time
@@ -56,6 +57,8 @@ CLAIM = re.compile(r"- claim:(?: (.*))?")
 FIELD = re.compile(r"[ \t]+(label|url|version|quote|kind):(?:[ \t](.*))?")
 OPEN_END = re.compile(r"not verified: +\S.*")
 MIN_QUOTE = 12
+# The open must not wait for a writer (a FIFO) or take a terminal, as in tools/focus_check.py.
+OPEN_FLAGS = os.O_RDONLY | (os.O_NONBLOCK | os.O_NOCTTY if os.name != "nt" else 0)
 
 # Reading
 MAX_BYTES = 2000000
@@ -77,8 +80,8 @@ TEXT_TYPES = ("text/plain", "text/markdown", "text/x-markdown", "application/jso
 MIN_VISIBLE = 200
 MIN_VISIBLE_SCRIPT = 1000
 NEEDS_SCRIPT = re.compile(
-    r"\b(?:enabl(?:e|ing)|activate|allow|turn on|switch on|requires?|needs?) (?:\w+ ){0,2}javascript\b"
-    r"|\bjavascript (?:\w+ ){0,3}(?:required|disabled|enabled|needed|necessary|turned off|switched off)\b",
+    r"\b(?:enable|turn on|activate|requires) javascript\b"
+    r"|\bjavascript (?:(?:is )?(?:required|disabled)|is needed|(?:is not|must be|needs to be) enabled)\b",
     re.IGNORECASE)
 LOGIN = re.compile(r"sign[ -]in|log[ -]?in", re.IGNORECASE)
 LOGIN_PARTS = ("login", "signin", "sign-in", "sso", "auth")
@@ -94,6 +97,7 @@ ATTRIBUTE = re.compile(
     r"(=?[^{0}/>=]*)(?:[{0}]*=[{0}]*(?:\"([^\"]*)\"|'([^']*)'|(?![{0}\"'])([^{0}>]*)))?".format(WS))
 OPEN_QUOTE = re.compile("[%s]*=" % WS)
 COMMENT_END = re.compile(r"--!?>")
+XML_HIDDEN = r"<!\[CDATA\[.*?(?:\]\]>|\Z)|<!--.*?(?:-->|\Z)|"      # in XHTML an end tag in these is none
 RAW_TAGS = ("script", "style")
 RAW_TEXT_TAGS = ("title", "textarea")      # character references count in these, tags do not
 HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
@@ -101,6 +105,8 @@ BLOCK_TAGS = frozenset((
     "address article aside blockquote body br caption center dd details dialog dir div dl dt fieldset figcaption "
     "figure footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html legend li main menu nav ol optgroup option p "
     "pre search section summary table tbody td textarea tfoot th thead title tr ul").split())
+
+BLOCK_TAG = re.compile(r"</?(?:%s)(?=[%s/>])[^<>]*>" % ("|".join(BLOCK_TAGS), WS), re.IGNORECASE)
 
 Page = collections.namedtuple("Page", "text path")
 
@@ -115,6 +121,10 @@ class BadAnswer(Exception):
 
 class Unchecked(Exception):
     """A page that cannot be read or judged; the text is the reason."""
+
+
+class NoConnection(Exception):
+    """The TCP connection to one address failed; the argument is the error."""
 
 
 class Parser(argparse.ArgumentParser):
@@ -139,10 +149,16 @@ class Question:
 
 def read_answer(path):
     try:
-        with open(path, "rb") as handle:
-            raw = handle.read()
-    except OSError as err:
-        raise BadAnswer("answer file: %s" % type(err).__name__)
+        fd = os.open(path, OPEN_FLAGS)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise BadAnswer("answer file: line 1: not a regular file")
+            with open(fd, "rb", closefd=False) as handle:
+                raw = handle.read()
+        finally:
+            os.close(fd)
+    except (OSError, ValueError) as err:
+        raise BadAnswer("answer file: line 1: %s" % type(err).__name__)
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError as err:
@@ -214,9 +230,12 @@ def connect(address, host, seconds):
     # Not ssl.create_default_context: it can write a key log file that the environment names.
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.load_default_certs()
-    plain_sock = socket.create_connection((address, 443), timeout=seconds)
     try:
-        return context.wrap_socket(plain_sock, server_hostname=host)
+        plain_sock = socket.create_connection((address, 443), timeout=seconds)
+    except OSError as err:
+        raise NoConnection(err)
+    try:
+        return context.wrap_socket(plain_sock, server_hostname=host, suppress_ragged_eofs=False)
     except Exception:
         plain_sock.close()
         raise
@@ -233,22 +252,22 @@ def public(address):
 
 
 def allowed(url):
-    """(host, path, request target) of a URL that may be read."""
+    """(host, decoded path, request target) of a URL that may be read."""
     refused = Unchecked("url not allowed")
     if not URL_TEXT.fullmatch(url):
         raise refused
     try:
         parts = urlsplit(url)
+        path = unquote(parts.path or "/", errors="strict")
     except ValueError:
         raise refused
     found = NETLOC.fullmatch(parts.netloc)
-    if parts.scheme != "https" or not found:
+    if parts.scheme != "https" or not found or len(found.group(1)) > 253:
         raise refused
-    path = parts.path or "/"
     # A server drops dot parts, so a version could stand in the URL and not in the page's real path.
-    if any(part in (".", "..") for part in unquote(path).split("/")):
+    if any(part in (".", "..") for part in path.split("/")):
         raise refused
-    return found.group(1).lower(), path, path + ("?" + parts.query if parts.query else "")
+    return found.group(1).lower(), path, (parts.path or "/") + ("?" + parts.query if parts.query else "")
 
 
 def over_time():
@@ -270,8 +289,8 @@ def open_socket(host, deadline):
     for address in addresses:
         try:
             return connect(address, host, left(deadline))
-        except OSError as err:
-            failure = err
+        except NoConnection as err:      # any later error, a certificate error too, ends the read
+            failure = err.args[0]
     raise failure
 
 
@@ -291,15 +310,15 @@ def redirect_url(url, host, location):
 
 def read_body(response):
     headers = response.headers
-    encodings = headers.get_all("Content-Encoding", []) + headers.get_all("Transfer-Encoding", [])
-    if any(value.strip().lower() not in ("", "identity", "chunked") for value in encodings):
+    encodings = headers.get_all("Content-Encoding", [])
+    if any(value.strip().lower() not in ("", "identity") for value in encodings):
         raise Unchecked("compressed body")
     lengths = set(headers.get_all("Content-Length", []))
     if len(lengths) > 1 or not all(re.fullmatch(r"[0-9]{1,18}", value) for value in lengths):
         raise Unchecked("bad Content-Length")
     body = bytearray()
     while len(body) <= MAX_BYTES:
-        block = response.read(65536)
+        block = response.read(min(65536, MAX_BYTES + 1 - len(body)))
         if not block:
             break
         body += block
@@ -325,6 +344,10 @@ def load(url, deadline, socks):
             connection.sock = sock      # the checked connection; http.client opens none of its own
             connection.request("GET", target, headers=dict(HEADERS, Host=host))
             response = connection.getresponse()
+            # Not stripped: http.client takes only the exact word for a chunked body.
+            transfer = response.headers.get_all("Transfer-Encoding", [])
+            if response.headers.defects or any(value.lower() != "chunked" for value in transfer):
+                raise Unchecked("bad header")
             location = response.headers.get("Location")
             if response.status in (301, 302, 303, 307, 308) and location:
                 url = redirect_url(url, host, location)
@@ -335,7 +358,10 @@ def load(url, deadline, socks):
             if len(kinds) != 1 or kinds[0] not in HTML_TYPES + TEXT_TYPES:
                 raise Unchecked("content type not allowed")
             body = read_body(response)
-            return judge_page(body, kinds[0], response.headers.get_content_charset(), path)
+            # None only if the header names no charset; an empty or non-ASCII one is "", which no codec has.
+            declared = response.headers.get_param("charset") is not None
+            charset = response.headers.get_content_charset("") if declared else None
+            return judge_page(body, kinds[0], charset, path)
         finally:
             if response is not None:
                 response.close()
@@ -354,15 +380,15 @@ def read_url(url):
 
     def run():
         try:
-            result.append((load(url, deadline, socks), None, None))
+            page = load(url, deadline, socks)
+            left(deadline)      # a page that is ready only after the deadline does not count
+            result.append((page, None))
         except Unchecked as err:
-            result.append((None, str(err), None))
+            result.append((None, str(err)))
         except socket.timeout:
-            result.append((None, str(over_time()), None))
-        except (OSError, http.client.HTTPException) as err:
-            result.append((None, "read failed: %s" % type(err).__name__, None))
+            result.append((None, str(over_time())))
         except Exception as err:
-            result.append((None, None, err))
+            result.append((None, "read failed: %s" % type(err).__name__))
 
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
@@ -371,10 +397,7 @@ def read_url(url):
         for sock in list(socks):
             hang_up(sock)
         return None, str(over_time())
-    page, reason, failure = result[0]
-    if failure is not None:
-        raise failure
-    return page, reason
+    return result[0]
 
 
 def hang_up(sock):
@@ -396,14 +419,17 @@ class Document:
         self.source = source
         self.xhtml = xhtml
         self.page, self.shown, self.unscripted = [], [], []
-        self.title = self.heading = ""
+        self.title = ""
+        self.headings = {True: "", False: ""}      # the first h1 with text, the first h2 to h6 with text
         self.open_heading = None
+        self.in_h1 = False
         self.charset = None
         self.password = False
         self.templates = 0
         self.in_noscript = False
         self.walk()
         self.end_heading()
+        self.heading = self.headings[True] or self.headings[False]
         self.text = squeeze("".join(self.page))
         self.visible = squeeze("".join(self.shown))
         self.noscript = squeeze("".join(self.unscripted))
@@ -469,8 +495,9 @@ class Document:
         if closed and self.xhtml:
             self.end(name)
         elif name in RAW_TAGS + RAW_TEXT_TAGS:
-            stop = re.compile("</%s(?=[%s/>])" % (name, WS), re.IGNORECASE).search(self.source, at)
-            stop = stop.start() if stop else len(self.source)
+            ends = re.compile((XML_HIDDEN if self.xhtml else "") + "(</%s)(?=[%s/>])" % (name, WS),
+                              re.IGNORECASE | re.DOTALL)
+            stop = next((end.start() for end in ends.finditer(self.source, at) if end.group(1)), len(self.source))
             if name in RAW_TEXT_TAGS:
                 self.data(self.source[at:stop], name)
             at = stop
@@ -488,6 +515,7 @@ class Document:
         if name in HEADINGS:
             self.end_heading()
             self.open_heading = []
+            self.in_h1 = name == "h1"
         self.gap(name)
 
     def end(self, name):
@@ -503,11 +531,13 @@ class Document:
         if name in BLOCK_TAGS:
             for pieces in (self.page, self.shown, self.unscripted):
                 pieces.append(" ")
+            if self.open_heading is not None:
+                self.open_heading.append(" ")
 
     def end_heading(self):
-        """Keep the first heading that has text."""
-        if self.open_heading is not None and not self.heading:
-            self.heading = squeeze("".join(self.open_heading))
+        """Keep the first h1 that has text, and the first h2 to h6 that has text."""
+        if self.open_heading is not None and not self.headings[self.in_h1]:
+            self.headings[self.in_h1] = squeeze("".join(self.open_heading))
         self.open_heading = None
 
     def data(self, text, inside=None):
@@ -516,7 +546,7 @@ class Document:
         text = html.unescape(text)
         self.page.append(text)
         if inside == "title":
-            self.title = self.title or squeeze(text)
+            self.title = self.title or squeeze(BLOCK_TAG.sub(" ", text))
         elif self.in_noscript:
             self.unscripted.append(text)
         else:
@@ -527,17 +557,18 @@ class Document:
 
 
 def meta_charset(attributes):
-    if attributes.get("charset"):
+    if "charset" in attributes:
         return attributes["charset"].strip()
     if attributes.get("http-equiv", "").strip().lower() == "content-type":
-        found = re.search(r"charset\s*=\s*[\"']?([^\s;\"']+)", attributes.get("content", ""), re.IGNORECASE)
+        found = re.search(r"charset\s*=\s*[\"']?([^\s;\"']*)", attributes.get("content", ""), re.IGNORECASE)
         return found.group(1) if found else None
     return None
 
 
 def decode(body, charset):
+    """The text in its declared charset; None, no declaration, is UTF-8."""
     try:
-        return body.decode(charset)
+        return body.decode("utf-8" if charset is None else charset)
     except (LookupError, ValueError):
         raise Unchecked("text does not decode with its charset")
 
@@ -548,13 +579,13 @@ def judge_page(body, kind, charset, path):
     password = False
     if kind in HTML_TYPES:
         xhtml = kind != "text/html"
-        charset = charset or Document(body.decode("latin-1"), xhtml).charset
-        document = Document(decode(body, charset or "utf-8"), xhtml)
+        if charset is None:
+            charset = Document(body.decode("latin-1"), xhtml).charset
+        document = Document(decode(body, charset), xhtml)
         text, visible, noscript = document.text, document.visible, document.noscript
         title, heading, password = document.title, document.heading, document.password
     else:
-        text = visible = squeeze(decode(body, charset or "utf-8"))
-    path = unquote(path)
+        text = visible = squeeze(decode(body, charset))
     parts = path.lower().split("/")
     if password or LOGIN.match(title) or LOGIN.match(heading) or any(part in LOGIN_PARTS for part in parts):
         raise Unchecked("login page")
@@ -599,6 +630,10 @@ def judge_claim(claim, pages):
         return NOT_VERIFIED, "quote too short"
     if claim["label"] == "snippet":
         return LEAD, "snippet"
+    try:
+        allowed(claim["url"])      # the whole URL of each claim, also when its page was read before
+    except Unchecked as err:
+        return NOT_CHECKED, str(err)
     url = claim["url"].split("#")[0]
     if url not in pages:
         pages[url] = read_url(url)
