@@ -1049,11 +1049,11 @@ class TestAndLaunchTextTests(unittest.TestCase):
         self.assertNotIn("read its number back", intent)
 
 
-CLI_SIDE = re.compile(r"codex exec|claude -p")
+CLI_SIDE = re.compile(r"codex\s+exec|claude\s+-p")
 FILE_ARGUMENT = re.compile(r"\s-o\s+\S|--output-last-message|\.exit\b|>")      # an output file, an exit file or a redirect
 # The whole start: the tool, its own options only, `--`, and then the side itself.
-LIMITED_START = re.compile(r"python3 \S*run_limited\.py((?: --(?:minutes|files|stdin|exit-file) [^\s;&|]+)+) -- "
-                           r"(?:codex exec|claude -p)(?=\s)")
+LIMITED_START = re.compile(r"python3\s+\S*run_limited\.py((?:\s+--(?:minutes|files|stdin|exit-file)\s+[^\s;&|]+)+)\s+--\s+"
+                           r"(?:codex\s+exec|claude\s+-p)(?=\s)")
 
 
 def code_pieces(text):
@@ -1080,7 +1080,7 @@ def is_limited(piece):
     """True when run_limited.py, with --minutes and --stdin, starts the one side that the piece holds."""
     blank = re.sub(r"<[^<>\s]*>", "X", piece).strip()
     start = LIMITED_START.match(blank)
-    return bool(start) and " --minutes " in start.group(1) and " --stdin " in start.group(1) \
+    return bool(start) and all(re.search(r"\s--%s\s" % name, start.group(1)) for name in ("minutes", "stdin")) \
         and len(CLI_SIDE.findall(blank)) == 1
 
 
@@ -1137,9 +1137,14 @@ class StartCommandTests(unittest.TestCase):
         tool = "python3 tools/run_limited.py --minutes 60 --stdin brief -- "
         for line in (tool + "true && codex exec -o answer -",
                      tool + "codex exec -o one - && codex exec -o two -",
+                     tool + "codex exec -o one - && codex  exec -o two -",
+                     tool + "codex exec -o one - && claude\t-p > two",
+                     "codex  exec -o answer -",
                      "echo run_limited.py --minutes --stdin; codex exec -o answer -"):
             self.assertEqual(unlimited_starts("```\n" + line + "\n```"), [line])
-        self.assertEqual(unlimited_starts("```\n" + tool + "codex exec -o answer -\n```"), [])
+        for line in (tool + "codex exec -o answer -", tool.replace(" ", "  ") + "codex  exec -o answer -"):
+            self.assertEqual(len(full_starts("```\n" + line + "\n```")), 1)
+            self.assertEqual(unlimited_starts("```\n" + line + "\n```"), [])
 
     def test_a_command_with_no_output_or_exit_file_is_not_a_full_start(self):
         for text in ("a `codex exec -m <id>` run", "`claude -p --output-format json` gives the cost",

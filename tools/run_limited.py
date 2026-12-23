@@ -16,7 +16,7 @@ The group is ended when the limit is reached, when the tool itself gets TERM, HU
 when the command ends by itself (children it left behind): TERM to the group, up to 10 seconds
 of waiting, then KILL to what is left, also when its first process has already ended. After
 KILL the tool waits at most 5 more seconds for the group to be gone. A closed or full stderr
-can lose the lines of the tool; it never stops or delays the limit.
+can lose the lines of the tool; it never stops the limit, and holds it up by half a second at most.
 
 Exit code: 128 plus the signal number when the tool got a signal before the code was written;
 else 124 at the limit; else the command's own code (128 plus the signal number when a signal
@@ -105,14 +105,18 @@ def parse(argv):
 
 def open_stdin(path):
     """The command's stdin: /dev/null when no file is named, else a regular file, opened without waiting."""
+    fd = None
     try:
         fd = os.open(os.devnull if path is None else path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+        usable = path is None or stat.S_ISREG(os.fstat(fd).st_mode)
+        os.set_blocking(fd, True)          # the command gets a plain stdin
     except OSError as err:
+        if fd is not None:
+            os.close(fd)
         raise Usage("cannot open the --stdin file: %s" % (err.strerror or "error"))
-    if path is not None and not stat.S_ISREG(os.fstat(fd).st_mode):
+    if not usable:
         os.close(fd)
         raise Usage("the --stdin file is not a regular file")
-    os.set_blocking(fd, True)              # the command gets a plain stdin
     return fd
 
 
@@ -256,16 +260,16 @@ def run(args, command, stdin_fd):
         pgid = proc.pid
         try:
             put("process group %d" % pgid)
-            while True:
-                status = proc.poll()
-                if status is not None:
-                    code = 128 - status if status < 0 else status
-                    break
+            while True:                    # the order counts: signals, the limit, the command's own status
                 if seen:
                     code = 128 + seen[0]
                     break
                 if time.monotonic() >= deadline:
                     code = 124
+                    break
+                status = proc.poll()
+                if status is not None:
+                    code = 128 - status if status < 0 else status
                     break
                 time.sleep(TICK)
             ended = end_group(proc, pgid)

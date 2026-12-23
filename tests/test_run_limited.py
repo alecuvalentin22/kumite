@@ -6,6 +6,7 @@ for the tests that need it (run_limited.GRACE), and the constant itself is check
 """
 import ast
 import os
+import re
 import select
 import signal
 import stat
@@ -142,9 +143,11 @@ class Tool:
         return bytes(self.err).decode()
 
     def group(self):
-        for line in self.stderr.splitlines():
-            if line.startswith("process group "):
-                return int(line.split()[-1])
+        """The group that the tool named, or None; never raises, and never gives 0 or 1, which killpg takes for others."""
+        for line in bytes(self.err).decode("utf-8", "replace").splitlines():
+            named = re.fullmatch(r"process group ([2-9]|[1-9][0-9]{1,8})", line)
+            if named:
+                return int(named.group(1))
         return None
 
 
@@ -159,10 +162,10 @@ class Case(unittest.TestCase):
         self.exit_file = self.out / "side.exit"
         self.addCleanup(self.reap)               # runs before the folder is removed
 
-    def reap(self):
+    def reap(self, patience=5):
         for tool in self.tools:
             # A tool that still runs gets time to name its group, or the group could not be found after the kill.
-            tool.pump(5, lambda: tool.group() is not None or tool.proc.poll() is not None)
+            tool.pump(patience, lambda: tool.group() is not None or tool.proc.poll() is not None)
             if tool.proc.poll() is None:
                 tool.proc.kill()
             tool.proc.wait()
@@ -347,6 +350,15 @@ class LimitTests(Case):
         self.assertEqual((tool.proc.poll(), self.exit_text()), (124, "124\n"))
         self.assert_gone("pid-a")
 
+    def test_a_command_that_ends_after_the_limit_while_stderr_is_full_gives_124(self):
+        # The limit (60 ms) and then the end of the command both fall into the wait for room in stderr.
+        tool = self.tool(self.args(0.001), self.cmd("import time; time.sleep(0.3)"),
+                         patch="run_limited.PUT_WAIT = 2", before=fill_stderr)
+        end = time.monotonic() + 15
+        while tool.proc.poll() is None and time.monotonic() < end:      # nobody reads the pipe
+            time.sleep(0.02)
+        self.assertEqual((tool.proc.poll(), self.exit_text()), (124, "124\n"))
+
     def test_the_wait_between_term_and_kill_is_ten_seconds(self):
         self.assertEqual(run_limited.GRACE, 10)
 
@@ -467,6 +479,14 @@ class UsageTests(Case):
             with self.subTest(name):
                 self.assert_usage_error(self.run_tool(self.args(SECOND, "--stdin", path), self.cmd(RAN)))
 
+    def test_a_stdin_file_that_fails_after_it_was_opened_gives_exit_2_and_starts_nothing(self):
+        brief = self.dir / "brief.txt"
+        brief.write_text("the brief\n")
+        for name in ("fstat", "set_blocking"):
+            with self.subTest(name):
+                patch = "import os\ndef broken(*args):\n    raise OSError(5, 'broken')\nos.%s = broken" % name
+                self.assert_usage_error(self.run_tool(self.args(SECOND, "--stdin", brief), self.cmd(RAN), patch=patch))
+
     def test_an_exit_file_that_exists_is_a_usage_error_and_stays_as_it_was(self):
         self.exit_file.write_text("old\n")
         tool = self.run_tool(self.args(SECOND), self.cmd(RAN))
@@ -514,6 +534,22 @@ class UsageTests(Case):
         if hard == resource.RLIM_INFINITY:
             self.skipTest("no hard limit of open files here")
         self.assert_usage_error(self.run_tool(self.args(SECOND, "--files", hard + 1), self.cmd(RAN)))
+
+
+class CleanupTests(Case):
+    def test_a_malformed_group_line_does_not_stop_the_cleanup(self):
+        patch = "import os\nrun_limited.put = lambda text: os.write(2, b'process group unknown\\n')"
+        tool = self.tool(self.args(1), self.cmd(SLEEPER), patch=patch)
+        self.wait_file("pid-a")
+        self.assertEqual(tool.first_line(), "process group unknown")
+        self.reap(0.2)
+        self.assertIsNotNone(tool.proc.poll())
+        self.assert_gone("pid-a")
+        for line in (b"process group 0\n", b"process group 1\n", b"process group " + b"9" * 30 + b"\n",
+                     b"process group \xff\n"):
+            with self.subTest(line=line):
+                tool.err = bytearray(line)
+                self.assertIsNone(tool.group())
 
 
 class TextTests(Case):
