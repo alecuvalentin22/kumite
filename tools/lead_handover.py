@@ -88,9 +88,9 @@ TIME_OLDER = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([0-9]{2}:[0-9]{2})(?:
                         r"(?:\s*(?:[+-][0-9:]{4,5}|[A-Z]{1,5}))?")
 LOG_BULLET = re.compile(r"- (?:last\s+log\s+entry|log:|log\s+entry|log\.md:?\s|sha256:?\s)", re.I)
 HEADINGS = (("agents", re.compile(r"agents(?!\s+still\b)(?::|(?=\s)|$)", re.I)),
-            ("running", re.compile(r"(?:agents\s+still\s+running|running(?!\s+agents\b))(?::|(?=\s)|$)", re.I)),
-            ("processes", re.compile(r"processes:", re.I)),
-            ("background", re.compile(r"background\s+processes(?:[^:]*:|(?=\s)|$)", re.I)))
+            ("processes", re.compile(r"processes:", re.I)))
+OLDER_AGENTS = re.compile(r"(?:running|running\s+agents|agents\s+still\s+running):", re.I)
+OLDER_PROCESSES = re.compile(r"background\s+processes", re.I)
 AGENT_NOW = re.compile(r"- agent ([^:]+): (.+)")
 PID_NOW = re.compile(r"- pid ([0-9]+): (.*) \| (.+)")
 NONE = re.compile(r"none\.?", re.I)
@@ -127,6 +127,7 @@ ACTIONS = {
     "saved": "its answer counts; " + NOT_RESUMED,
     "wrapper runs": WAIT_ACTION + "; " + NOT_RESUMED,
     "wrapper unknown": WAIT_ACTION + "; tell the main session; " + NOT_RESUMED,
+    # not listed, or listed in an older form: its kind is not known
     "unlisted": "tell the main session; never resume it, it can be a CLI wrapper; " + NOT_RESUMED,
     "unsettled": "read its state; if it still runs, log `resumed <id>: running` and send it nothing; if it ended before "
                  "its final answer, by no ordinary failure, and the log does not show it started again under a fresh tag "
@@ -135,7 +136,7 @@ ACTIONS = {
     "after": CORRECT_ACTION,
 }
 
-Agent = namedtuple("Agent", "id answer")            # answer None: `no file`
+Agent = namedtuple("Agent", "id answer")            # answer None: `no file`; "": not known, from an older form
 Process = namedtuple("Process", "pid command output")
 Reason = namedtuple("Reason", "kind text")
 
@@ -242,9 +243,11 @@ class Marker:
         self.found = {field: [] for field in FIELDS}    # field -> [(value, in the form of `mark`)]
         self.bad = set()
         self.blocks = []                                # [heading, exact, saw none, items]
+        self.older = {"agents": [], "processes": []}    # the texts of the older lines
         self.read([line.strip() for line in plain(text).split("\n")])
-        self.agents = self.collect("agents", ("agents",), ("running",))
-        self.processes = self.collect("processes", ("processes",), ("background",))
+        self.agents = self.collect("agents")
+        self.processes = self.collect("processes")
+        self.collect_older()
         self.state = {field: self.judge(field) for field in FIELDS}
         self.number = self.value("entry number")
         self.count = self.value("line count")
@@ -255,8 +258,6 @@ class Marker:
 
     def judge(self, field):
         found = self.found[field]
-        if field == "processes" and not found:
-            return "missing"            # rule R3, whatever an older line says
         if field in self.bad or len({value for value, _ in found}) > 1:
             return "unreadable"
         if not found:
@@ -267,9 +268,18 @@ class Marker:
         self.found[field].append((value, exact))
 
     def read(self, lines):
-        block = None
+        block, run = None, False    # run: in the `- ` lines right below an older line of agents
         for line in lines:
             bullet = line.startswith("- ")
+            older = OLDER_AGENTS.match(line)
+            run = bool(older or (run and (bullet or line == "-")))
+            if run:
+                self.older["agents"].append(line[older.end() if older else 1:].strip())
+            elif OLDER_PROCESSES.match(line):
+                self.older["processes"].append(line.partition(":")[2].strip())
+            if run or OLDER_PROCESSES.match(line):
+                block = None
+                continue
             bare = line[2:].lstrip() if bullet else line
             if self.word(line, bare, bullet):
                 block = None
@@ -347,74 +357,51 @@ class Marker:
 
     def inline(self, block, text):
         """The entries on the line of the heading itself."""
-        if block[0] in ("agents", "processes"):
-            if NONE.fullmatch(text):
-                block[2] = True
-            elif text:
-                block[3].append(None)
-            return
-        for part in text.split(";"):
-            if part.strip():
-                self.item(block, "- " + part.strip())
+        if NONE.fullmatch(text):
+            block[2] = True
+        elif text:
+            block[3].append(None)
 
     def item(self, block, line):
         """One entry of a list; None stands for one that cannot be parsed."""
-        name, text = block[0], line[2:].strip()
-        if name in ("running", "background") and NONE.fullmatch(text):
-            block[2] = True
-            return
         parsed = None
-        if name == "agents":
+        if block[0] == "agents":
             found = AGENT_NOW.fullmatch(line)
             if found and ID.fullmatch(found.group(1)):
                 parsed = Agent(found.group(1), None if found.group(2) == "no file" else found.group(2))
-        elif name == "running":
-            # punctuation is cut before the backticks go: what stands inside them is whole
-            words = text.split()
-            if words and words[0].replace("`", "").lower() == "agent":
-                words = words[1:]
-            agent = words[0].rstrip(":,.").replace("`", "") if words else ""
-            answer = words[-1].rstrip(".,").replace("`", "") if len(words) > 1 else ""
-            if not ID.fullmatch(agent):
-                pass
-            elif re.search(r"\bno\s+file\b", text, re.I):
-                parsed = Agent(agent, None)
-            elif answer:
-                parsed = Agent(agent, answer)
-        elif name == "processes":
+        else:
             found = PID_NOW.fullmatch(line)
             if found:
                 parsed = Process(str(int(found.group(1))), found.group(2), found.group(3))
-        else:
-            # the first digits of the entry are its number, or the entry is unreadable
-            found = re.match(r"[^0-9]*(?<![\w.])([0-9]+)(?!\w)", text)
-            if found:
-                command, _, output = text.rpartition(" | ")
-                parsed = Process(str(int(found.group(1))), command or text, output if command else None)
         block[3].append(parsed)
 
-    def collect(self, field, now, older):
+    def collect(self, field):
         """The items of a list field; it also records the field as found or as unreadable."""
-        items, lists, older_values = [], [], set()
+        items = []
         for name, exact, none, listed in self.blocks:
-            if name not in now + older:
+            if name != field:
                 continue
             good = [i for i in listed if i is not None]
-            if len(good) != len(listed) or not (none or listed) or (none and listed and name in now):
+            if len(good) != len(listed) or none == bool(listed) or len({i[0] for i in good}) != len(good):
                 self.bad.add(field)
-            if len({i[0] for i in good}) != len(good):
-                self.bad.add(field)
-            lists.append(sorted({i[0] for i in good}))
-            value = tuple(sorted(tuple(part or "" for part in i) for i in good))
-            if field == "processes" and name in older:
-                older_values.add(value)     # rule R3: it is not the field itself
-            else:
-                self.add(field, value, exact)
+            self.add(field, tuple(sorted(tuple(part or "" for part in i) for i in good)), exact)
             items += [i for i in good if i[0] not in {k[0] for k in items}]
-        if len(older_values) > 1 or any(one != lists[0] for one in lists):
-            self.bad.add(field)
-        self.older_processes = bool(older_values) and field not in self.bad     # C2 reads it for `processes`
         return items
+
+    def collect_older(self):
+        """The older lines: `none` or the ids of agents, `none` or unreadable for processes."""
+        texts = self.older["agents"]
+        if texts:
+            named = [t.split()[0].rstrip("`:,;.").lstrip("`") for t in texts if t and not NONE.fullmatch(t)]
+            good = [i for i in dict.fromkeys(named) if ID.fullmatch(i)]
+            if len(good) != len(named) or not any(texts) or (self.found["agents"] and (named or self.agents)):
+                self.bad.add("agents")
+            self.add("agents", tuple(sorted(named)), False)
+            self.agents += [Agent(i, "") for i in good if i not in self.ids()]
+        texts = self.older["processes"]
+        if any(not NONE.fullmatch(t) for t in texts) or (texts and self.processes):
+            self.bad.add("processes")
+        self.older_processes = bool(texts) and "processes" not in self.bad      # rule R3: not the field, enough for C2
 
     def ids(self):
         return [a.id for a in self.agents]
@@ -424,7 +411,9 @@ class Marker:
                 for field in FIELDS if self.state[field] in ("missing", "unreadable")]
 
     def older_notes(self):
-        return ["note: marker: field %s in an older form" % f for f in FIELDS if self.state[f] == "older"]
+        return (["note: marker: field %s in an older form" % f for f in FIELDS if self.state[f] == "older"]
+                + ["note: marker: %s: answer file not read from an older form" % a.id
+                   for a in self.agents if a.answer == ""])
 
 
 # -- the stop lines ------------------------------------------------------------
@@ -536,8 +525,8 @@ def filled(folder, path):
 
 def own_files(folder, marker):
     """The files a marker names, as paths from the folder; those elsewhere are left out."""
-    named = [a.answer + end for a in marker.agents if a.answer is not None for end in ("", ".exit")]
-    named += [p.output for p in marker.processes if p.output]
+    named = [a.answer + end for a in marker.agents if a.answer for end in ("", ".exit")]
+    named += [p.output for p in marker.processes]
     try:
         base = Path(folder).resolve(strict=True)
     except (OSError, ValueError, RuntimeError) as exc:
@@ -640,9 +629,10 @@ class View:
                 stop.append(Reason("unreadable", "agent %s: its state cannot be read" % agent.id))
             elif state == "running":
                 wait.append(Reason("running", "agent %s runs" % agent.id))
-            if agent.answer is None:
+            if not agent.answer:
                 if state is None:
-                    stop.append(Reason("no state", "agent %s: `no file` and no state given" % agent.id))
+                    what = "`no file`" if agent.answer is None else "answer file not known"
+                    stop.append(Reason("no state", "agent %s: %s and no state given" % (agent.id, what)))
                 continue
             closed = filled(self.folder, agent.answer + ".exit") is not None
             if state is None and not closed:
@@ -716,7 +706,7 @@ class View:
             for agent, state in line.agents:
                 if cut(state) and not any(settles(e, agent, k) for e in later):
                     listed = next((a for a in marker.agents if a.id == agent), None)
-                    kind = ("unlisted" if listed is None else "unsettled" if listed.answer is None
+                    kind = ("unlisted" if listed is None or listed.answer == "" else "unsettled" if listed.answer is None
                             else self.left(marker, listed))
                     reasons.append(Reason(kind, "agent %s: `%s` in stop line %d, not settled in log.md%s"
                                           % (agent, state, k, "" if listed else ", not listed in the marker")))

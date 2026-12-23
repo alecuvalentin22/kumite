@@ -333,7 +333,11 @@ class ReadMarker(Base):
                             ("agents", good.replace("agents: none", "agents:\n- a1: no file")),
                             ("agents", good.replace("agents: none", "agents:\n- agent a1: x\n- agent a1: x")),
                             ("agents", good + "Running: a1 no file\n"),
-                            ("agents", good.replace("agents: none", "Running: a1")),
+                            ("agents", good + "Running:\n"),
+                            ("agents", good.replace("agents: none", "agents:\n- agent a1: x\nRunning: none")),
+                            ("agents", good.replace("agents: none", "Running:")),
+                            ("agents", good.replace("agents: none", "Running: a1 x\nRunning agents: a1 y")),
+                            ("agents", good.replace("agents: none", "Running: a1; x\n- `a1`: y")),
                             ("agents", good.replace("agents: none", "agents:\n- agent a;b: x")),
                             ("agents", good.replace("agents: none", "Running: a/b no file")),
                             ("processes", good.replace("processes: none", "processes:\n- pid x: c | o")),
@@ -341,7 +345,12 @@ class ReadMarker(Base):
                             ("processes", good.replace("processes: none", "processes:\n- pid 7: c | o\n- pid 7: c | o")),
                             ("processes", good.replace("processes: none",
                                                        "processes:\n- pid 7: c | o\nprocesses:\n- pid 7: d | o")),
-                            ("processes", good + "Background processes: 7 sleep\n")):
+                            ("processes", good.replace("processes: none", "Background processes: pid 7 sleep 60")),
+                            ("processes", good.replace("processes: none", "Background processes:\n- pid 7 sleep 60")),
+                            ("processes", good.replace("processes: none", "Background processes none")),
+                            ("processes", good.replace("processes: none",
+                                                       "processes:\n- pid 7: c | o\nBackground processes: none")),
+                            ("processes", good + "Background processes: pid 7 sleep 60\n")):
             with self.subTest(field=field, text=text):
                 self.assertEqual([f for f, s in self.state(text).items() if s == "unreadable"], [field])
                 self.put_marker(text)
@@ -363,29 +372,50 @@ class ReadMarker(Base):
         self.put_marker()
         self.assertNotIn("note:", self.check()[2])
 
-    def test_older_lists(self):
-        marker = lead_handover.Marker("HANDED-BACK", (
-            "Running: agent a1 (review), no file yet; `a2`: writes /x/b.txt.\n\n- a3 no file\nand more text\n"
-            "- log-4 writes c.txt\n- last log entry: 12\n"
-            "Background processes (nohup or &): pid 7 sh gate.sh; none\n- 8: make | out.log\n"))
-        self.assertEqual(marker.agents, [("a1", None), ("a2", "/x/b.txt"), ("a3", None), ("log-4", "c.txt")])
-        self.assertEqual([(p.pid, p.output) for p in marker.processes], [("7", None), ("8", "out.log")])
-        self.assertEqual(marker.number, 12)
-        self.assertEqual((marker.state["agents"], marker.state["processes"]), ("older", "missing"))
-        self.assertTrue(marker.older_processes)
-        marker = lead_handover.Marker("HANDED-BACK", "log entry 12, 40 lines\nRunning:\n- running-1 no file\n"
-                                                     "- agents x.txt\n")
-        self.assertEqual((marker.number, marker.count), (12, 40))
-        self.assertEqual(marker.agents, [("running-1", None), ("agents", "x.txt")])
-        marker = lead_handover.Marker("HANDED-BACK", "Running: `a1.` no file; a2 writes `out.`; `a3`: `c.txt`.\n")
-        self.assertEqual(marker.agents, [("a1.", None), ("a2", "out."), ("a3", "c.txt")])
-        for line, readable in (("Background processes none.", True), ("Background processes: the gate", False),
-                               ("Background processes: pid7 sleep 60", False),
-                               ("Background processes: 7a sleep 60", False),
-                               ("Background processes: pid 7 a | o\nBackground processes: pid 7 b | o", False),
-                               ("Background processes: pid 7 a | o\nBackground processes: pid 7 a | o", True)):
-            marker = lead_handover.Marker("HANDED-BACK", line + "\n")
-            self.assertEqual((marker.state["processes"], marker.older_processes), ("missing", readable), line)
+    def test_older_lists_give_only_ids(self):
+        for text, ids in (
+                ("Running: a1b2 (writer, fix round): answer file /x/w1.md (updated when done; now the version of 11:23).\n"
+                 "Running: c3d4 (writer): answer file /x/w2.md (not there yet).", ["a1b2", "c3d4"]),
+                ("running agents:\n- a1b2 (runner): decisions/report.md\n- c3d4 (arbiter): spar/a.txt", ["a1b2", "c3d4"]),
+                ("AGENTS STILL RUNNING: None.", []), ("Running: none\n- a1 x", ["a1"]),
+                ("Running: `a1`: x\n- `a2`, y\n- a3; z\n- a4.\n- a5.: z", ["a1", "a2", "a3", "a4", "a5"]),
+                ("Running:\n- \n- a1 x\n- time: y\n- log.md 9 lines", ["a1", "time", "log.md"]),
+                ("Running: a1 x\n\n- a2 y", ["a1"]), ("Running: a1 x\nmore text\n- a2 y", ["a1"])):
+            with self.subTest(text=text):
+                marker = lead_handover.Marker("HANDED-BACK", self.mark_text(agents=[text]))
+                self.assertEqual(marker.agents, [(i, "") for i in ids])
+                self.assertEqual({f for f, s in marker.state.items() if s != "ok"}, {"agents"})
+                self.assertEqual(marker.state["agents"], "older")
+
+    def test_older_process_lines_are_none_or_unreadable(self):
+        none, bad = ("missing", True), ("unreadable", False)
+        for line, want in (("Background processes: none", none), ("Background processes still running: none", none),
+                           ("background processes (nohup) started by the lead: None.", none),
+                           ("Background processes: pid 7 sleep 60", bad), ("Background processes: none; pid 7", bad)):
+            with self.subTest(line=line):
+                marker = lead_handover.Marker("HANDED-BACK", self.mark_text(processes=[line]))
+                self.assertEqual((marker.state["processes"], marker.older_processes), want)
+        both = self.mark_text() + "Running: none.\nBackground processes: none.\n"
+        self.assertEqual(set(self.state(both).values()), {"ok"})
+        self.put_marker(both)
+        self.assertEqual(self.stop(), ("YES", []))
+
+    def test_older_markers_in_use(self):
+        wrapped = ("Running: a1b2 (spar lead, Agent tool): no file (its table t.md and the answers are written by its "
+                   "wrappers).\nBackground processes (nohup) started by the lead: none.")
+        for lists, ids in ((wrapped, ["a1b2"]),
+                           ("Agents still running: none\nBackground processes still running: none", [])):
+            with self.subTest(lists=lists):
+                self.put_marker(agents=[lists], processes=[])
+                tasks = ["--task"] + [i + "=ended" for i in ids] if ids else []
+                self.assertEqual(self.stop(*tasks), ("YES", []))
+                if ids:
+                    self.assertEqual(self.stop(), ("STOP NOW", ["agent a1b2: answer file not known and no state given"]))
+                    self.assertEqual(self.stop("--task", "a1b2=running"), ("WAIT", ["agent a1b2 runs"]))
+                self.assertEqual([l for l in self.check(*tasks)[2].splitlines() if l.startswith("note: ")],
+                                 ["note: marker: field agents in an older form"]
+                                 + ["note: marker: %s: answer file not read from an older form" % i for i in ids])
+                self.assertIn("HANDED-BACK: marker: field processes missing", self.next(*tasks)[1])
 
     def older(self, form, agents="Running: a1 (review of U3), no file"):
         rest = "Background processes (nohup or &): none.\n"
@@ -397,7 +427,7 @@ class ReadMarker(Base):
     def test_the_older_marker_with_a_no_file_agent(self):
         self.older("apart")
         self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs"]))
-        self.assertEqual(self.stop(), ("STOP NOW", ["agent a1: `no file` and no state given"]))
+        self.assertEqual(self.stop(), ("STOP NOW", ["agent a1: answer file not known and no state given"]))
         self.assertEqual(self.stop("--task", "a1=ended"), ("YES", []))
         self.assertIn("HANDED-BACK: marker: field processes missing", self.next()[1])
 
@@ -1142,7 +1172,7 @@ class Brief(Base):
             "unsettled": ["log `resumed <id>: running` and send it nothing", "ended before its final answer",
                           "by no ordinary failure",
                           "the log does not show it started again under a fresh tag or run number",
-                          "log `resume <id>`, resume it by its id"] + settle,
+                          "log `resume <id>`, resume it by its id", "log `resumed <id>:`"] + settle,
             "after": ["`written after hand-back, writer not known`", "the marker's number", "never edit or remove it"]}
         self.assertEqual(set(words), set(lead_handover.ACTIONS))
         for kind, action in lead_handover.ACTIONS.items():
@@ -1175,6 +1205,14 @@ class Brief(Base):
                 code, lines, _ = self.brief()
                 self.assertEqual(code, 1)
                 self.assertEqual({l.split(" -> ")[1] for l in lines if " -> " in l}, {lead_handover.ACTIONS[kind]})
+
+    def test_an_agent_of_an_older_form_is_never_resumed(self):
+        self.put_marker(agents=["Running: a1 (writer): no file"])
+        self.stop_line("a1 interrupted")
+        code, lines, _ = self.brief("--task", "a1=ended")
+        self.assertEqual((code, [l for l in lines if " -> " in l]), (1, [
+            "HANDED-BACK: agent a1: `interrupted` in stop line 1, not settled in log.md -> "
+            + lead_handover.ACTIONS["unlisted"]]))
 
     def test_a_failed_stop_and_an_open_older_marker_are_recovery(self):
         self.put_marker()
