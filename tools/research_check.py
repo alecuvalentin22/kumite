@@ -53,7 +53,7 @@ PASS, NOT_VERIFIED, NOT_CHECKED, LEAD = "pass", "not verified", "not checked", "
 
 # The answer file
 QUESTION = re.compile(r"Q([0-9]+): +\S.*")
-CLAIM = re.compile(r"- claim:(?: (.*))?")
+CLAIM = re.compile(r"- claim:(?:[ \t](.*))?")
 FIELD = re.compile(r"[ \t]+(label|url|version|quote|kind):(?:[ \t](.*))?")
 OPEN_END = re.compile(r"not verified: +\S.*")
 MIN_QUOTE = 12
@@ -453,6 +453,7 @@ class Document:
         self.codecs = []      # one for each charset declaration in a `<meta>`
         self.password = False
         self.templates = 0
+        self.heads = 0
         self.in_noscript = False
         self.walk()
         self.end_heading()
@@ -559,6 +560,9 @@ class Document:
             self.templates += 1
         if name == "noscript":
             self.in_noscript = True
+            self.unscripted.append(" ")      # the texts of two elements are not one word
+        if name == "head":
+            self.heads += 1
         if name in HEADINGS and not self.templates and not self.in_noscript:
             self.end_heading()
             self.open_heading = []
@@ -570,6 +574,8 @@ class Document:
             self.templates -= 1
         if name == "noscript":
             self.in_noscript = False
+        if name == "head" and self.heads:
+            self.heads -= 1
         if name in HEADINGS and not self.templates and not self.in_noscript:
             self.end_heading()
         self.gap(name)
@@ -597,8 +603,9 @@ class Document:
         if self.in_noscript:
             self.unscripted.append(text)
         else:
-            # A head holds no text of its own but the title: a browser shows any other text in the body.
-            self.shown.append(text)
+            # In HTML a browser shows any text of the head but the title in the body; in XHTML it stays hidden.
+            if not (self.xhtml and self.heads):
+                self.shown.append(text)
             if self.open_heading is not None:
                 self.open_heading.append(text)
 

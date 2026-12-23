@@ -199,6 +199,13 @@ class AnswerFileTests(Case):
             self.assertEqual(self.ask(self.claim(claim="A.%sQ2: b" % mark)), want, repr(mark))
         self.assertEqual(self.ask(self.claim(claim="\u00a0")), want)
 
+    def test_a_tab_may_follow_the_colon_of_a_claim(self):
+        self.serve(page())
+        for text in ("\tA.", "\t A.", " \tA."):
+            first = self.claim().replace("- claim: The flag skips a check.", "- claim:" + text)
+            self.assertEqual(self.run_tool("Q1: a\n%sQ2: b\n%s" % (first, self.claim())), (
+                0, "Q1.1 pass: undated\nQ2.1 pass: undated\nQ1 pass\nQ2 pass\n", ""), repr(text))
+
     def test_question_numbers_count_from_1_with_no_gap_and_no_repeat(self):
         end = "not verified: why\n"
         self.refuse("Q2: a\n" + end, 1)
@@ -385,6 +392,18 @@ class AddressTests(Case):
         self.getaddrinfo.side_effect = None
         self.getaddrinfo.return_value = [(2, 1, 6, "", (PUBLIC, 443)), (30, 1, 6, "", ("::1", 443, 0, 0))]
         self.assertEqual(self.real_lookup(HOST), [PUBLIC, "::1"])
+
+    def test_lookup_asks_for_both_address_families(self):
+        """A lookup for one family only would not see the private address of the other one."""
+        self.serve(page())
+        for found in ({socket.AF_INET: PUBLIC, socket.AF_INET6: "fc00::1"},
+                      {socket.AF_INET: PRIVATE, socket.AF_INET6: "2606:4700::1111"}):
+            def answer(host, port, family=0, type=0, proto=0, flags=0):
+                return [(kind, type, 6, "", (address, port)) for kind, address in found.items() if family in (0, kind)]
+            self.getaddrinfo.side_effect = answer
+            with mock.patch.object(research_check, "lookup", self.real_lookup):
+                self.expect("not checked: host address not public", 2)
+        self.assertEqual(self.sockets, [])
 
     def test_connection_checks_the_certificate_against_the_host_name(self):
         seen = {}
@@ -716,6 +735,12 @@ class LimitTests(Case):
         self.ask(self.claim(), self.claim())
         self.assertEqual(len(self.sockets), 2)
 
+    def test_one_url_in_two_questions_is_read_once(self):
+        self.serve(page())
+        self.assertEqual(self.run_tool("Q1: a\n%sQ2: b\n%s" % (self.claim(), self.claim())), (
+            0, "Q1.1 pass: undated\nQ2.1 pass: undated\nQ1 pass\nQ2 pass\n", ""))
+        self.assertEqual((len(self.lookups), len(self.sockets)), (1, 1))
+
 
 class PageKindTests(Case):
     def test_visible_text_under_200_characters(self):
@@ -726,6 +751,18 @@ class PageKindTests(Case):
         self.expect_page(thin, "<p>%s</p>%s" % (QUOTE, "x" * (198 - len(QUOTE))))
         self.expect_page("pass: undated", "<p>%s</p>%s" % (QUOTE, "x" * (199 - len(QUOTE))))
         self.expect_page(thin, QUOTE, kind="text/plain")
+
+    def test_text_in_an_xhtml_head_is_not_visible(self):
+        kind, body = "application/xhtml+xml", "<p>%s</p>" % QUOTE.ljust(76, "x")
+        self.expect_page("not checked: under 200 characters of visible text",
+                         "<html><head><title>Flags</title>%s</head><body>%s</body></html>" % ("y" * 300, body), kind=kind)
+        for head in ("<head><title>Flags</title></head>", "<head/>"):
+            self.expect_page("pass: undated", "<html>%s<body>%s%s</body></html>" % (head, body, "y" * 300), kind=kind)
+
+    def test_two_noscript_texts_are_not_joined(self):
+        hidden = "<noscript>Offline</noscript><noscript>Enable JavaScript</noscript>"
+        self.expect_page("not checked: page needs a script to show its text",
+                         page("<p>%s</p>%s" % (QUOTE, hidden), filler=SHORT_FILLER))
 
     def test_page_that_needs_a_script(self):
         needs = "not checked: page needs a script to show its text"
