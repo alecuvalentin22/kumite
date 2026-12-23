@@ -79,6 +79,13 @@ def expected_hooks(name):
     return {event: [{"hooks": [dict({"type": "command", "command": command}, **extra)]}] for event in events}
 
 
+def pinned(name, text):
+    """(found, expected) ``hooks`` value of a hook file's text, both as JSON text.
+
+    Python takes 10.0 as equal to 10; their JSON texts differ."""
+    return tuple(json.dumps(hooks, indent=1, sort_keys=True) for hooks in (json.loads(text)["hooks"], expected_hooks(name)))
+
+
 def unlisted(root=ROOT):
     """Relative paths of the ``.json`` files under root that hold ``guard_hook`` or ``"hooks"`` and are not in a table.
 
@@ -198,8 +205,16 @@ class HookCommands(unittest.TestCase):
     def test_each_hook_file_holds_exactly_its_hooks_from_the_table(self):
         for name, (rel, _, _, _) in HOOK_TABLE.items():
             with self.subTest(name):
-                data = json.loads((ROOT / rel).read_text(encoding="utf-8"))
-                self.assertEqual(data["hooks"], expected_hooks(name))
+                self.assertEqual(*pinned(name, (ROOT / rel).read_text(encoding="utf-8")))
+
+    def test_a_number_that_python_only_rounds_to_the_expected_one_is_not_accepted(self):
+        text = (ROOT / HOOK_FILES["codex"]).read_text(encoding="utf-8")
+        self.assertEqual(*pinned("codex", text))
+        for number in ("10.0000000000000001", "10.0", "1e1"):
+            with self.subTest(number):
+                changed = text.replace('"timeout": 10,', '"timeout": %s,' % number, 1)
+                self.assertNotEqual(changed, text)
+                self.assertNotEqual(*pinned("codex", changed))
 
     def test_every_command_of_the_table_ends_with_0(self):
         self.assertEqual([c for _, c, _, _ in HOOK_TABLE.values() if not c.endswith(END)], [])
