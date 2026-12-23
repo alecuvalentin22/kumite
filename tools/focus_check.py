@@ -24,10 +24,27 @@ is missing and that a path is the right one cannot be seen in files.
 
 Exit codes: 0 pass, 1 one or more failures (one line each), 2 the folder is
 not readable. Open Intents are printed as "open:" lines and do not fail.
+
+Rules of the reading (every error a checker meets counts as unsafe):
+  - Only "the file is not there" is an answer. Any other error from the folder
+    (a bad byte, a folder, a FIFO or a link loop where a file is expected)
+    ends the run with exit 2 and one line that names the path.
+  - A log is a `##` log if a `##` entry holds a `- Intent:` line; else it is a
+    numbered log. A numbered log with a `## <n> -` line above an Intent is read
+    as a `##` log and checked in full as one. An Intent line above the first
+    entry of the chosen form fails K1.
+  - A `files:` path of a record that cannot be compared with the folder fails
+    K4, also when the Intent is handled.
+  - A `git merge` run is split like a shell would split it: quotes and
+    backslashes make word text, never an operator. A run that cannot be split
+    fails K1. A run with a backquote, a `$` (also inside double quotes), `<(`,
+    `>(`, or an unquoted `{`, `*`, `?`, `[` in a word or `~` at the start of a
+    word, outside single quotes and not after a backslash, fails K1 as
+    "cannot be analysed": the shell would change the words.
 """
 import os
 import re
-import shlex
+import stat
 import sys
 from pathlib import Path
 
@@ -61,28 +78,101 @@ class Entry:
         return values[0] if values else None
 
 
+class Unreadable(Exception):
+    """A path of the folder that cannot be read; the run ends with exit 2."""
+
+    def __init__(self, path, reason):
+        super().__init__("cannot read %s: %s" % (path, reason))
+
+
+# The open must not wait for a writer (a FIFO) or take a terminal.
+OPEN_FLAGS = os.O_RDONLY | (os.O_NONBLOCK | os.O_NOCTTY if os.name != "nt" else 0)
+
+
+def present(path):
+    """True if `path` is there (a link counts as there), False if it is not.
+    Any other error raises Unreadable."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError) as exc:
+        raise Unreadable(path, exc)
+    return True
+
+
+def list_folder(path):
+    try:
+        return sorted(os.listdir(path))
+    except (OSError, ValueError) as exc:
+        raise Unreadable(path, exc)
+
+
 def read_text(path):
-    return path.read_text(encoding="utf-8", errors="replace")
+    """The text of a regular file, strict UTF-8. The check is made on the thing
+    opened, not on the path, so a swap before the open changes nothing."""
+    try:
+        fd = os.open(path, OPEN_FLAGS)
+    except (OSError, ValueError) as exc:
+        raise Unreadable(path, exc)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Unreadable(path, "not a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    except OSError as exc:
+        raise Unreadable(path, exc)
+    finally:
+        os.close(fd)
+    try:
+        return b"".join(chunks).decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise Unreadable(path, exc)
+
+
+def scan_log(text, hashed):
+    """The entries of the log read in one form, and the `- Intent:` lines above
+    the first entry of that form."""
+    entries = []
+    stray = []
+    current = None
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        head = ENTRY.match(raw)
+        if head and (head.group(1) is not None) == hashed:
+            current = Entry(int(head.group(1) or head.group(2)), lineno)
+            entries.append(current)
+            continue
+        field = FIELD.match(raw)
+        if not field:
+            continue
+        name = field.group(1).strip()
+        if current is None:
+            if name == "Intent":
+                stray.append(lineno)
+            continue
+        current.fields.setdefault(name, []).append(field.group(2).strip())
+    return entries, stray
+
+
+def read_log(text):
+    """(entries, lines of stray Intents) in the form the log is written in: a
+    `##` log if a `##` entry holds an Intent, else a numbered log."""
+    entries, stray = scan_log(text, True)
+    if any(e.get("Intent") for e in entries):
+        return entries, stray
+    return scan_log(text, False)
 
 
 def parse_log(text):
-    entries = []
-    current = None
-    lines = text.splitlines()
-    hashed = any(m and m.group(1) is not None for m in map(ENTRY.match, lines))
-    for lineno, raw in enumerate(lines, 1):
-        head = ENTRY.match(raw)
-        if head and (head.group(1) is not None) == hashed:
-            number = int(head.group(1) or head.group(2))
-            current = Entry(number, lineno)
-            entries.append(current)
-            continue
-        if current is None:
-            continue
-        field = FIELD.match(raw)
-        if field:
-            current.fields.setdefault(field.group(1).strip(), []).append(field.group(2).strip())
-    return entries
+    return read_log(text)[0]
+
+
+def stray_intents(text):
+    return read_log(text)[1]
 
 
 def split_intent(text):
@@ -141,36 +231,129 @@ def has_commit(entry):
     return bool(value) and not value.strip().lower().startswith("none")
 
 
-def merge_names_sha(run):
-    """True if the `git merge` command itself, before the first `&&`, `||`, `;`,
-    `|` or `&`, has a sha as a whole argument. Quotes are kept together, and the
+# Unquoted operators, longest first. One with `<` or `>` is a redirection.
+OPERATORS = ("&>>", "<<<", "<<-", "&&", "||", ";;", "|&", "&>", ">&", "<&", ">>", "<<", "<>", ">|",
+             ";", "|", "&", "<", ">", "(", ")")
+DIGITS = "0123456789"
+
+
+class Expands(ValueError):
+    """The run holds a character the shell would expand or substitute."""
+
+
+def shell_words(run):
+    """Split `run` like a shell: a list of (kind, text), kind `word`, `redirect`
+    or `end`. Text in single quotes, in double quotes or after a backslash is
+    word text, never an operator. An unclosed quote or a backslash at the end
+    raises ValueError with the reason; a character that makes the shell expand
+    or substitute (see the docstring of this file) raises Expands."""
+    out = []
+    word = []
+    started = False  # the word has begun; a quote starts an empty word
+    digits = False   # the word so far is only unquoted digits
+    i = 0
+    while i < len(run):
+        c = run[i]
+        if c in " \t\n":
+            if started:
+                out.append(("word", "".join(word)))
+            word, started, digits = [], False, False
+            if c == "\n":
+                out.append(("end", c))
+            i += 1
+            continue
+        if c == "#" and not started:
+            out.append(("end", c))
+            i = run.find("\n", i) if "\n" in run[i:] else len(run)
+            continue
+        if c == "\\":
+            if i + 1 >= len(run):
+                raise ValueError("a backslash ends the command")
+            word.append(run[i + 1])
+            started, digits = True, False
+            i += 2
+            continue
+        if c == "'":
+            end = run.find("'", i + 1)
+            if end < 0:
+                raise ValueError("a single quote is not closed")
+            word.append(run[i + 1:end])
+            started, digits = True, False
+            i = end + 1
+            continue
+        if c == '"':
+            started, digits = True, False
+            i += 1
+            while True:
+                if i >= len(run):
+                    raise ValueError("a double quote is not closed")
+                d = run[i]
+                if d == '"':
+                    i += 1
+                    break
+                if d == "\\":
+                    if i + 1 >= len(run):
+                        raise ValueError("a double quote is not closed")
+                    word.append(run[i + 1])
+                    i += 2
+                    continue
+                if d in "$`":
+                    raise Expands(d)
+                word.append(d)
+                i += 1
+            continue
+        if c in "$`{*?[" or (c == "~" and not started):
+            raise Expands(c)
+        op = next((o for o in OPERATORS if run.startswith(o, i)), None)
+        if op:
+            if op[-1] in "<>" and run.startswith("(", i + len(op)):
+                raise Expands(op[-1] + "(")
+            kind = "redirect" if ("<" in op or ">" in op) else "end"
+            if kind == "redirect" and started and digits and not op.startswith("&"):
+                pass  # the number of a descriptor belongs to the operator
+            elif started:
+                out.append(("word", "".join(word)))
+            word, started, digits = [], False, False
+            out.append((kind, op))
+            i += len(op)
+            continue
+        digits = (digits if started else True) and c in DIGITS
+        word.append(c)
+        started = True
+        i += 1
+    if started:
+        out.append(("word", "".join(word)))
+    return out
+
+
+def merge_problem(run):
+    """None if the `git merge` command itself, before the first operator, has a
+    sha as a whole argument; else why not. Quotes keep words together, and the
     value of `-m`, `-F` and the like (a message) does not count."""
-    lexer = shlex.shlex(run, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
     try:
-        words = list(lexer)
-    except ValueError:  # an unclosed quote
-        return False
+        tokens = shell_words(run)
+    except Expands as exc:
+        return "a `git merge` run cannot be analysed: `%s` would be expanded by the shell" % exc
+    except ValueError as exc:
+        return "a `git merge` run names no sha: the command cannot be split (%s)" % exc
     value_of = ("-m", "-F", "-s", "-X", "--message", "--file", "--strategy", "--strategy-option", "--into-name")
     skip = False    # the next word is the value of an option such as -m
     target = False  # the next word is the target of a redirection
-    for word in words[2:]:
-        if word and set(word) <= set(lexer.punctuation_chars):
-            if set(word) <= set("<>&") and set(word) & set("<>"):
-                target = True  # a redirection: it and its target are not arguments
-                continue
-            break  # && || ; | & end the command; an option value never crosses them
+    for kind, word in tokens[2:]:
+        if kind == "end":
+            break  # an option value never crosses an operator
+        if kind == "redirect":
+            target = True  # the operator and its target are not arguments
+            continue
         if target:
             target = False
-            continue
-        if skip:
+        elif skip:
             skip = False
-            continue
-        if word in value_of:
+        elif word in value_of:
             skip = True
         elif SHA.fullmatch(word):
-            return True
-    return False
+            return None
+    return "a `git merge` run names no sha"
 
 
 def names_intent(line):
@@ -179,13 +362,25 @@ def names_intent(line):
     return line.startswith("Result:") and bool(REF.search(line))
 
 
+class Incomparable(Exception):
+    """A `files:` path that cannot be compared with the folder of the records."""
+
+
 def same_folder(a, b):
-    """True if `a` and `b` are one existing folder as the system opens them.
-    A missing or non-folder part before `..`, or a link loop, gives False."""
-    try:
-        return os.path.isdir(a) and os.path.samefile(a, b)
-    except (OSError, ValueError):
-        return False
+    """True if `a` and `b` are one folder as the system opens them. A path that
+    is simply not there is False; a missing part before `..`, a part that is not
+    a folder, a link loop or any other error raises Incomparable."""
+    stats = []
+    for path in (a, b):
+        try:
+            stats.append(os.stat(path))
+        except FileNotFoundError:
+            if ".." in Path(path).parts:
+                raise Incomparable("a part before `..` is not there")
+            return False
+        except (OSError, ValueError) as exc:
+            raise Incomparable(exc)
+    return stat.S_ISDIR(stats[0].st_mode) and os.path.samestat(stats[0], stats[1])
 
 
 class Checker:
@@ -199,7 +394,10 @@ class Checker:
 
     def run(self):
         log_path = self.folder / "log.md"
-        entries = parse_log(read_text(log_path))
+        text = read_text(log_path)
+        entries = parse_log(text)
+        for lineno in stray_intents(text):
+            self.fail("K1", "log.md line %d" % lineno, "`- Intent:` outside every entry")
         start = next((i for i, e in enumerate(entries) if e.get("Intent")), None)
         entries = entries[start:] if start is not None else []
         self.entries = entries
@@ -219,6 +417,7 @@ class Checker:
                 for n in (int(x) for x in REF.findall(value)):
                     bucket = self.running if is_running(value) else self.closing
                     bucket.setdefault(n, []).append(e)
+        self.marker_closed = {}
         self.markers = self.read_markers()
         self.k1()
         self.k2()
@@ -241,8 +440,10 @@ class Checker:
             for text in e.get("Intent"):
                 unit, values, problems = split_intent(text)
                 run = values.get("run", "")
-                if run.startswith("git merge") and not merge_names_sha(run):
-                    problems.append("a `git merge` run names no sha")
+                if run.startswith("git merge"):
+                    problem = merge_problem(run)
+                    if problem:
+                        problems.append(problem)
                 for p in problems:
                     self.fail("K1", self.entry_label(e), "Intent: " + p)
 
@@ -272,7 +473,7 @@ class Checker:
         self.k2_next()
 
     def k2_next(self):
-        if not (self.folder / "charter.md").is_file():
+        if not present(self.folder / "charter.md"):
             return
         if not self.intents:
             return
@@ -280,7 +481,7 @@ class Checker:
         text = self.intents[last].first("Intent")
         nxt = self.folder / "next.md"
         found = None
-        if nxt.is_file():
+        if present(nxt):
             for line in read_text(nxt).splitlines():
                 m = re.match(r"^Intent:\s*(\d+)\s+(.*)$", line)
                 if m:
@@ -327,8 +528,17 @@ class Checker:
         records = []
         for t in tokens:
             m = RECORD_PATH.search(t)
-            if m and (t == "intents/" + m.group(1)
-                      or (Path(t).is_absolute() and same_folder(Path(t).parent, here))):
+            if not m:
+                continue
+            try:
+                counts = t == "intents/" + m.group(1) or (
+                    Path(t).is_absolute() and same_folder(Path(t).parent, here))
+            except Incomparable as exc:
+                # at once, not through `problems`: a handled Intent cannot drop it
+                self.fail("K4", "Intent %d (entry %d)" % (n, e.number),
+                          "`files:` path %s cannot be compared with the records folder (%s)" % (t, exc))
+                continue
+            if counts:
                 records.append(m.group(1))
         if len(records) != 1:
             return ["`files:` lists %d intents/<unit>-<run>.md files, not one" % len(records)]
@@ -343,7 +553,7 @@ class Checker:
             body = result.strip().lower()
             exempt = body.startswith("interrupted:") or ("no actions" in body and not has_commit(closing[0]))
         path = self.folder / "intents" / name
-        text = read_text(path) if path.is_file() else None
+        text = read_text(path) if present(path) else None
         lines = [l for l in (text or "").splitlines() if l.strip()]
         norecord = len(lines) == 1 and re.match(r"^no record:\s*\S", lines[0]) is not None
         if text is None or not lines or norecord:
@@ -356,8 +566,9 @@ class Checker:
     # -- K5 -------------------------------------------------------------
     def read_markers(self):
         markers = []
-        for path in sorted(self.folder.iterdir()):
-            if path.is_file() and MARKER_NAME.match(path.name):
+        for name in list_folder(self.folder):
+            path = self.folder / name
+            if MARKER_NAME.match(name):
                 lines = [l.strip() for l in read_text(path).splitlines() if l.strip()]
                 last = next((int(m.group(1)) for m in map(LAST_ENTRY.match, lines) if m), None)
                 if (last is not None and (self.first is None or last < self.first)
@@ -402,7 +613,7 @@ class Checker:
                     self.fail("K5", "Intent %d" % n, "is open at hand-back and has no `- Id:` entry")
 
     def open_intents(self):
-        closed = set(self.closing) | set(getattr(self, "marker_closed", {}))
+        closed = set(self.closing) | set(self.marker_closed)
         return [n for n in self.intents if n not in closed]
 
     def list_open(self):
@@ -454,8 +665,8 @@ def main(argv):
     try:
         checker = Checker(folder)
         checker.run()
-    except OSError as exc:
-        print("focus_check: cannot read %s: %s" % (folder, exc), file=sys.stderr)
+    except Unreadable as exc:
+        print("focus_check: %s" % exc, file=sys.stderr)
         return 2
     for line in checker.failures:
         print(line)

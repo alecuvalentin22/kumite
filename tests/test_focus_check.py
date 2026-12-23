@@ -182,6 +182,45 @@ class PassingSample(Base):
         checker.run()
         self.assertOnly(checker.failures, "K3")
 
+    def check_bare(self, log):
+        folder = build(self.tmp, log=log, records={}, marker=None, charter=False, next_md="")
+        checker = focus_check.Checker(folder)
+        checker.run()
+        return checker.failures
+
+    def test_dashed_hash_heading_inside_a_numbered_log_is_not_an_entry(self):
+        log = ["1. 2026-12-23 10:00 make x\n"
+               "- Intent: lead | run: make x | at: ../r@abcdef1 | files: x | stop: done\n",
+               "## 2026 - notes\n\nfree text\n",
+               "2. 2026-12-23 10:01 done\n- Result: pass | new files: undeclared: y.txt (intent 1)\n"]
+        self.assertEqual(self.check_bare(log),
+                         ["K3 log.md entry 2: intent 1: undeclared files, no later `- Handled: intent 1`"])
+
+    def test_the_hash_form_is_kept_when_it_holds_an_intent(self):
+        i = intent("lead", "make x", "../r@abcdef1", "x", "done")
+        self.assertEqual(self.check_bare([entry(1, "1. note", i), entry(2, "2. note", i),
+                                          entry(3, "- Result: pass | new files: as listed (intent 2)")]), [])
+        failures = self.check_bare([entry(1, "1. note", i, "2. note", i)])
+        self.assertOnly(failures, "K1")
+        self.assertIn("more than one", failures[0])
+        limit = ["## 2 - notes\n",
+                 "1. 2026-12-23 10:00 make x\n"
+                 "- Intent: lead | run: make x | at: ../r@abcdef1 | files: x | stop: done\n",
+                 "## 3 - notes\n",
+                 "2. 2026-12-23 10:01 done\n- Result: pass | new files: as listed (intent 2)\n"]
+        self.assertEqual(self.check_bare(limit), [])
+
+    def test_an_intent_above_the_first_entry_fails(self):
+        log = ["1. 2026-12-23 10:00 make x\n"
+               "- Intent: lead | run: make x | at: ../r@abcdef1 | files: x | stop: done\n",
+               "2. 2026-12-23 10:01 done\n- Result: pass | new files: undeclared: y.txt (intent 1)\n",
+               entry(3, intent("lead", "make x", "../r@abcdef1", "x", "done"))]
+        failures = self.check_bare(log)
+        self.assertOnly(failures, "K1")
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("log.md line 4", failures[0])
+        self.assertIn("outside every entry", failures[0])
+
     def test_numbered_note_before_the_first_hash_entry_is_not_an_entry(self):
         self.assertEqual(self.check(log=["1. Read the charter\n\n"] + LOG), [])
 
@@ -262,6 +301,53 @@ class K1Form(Base):
         run = "git merge feature >merge.log && echo " + FULL
         failures = self.check(log=sub(LOG, 7, "git merge " + FULL, run))
         self.assertOnly(failures, "K1")
+
+
+    def merge_log(self, run):
+        return self.check(log=sub(LOG, 7, "git merge " + FULL, run))
+
+    def test_a_quoted_operator_is_an_option_value(self):
+        for run in ("git merge -m '&&' abcdef1", "git merge feature -m '&&' abcdef1", 'git merge -m "|" abcdef1'):
+            with self.subTest(run=run):
+                self.assertEqual(self.merge_log(run), [])
+
+    def test_a_redirection_after_an_option_does_not_take_its_value(self):
+        failures = self.merge_log("git merge feature -m 2>err.log abcdef1")
+        self.assertOnly(failures, "K1")
+        self.assertIn("names no sha", failures[0])
+
+    def test_redirection_edges(self):
+        failures = self.merge_log("git merge feature &&>out echo " + FULL)
+        self.assertOnly(failures, "K1")
+        for run in ("git merge abcdef1>merge.log", "git merge -m 2&>out abcdef1",
+                    "git merge -m 2>&1 feature abcdef1"):
+            with self.subTest(run=run):
+                self.assertEqual(self.merge_log(run), [])
+
+    def test_a_command_that_cannot_be_split_says_why(self):
+        for run in ("git merge 'feature " + FULL, "git merge " + FULL + " \\"):
+            with self.subTest(run=run):
+                failures = self.merge_log(run)
+                self.assertOnly(failures, "K1")
+                self.assertIn("cannot be split", failures[0])
+
+    def test_a_form_the_shell_expands_cannot_be_analysed(self):
+        for run in ("git merge `true` " + FULL, "git merge $(true) " + FULL, "git merge ${X} " + FULL,
+                    'git merge -m "a $X" ' + FULL, "git merge <(true) " + FULL, "git merge >(true) " + FULL,
+                    "git merge feature{1,2} " + FULL, "git merge fe{ature " + FULL, "git merge feat* " + FULL,
+                    "git merge feat? " + FULL, "git merge feat[ab] " + FULL, "git merge ~ " + FULL,
+                    "git merge ~/x " + FULL, "git merge " + FULL + " && echo $HOME"):
+            with self.subTest(run=run):
+                failures = self.merge_log(run)
+                self.assertOnly(failures, "K1")
+                self.assertIn("cannot be analysed", failures[0])
+
+    def test_quoted_or_escaped_expansion_characters_pass(self):
+        for run in ("git merge -m '$x `y` {a} * ? [a] ~ <(' " + FULL, "git merge -m \\$x " + FULL,
+                    'git merge -m "a~b {c} * ?" ' + FULL, "git merge -m a~b " + FULL,
+                    "git merge -m \\{a\\}\\*\\?\\[x " + FULL):
+            with self.subTest(run=run):
+                self.assertEqual(self.merge_log(run), [])
 
 
 class K2Pairing(Base):
@@ -502,6 +588,17 @@ class K4Records(Base):
                 path = "%s/%s/intents/U1-1.md" % (base, part)
                 failures = self.check(log=sub(LOG, 2, "src/a.py, intents/U1-1.md", "src/a.py, " + path))
                 self.assertOnly(failures, "K4")
+                self.assertIn("cannot be compared", failures[0])
+
+    def test_record_path_error_fails_even_when_handled(self):
+        base = Path(self.tmp).resolve()
+        os.symlink("loop", str(base / "loop"))
+        path = "%s/loop/intents/U1-1.md" % base
+        log = sub(LOG, 2, "src/a.py, intents/U1-1.md", "src/a.py, intents/U1-1.md, " + path)
+        log = sub(log, 14, "- Result: pass - renamed", "- Handled: intent 2\n- Result: pass - renamed")
+        failures = self.check(log=log)
+        self.assertOnly(failures, "K4")
+        self.assertIn("cannot be compared", failures[0])
 
 
 class K5HandBack(Base):
@@ -630,6 +727,76 @@ class Usage(Base):
         proc = subprocess.run([sys.executable, str(ROOT / "tools" / "focus_check.py")],
                               capture_output=True, text=True)
         self.assertIn("Usage: focus_check.py <focus folder>", proc.stderr)
+
+    def run_tool(self, folder):
+        return subprocess.run([sys.executable, str(ROOT / "tools" / "focus_check.py"), str(folder)],
+                              capture_output=True, text=True, timeout=10)
+
+    def assertExitTwo(self, proc, name):
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn(name, proc.stderr)
+
+    def test_undecodable_log_is_exit_two(self):
+        folder = build(self.tmp)
+        with open(str(folder / "log.md"), "ab") as handle:
+            handle.write(b"\n\xff\n")
+        self.assertExitTwo(self.run_tool(folder), "log.md")
+
+    def test_marker_that_is_not_a_regular_file_is_exit_two(self):
+        folder = build(self.tmp, marker=None)
+        marker = folder / "HANDED-BACK"
+        for kind in ("folder", "fifo", "broken link"):
+            with self.subTest(kind=kind):
+                if kind == "folder":
+                    marker.mkdir()
+                elif kind == "fifo":
+                    os.mkfifo(str(marker))
+                else:
+                    os.symlink("nowhere", str(marker))
+                self.assertExitTwo(self.run_tool(folder), "HANDED-BACK")
+                if kind == "folder":
+                    marker.rmdir()
+                else:
+                    marker.unlink()
+
+    def test_marker_swapped_for_a_fifo_at_the_open_is_exit_two(self):
+        folder = build(self.tmp)
+        code = ("import os, sys\n"
+                "sys.path.insert(0, sys.argv[1])\n"
+                "import focus_check\n"
+                "real = os.open\n"
+                "state = []\n"
+                "def wrapped(path, *args, **kw):\n"
+                "    if not state and str(path).endswith('HANDED-BACK.12'):\n"
+                "        state.append(1)\n"
+                "        os.remove(path)\n"
+                "        os.mkfifo(path)\n"
+                "    return real(path, *args, **kw)\n"
+                "os.open = wrapped\n"
+                "sys.exit(focus_check.main(['focus_check', sys.argv[2]]))\n")
+        proc = subprocess.run([sys.executable, "-c", code, str(ROOT / "tools"), str(folder)],
+                              capture_output=True, text=True, timeout=10)
+        self.assertExitTwo(proc, "HANDED-BACK.12")
+
+    def test_record_that_is_a_folder_is_exit_two(self):
+        folder = build(self.tmp)
+        (folder / "intents" / "U3-1.md").unlink()
+        (folder / "intents" / "U3-1.md").mkdir()
+        self.assertExitTwo(self.run_tool(folder), "U3-1.md")
+
+    def test_charter_link_loop_turns_k2_on(self):
+        folder = build(self.tmp, charter=False, next_md="")
+        os.symlink("charter.md", str(folder / "charter.md"))
+        proc = self.run_tool(folder)
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertTrue([l for l in proc.stdout.splitlines() if l.startswith("K2 next.md")], proc.stdout)
+
+    def test_no_call_hides_an_error(self):
+        source = (ROOT / "tools" / "focus_check.py").read_text(encoding="utf-8")
+        for needle in ("is_file(", "is_dir(", "exists(", "os.path.isdir", ".read_text(",
+                       'errors="replace"', 'errors="ignore"', "getattr(", "import shlex"):
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, source)
 
 
 def kit_text(*parts):
