@@ -21,7 +21,6 @@ import focus_doctor  # noqa: E402
 SOURCE = ROOT / "tools" / "focus_doctor.py"
 SECRET = "words-of-the-file"
 NOW = datetime(2026, 12, 23, 12, 0)
-ADD = "- Intent: %s | run: git worktree add %s %s | at: x@none | files: none | stop: x"
 INTENT = "- Intent: lead | run: write HANDED-BACK | at: focus@0123abc | files: HANDED-BACK | stop: marker written"
 LOG = ("# Log: f\n\n"
        "## 1 - 2026-12-22 10:00\n\n- Done: " + SECRET + "\n- Intent: lead | run: git status | at: r@0123abc"
@@ -206,7 +205,7 @@ class CommandLine(Base):
         self.clean()
 
     def test_usage_errors(self):
-        for argv in ([], [self.focus, "--saved", "3"], [self.focus, "--harness", "x"], [self.focus, "--fi"], [""],
+        for argv in ([], [self.focus, "--saved", "3"], [self.focus, "--harness", "x"], [self.focus, "--fix"], [""],
                      [self.focus, "--saved", "3:" + "g" * 64], [self.focus, "x"]):
             with self.subTest(argv=argv):
                 code, out, err = self.tool(*argv)
@@ -217,13 +216,14 @@ class CommandLine(Base):
         code, out, err = self.tool("--help")
         self.assertEqual((code, err), (0, ""))
         self.assertLess(out.count("\n"), 50)
-        for option in ("--saved", "--harness", "--kit-root", "--fix"):
+        for option in ("--saved", "--harness", "--kit-root"):
             self.assertIn(option, out)
+        self.assertNotIn("--fix", out)
 
     def test_a_folder_that_is_not_there_checks_no_row(self):
         self.focus = self.home / "gone"
-        code, lines = self.doctor("--fix")
-        self.assertEqual((code, len(lines)), (2, 3))
+        code, lines = self.doctor()
+        self.assertEqual((code, len(lines)), (2, 2))
         self.assertIn("rows checked: 0 of 16", lines[-1])
         self.assertFalse(self.focus.exists())
 
@@ -243,6 +243,48 @@ class CommandLine(Base):
         self.assertEqual((done.returncode, done.stderr), (1, b""))
         self.assertIn(b"\nrows checked: 16 of 16; broken 1,", done.stdout)
         self.assertEqual(sorted(str(p) for p in self.focus.rglob("*")), before)
+
+    def test_a_run_leaves_every_file_and_folder_as_it_was(self):
+        shutil.rmtree(str(self.focus / "cost"))
+        self.put("doctor.log", "old\n")
+        self.marker("- agent a1: no file")
+        self.append(entry(13, "- Done: x"))
+
+        def state():
+            return {str(p): (p.lstat().st_mode, p.lstat().st_mtime_ns, p.read_bytes() if p.is_file() else None)
+                    for p in [self.focus] + list(self.focus.rglob("*"))}
+
+        before = state()
+        code, lines = self.doctor()
+        self.assertEqual((code, len(lines)), (1, 4), lines)
+        self.assertIn(" | `mkdir %s/cost` | " % self.focus, lines[2])
+        self.assertEqual(self.tool(self.focus, "--fix")[0], 2)
+        self.assertEqual(state(), before)
+
+    def test_a_link_in_the_path_of_the_focus_folder_stops_the_run(self):
+        real = self.focus
+        (self.home / "in").mkdir()
+        (self.home / "in" / "link").symlink_to(real)
+        (self.home / "up").symlink_to(self.home)
+        (self.home / "none").symlink_to(self.home / "nothing")
+        for path in ("in/link", "up/focus", "none/focus"):
+            with self.subTest(path=path), mock.patch.object(focus_doctor, "list_folder", side_effect=KeyError):
+                self.focus = self.home / path
+                self.assertEqual(self.doctor()[1], [
+                    "unreadable: the path of the focus folder goes through a link: give the real path",
+                    "rows checked: 0 of 16; broken 0, noted 0, warning 0, unreadable 1"])
+
+    def test_a_link_that_is_not_below_the_home_does_not_count(self):
+        (self.tmp / "up").symlink_to(self.home)
+        self.focus = self.tmp / "up" / "focus"
+        self.clean()        # the home by another name
+        with mock.patch.dict(os.environ, {"HOME": str(self.tmp / "up")}):
+            self.clean()
+            (self.home / "link").symlink_to(self.home / "focus")
+            self.focus = self.home / "link"         # below the home, that $HOME names through a link
+            self.assertIn("goes through a link", self.doctor()[1][0])
+        with mock.patch.dict(os.environ, {"HOME": str(self.bin)}):
+            self.clean()
 
     def test_an_error_inside_a_row_is_unreadable_and_hides_no_other_row(self):
         self.put("units.md", UNITS + " " * 5000)
@@ -387,7 +429,7 @@ class Processes(Base):
         self.stand_in("ps", "exit 3")
         self.marker("- pid 77: x | o.txt")
         self.next("- PARTIAL pid 78")
-        code, lines = self.doctor("--fix")
+        code, lines = self.doctor()
         self.assertEqual(code, 2)
         self.assertEqual(lines[:2], ["unreadable: cannot read pid 77: ps failed", "unreadable: cannot read pid 78: ps failed"])
         self.assertIn("rows checked: 14 of 16", lines[-1])
@@ -566,7 +608,20 @@ class TheLog(Base):
         path = self.focus / "HANDED-BACK.12"
         path.mkdir()
         self.clean()
-        path.rmdir()
+        self.marker()       # row 4 now looks at the files of the folder, and still not into this one
+        self.append(entry(14, "- Correction: written after hand-back 12, writer not known",
+                          "- Late lines: %d-%d" % (COUNT + 1, COUNT + 3)))
+        self.put(path.name + "/late.txt", "x", 0)
+        self.clean()
+        path.chmod(0)
+        try:
+            self.clean()
+        finally:
+            path.chmod(0o700)
+        self.put("r/deep/late.txt", "x", 0)
+        self.assertIn("`- Late file: r/deep/late.txt`", self.one(4))
+        (self.focus / "HANDED-BACK").unlink()
+        shutil.rmtree(str(path))
         self.marker(name=path.name, drop=("Log",))
         self.clean()
 
@@ -594,7 +649,8 @@ class TheLog(Base):
                 self.assertIn("next.md: the first %d lines" % COUNT, self.one(15))
                 self.put("next.md", "# Next\n\n" + heading + rest + good)
                 self.assertIn("no hash to compare", self.one(15))
-        for text in (rest + good, good + rest, rest + "- Facts: x\n" + good):       # no heading: no facts
+        for text in (rest + good, good + rest, rest + "- Facts: x\n" + good,       # no heading: no facts
+                     "## Facts about the check\n\n" + good + rest, "Written against the wind:\n" + good + rest):
             with self.subTest(text=text):
                 self.put("next.md", "# Next\n" + text)
                 self.assertIn("no hash to compare", self.one(15))
@@ -644,14 +700,20 @@ class Files(Base):
     def test_no_cost_folder_and_no_records(self):
         shutil.rmtree(str(self.focus / "cost"))
         line = self.one(11)
-        self.assertIn("no cost/ folder | cost: not there | `--fix` makes it |", line)
+        self.assertIn("no cost/ folder | cost: not there | `mkdir %s/cost` |" % self.focus, line)
         self.assertEqual(self.key(line), "doctor:11:cost")
+        blank = self.focus.rename(self.home / "a b")
+        out = self.tool(blank, "--kit-root", self.kit)[1]
+        self.assertIn("| `mkdir '%s/cost'` |" % blank, out)
+        blank.rename(self.focus)
         for name, text in ((None, ""), ("a.cost", ""), ("a.cost", " \n\n"), ("a.txt", RECORD)):
             with self.subTest(name=name, text=text):
                 (self.focus / "cost").mkdir(exist_ok=True)
                 if name:
                     self.put("cost/" + name, text)
-                self.assertIn("row 11: no records |", self.one(11))
+                line = self.one(11)
+                self.assertIn("row 11: no records |", line)
+                self.assertNotIn("mkdir", line)
         for text in (SECRET + "\n", "# x\n"):      # whether it is a good record is not asked here
             self.put("cost/b.cost", text)
             self.clean()
@@ -691,10 +753,9 @@ class Files(Base):
                     if kept.parent == self.focus and name != "HANDED-BACK":
                         kept.rename(self.tmp / "kept")
                     try:
-                        code, lines = self.doctor("--fix")
+                        code, lines = self.doctor()
                         self.assertEqual(code, 2)
                         self.assertTrue(any(l.startswith("unreadable: ") and name in l for l in lines), lines)
-                        self.assertIn("--fix: nothing repaired: something is unreadable", lines)
                     finally:
                         if (self.tmp / "kept").exists():
                             (self.tmp / "kept").rename(kept)
@@ -730,135 +791,128 @@ class Units(Base):
         self.in_repo()
         self.stand_in("lsof", "exit 1")     # row 13 is not what is tested here
 
+    def merged(self, name, how="--no-ff", place=None):
+        """A branch with one commit that is merged; its head."""
+        self.git("checkout", "-q", "-b", name, self.base)
+        head = self.commit(self.repo, name.replace("/", "-") + ".txt")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--no-edit", how, name, at=place or self.lead)
+        return head
+
+    def cannot(self, why, name="U1"):
+        line = self.one(7, front="warning row ")
+        self.assertIn("cannot tell for %s | %s" % (name, why), line)
+        self.assertEqual(self.key(line), "doctor:7:units.md:" + name)
+
     def test_a_planned_unit_that_is_merged(self):
         for name, state, place, branch in (("U1", "planned", self.lead, "lead"), ("U2", "ready", self.repo, "main"),
                                            ("U3", "planned (dispatching)", self.lead, "lead")):
             with self.subTest(state=state):
-                path = self.tree(name, merge=place)
-                head = self.git("rev-parse", "HEAD", at=path)
-                self.git("worktree", "remove", str(path))
-                self.put("units.md", UNITS + unit(name + " x", state, "`%s`" % self.base, "branch `b-%s`" % name))
+                head = self.merged("b-" + name, place=place)
+                self.put("units.md", UNITS + unit(name + " x", state, "", "branch `b-%s`" % name))
                 line = self.one(7)
                 self.assertIn("it is merged: %s is in %s |" % (head, branch), line)
                 self.assertEqual(self.key(line), "doctor:7:units.md:" + name)
                 self.put("units.md", UNITS + unit(name, "running", self.base, "branch `b-%s`" % name))
                 self.clean()
 
-    def cannot(self, why, name="U1"):
-        line = self.one(7, front="warning row ")
-        self.assertIn("cannot tell for %s | %s" % (name, why), line)
-        self.assertEqual(self.doctor()[0], 0)
+    def test_a_fast_forward_is_told_by_the_base_sha_only(self):
+        head = self.merged("b-U1", "--ff-only")
+        for base, told in ((self.base, True), (self.base[:7], True), ("", False), (head, False)):
+            with self.subTest(base=base):
+                self.put("units.md", UNITS + unit("U1", "planned", base, "`b-U1`"))
+                if told:
+                    self.assertIn("it is merged: %s is in lead |" % head, self.one(7))
+                else:
+                    self.cannot("branch b-U1: its head %s is in lead |" % head)
 
-    def test_what_cannot_be_told(self):
-        self.tree("U1")
-        self.git("worktree", "remove", str(self.home / "U1"))
-        for row, why in ((unit("U1", "planned", self.base), "no branch named"),
-                         (unit("U1", "planned", self.base, "branch `gone`"), "the branch that is named is not there"),
-                         (unit("U1", "planned", self.base, "branch `lead`"), "the branch that is named is not there"),
-                         (unit("U1", "planned", "", "branch `b-U1`"), "branch b-U1: no base sha"),
-                         (unit("U1", "planned", self.base, "branch `b-U1`"), "branch b-U1: its head")):
-            with self.subTest(why=why):
-                self.put("units.md", UNITS + row)
-                self.cannot(why)
-
-    def test_a_branch_with_no_commit_is_not_started(self):
-        self.git("branch", "b-U1", self.base)
-        self.put("units.md", UNITS + unit("U1", "planned", self.base, "branch `b-U1`"))
-        self.clean()
-
-    def test_a_unit_of_the_log_with_no_row(self):
-        for text, found in ((ADD % ("U9", "/x/U9 -b b-U9", self.base), "U9"), (INTENT.replace("lead |", "U9 |"), None),
-                            (ADD % (SECRET + " and more", "/x/U9 -b b-U9", self.base), "the unit of log entry 13"),
-                            ("- Intent: git worktree add " + SECRET, None),
-                            ("- Intent: U9 | run: x | at: x@none | files: none | stop: git worktree add /x/U9 is done", None)):
-            with self.subTest(text=text):
-                self.put("log.md", LOG)
-                self.append(entry(13, text))
-                self.next(intent="13 " + text[len("- Intent: "):])
-                self.cannot("log.md names it", found) if found else self.clean()
-
-    def test_a_unit_of_a_second_repository(self):
-        """The path in the row, or the Intent of the log, names the repository."""
-        first, self.repo = self.repo, self.home / "repo2"
-        self.repo.mkdir()
-        self.git("init", "-q")
-        self.git("symbolic-ref", "HEAD", "refs/heads/main")
-        base = self.commit(self.repo, "b.txt")
-        self.git("checkout", "-q", "-b", "b-U1")
-        head = self.commit(self.repo, "c.txt")
+    def test_a_base_that_is_no_ancestor_tells_nothing(self):
+        self.merged("b-U1", "--ff-only")
+        self.git("checkout", "-q", "-b", "side", self.base)
+        side = self.commit(self.repo, "side.txt")
         self.git("checkout", "-q", "main")
-        self.git("merge", "-q", "--no-edit", "b-U1")
-        self.put("units.md", UNITS + unit("U1", "planned", base, "branch `b-U1` in `%s`" % self.repo))
-        self.assertIn("it is merged: %s is in main |" % head, self.one(7))
-        self.put("units.md", UNITS + unit("U1", "planned"))
-        add = "- Intent: U1 | run: git -C %s worktree add ../U1 -b b-U1 %s | at: %s@%s | files: ../U1/ | stop: x"
-        self.append(entry(13, add % (self.repo, base, self.repo, base)))
-        self.assertTrue(self.row(7)[0].startswith("row 7: unit U1"), self.row(7))
-        self.git("branch", "b-U1", at=first)        # the same name in the other repository
-        self.assertTrue(self.row(7)[0].startswith("row 7: unit U1"), self.row(7))
-        wait = "`test -f %s/r.md`" % self.focus         # a path of the first repository, which has the branch too
-        for run, at in (("git -C %s worktree add" % self.repo, first), ("git worktree add", self.repo),
-                        ("git worktree add", "../repo2"), ("git worktree add", os.path.relpath(str(self.repo), str(self.focus)))):
-            for files in ("", "branch `b-U1`"):
-                with self.subTest(run=run, at=at, files=files):
-                    self.put("units.md", UNITS + unit("U1", "planned", base, files, wait))
-                    self.put("log.md", LOG)
-                    self.append(entry(13, "- Intent: U1 | run: %s ../U1 -b b-U1 %s | at: %s@%s | files: ../U1/ | stop: x"
-                                      % (run, base, at, base)))
-                    self.assertTrue(self.row(7)[0].startswith("row 7: unit U1"), self.row(7))
+        self.put("units.md", UNITS + unit("U1", "planned", side, "`b-U1`"))
+        self.cannot("branch b-U1: its head")
 
-    def test_an_intent_whose_repository_is_not_there_is_judged_in_no_other(self):
-        self.tree("U1", merge=self.lead)
-        self.put("units.md", UNITS + unit("U1", "planned"))
-        (self.home / "link").symlink_to(self.repo)
-        for at in ("gone", "gone/../repo", "link"):
-            with self.subTest(at=at):
-                self.put("log.md", LOG)
-                self.append(entry(13, (ADD % ("U1", "../U1 -b b-U1", self.base)).replace("x@none", "%s@%s" % (
-                    self.home / at, self.base))))
-                self.assertIn("the repository that is named is not there", self.row(7)[0])
+    def test_what_names_a_branch_in_the_row(self):
+        self.merged("b-U1")
+        for files, named in (("branch `b-U1`", True), ("(b-U1), x", True), ("on b-U1.", True), ("b-U1: x", True),
+                             ("x;b-U1", True), ("[b-U1]", True), ("b-U12", False), ("x/b-U1", False), ("B-U1", False),
+                             ("b-U1/x", False), ("", False)):
+            with self.subTest(files=files):
+                self.put("units.md", UNITS + unit("U1", "planned", "", files))
+                self.one(7) if named else self.cannot("no branch of it")
 
-    def test_a_path_that_is_not_there_is_no_worktree(self):
-        path = self.tree("U1", merge=self.lead)
-        self.put("units.md", UNITS + unit("U1", "planned", self.base, "`%s/gone/../U1`" % self.home))
-        self.assertIn("no branch named", self.row(7)[0])
-        self.put("units.md", UNITS + unit("U1", "planned", self.base, "`%s`" % path))
-        self.assertTrue(self.row(7)[0].startswith("row 7"))
+    def test_three_columns_name_no_branch(self):
+        self.merged("b-U1")
+        for cells in ("| b-U1 | | t | d | planned | |", "| none | | b-U1 | d | planned | |", "| none | | t | d | planned | b-U1 |"):
+            with self.subTest(cells=cells):
+                self.put("units.md", UNITS + "| U1 | f %s\n" % cells)
+                self.cannot("no branch of it")
+        self.put("units.md", UNITS + "| U1 | f | none | | t | b-U1 | planned | |\n")
+        self.one(7)
+
+    def test_a_branch_with_the_name_of_the_unit(self):
+        for name, told in (("u1", True), ("F-u1", True), ("g-U1", False), ("U1-f", False)):
+            with self.subTest(name=name):
+                head = self.merged(name)
+                self.put("units.md", UNITS + unit("`U1`: the first", "planned"))
+                self.assertIn(head, self.one(7)) if told else self.cannot("no branch of it")
+                self.git("branch", "-D", name)
+
+    def test_the_target_and_the_default_branch_are_no_candidates(self):
+        self.merged("x")        # `main` is now behind `lead`
+        self.git("merge", "-q", "--no-ff", "--no-edit", "main", at=self.lead)
+        self.put("units.md", UNITS + unit("main", "planned", self.base, "`lead` and `main`"))
+        self.cannot("no branch of it", "main")
+
+    def test_a_head_in_neither_branch_cannot_be_told(self):
+        self.git("checkout", "-q", "-b", "b-U1", self.base)
+        head = self.commit(self.repo, "u.txt")
+        self.git("checkout", "-q", "main")
+        self.put("units.md", UNITS + unit("U1", "planned", self.base, "`b-U1`"))
+        self.cannot("no branch of it")
+        self.assertNotIn(head, self.one(7, front="warning row "))
+
+    def test_a_merged_candidate_counts_before_the_others(self):
+        self.git("branch", "a-U1", self.base)
+        head = self.merged("b-U1")
+        self.git("checkout", "-q", "-b", "c-U1", self.base)
+        self.commit(self.repo, "c.txt")
+        self.git("checkout", "-q", "main")
+        self.put("units.md", UNITS + unit("U1", "planned", self.base, "`a-U1` `b-U1` `c-U1`"))
+        self.assertIn(head, self.one(7))
+
+    def test_no_line_of_the_log_and_no_path_names_a_branch(self):
+        self.merged("b-U1")
+        add = "- Intent: %s | run: git worktree add %s -b b-U1 %s | at: %s@%s | files: none | stop: x"
+        for name in ("U1", "U9"):
+            text = add % (name, self.home / "U1", self.base, self.repo, self.base)
+            self.put("log.md", LOG)
+            self.append(entry(13, text))
+            self.next(intent="13 " + text[len("- Intent: "):])
+            self.put("units.md", "")
+            self.clean()
+            self.put("units.md", UNITS + unit("U1", "planned", self.base))
+            self.cannot("no branch of it")
+        self.git("worktree", "add", "-q", str(self.home / "w"), "b-U1")
+        self.put("units.md", UNITS + unit("U1", "planned", self.base, "`%s`" % (self.home / "w")))
+        self.assertIn("cannot tell for U1 | no branch of it", self.row(7)[0])
 
     def test_a_path_that_cannot_be_looked_up_is_unreadable(self):
         (self.home / "loop").symlink_to(self.home / "loop")
-        self.put("units.md", UNITS + unit("U1", "planned", self.base, "`%s/w`" % (self.home / "loop")))
-        self.assertIn("unreadable: cannot read %s/w: " % (self.home / "loop"), "\n".join(self.doctor()[1]))
         with mock.patch.dict(os.environ, {"HOME": str(self.home / "loop")}), self.assertRaises(focus_doctor.Unreadable):
             focus_doctor.link_in(str(self.focus))
+        self.put("units.md", UNITS + unit("U1", "running"))
+        real = os.stat
 
-    def test_the_branch_that_the_log_names(self):
-        path = self.tree("U1", merge=self.lead)
-        self.put("units.md", UNITS + unit("U1", "planned") + unit("U2", "running"))
-        add = ADD
-        for line, found in ((add % ("U1", "/x/U1 -b b-U1", self.base), True), (add % ("U2", "/x/U1 -b b-U1", self.base), False),
-                            ("- Done: U1 on branch `b-U1` from x", False), ("- Done: U2 after U1 on branch `b-U1`", False),
-                            ("- Intent: U1 | run: x | at: %s@%s | files: none | stop: x" % (path, self.base), False),
-                            (add % ("U1", "/x/U1", "b-U1"), None)):
-            with self.subTest(line=line):
-                self.put("log.md", LOG)
-                self.append(entry(13, line))
-                text = self.row(7)[0]
-                if found is None:       # the branch is known, its base is not
-                    self.assertIn("branch b-U1: no base sha", text)
-                else:
-                    self.assertEqual(text.startswith("row 7"), found)
-                    self.assertEqual("no branch named" in text, not found)
+        def stat(path, *args, **more):
+            if str(path) == str(self.repo):      # only to see which repository it is
+                raise PermissionError(13, "refused")
+            return real(path, *args, **more)
 
-    def test_a_worktree_that_the_row_names(self):
-        path = self.tree("U1", merge=self.lead)
-        self.put("units.md", UNITS + unit("U1", "planned", self.base, "`%s`" % path))
-        self.assertTrue(self.row(7)[0].startswith("row 7"))
-
-    def test_a_column_that_names_the_branch(self):
-        self.tree("U1", merge=self.lead)
-        self.put("units.md", "| unit | base sha | branch | state |\n|---|---|---|---|\n| U1 | %s | `b-U1` | planned |\n" % self.base)
-        self.assertTrue(self.row(7)[0].startswith("row 7"))
+        with mock.patch.object(focus_doctor.os, "stat", stat):
+            self.assertIn("unreadable: cannot read %s: " % self.repo, "\n".join(self.doctor()[1]))
 
     def test_no_default_branch_and_a_detached_target_are_unreadable(self):
         self.tree("U1")
@@ -879,7 +933,7 @@ class Units(Base):
                 self.assertEqual(self.doctor()[0], 2)
 
     def test_one_failing_git_command_is_unreadable(self):
-        self.tree("U1")
+        self.merged("b-U1")
         self.put("units.md", UNITS + unit("U1", "planned", self.base, "branch `b-U1`"))
         real = shutil.which("git")
         for command, body in (("merge-base", "exit 2"), ("rev-list", "echo x"), ("symbolic-ref", "echo x"),
@@ -1021,10 +1075,13 @@ class Left(Base):
         self.stand_in("git", "printf '%s'" % tree)
         self.assertEqual(self.doctor()[0], 0)
 
-    def test_a_worktree_that_is_not_there_is_no_finding(self):
+    def test_a_worktree_that_is_not_there_is_gone(self):
         self.name_repo()
-        shutil.rmtree(str(self.tree("w", merge=self.lead)))
-        self.clean()
+        path = self.tree("w", merge=self.lead)
+        shutil.rmtree(str(path))
+        self.stand_in("lsof", "exit 9")     # it is not asked
+        self.assertIn("`git -C %s worktree prune --dry-run`" % self.repo, self.only(path, "gone"))
+        self.assertEqual(self.doctor()[0], 0)
 
     def test_a_locked_one_says_so(self):
         self.name_repo()
@@ -1055,21 +1112,30 @@ class Left(Base):
         self.assertEqual(index.read_bytes(), before)
 
     def test_a_scratch_folder(self):
-        self.real_lsof()
+        """Only its path, and that it is there: it is not entered, and `lsof` is not asked."""
         folder = self.home / "scratch"
         self.write(folder / "a" / "b.txt", "12345")
-        self.next("Scratch: %s (%s, lead)" % (folder, self.repo))
-        for rows, front in ((None, "warning row "), ([], "warning row "), (["merged", "running"], "warning row "),
-                            (["merged", "done"], "row ")):
-            with self.subTest(rows=rows):
-                if rows is not None:
-                    self.put("units.md", UNITS + "".join(unit("U%d" % i, s) for i, s in enumerate(rows)))
-                line = self.one(16, front=front)
-                self.assertIn("%s: 5 bytes, 2 entries, not in use |" % folder, line)
-                self.assertEqual(self.key(line), "doctor:16:%s" % folder)
-        self.child(cwd=folder / "a")
-        self.assertIn(", in use |", self.one(16))
+        self.next("Scratch: %s/ (%s, lead)" % (folder, self.repo))
+        self.stand_in("lsof", "exit 9")
+        folder.chmod(0)
+        try:
+            for rows, front in ((None, "warning row "), ([], "warning row "), (["merged", "running"], "warning row "),
+                                (["merged", "done"], "row ")):
+                with self.subTest(rows=rows):
+                    if rows is not None:
+                        self.put("units.md", UNITS + "".join(unit("U%d" % i, s) for i, s in enumerate(rows)))
+                    line = self.one(16, front=front)
+                    self.assertIn(" | %s/: it is there | " % folder, line)
+                    self.assertEqual(self.key(line), "doctor:16:%s/" % folder)
+        finally:
+            folder.chmod(0o700)
         shutil.rmtree(str(folder))
+        self.clean()
+
+    def test_a_scratch_path_that_is_not_absolute_is_not_taken(self):
+        (self.focus / "s").mkdir()
+        self.next("Scratch: s (../../.., lead)")
+        self.tree("w", merge=self.lead)
         self.clean()
 
     def test_a_link_in_the_path_of_a_scratch_folder_is_not_read(self):
@@ -1105,167 +1171,12 @@ class Left(Base):
         self.put("units.md", "see `%s/inner`\n" % self.repo)
         self.only(path, "merged and clean")
 
-    def test_a_focus_folder_behind_a_link_is_not_entered(self):
-        merged = self.tree("w", merge=self.repo)
-        (self.home / "link").symlink_to(self.lead)
-        inner = self.focus.relative_to(self.lead)
-        self.put("units.md", UNITS + unit("U1", "planned", self.base, "branch `b-w`",
-                                          "`test -f %s/r.md`" % (self.home / "link" / inner)))
-        self.focus = self.home / "link" / inner
-        real_run, seen = subprocess.run, []
-
-        def run(argv, **more):
-            seen.append(argv)
-            return real_run(argv, **more)
-
-        with mock.patch.object(focus_doctor.subprocess, "run", run):
-            lines = self.doctor()[1][:-1]
-            self.assertEqual([self.key(l) for l in lines], ["doctor:7:units.md:U1", "doctor:13:%s" % self.focus], lines)
-            self.assertIn("%s: link, not read |" % self.focus, lines[1])
-            self.assertEqual(seen, [])
-            self.put("units.md", "see `%s`\n" % self.repo)     # the repository by its own path: the lead's tree is left out
-            self.assertEqual([self.key(l) for l in self.row(13)], ["doctor:13:%s" % self.focus, "doctor:13:%s" % merged])
-        self.assertFalse([argv for argv in seen if str(self.home / "link") in " ".join(argv)])
-
     def test_a_worktree_behind_a_link_is_not_entered(self):
         self.name_repo()
         path = self.tree("w", merge=self.lead)
         path.rename(self.home / "moved")
         path.symlink_to(self.home / "moved")
         self.assertIn("%s: link, not read;" % path, self.only(path, "link, not read").replace(" |", ";"))
-
-    def test_a_scratch_folder_that_cannot_be_read(self):
-        folder = self.home / "scratch"
-        self.next("Scratch: %s (%s, lead)" % (folder, self.repo))
-        folder.write_text("x", encoding="utf-8")
-        self.assertEqual(self.doctor()[0], 2)
-        folder.unlink()
-        folder.mkdir()
-        self.stand_in("lsof", "exit 2")
-        self.assertEqual(self.doctor()[0], 2)
-
-
-class Fix(Base):
-    def setUp(self):
-        super().setUp()
-        shutil.rmtree(str(self.focus / "cost"))
-        self.record = self.focus / "doctor.log"
-
-    def tree_of(self):
-        return {str(p): p.read_bytes() if p.is_file() else None for p in self.home.rglob("*")}
-
-    def test_it_makes_the_folder_once_and_nothing_else(self):
-        before = self.tree_of()
-        code, lines = self.doctor("--fix")
-        self.assertEqual(code, 1)
-        self.assertTrue(lines[0].startswith("row 11: no records |"), lines)
-        self.assertEqual(lines[1], "--fix: made cost/, one line in doctor.log")
-        text = b"2026-12-23 12:00 made cost/ (doctor:11:cost)\n"
-        after = self.tree_of()
-        self.assertEqual(after, dict(before, **{str(self.record): text, str(self.focus / "cost"): None}))
-        self.doctor("--fix")
-        self.assertEqual(self.tree_of(), after)
-
-    def test_its_own_record_is_a_file_after_the_hand_back(self):
-        self.marker()
-        self.doctor("--fix")
-        self.put("cost/f.cost", RECORD)
-        os.utime(str(self.record), None)
-        self.assertIn("`- Late file: doctor.log`", self.one(4))
-
-    def test_it_appends_to_a_log_that_is_there(self):
-        self.put("doctor.log", "old\n")
-        self.doctor("--fix")
-        self.assertEqual(self.record.read_text(encoding="utf-8"), "old\n2026-12-23 12:00 made cost/ (doctor:11:cost)\n")
-
-    def test_without_the_option_nothing_is_made(self):
-        before = self.tree_of()
-        self.assertEqual(self.doctor()[0], 1)
-        self.assertEqual(self.tree_of(), before)
-
-    def refused(self, why, code=1):
-        before = self.tree_of()
-        done, lines = self.doctor("--fix")
-        self.assertEqual(done, code)
-        self.assertTrue(lines[-2].startswith("--fix: nothing repaired: ") and why in lines[-2], lines)
-        self.assertEqual(self.tree_of(), before)
-
-    def test_it_repairs_nothing_after_an_unreadable_row(self):
-        (self.focus / "next.md").write_bytes(b"\xff")
-        self.refused("unreadable", 2)
-
-    def test_it_refuses_a_link_in_the_way(self):
-        real = self.focus
-        (self.home / "in").mkdir()
-        (self.home / "in" / "link").symlink_to(self.focus)
-        (self.home / "up").symlink_to(self.home / "in")
-        (self.home / "in" / "deep").mkdir()
-        shutil.copytree(str(self.focus), str(self.home / "in" / "deep" / "focus"))
-        for path in ("in/link", "up/deep/focus"):
-            with self.subTest(path=path):
-                self.focus = self.home / path
-                self.refused("is a link")
-        self.focus = real
-
-    def test_a_link_above_the_home_does_not_count_and_one_outside_the_home_does(self):
-        (self.tmp / "up").symlink_to(self.home)
-        self.focus = self.tmp / "up" / "focus"
-        self.refused("is a link")
-        with mock.patch.dict(os.environ, {"HOME": str(self.tmp / "up")}):
-            self.assertIn("--fix: made cost/, one line in doctor.log", self.doctor("--fix")[1])
-
-    def test_it_refuses_a_doctor_log_that_is_no_plain_file(self):
-        other = self.home / "other"
-        other.write_text("x", encoding="utf-8")
-        for name, make in (("link", lambda: self.record.symlink_to(other)), ("dangling", lambda: self.record.symlink_to("no")),
-                           ("folder", self.record.mkdir), ("second name", lambda: os.link(str(other), str(self.record)))):
-            with self.subTest(name=name):
-                make()
-                self.refused("doctor.log")
-                self.record.rmdir() if name == "folder" else self.record.unlink()
-
-    def test_a_doctor_log_that_cannot_be_opened_stops_it_before_the_folder(self):
-        for mode in (0o400, 0o200):     # its last byte is read too
-            with self.subTest(mode=oct(mode)):
-                self.put("doctor.log", "old\n").chmod(mode)
-                code, lines = self.doctor("--fix")
-                self.record.chmod(0o600)
-                self.assertEqual((code, lines[-2]), (2, "--fix: failed"))
-                self.assertFalse((self.focus / "cost").exists())
-
-    def test_a_folder_that_cannot_be_made_leaves_no_doctor_log(self):
-        for error, text in ((OSError("refused"), "--fix: refused"), (KeyError(SECRET), "row 11: KeyError")):
-            with self.subTest(text=text), mock.patch.object(focus_doctor.os, "mkdir", side_effect=error):
-                code, out, _ = self.tool(self.focus, "--kit-root", self.kit, "--fix")
-                self.assertEqual(code, 2)
-                self.assertIn("unreadable: %s\n--fix: failed\n" % text, out)
-                self.assertFalse(self.record.exists())
-
-    def test_a_line_that_cannot_be_appended_whole_takes_the_folder_back(self):
-        real = os.write
-        for old in (None, "old\n"):
-            for name, write in (("error", mock.Mock(side_effect=OSError("full"))), ("short", lambda fd, data: real(fd, data[:5]))):
-                with self.subTest(old=old, name=name):
-                    if old:
-                        self.put("doctor.log", old)
-                    with mock.patch.object(focus_doctor.lead_handover.os, "write", write):
-                        code, lines = self.doctor("--fix")
-                    self.assertEqual((code, lines[-2]), (2, "--fix: nothing repaired: doctor.log could not be written"))
-                    self.assertFalse((self.focus / "cost").exists())
-                    self.assertEqual(self.record.exists(), bool(old))
-        self.assertIn("--fix: made cost/, one line in doctor.log", self.doctor("--fix")[1])
-
-    def test_the_condition_is_read_again(self):
-        real = focus_doctor.link_in
-
-        def link_in(path):
-            (self.focus / "cost").mkdir(exist_ok=True)      # somebody makes it between the row and the repair
-            return real(path)
-
-        with mock.patch.object(focus_doctor, "link_in", link_in):
-            code, lines = self.doctor("--fix")
-        self.assertEqual((code, lines[-2]), (1, "--fix: nothing repaired: cost/ is there"))
-        self.assertFalse(self.record.exists())
 
 
 if __name__ == "__main__":
