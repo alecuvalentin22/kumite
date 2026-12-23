@@ -34,9 +34,15 @@ def files(folder):
 
 
 def agents_in(text, known):
-    """The known agent names that stand in the text as whole names: `researcher-old` is not `researcher`."""
-    words = set(re.findall(r"[\w-]+", text))
+    """The known agent names that stand in the text as whole names: `researcher-old` and `reviewer.md` are not agents.
+    A name is the whole text between two backticks; with no backticks, a whole word split on spaces and commas."""
+    words = set(re.findall(r"`([^`]+)`", text) or [w for w in re.split(r"[\s,]+", text) if w])
     return [name for name in known if name in words]
+
+
+def said_in(line, known):
+    """The agent names in the list of one line: the first cell of a table row, else the text up to the first `)`."""
+    return agents_in(line.split("|")[1] if line.startswith("|") else line.split(")")[0], known)
 
 
 def agent_lists():
@@ -53,7 +59,7 @@ def agent_lists():
 
     def said(rel, start):
         line, = [ln for ln in (ROOT / rel).read_text(encoding="utf-8").splitlines() if ln.startswith(start)]
-        return agents_in(line.split(")")[0], names("kit/agents", ".md"))
+        return said_in(line, names("kit/agents", ".md"))
 
     return {
         "AGENTS.md": said("AGENTS.md", "| Change the implementer"),
@@ -155,6 +161,18 @@ class AgentListTests(unittest.TestCase):
         text = (ROOT / "harnesses/copilot/instructions.md").read_text(encoding="utf-8")
         self.assertIn("`researcher`", text)
         self.assertEqual(agent_lists()["copilot instructions.md"], known)
+
+    def test_a_wrong_name_in_the_real_lists_is_not_counted(self):
+        # Wrong versions: `reviewer.md` or `researcher-old` in the place of the right name, in both files.
+        known = ["implementer", "researcher", "reviewer"]
+        for rel, start in (("AGENTS.md", "| Change the implementer"), ("harnesses/copilot/instructions.md", "- Agents are in")):
+            line, = [ln for ln in (ROOT / rel).read_text(encoding="utf-8").splitlines() if ln.startswith(start)]
+            self.assertEqual(said_in(line, known), known, rel)
+            for name, wrong in (("reviewer", "reviewer.md"), ("researcher", "researcher-old")):
+                part = line if line.startswith("|") else line.split(")")[0]
+                bad = re.sub(r"(?<![\w-])%s(?![\w-])" % name, wrong, part, count=1)
+                self.assertNotEqual(bad, part, rel)
+                self.assertEqual(said_in(bad, known), [k for k in known if k != name], (rel, wrong))
 
     def test_researcher_front_matter_names_only_web_tools_and_the_owners_word(self):
         # It shows what the file asks for, not that a harness enforces it: kumite.md step 6 settles that before a start.
