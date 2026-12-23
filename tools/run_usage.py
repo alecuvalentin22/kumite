@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""Real model and tokens of one agent run (standard library only, read-only, no network).
+
+  run_usage.py <transcript> [--since <message id>] [--summary]
+
+It reads one file: a Claude Code transcript (JSON lines, session or subagent) or the output
+of `codex exec --json`. The records themselves decide which one it is.
+
+Claude Code: the model is the one named in the answers, never a setting. An answer written as
+several lines with one message id counts once. Advisor calls are counted apart; their tokens
+stand in rows with role=advisor when the file shows them.
+Codex: the file names no model (not_shown). A line is a turn, not a request, so `requests` is
+the number of turns and a length is only an upper bound (`length<=<n>`). It is not_shown for a
+turn above 272000 input tokens. `input` is net of cached and cache-write tokens.
+
+Output, key=value: one line per request, one per model and role, advisor_calls, and the total
+tokens of all rows. cache_write_unknown holds cache writes whose lifetime the file does not
+show. --summary leaves out the request lines. --since counts only the answers after the last
+line of that message id (Claude Code only).
+
+Exit codes: 0 figures are printed; 2 anything else: a usage error, a file that cannot be read,
+or one with a record that cannot be trusted. Then stdout is the one line `unknown` and stderr
+has one line with the reason. The text of the file is never printed.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+
+TOKENS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
+PARTS = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
+COLUMNS = ("input", "cache_read", "cache_write_5m", "cache_write_1h", "cache_write_unknown", "output")
+NOT_SHOWN = "not_shown"
+SYNTHETIC = "<synthetic>"
+CODEX_REQUEST_MAX = 272000                 # a longer turn may be several requests
+NAME = re.compile(r"[!-~]+")               # an id or a model: it cannot break an output line
+
+
+class Usage(Exception):
+    """A usage error: exit 2."""
+
+
+class Untrusted(Exception):
+    """A file that gives no figures: exit 2. The reason never holds text of the file."""
+
+    def __init__(self, reason, line=None):
+        super().__init__(reason)
+        self.reason = reason
+        self.line = line
+
+
+class Request:
+    """One output row: figures in the order of COLUMNS; length is a number or None (not shown)."""
+
+    def __init__(self, ident, model, role, figures, length, bound=False):
+        self.ident = ident
+        self.model = model
+        self.role = role
+        self.figures = figures
+        self.length = length
+        self.bound = bound                 # True: the length is only an upper bound
+
+
+# ------------------------------------------------------------------- reading
+
+def no_constant(text):
+    raise ValueError("not JSON")
+
+
+def read_lines(path):
+    """[(line number, object)] for every line of the file."""
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+    except (OSError, ValueError) as err:
+        raise Untrusted("cannot read the file (%s)" % type(err).__name__)
+    if not data:
+        raise Untrusted("the file is empty")
+    lines = data.split(b"\n")
+    if lines[-1] == b"":
+        lines.pop()
+    found = []
+    for number, raw in enumerate(lines, 1):
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise Untrusted("not UTF-8", number)
+        try:
+            item = json.loads(text, parse_constant=no_constant)
+        except (ValueError, RecursionError):
+            raise Untrusted("not a JSON object", number)
+        if not isinstance(item, dict):
+            raise Untrusted("not a JSON object", number)
+        found.append((number, item))
+    return found
+
+
+def figure(holder, key, line):
+    value = holder.get(key)
+    if type(value) is not int or value < 0:    # a boolean is not a figure
+        raise Untrusted("%s is not a whole number of tokens" % key, line)
+    return value
+
+
+def name_of(holder, key, line):
+    value = holder.get(key)
+    if not isinstance(value, str) or not NAME.fullmatch(value):
+        raise Untrusted("an answer has no usable %s" % key, line)
+    return value
+
+
+# --------------------------------------------------------------- Claude Code
+
+def read_figures(holder, line):
+    """The token figures of a usage or of an iterations entry; "parts" is None when not given."""
+    figures = {key: figure(holder, key, line) for key in TOKENS}
+    parts = holder.get("cache_creation")
+    if parts is not None and not isinstance(parts, dict):
+        raise Untrusted("cache_creation is not an object", line)
+    figures["parts"] = None if parts is None else {key: figure(parts, key, line) for key in PARTS}
+    return figures
+
+
+def largest(old, new):
+    """Two readings of the same figures: the largest of each."""
+    merged = {key: max(old[key], new[key]) for key in TOKENS}
+    if old["parts"] is None or new["parts"] is None:
+        merged["parts"] = old["parts"] or new["parts"]
+    else:
+        merged["parts"] = {key: max(old["parts"][key], new["parts"][key]) for key in PARTS}
+    return merged
+
+
+def read_iterations(usage, line):
+    """[(type, model or None, figures)] of a usage."""
+    entries = usage.get("iterations")
+    if entries is None:
+        return []
+    if not isinstance(entries, list):
+        raise Untrusted("iterations is not a list", line)
+    found = []
+    for entry in entries:
+        kind = entry.get("type") if isinstance(entry, dict) else None
+        if not isinstance(kind, str) or not (kind == "message" or kind.startswith("advisor")):
+            raise Untrusted("an iterations entry has an unknown type", line)
+        model = None if entry.get("model") is None else name_of(entry, "model", line)
+        found.append((kind, model, read_figures(entry, line)))
+    return found
+
+
+class Answer:
+    """One answer, from every line that has its message id."""
+
+    def __init__(self, ident, model, line):
+        self.ident = ident
+        self.model = model
+        self.line = line                   # its first line
+        self.top = None
+        self.entries = []
+        self.blocks = set()                # ids of the advisor blocks
+        self.unnamed = 0                   # advisor blocks with no id
+
+    def add(self, message, line):
+        if name_of(message, "model", line) != self.model:
+            raise Untrusted("one message id has two models", line)
+        usage = message.get("usage")
+        if not isinstance(usage, dict):
+            raise Untrusted("an answer has no usage", line)
+        top = read_figures(usage, line)
+        self.top = top if self.top is None else largest(self.top, top)
+        for index, entry in enumerate(read_iterations(usage, line)):
+            if index == len(self.entries):
+                self.entries.append(entry)
+                continue
+            old = self.entries[index]
+            if old[:2] != entry[:2]:
+                raise Untrusted("two lines of one answer have different iterations", line)
+            self.entries[index] = old[:2] + (largest(old[2], entry[2]),)
+        content = message.get("content")
+        if not isinstance(content, list) or not all(isinstance(block, dict) for block in content):
+            raise Untrusted("the content of an answer is not a list of blocks", line)
+        for block in content:
+            if block.get("type") == "server_tool_use" and block.get("name") == "advisor":
+                if isinstance(block.get("id"), str):
+                    self.blocks.add(block["id"])
+                else:
+                    self.unnamed += 1
+
+    def advisor_calls(self):
+        seen = sum(1 for kind, _, _ in self.entries if kind != "message")
+        return max(len(self.blocks) + self.unnamed, seen)
+
+    def check(self):
+        """The top-level figures are the sum of the message entries, and the parts fit."""
+        columns(self.top, self.line)
+        own = [entry for entry in self.entries if entry[0] == "message"]
+        if any(model not in (None, self.model) for _, model, _ in own):
+            raise Untrusted("a message entry has another model than its answer", self.line)
+        for key in TOKENS:
+            if own and sum(figures[key] for _, _, figures in own) != self.top[key]:
+                raise Untrusted("%s is not the sum of the message entries" % key, self.line)
+        split = [figures["parts"] for _, _, figures in own]
+        if own and self.top["parts"] is not None and None not in split:
+            for key in PARTS:
+                if sum(parts[key] for parts in split) != self.top["parts"][key]:
+                    raise Untrusted("%s is not the sum of the message entries" % key, self.line)
+
+    def requests(self):
+        rows = [] if any(kind == "message" for kind, _, _ in self.entries) else [
+            self.row(self.model, "main", self.top)]
+        for kind, model, figures in self.entries:
+            if kind == "message":
+                rows.append(self.row(self.model, "main", figures))
+            else:
+                rows.append(self.row(model or NOT_SHOWN, "advisor", figures))
+        return rows
+
+    def row(self, model, role, figures):
+        return Request(self.ident, model, role, columns(figures, self.line),
+                       sum(figures[key] for key in TOKENS if key != "output_tokens"))
+
+
+def columns(figures, line):
+    """The figures in the order of COLUMNS."""
+    parts = figures["parts"] or dict.fromkeys(PARTS, 0)
+    unknown = figures["cache_creation_input_tokens"] - sum(parts.values())
+    if unknown < 0:
+        raise Untrusted("the parts of cache_creation are more than its total", line)
+    return [figures["input_tokens"], figures["cache_read_input_tokens"], parts[PARTS[0]],
+            parts[PARTS[1]], unknown, figures["output_tokens"]]
+
+
+def read_claude(records, since):
+    answers, last = {}, {}
+    for line, item in records:
+        if item.get("type") != "assistant":
+            continue
+        message = item.get("message")
+        if not isinstance(message, dict):
+            raise Untrusted("an answer has no message", line)
+        ident = name_of(message, "id", line)
+        if ident not in answers:
+            answers[ident] = Answer(ident, name_of(message, "model", line), line)
+        answers[ident].add(message, line)
+        last[ident] = line
+    if since is not None and since not in last:
+        raise Untrusted("the --since id is not in the file")
+    rows, calls = [], 0
+    for answer in answers.values():
+        answer.check()                     # also before --since: the whole file must hold
+        if answer.model == SYNTHETIC:
+            if any(sum(row.figures) for row in answer.requests()):
+                raise Untrusted("a synthetic answer has tokens", answer.line)
+            continue
+        if since is not None and answer.line <= last[since]:
+            continue
+        rows.extend(answer.requests())
+        calls += answer.advisor_calls()
+    return rows, calls
+
+
+# --------------------------------------------------------------------- Codex
+
+def read_codex(records, since):
+    if since is not None:
+        raise Untrusted("--since needs a Claude Code transcript")
+    rows, started = [], None
+    for line, item in records:
+        kind = item.get("type")
+        if kind in ("turn.failed", "error"):
+            raise Untrusted("the run has a failed turn or an error", line)
+        if kind == "turn.started":
+            if started is not None:
+                raise Untrusted("a turn has no completed end", started)
+            started = line
+        elif kind == "turn.completed":
+            started = None
+            rows.append(turn_row(item.get("usage"), len(rows) + 1, line))
+    if started is not None:
+        raise Untrusted("a turn has no completed end", started)
+    return rows, 0
+
+
+def turn_row(usage, number, line):
+    if not isinstance(usage, dict):
+        raise Untrusted("a turn has no usage", line)
+    total = figure(usage, "input_tokens", line)
+    cached = figure(usage, "cached_input_tokens", line)
+    written = figure(usage, "cache_write_input_tokens", line) if "cache_write_input_tokens" in usage else 0
+    net = total - cached - written
+    if net < 0:
+        raise Untrusted("cached and cache-write tokens are more than input_tokens", line)
+    return Request("turn-%d" % number, NOT_SHOWN, "main",
+                   [net, cached, 0, 0, written, figure(usage, "output_tokens", line)],
+                   total if total <= CODEX_REQUEST_MAX else None, bound=True)
+
+
+# -------------------------------------------------------------------- output
+
+def show(figures):
+    return " ".join("%s=%d" % pair for pair in zip(COLUMNS, figures))
+
+
+def report(rows, calls, summary):
+    out, groups = [], {}
+    for row in rows:
+        groups.setdefault((row.model, row.role), []).append(row)
+        if row.length is None:
+            length = "length=" + NOT_SHOWN
+        else:
+            length = "length%s%d" % ("<=" if row.bound else "=", row.length)
+        if not summary:
+            out.append("request id=%s model=%s role=%s %s %s"
+                       % (row.ident, row.model, row.role, show(row.figures), length))
+    for (model, role), group in groups.items():
+        lengths = [row.length for row in group]
+        out.append("model=%s role=%s requests=%d %s max_length=%s"
+                   % (model, role, len(group), show([sum(c) for c in zip(*(row.figures for row in group))]),
+                      NOT_SHOWN if None in lengths else max(lengths)))
+    out.append("advisor_calls=%d" % calls)
+    out.append("total tokens=%d" % sum(sum(row.figures) for row in rows))
+    return out
+
+
+def work(path, since, summary):
+    records = read_lines(path)
+    claude = any(item.get("type") == "assistant" and isinstance(item.get("message"), dict)
+                 for _, item in records)
+    codex = any(item.get("type") in ("thread.started", "turn.completed") for _, item in records)
+    if claude == codex:
+        raise Untrusted("records of both kinds" if claude else "no record of a known kind")
+    rows, calls = (read_claude if claude else read_codex)(records, since)
+    if not rows:
+        raise Untrusted("no answer to count")
+    return report(rows, calls, summary)
+
+
+# ---------------------------------------------------------------------- main
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise Usage(message)
+
+
+def parse(argv):
+    parser = Parser(prog="run_usage.py", description=__doc__, allow_abbrev=False,
+                    formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("transcript")
+    parser.add_argument("--since", metavar="ID")
+    parser.add_argument("--summary", action="store_true")
+    return parser.parse_args(argv)
+
+
+def put(stream, text):
+    """Write one text; False if the stream refuses it (a closed or missing stream)."""
+    try:
+        stream.write(text + "\n")
+        stream.flush()
+    except (OSError, ValueError, AttributeError):
+        return False
+    return True
+
+
+def plain(text):
+    """The text on one line, in ASCII."""
+    return "".join(c if " " <= c <= "~" else ascii(c)[1:-1] for c in text)
+
+
+def main(argv=None):
+    path = None
+    try:
+        args = parse(sys.argv[1:] if argv is None else argv)
+        path = args.transcript
+        lines = work(path, args.since, args.summary)
+    except Usage as err:
+        reason = "usage error: %s" % err
+    except Untrusted as err:
+        reason = "%s%s: %s" % (path, "" if err.line is None else ":%d" % err.line, err.reason)
+    except Exception as err:               # fail closed: no traceback, no partial figures
+        reason = "%s: internal: %s" % (path, type(err).__name__)
+    else:
+        return 0 if put(sys.stdout, "\n".join(lines)) else 2
+    put(sys.stdout, "unknown")
+    put(sys.stderr, "run_usage: " + plain(reason))
+    return 2
+
+
+if __name__ == "__main__":
+    # put() has flushed every line; a second flush at shutdown could change the exit code
+    os._exit(main())

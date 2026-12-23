@@ -6,13 +6,23 @@ Short mode:    cost_table.py --short (<files or folders> | --focus <folder>)
 Headroom mode: cost_table.py --headroom --focus <folder> --unit <U> --kind <K> [--runs N]
 
 A cost record is one line:
-  unit=<u> kind=<k> role=<r> model=<m> tokens=<fig> usd=<fig> run=<id>
+  unit=<u> kind=<k> role=<r> model=<m> tokens=<fig> usd=<fig> run=<id> [asked=<model>] [ack=<n>]
 <fig> is a number, numbers joined by "+", "unknown", or "pending:<estimate>".
+asked is the model name passed to the harness at launch; a pending record needs it. ack is
+the number of the log entry in which the lead dealt with the row; it needs asked.
 
-Exit codes: 0 ok or unknown, 1 a bad record, 2 a usage error, 3 headroom short.
+A finished record with asked is marked UNKNOWN when model=unknown, and MISMATCH when a model
+in model= does not fit the asked one. Table mode lists each marked record after the total
+line. Headroom mode refuses the start (exit 1, one stderr line per record) while a marked
+record of the same kind has no ack. A folder with neither charter.md nor units.md (the
+standalone quick lane) has no caps.
+
+Exit codes: 0 ok or unknown, 1 a bad record or a marked record with no ack, 2 a usage error,
+3 headroom short.
 Nothing is printed to stdout unless the exit code is 0 or 3.
 """
 import argparse
+import os
 import re
 import sys
 import decimal
@@ -21,6 +31,7 @@ from pathlib import Path
 
 KINDS = ("implement", "fix", "review", "spar", "arbiter", "confirm", "other")
 FIELDS = ("unit", "kind", "role", "model", "tokens", "usd", "run")
+OPTIONAL = ("asked", "ack")
 
 WHOLE = re.compile(r"[0-9]+")
 MONEY = re.compile(r"[0-9]+(\.[0-9]+)?")
@@ -44,6 +55,14 @@ class BadRecord(Exception):
     """A bad cost record: exit 1."""
 
 
+class Unacknowledged(Exception):
+    """Marked records with no ack: exit 1. lines has one text per record."""
+
+    def __init__(self, lines):
+        super().__init__("\n".join(lines))
+        self.lines = lines
+
+
 class Fig:
     """One figure of a record. state is "known", "unknown" or "pending"."""
 
@@ -57,7 +76,8 @@ class Fig:
 
 
 class Record:
-    def __init__(self, where, units, kind, role, model, models, tokens, usd, run):
+    def __init__(self, where, units, kind, role, model, models, tokens, usd, run,
+                 asked=None, ack=None):
         self.where = where
         self.units = units                 # [] for "-"
         self.kind = kind
@@ -67,9 +87,30 @@ class Record:
         self.tokens = tokens
         self.usd = usd
         self.run = run
+        self.asked = asked                 # None when the record has no such key
+        self.ack = ack
 
     def fig(self, which):
         return self.tokens if which == "tokens" else self.usd
+
+    def mark(self):
+        """None, "UNKNOWN" or "MISMATCH": does the model that ran fit the asked one?"""
+        if self.asked is None or "pending" in (self.tokens.state, self.usd.state):
+            return None
+        if not self.models:
+            return "UNKNOWN"
+        return None if all(fits(self.asked, m) for m in self.models) else "MISMATCH"
+
+
+def fits(asked, model):
+    """True when the model is the asked one, its dated id, or a model of the asked short alias."""
+    name = re.sub(r"\[[^\[\]]*\]\Z", "", asked)
+    if not name:
+        return False
+    if model == name or re.fullmatch(re.escape(name) + r"-[0-9]{8}", model):
+        return True
+    alias = "claude-" + name
+    return bool(re.fullmatch(r"[A-Za-z]+", name)) and (model == alias or model.startswith(alias + "-"))
 
 
 def parse_number(text, whole):
@@ -101,7 +142,7 @@ def parse_line(where, line):
         if "=" not in item:
             raise BadRecord("%s: not key=value: %r" % (where, item))
         key, value = item.split("=", 1)
-        if key not in FIELDS:
+        if key not in FIELDS + OPTIONAL:
             raise BadRecord("%s: extra field %r" % (where, key))
         if key in seen:
             raise BadRecord("%s: repeated field %r" % (where, key))
@@ -127,8 +168,15 @@ def parse_line(where, line):
         usd = parse_fig(seen["usd"], False, models)
     except ValueError as err:
         raise BadRecord("%s: %s" % (where, err))
+    asked, ack = seen.get("asked"), seen.get("ack")
+    if asked is None and "pending" in (tokens.state, usd.state):
+        raise BadRecord("%s: missing field 'asked' (a pending record needs it)" % where)
+    if asked is None and ack is not None:
+        raise BadRecord("%s: missing field 'asked' (ack needs it)" % where)
+    if ack is not None and (not WHOLE.fullmatch(ack) or not ack.strip("0")):
+        raise BadRecord("%s: ack is not a whole number above 0: %r" % (where, ack))
     return Record(where, units, seen["kind"], seen["role"], seen["model"], models,
-                  tokens, usd, seen["run"])
+                  tokens, usd, seen["run"], asked, ack)
 
 
 def read_records(files):
@@ -150,9 +198,29 @@ def read_records(files):
     return records
 
 
+def absent(path):
+    """True only when nothing has this name; any other error is a usage error, never "absent"."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return True
+    except OSError as err:
+        raise Usage("cannot read %s: %s" % (path, err))
+    return False
+
+
+def cost_files_in(folder):
+    """Every *.cost name under the folder; a folder that cannot be listed is a usage error."""
+    def stop(err):
+        raise Usage("cannot list %s: %s" % (folder, err))
+
+    return sorted(Path(base) / name for base, dirs, names in os.walk(folder, onerror=stop)
+                  for name in dirs + names if name.endswith(".cost"))
+
+
 def cost_files(folder):
     cost = Path(folder) / "cost"
-    return sorted(cost.rglob("*.cost")) if cost.is_dir() else []
+    return [] if absent(cost) else cost_files_in(cost)
 
 
 def collect_files(paths, focus):
@@ -160,7 +228,7 @@ def collect_files(paths, focus):
     for item in paths:
         p = Path(item)
         if p.is_dir():
-            files.extend(sorted(p.rglob("*.cost")))
+            files.extend(cost_files_in(p))
         elif p.is_file():
             files.append(p)
         else:
@@ -210,6 +278,9 @@ def table(records):
         t, u = rows[(role, model)]["tokens"], rows[(role, model)]["usd"]
         out.append("| %s | %s | %s | %d | %s | %d |" % (role, model, show(t), t[1], show(u), u[1]))
     out.append(total_line(records))
+    out.extend("%s: run=%s unit=%s kind=%s asked=%s model=%s ack=%s"
+               % (r.mark(), r.run, "+".join(r.units) or "-", r.kind, r.asked, r.model, r.ack or "none")
+               for r in records if r.mark())
     return out
 
 
@@ -263,6 +334,22 @@ def short_line(records):
 
 
 # ------------------------------------------------------------ headroom mode
+
+def read_limits(focus):
+    """The caps of the charter; none for a folder with neither a charter nor units.md."""
+    charter = focus / "charter.md"
+    if absent(charter) and absent(focus / "units.md"):
+        return {key: None for _, key, _ in LABELS}, {}
+    return read_charter(charter)
+
+
+def check_marks(records, kind):
+    lines = ["%s: run %s: %s: asked=%s model=%s; ack=<log entry> is needed"
+             % (r.where, r.run, r.mark(), r.asked, r.model)
+             for r in records if r.kind == kind and r.mark() and r.ack is None]
+    if lines:
+        raise Unacknowledged(lines)
+
 
 def read_charter(path):
     try:
@@ -419,8 +506,9 @@ def run(argv):
     focus = Path(args.focus)
     if not focus.is_dir():
         raise Usage("no such focus folder: %s" % args.focus)
-    charter, overrides = read_charter(focus / "charter.md")
+    charter, overrides = read_limits(focus)
     records = read_records(cost_files(focus))
+    check_marks(records, args.kind)
     state, line = headroom(records, charter, overrides, units, args.kind, args.runs)
     return (3 if state == "short" else 0), [line]
 
@@ -436,6 +524,13 @@ def main(argv=None):
     except BadRecord as err:
         print("cost_table: %s" % err, file=sys.stderr)
         return 1
+    except Unacknowledged as err:
+        for line in err.lines:
+            print("cost_table: %s" % line, file=sys.stderr)
+        return 1
+    except OSError as err:
+        print("cost_table: cannot read: %s" % err, file=sys.stderr)
+        return 2
     print("\n".join(lines))
     return code
 

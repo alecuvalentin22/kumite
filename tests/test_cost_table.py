@@ -1,10 +1,12 @@
 import contextlib
 import io
+import os
 import re
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -13,8 +15,10 @@ import cost_table  # noqa: E402
 CHARTER_HEAD = "# Charter: t\n\n## Limits\n\n"
 
 
-def rec(unit="U1", kind="implement", role="implementer", model="A", tokens="10", usd="1.00", run="r1"):
-    return "unit=%s kind=%s role=%s model=%s tokens=%s usd=%s run=%s" % (unit, kind, role, model, tokens, usd, run)
+def rec(unit="U1", kind="implement", role="implementer", model="A", tokens="10", usd="1.00", run="r1",
+        asked=None, ack=None):
+    line = "unit=%s kind=%s role=%s model=%s tokens=%s usd=%s run=%s" % (unit, kind, role, model, tokens, usd, run)
+    return line + "".join(" %s=%s" % pair for pair in (("asked", asked), ("ack", ack)) if pair[1] is not None)
 
 
 def charter(**caps):
@@ -109,7 +113,7 @@ class TableTests(unittest.TestCase):
         out = table(self, [
             rec(tokens="100", usd="1.00", run="r1"),
             rec(tokens="unknown", usd="unknown", run="r2"),
-            rec(tokens="pending:50", usd="pending:unknown", run="r3"),
+            rec(tokens="pending:50", usd="pending:unknown", run="r3", asked="A"),
         ])
         self.assertIn("| implementer | A | 100 | 2 | 1.00 | 2 |", out)
         self.assertIn("tokens=100; no tokens figure: r2 (unknown), r3 (pending)", out)
@@ -169,7 +173,7 @@ class BadRecordTests(unittest.TestCase):
             rec(tokens="-5"),                                                             # negative
             rec(usd="abc"),                                                               # non-numeric
             rec(tokens="1.5"),                                                            # tokens not whole
-            rec(tokens="pending:1.5"),                                                    # estimate not whole
+            rec(tokens="pending:1.5", asked="A"),                                                    # estimate not whole
             rec(model="A", tokens="1+2"),                                                 # parts vs models
             rec(model="unknown", tokens="1+2"),                                           # parts, no models
             rec(usd="1e3"),
@@ -189,7 +193,7 @@ class BadRecordTests(unittest.TestCase):
         self.assertEqual(code, 0)
 
     def test_pending_estimate_may_have_a_decimal_point_for_dollars(self):
-        f = Focus(self, None, [rec(usd="pending:1.25", run="r1")])
+        f = Focus(self, None, [rec(usd="pending:1.25", run="r1", asked="A")])
         self.assertEqual(call("--focus", str(f.root))[0], 0)
 
 
@@ -220,7 +224,7 @@ class HeadroomTests(unittest.TestCase):
     def test_t4_expected_from_largest_finished_run_of_that_kind(self):
         c = charter(unit_tokens="100", expect_tokens="5")
         records = [rec(tokens="20", run="r1"), rec(tokens="60", run="r2"), rec(kind="fix", tokens="90", run="r3"),
-                   rec(tokens="pending:99", run="r4")]
+                   rec(tokens="pending:99", run="r4", asked="A")]
         code, out, _ = head(self, c, [r for r in records if "r4" not in r], "U1")
         self.assertIn("expect per run: tokens=60", out)
         code, out, _ = head(self, c, records, "U1")
@@ -302,13 +306,13 @@ class HeadroomTests(unittest.TestCase):
 
     def test_t4_pending_run_is_held(self):
         c = charter(total_tokens="100", expect_tokens="70")
-        code, out, _ = head(self, c, [rec(tokens="pending:70", run="r1")], "-")
+        code, out, _ = head(self, c, [rec(tokens="pending:70", run="r1", asked="A")], "-")
         self.assertEqual(code, 3)
         self.assertEqual(head(self, c, [], "-")[0], 0)
 
     def test_t4_pending_estimate_stays_when_another_run_ends(self):
         c = charter(total_tokens="140", expect_tokens="70")
-        records = [rec(tokens="pending:70", run="r1"), rec(kind="review", tokens="10", run="r2")]
+        records = [rec(tokens="pending:70", run="r1", asked="A"), rec(kind="review", tokens="10", run="r2")]
         code, out, _ = head(self, c, records, "-", kind="fix")
         self.assertEqual(code, 3, out)
 
@@ -349,6 +353,7 @@ class HeadroomTests(unittest.TestCase):
 
     def test_t4_missing_charter_and_bad_charter_values_exit_two(self):
         f = Focus(self, None, [rec()])
+        (f.root / "units.md").write_text("# Units\n", encoding="utf-8")
         self.assertEqual(call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")[0], 2)
         for bad in ("0", "-3", "abc", "1.5", "<typo", "<>", "<typo><oops>"):
             with self.subTest(value=bad):
@@ -401,6 +406,205 @@ class HeadroomTests(unittest.TestCase):
         self.assertIn("tokens=30", out)
 
 
+class AskedTests(unittest.TestCase):
+    """`asked=` and `ack=`: the model named at launch against the model that ran."""
+
+    def marks(self, *records):
+        out = table(self, list(records)).splitlines()
+        at = [i for i, line in enumerate(out) if line.startswith("Total: ")]
+        self.assertEqual(len(at), 1)
+        return out[at[0] + 1:]
+
+    def mark(self, asked, model):
+        lines = self.marks(rec(asked=asked, model=model))
+        self.assertLessEqual(len(lines), 1)
+        return lines[0].split(":")[0] if lines else None
+
+    def bad(self, line):
+        code, out, err = call("--focus", str(Focus(self, None, ["# note", line]).root))
+        self.assertEqual((code, out), (1, ""), line)
+        self.assertIn("feature.cost:2: ", err)
+        return err
+
+    def test_a1_keys_stand_in_any_order(self):
+        line = "ack=3 usd=1 asked=A run=r1 tokens=1 model=B role=r kind=fix unit=U1"
+        self.assertEqual(self.marks(line), ["MISMATCH: run=r1 unit=U1 kind=fix asked=A model=B ack=3"])
+
+    def test_a1_empty_repeated_and_unknown_keys_are_bad(self):
+        for tail in (" asked=", " asked=A ack=", " asked=A asked=A", " asked=A ack=1 ack=1", " asked=A acked=1"):
+            with self.subTest(tail=tail):
+                self.bad(rec() + tail)
+
+    def test_a1_ack_is_a_whole_number_above_zero(self):
+        for ack in ("0", "00", "-1", "1.5", "x", "+1"):
+            with self.subTest(ack=ack):
+                self.assertIn("ack", self.bad(rec(asked="A", ack=ack)))
+        self.assertEqual(self.marks(rec(asked="A", ack="10")), [])
+
+    def test_a2_pending_needs_asked(self):
+        for figures in ({"tokens": "pending:5"}, {"usd": "pending:unknown"}):
+            with self.subTest(figures=figures):
+                self.assertIn("missing field 'asked'", self.bad(rec(**figures)))
+                self.assertEqual(self.marks(rec(asked="A", **figures)), [])
+
+    def test_a2_finished_without_asked_is_valid_and_has_no_mark(self):
+        self.assertEqual(self.marks(rec(model="unknown"), rec(model="B", run="r2")), [])
+
+    def test_a3_ack_needs_asked(self):
+        self.assertIn("missing field 'asked'", self.bad(rec(ack="1")))
+
+    def test_a4_marks(self):
+        self.assertIsNone(self.mark("A", "A"))
+        self.assertEqual(self.mark("A", "unknown"), "UNKNOWN")
+        self.assertEqual(self.mark("A", "B"), "MISMATCH")
+        self.assertEqual(self.mark("A", "A+B"), "MISMATCH")
+        self.assertIsNone(self.mark("opus", "claude-opus-1+claude-opus-2"))
+
+    def test_a4_a_pending_record_has_no_mark(self):
+        self.assertEqual(self.marks(rec(asked="A", model="B", tokens="pending:1"),
+                                    rec(asked="A", model="unknown", usd="pending:1", run="r2")), [])
+
+    def test_a5_what_fits(self):
+        for asked, model in (("m-1", "m-1"), ("m-1[1m]", "m-1"), ("m-1", "m-1-20250102"),
+                             ("m-1[1m]", "m-1-20250102"), ("opus", "claude-opus"),
+                             ("opus", "claude-opus-4-1"), ("opus[1m]", "claude-opus-4-1-20250102")):
+            with self.subTest(asked=asked, model=model):
+                self.assertIsNone(self.mark(asked, model))
+
+    def test_a5_nothing_else_fits(self):
+        for asked, model in (("m-1", "m-1-2025010"), ("m-1", "m-1-202501023"), ("m-1", "m-1-2025010x"),
+                             ("m-1", "m-1-mini"), ("m-1", "m-10"), ("m-1", "x-m-1"), ("m.1", "m-1-20250102"),
+                             ("m-1", "m-1[1m]"), ("[1m]m-1", "m-1"), ("m-1", "M-1"), ("[1m]", "-20250102"),
+                             ("opus", "claude-opusx-4"), ("opus", "claude-sonnet-4-opus"), ("opus", "x-claude-opus-4"),
+                             ("opus4", "claude-opus4-1"), ("opus-4", "claude-opus-4"), ("claude-opus-4", "opus")):
+            with self.subTest(asked=asked, model=model):
+                self.assertEqual(self.mark(asked, model), "MISMATCH")
+
+    def test_a5_no_other_field_is_searched(self):
+        lines = self.marks(rec(asked="m-1", model="B", role="m-1", unit="m-1", run="m-1"))
+        self.assertEqual(lines, ["MISMATCH: run=m-1 unit=m-1 kind=implement asked=m-1 model=B ack=none"])
+
+    def test_a6_a_marked_record_stops_the_next_start_of_its_kind(self):
+        records = [rec(asked="A", model="B", run="r1"), rec(asked="A", model="unknown", run="r2"),
+                   rec(asked="A", model="A", run="r3")]
+        # the cap is far too small: the marks come before the caps
+        code, out, err = head(self, charter(unit_tokens="1"), records, "U9")
+        self.assertEqual((code, out), (1, ""))
+        lines = err.splitlines()
+        self.assertEqual(len(lines), 2, err)
+        self.assertRegex(lines[0], r"feature\.cost:1: run r1: MISMATCH: asked=A model=B; ack=<log entry> is needed$")
+        self.assertRegex(lines[1], r"feature\.cost:2: run r2: UNKNOWN: asked=A model=unknown; ack=<log entry> is needed$")
+
+    def test_a6_ack_lets_the_third_start_go_on(self):
+        first = rec(asked="A", model="B", run="r1", ack="4")
+        code, out, err = head(self, charter(), [first, rec(asked="A", model="B", run="r2")], "U1")
+        self.assertEqual((code, out, len(err.splitlines())), (1, "", 1))
+        self.assertIn("run r2", err)
+        code, out, err = head(self, charter(), [first, rec(asked="A", model="B", run="r2", ack="5")], "U1")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("headroom ok", out)
+
+    def test_a6_other_kinds_do_not_stop_the_start(self):
+        records = [rec(asked="A", model="B")]
+        self.assertEqual(head(self, charter(), records, "U1", kind="fix")[0], 0)
+        self.assertEqual(head(self, charter(), records, "U1", kind="implement")[0], 1)
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads every folder")
+    def test_a6_a_cost_folder_that_cannot_be_listed_is_never_no_records(self):
+        f = Focus(self, charter(), [rec(asked="A", model="B")])
+        folder = f.root / "cost" / "more"
+        folder.mkdir()
+        for path in (folder, folder.parent):
+            path.chmod(0)
+            try:
+                code, out, _ = call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")
+                shown = call(str(f.root / "cost"))[:2]
+                try:
+                    inside = call(str(path / "x.cost"))[:2]
+                except OSError as err:
+                    inside = type(err).__name__
+            finally:
+                path.chmod(0o700)
+            with self.subTest(path=path.name):
+                self.assertEqual((code, out), (2, ""))
+                self.assertEqual(shown, (2, ""))
+                self.assertEqual(inside, (2, ""))
+
+    def test_a6_a_cost_name_that_is_no_folder_exits_two(self):
+        f = Focus(self, charter())
+        (f.root / "cost").write_text(rec() + "\n", encoding="utf-8")
+        self.assertEqual(call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")[:2], (2, ""))
+
+    def test_a6_a_folder_with_a_cost_file_name_exits_two(self):
+        f = Focus(self, charter(), [rec()])
+        (f.root / "cost" / "more.cost").mkdir()
+        self.assertEqual(call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")[:2], (2, ""))
+
+    def test_a7_table_lists_marks_after_the_total_and_keeps_the_sums(self):
+        plain = [rec(model="unknown", tokens="5", run="r1"), rec(model="B", unit="U1+U2", tokens="7", run="r2"),
+                 rec(model="C", unit="-", tokens="9", run="r3")]
+        marked = [plain[0] + " asked=A", plain[1] + " asked=A ack=2", plain[2] + " asked=C"]
+        self.assertEqual(table(self, marked), table(self, plain)
+                         + "UNKNOWN: run=r1 unit=U1 kind=implement asked=A model=unknown ack=none\n"
+                         + "MISMATCH: run=r2 unit=U1+U2 kind=implement asked=A model=B ack=2\n")
+        self.assertEqual(self.marks(rec(unit="-", asked="A", model="B")),
+                         ["MISMATCH: run=r1 unit=- kind=implement asked=A model=B ack=none"])
+
+    def test_a7_no_mark_no_change(self):
+        self.assertEqual(table(self, [rec(asked="A")]),
+                         "| role | model | tokens | runs without tokens | usd | runs without usd |\n"
+                         "|---|---|---|---|---|---|\n| implementer | A | 10 | 0 | 1.00 | 0 |\n"
+                         "Total: tokens=10; no tokens figure: none; usd=1.00; no usd figure: none\n")
+
+    def test_a7_short_is_unchanged(self):
+        f = Focus(self, None, [rec(asked="A", model="B")])
+        self.assertEqual(call("--short", "--focus", str(f.root)),
+                         (0, "tokens=10; unknown 0, pending 0; usd=1.00; unknown 0, pending 0\n", ""))
+
+    def test_a8_docstring_names_the_keys_and_the_rule(self):
+        text = " ".join(cost_table.__doc__.split())
+        for words in ("[asked=<model>] [ack=<n>]", "a pending record needs it", "Headroom mode refuses the start (exit 1",
+                      "while a marked record of the same kind has no ack"):
+            self.assertIn(words, text)
+
+    def lane(self, *names):
+        f = Focus(self, None, [rec(tokens="999", asked="A", model="A")])
+        for name in names:
+            (f.root / name).write_text("# t\n", encoding="utf-8")
+        return f
+
+    def start(self, f):
+        return call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "implement")
+
+    def test_a9_a_lane_folder_has_no_caps_and_the_same_mark_rule(self):
+        f = self.lane("log.md")
+        self.assertEqual(self.start(f), (0, "headroom ok: no cap; expect per run: tokens=999 usd=1.00\n", ""))
+        f.write("more.cost", [rec(asked="A", model="B", run="r2")])
+        self.assertEqual(self.start(f)[:2], (1, ""))
+
+    def test_a9_units_without_a_charter_exits_two(self):
+        self.assertEqual(self.start(self.lane("units.md"))[:2], (2, ""))
+
+    def test_a9_a_charter_that_cannot_be_read_exits_two(self):
+        f = self.lane()
+        (f.root / "charter.md").symlink_to(f.root / "gone.md")
+        self.assertEqual(self.start(f)[:2], (2, ""))
+
+    def test_a9_an_error_is_not_absence(self):
+        real = os.lstat
+
+        def refuse(name):
+            def lstat(path, **more):
+                if Path(path).name == name:
+                    raise PermissionError(13, "refused")
+                return real(path, **more)
+            return lstat
+
+        for name in ("charter.md", "units.md", "cost"):
+            with self.subTest(name=name), mock.patch.object(cost_table.os, "lstat", refuse(name)):
+                self.assertEqual(self.start(self.lane())[:2], (2, ""))
+
+
 class KitTextTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -411,7 +615,7 @@ class KitTextTests(unittest.TestCase):
         self.assertLessEqual(len(self.budget.splitlines()), 90)
 
     def test_t6_budget_holds_the_named_words(self):
-        for word in ("unit=<u> kind=<k> role=<r> model=<m> tokens=<fig> usd=<fig> run=<id>", "role=lead",
+        for word in ("unit=<u> kind=<k> role=<r> model=<m> tokens=<fig> usd=<fig> run=<id> asked=<model>", "role=lead",
                      "inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens",
                      "maxOutputTokens", "budget_exhausted", "split.md",
                      "state change", "hand-back", "final report", "python3 <kit>/tools/cost_table.py"):
@@ -431,6 +635,33 @@ class KitTextTests(unittest.TestCase):
         ):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, self.flat)
+
+    def test_c1_the_record_rules(self):
+        for sentence in (
+            "At launch, before the dispatch, write the line with `asked=`, `pending:`",
+            "`asked`: the name passed to the harness.",
+            "`model`: the real model, read from the run's answers.",
+            "A `MISMATCH` (another model ran) or `UNKNOWN` row stops starts of its kind: log it, add `ack=`.",
+            "An acknowledged row never counts as proof of the model.",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, self.flat)
+        self.assertEqual(self.flat.count("ack=<log entry>"), 1)
+
+    def test_c2_the_sources(self):
+        self.assertIn("Agent tool run: `python3 <kit>/tools/run_usage.py <transcript>`, not the notice figure "
+                      "(the size of the last turn).", self.flat)
+        self.assertIn("The real model is the one its wrapper saved from the CLI's own output, so a normal Codex "
+                      "review is not `UNKNOWN`. `run_usage.py` reads `--json` output.", self.flat)
+        self.assertNotIn("subagent_tokens", self.flat)
+
+    def test_c3_the_standalone_quick_lane(self):
+        self.assertIn("The standalone quick lane writes the same lines in `.kumite/lane/<branch>/cost/` and runs "
+                      "the same check, with no caps.", self.flat)
+        self.assertNotIn("no cost files", self.flat)
+
+    def test_parts_names_the_run_usage_tool(self):
+        self.assertIn("`tools/run_usage.py`", (ROOT / "docs" / "parts.md").read_text(encoding="utf-8"))
 
     def test_t6_budget_has_no_price(self):
         self.assertIsNone(re.search(r"\$\s?\d", self.budget))
@@ -458,7 +689,7 @@ class ShortTests(unittest.TestCase):
 
     def test_short_form_has_totals_and_counts(self):
         line = self.short(rec(tokens="10", usd="1.00", run="r1"),
-                          rec(tokens="unknown", usd="pending:0.5", run="r2", unit="U2"))
+                          rec(tokens="unknown", usd="pending:0.5", run="r2", unit="U2", asked="A"))
         self.assertEqual(line, "tokens=10; unknown 1, pending 0; usd=1.00; unknown 0, pending 1")
 
     def test_short_form_never_names_a_run(self):
@@ -481,7 +712,7 @@ class ShortTests(unittest.TestCase):
         self.assertIn("usd=999999999999.99;", edge)
 
     def test_short_form_caps_counts_at_999(self):
-        records = [rec(unit="U%d" % i, tokens="unknown", usd="pending:1", run="r%d" % i) for i in range(1000)]
+        records = [rec(unit="U%d" % i, tokens="unknown", usd="pending:1", run="r%d" % i, asked="A") for i in range(1000)]
         line = self.short(*records)
         self.assertEqual(line, "tokens=unknown; unknown 999+, pending 0; usd=unknown; unknown 0, pending 999+")
         some = self.short(*records[:999])
