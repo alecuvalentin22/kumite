@@ -841,9 +841,13 @@ class RoundRuleTests(unittest.TestCase):
     def test_batch_takes_no_unit_that_owes_a_replacement_spar(self):
         step = [l for l in read_kit("kit/skills/integrate.md").splitlines() if l.startswith("1. **Start only when ready.**")][0]
         self.assertEqual(missing_phrases(step, [
-            "A unit that needed two model families owes no replacement spar (`spar.md` step 8) and has, on that sha, "
+            "no replacement spar owed (`spar.md` step 8)",
+            "A unit that needed two model families also has, on that sha, "
             "either the spar's `merge: yes` or an arbiter confirm `VERDICT: PASS`",
             "one side's PASS is not enough."]), [])
+        gate, two_families = step.find("no replacement spar owed (`spar.md` step 8)"), step.find("A unit that needed two model families")
+        self.assertTrue(0 <= gate < two_families)
+        self.assertNotIn("owes no replacement spar", step)
 
     def test_caps_stay_and_ask_the_owner(self):
         self.assertIn("the unit stops with its findings open and the owner is asked", self.rounds())
