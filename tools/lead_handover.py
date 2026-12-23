@@ -190,7 +190,7 @@ class Entry:
         """True for an entry with a line on one of these ids and no other fields than Intent and Result."""
         others = [focus_check.FIELD.match(line.strip()) for line in self.lines if not SETTLE.fullmatch(line)]
         return (any((found["resume"] or found["state"] or found["none"]) in ids for found in self.settling)
-                and all(found.group(1) in ("Intent", "Result") for found in others if found))
+                and all(found.group(1).strip() in ("Intent", "Result") for found in others if found))
 
     def settles(self, agent, k):
         """True if a line settles what the k-th stop line shows of this agent."""

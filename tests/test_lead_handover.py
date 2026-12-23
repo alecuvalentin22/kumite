@@ -1244,8 +1244,10 @@ class LinesOfTheSharedReader(Base):
                 self.assertEqual(self.next(), ("NO", [
                     "HANDED-BACK: log.md: lines %d-%d after the marker's count, and no correction entry"
                     % (COUNT + 1, COUNT + 4)]))
-        self.write("log.md", LOG + entry(13, self.NOT_RESUMED, "-\u00a0Result: x"))
-        self.assertEqual(self.next(), ("YES", []))
+        for field in ("-\u00a0Result: x", "- Result : x", "- Intent : x"):
+            with self.subTest(field=ascii(field)):
+                self.write("log.md", LOG + entry(13, self.NOT_RESUMED, field))
+                self.assertEqual(self.next(), ("YES", []))
 
     def test_a_late_file_is_named_only_as_it_is_printed(self):
         self.put_marker()
