@@ -43,7 +43,8 @@ class PartsSync(unittest.TestCase):
 
     def test_parts_names_the_lead_handover_tool(self):
         text = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")
-        self.assertEqual(missing_entries(["tools/lead_handover.py"], text), [])
+        rows = [line.split("|") for line in text.splitlines() if line.startswith("|") and "`tools/lead_handover.py`" in line]
+        self.assertEqual([(len(row), row[3].strip()) for row in rows], [(6, "`tools/lead_handover.py`")])
         self.assertTrue((ROOT / "tools" / "lead_handover.py").is_file())
 
     def test_missing_entry_is_found(self):

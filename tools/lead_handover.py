@@ -649,12 +649,10 @@ class View:
 
     def no_result(self, agent):
         """The exit code of an agent whose `.exit` file shows a run with no result, else None."""
-        for path in spellings(self.folder, agent.answer + ".exit"):
-            info = look(path)
-            if info is not None and info.st_size:
-                found = NO_RESULT_EXIT.fullmatch(read_text(path).strip())
-                return found.group(1) if found else None
-        return None
+        # an empty one is read too: one that cannot be opened is never passed over
+        texts = [read_text(p) for p in spellings(self.folder, agent.answer + ".exit") if look(p) is not None]
+        found = NO_RESULT_EXIT.fullmatch(next(filter(None, texts), "").strip())
+        return found.group(1) if found else None
 
     def cancelled(self, name):
         return any(CANCELLED % name in e.lines for e in self.log.entries)
@@ -745,9 +743,11 @@ class View:
         stop, wait, recover, notes = [], [], [], []
         for agent in marker.agents:
             state = self.tasks.get(agent.id)
+            code = self.no_result(agent) if agent.answer else None      # with a code the run has ended
             if state == "unreadable":
-                stop.append(Reason("unreadable", "agent %s: its state cannot be read" % agent.id, agent.id))
-            elif state == "running":
+                stop.append(Reason("recover" if code else "unreadable",
+                                   "agent %s: its state cannot be read" % agent.id, agent.id))
+            elif state == "running" and not code:
                 wait.append(Reason("running", "agent %s runs" % agent.id, agent.id))
             if not agent.answer:
                 if state is None:
@@ -759,7 +759,6 @@ class View:
                 wait.append(Reason("running", "agent %s: no state given and no .exit file" % agent.id, agent.id))
             kind = self.left(marker, agent)
             if kind != "saved" and (state == "ended" or closed or kind == "recover"):
-                code = self.no_result(agent)
                 what = "no result (exit %s)" % code if code else "no valid answer"
                 recover.append(Reason(kind, "recover: %s ended with %s" % (agent.id, what), agent.id,
                                       write=self.recover_lines(marker, kind, agent.id)))
@@ -1060,7 +1059,8 @@ def brief(args, out, err):
         reasons = [("", marker, r) for r in ([] if answer == "DONE" else stop) + recover]
         reasons += [(m.name + ": ", m, r) for m, r in against]
         if all(m is marker and r.kind == "no stop line" for m, r in against):
-            out += lines + to_write([(m, r) for _, m, r in reasons])
+            out += lines + [line for r in recover for line in advice(marker, r)]
+            out += to_write([(m, r) for _, m, r in reasons])
             return 0
     if any(r.kind == "hash" for _, _, r in reasons):
         reasons = [found for found in reasons if found[2].kind == "hash"]

@@ -28,6 +28,8 @@ LOG = ("# Log: f\n\n"
        "## 12 - 2026-12-22 10:10\n\n" + HAND_BACK + "\n")
 COUNT = LOG.count("\n")
 STATES = lead_handover.STOP_STATES
+NO_RESULT_CODES = ("124", "129", "130", "137", "143", "200", "255")
+OTHER_CODES = ("0", "1", "123", "125", "128")
 
 
 def sha(text):
@@ -681,16 +683,20 @@ class StopTheOldLead(Base):
     def test_an_exit_of_124_or_above_128_is_a_run_with_no_result(self):
         self.agent()
         done = "stop line 1 of marker 12 is a success"
-        for code in ("124", "137", "143", "0", "1", "128"):
+        for code in NO_RESULT_CODES + OTHER_CODES:
             with self.subTest(code=code):
                 if self.inbox.exists():
                     self.inbox.unlink()
-                none = code in ("124", "137", "143")
+                none = code in NO_RESULT_CODES
                 recover = ["recover: a1 ended with no result (exit %s)" % code] if none else []
                 self.write("out/a1.txt", "answer")
                 self.at("out/a1.txt.exit", code + "\n", "10:19")
                 self.assertEqual(self.stop(), ("YES", recover))
                 self.assertEqual(self.stop("--task", "a1=ended"), ("YES", recover))
+                self.assertEqual(self.stop("--task", "a1=running"),
+                                 ("YES", recover) if none else ("WAIT", ["agent a1 runs"]))
+                self.assertEqual(self.stop("--task", "a1=unreadable"),
+                                 ("STOP NOW", ["agent a1: its state cannot be read"] + recover))
                 self.stop_line("a1 finished before the stop")
                 self.assertEqual(self.stop(), ("DONE", [done] + recover))
                 self.write("out/a1.txt", "")
@@ -701,6 +707,15 @@ class StopTheOldLead(Base):
         self.write("out/a1.txt", "answer")
         self.write("out/a1.txt.exit", "").write_bytes(b"\xff")
         code, _, out, err = self.check()
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("a1.txt.exit", err)
+
+    @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "root, or no user ids on this system")
+    def test_an_empty_exit_that_cannot_be_opened_is_exit_2(self):
+        self.agent()
+        self.write("out/a1.txt", "answer")
+        self.write("out/a1.txt.exit", "").chmod(0)
+        code, _, out, err = self.check("--task", "a1=ended")
         self.assertEqual((code, out), (2, ""))
         self.assertIn("a1.txt.exit", err)
 
@@ -1716,20 +1731,39 @@ class Brief(Base):
         self.put_marker(agents=["agents:", "- agent a2: a2.txt"])
         self.write("a2.txt", "answer")
         for state in ("interrupted", "unknown before, running after", "unknown before and after"):
-            for code in ("124", "137", "143", "0", "1", "128"):
+            for code in NO_RESULT_CODES + OTHER_CODES:
                 with self.subTest(state=state, code=code):
                     if self.inbox.exists():
                         self.inbox.unlink()
                     self.at("a2.txt.exit", code + "\n", "10:19")
                     self.stop_line("a2 " + state)
                     exit_code, lines, _ = self.brief()
-                    none = code in ("124", "137", "143")
+                    none = code in NO_RESULT_CODES
                     kind = "recover" if none else "saved"
                     want = "run stopped at hand-back, no result: a2" if none else "not resumed a2: its answer counts"
                     self.assertEqual(exit_code, 1)
                     self.assertEqual({l.split(" -> ")[1] for l in lines if " -> " in l}, {lead_handover.ACTIONS[kind]})
                     self.assertEqual(self.to_write("\n".join(lines)), ["- Settled: %s (stop line 1)" % want])
                     self.assertEqual("its answer counts" in "\n".join(lines), not none)
+
+    def test_every_brief_gives_the_action_of_a_run_with_no_result(self):
+        self.put_marker(agents=["agents:", "- agent a2: a2.txt"])
+        self.write("a2.txt", "answer")
+        self.at("a2.txt.exit", "124", "10:19")
+        action = lead_handover.ACTIONS["recover"]
+        line = "recover: a2 ended with no result (exit 124) -> " + action
+        for task in ([], ["--task", "a2=running"], ["--task", "a2=unreadable"]):
+            self.assertEqual(self.brief(*task)[:2], (0, self.facts() + [line]))     # before the stop
+        self.stop_line("a2 finished before the stop")
+        code, lines, _ = self.brief()
+        self.assertEqual((code, lines[:-2]), (0, self.facts() + [line]))
+        self.assertEqual(self.to_write("\n".join(lines)),
+                         ["- Settled: run stopped at hand-back, no result: a2 (stop line 1)"])
+        self.stop_line(word="stop failed", lead="running")      # a recovery brief: no action goes against it
+        for state in ("running", "unreadable"):
+            code, lines, _ = self.brief("--task", "a2=" + state)
+            self.assertEqual((code, {l.split(" -> ")[1] for l in lines if re.search(r"\ba2\b.* -> ", l)
+                                     and "leaves out" not in l}), (1, {action}))
 
     def test_the_brief_prints_the_lines_of_check(self):
         self.put_marker(agents=["agents:", "- agent a1: a1.txt", "- agent a2: no file"])
@@ -1749,16 +1783,17 @@ class Brief(Base):
 
     def test_the_normal_brief_prints_the_lines_of_check_too(self):
         self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
-        self.assertEqual(self.brief("--task", "a1=ended")[:2], (0, self.facts()))     # nothing to log before the stop
+        facts = self.facts() + ["recover: a1 ended with no valid answer -> " + lead_handover.ACTIONS["recover"]]
+        self.assertEqual(self.brief("--task", "a1=ended")[:2], (0, facts))     # nothing to log before the stop
         self.stop_line("a1 finished before the stop")
         want = "- Settled: run stopped at hand-back, no result: a1 (stop line 1)"
         code, lines, _ = self.brief()
-        self.assertEqual((code, lines[:-2], self.to_write("\n".join(lines))), (0, self.facts(), [want]))
+        self.assertEqual((code, lines[:-2], self.to_write("\n".join(lines))), (0, facts, [want]))
         checked, answers, out, _ = self.check()
         self.assertEqual((checked, answers, self.to_write(out)), (0, ("DONE", "YES"), [want]))
         self.append(entry(13, want))
         code, lines, _ = self.brief()
-        self.assertEqual((code, lines[2:]), (0, self.facts()[2:]))
+        self.assertEqual((code, lines[2:]), (0, facts[2:]))
 
     def test_the_normal_brief_of_an_archived_marker_prints_the_line_for_a_late_file(self):
         self.put_marker(name="HANDED-BACK.12")
