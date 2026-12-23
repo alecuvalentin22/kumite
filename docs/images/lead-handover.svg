@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="750" viewBox="0 0 960 750" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="678" viewBox="0 0 960 678" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">lead_handover.py: the marker, the check with two answers, the stop line and the brief</title>
-  <desc id="d">The tool tools/lead_handover.py reads the focus folder and judges no result. It stops, starts and messages nothing. The calls come in this order. mark prints the text of the HANDED-BACK marker: each agent still running with its answer file or no file, each background process with its pid, command and output file, and each undeclared path. The lead writes it and stops. check changes nothing and gives two answers. May the old lead be stopped: WAIT while a listed agent or process runs, and when a state or a field of the marker cannot be read or the marker is not in the form mark prints (each line not read is shown; only the owner's word ends that wait); STOP NOW when there is no marker, when there are log lines after the marker, or when a file is newer than the marker that nothing listed can have written (the answer, exit and output files that the marker names, inbox.md, HALT, the marker files and the stop folder do not count), never for a doubt alone; YES, or DONE when a success stop line is there. Can the next lead work: YES or NO, with each reason. brief prints the brief of the next lead, which the main session starts and which only reads, unless HALT is there, brief exits 2, or the recovery brief says to stop and tell the main session. It exits 1 with a recovery brief when the second answer of check lists a reason beyond the missing stop line, as with no marker: a hash that does not match, a marker field that cannot be read, late lines or files, a failed stop or an agent not settled. After the wait, stopline before writes stop slash n dot before, the main session stops the old lead's task, and stopline after writes the stop line in inbox.md. Exit 2 is never a yes. Not run live: WAIT, and a hand-back with agents or processes still running.</desc>
+  <desc id="d">The tool tools/lead_handover.py reads the focus folder and judges no result. It stops, starts and messages nothing. The calls come in this order. mark prints the text of the HANDED-BACK marker: each agent still running with its answer file or no file, each background process with its pid, command and output file, and each undeclared path. The lead writes it and stops. check changes nothing and gives two answers with their reasons. May the old lead be stopped: WAIT, STOP NOW, YES or DONE. Can the next lead work: YES or NO. brief prints the brief of the next lead, or a recovery brief. The main session starts that lead, unless it already runs or a start condition forbids it; with no marker the owner's word comes first. The new lead only reads until the stop line is there. While check says WAIT the main session waits; on STOP NOW it does not. stopline before writes stop slash n dot before, the main session stops the old lead's task, and stopline after writes the stop line in inbox.md. Exit 2 is never a yes. The full list of conditions is in docs/oversee.md. Not run live: WAIT, and a hand-back with agents or processes still running.</desc>
   <defs>
     <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
   </defs>
-  <rect x="2" y="2" width="956" height="746" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
+  <rect x="2" y="2" width="956" height="674" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
   <text x="32" y="44" font-size="20" font-weight="700" fill="#e8edf4">lead_handover.py: four calls for a hand-back</text>
   <text x="32" y="66" font-size="14" fill="#9fb0c3">It judges no result and stops, starts and messages nothing. Exit 2 is never a yes.</text>
 
@@ -30,29 +30,30 @@
 
     <rect x="494" y="88" width="203" height="276" rx="12" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
     <text x="510" y="112" font-size="15" font-weight="700" fill="#2ec4b6">3. brief</text>
-    <text x="510" y="136" fill="#e8edf4">prints the brief of the</text>
-    <text x="510" y="154" fill="#e8edf4">next lead. The main</text>
-    <text x="510" y="172" fill="#e8edf4">session starts that lead,</text>
-    <text x="510" y="190" fill="#e8edf4">which only reads, unless</text>
-    <text x="510" y="208" fill="#e8edf4">HALT is there, brief exits</text>
-    <text x="510" y="226" fill="#e8edf4">2, or the brief says stop</text>
-    <text x="510" y="244" fill="#e8edf4">and tell the main session.</text>
-    <text x="510" y="262">Exit 1 is a recovery brief:</text>
-    <text x="510" y="280">the second answer of check</text>
-    <text x="510" y="298">lists a reason beyond the</text>
-    <text x="510" y="316">missing stop line (no</text>
-    <text x="510" y="334">marker, a bad hash, late</text>
-    <text x="510" y="352">files, a failed stop).</text>
+    <text x="510" y="136" fill="#e8edf4">prints the next lead's</text>
+    <text x="510" y="154" fill="#e8edf4">brief. The main session</text>
+    <text x="510" y="172" fill="#e8edf4">starts that lead, unless it</text>
+    <text x="510" y="190" fill="#e8edf4">already runs or a start</text>
+    <text x="510" y="208" fill="#e8edf4">condition forbids it.</text>
+    <text x="510" y="226">With no marker the owner's</text>
+    <text x="510" y="244">word comes first.</text>
+    <text x="510" y="262" fill="#e8edf4">The new lead only reads</text>
+    <text x="510" y="280" fill="#e8edf4">until the stop line is there.</text>
+    <text x="510" y="298">Exit 1: a recovery brief;</text>
+    <text x="510" y="316">nothing else starts until</text>
+    <text x="510" y="334">it is settled.</text>
+    <text x="510" y="352">Exit 2: start no lead.</text>
 
     <rect x="725" y="88" width="203" height="276" rx="12" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
     <text x="741" y="112" font-size="15" font-weight="700" fill="#f2b134">4. stopline</text>
     <text x="741" y="136" fill="#e8edf4">While check says WAIT,</text>
-    <text x="741" y="154" fill="#e8edf4">the main session waits.</text>
-    <text x="741" y="172" fill="#e8edf4">--before writes</text>
-    <text x="741" y="190">stop/&lt;n&gt;.before; the task</text>
-    <text x="741" y="208">is stopped; --after</text>
-    <text x="741" y="226" fill="#e8edf4">writes the stop line in</text>
-    <text x="741" y="244" fill="#e8edf4">inbox.md.</text>
+    <text x="741" y="154" fill="#e8edf4">the main session waits;</text>
+    <text x="741" y="172" fill="#e8edf4">on STOP NOW it does not.</text>
+    <text x="741" y="190">--before writes</text>
+    <text x="741" y="208">stop/&lt;n&gt;.before; the task</text>
+    <text x="741" y="226">is stopped; --after</text>
+    <text x="741" y="244" fill="#e8edf4">writes the stop line in</text>
+    <text x="741" y="262" fill="#e8edf4">inbox.md.</text>
   </g>
   <g stroke="#9fb0c3" stroke-width="2.5" fill="none">
     <line x1="235" y1="226" x2="259" y2="226" marker-end="url(#arr)"/>
@@ -62,32 +63,27 @@
 
   <text x="32" y="392" font-size="16" font-weight="700" fill="#e8edf4">The two answers of check</text>
   <g font-size="13" fill="#9fb0c3">
-    <rect x="32" y="408" width="440" height="262" rx="12" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
+    <rect x="32" y="408" width="440" height="190" rx="12" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
     <text x="48" y="432" font-size="15" font-weight="700" fill="#f2b134">May the old lead be stopped?</text>
-    <text x="48" y="456"><tspan font-weight="700" fill="#e8edf4">WAIT</tspan>  a listed agent or process still runs; or the marker is</text>
-    <text x="48" y="474">not in the form mark prints, or a state cannot be read.</text>
-    <text x="48" y="492">Each line not read is shown; only the owner's word</text>
-    <text x="48" y="510">ends the wait.</text>
-    <text x="48" y="534"><tspan font-weight="700" fill="#ff6b6b">STOP NOW</tspan>  no marker; log lines after the marker; or a file</text>
-    <text x="48" y="552">newer than the marker that nothing listed can have</text>
-    <text x="48" y="570">written. Not counted: the files the marker names</text>
-    <text x="48" y="588">(answer, .exit, output), inbox.md, HALT, the marker</text>
-    <text x="48" y="606">files and the records in stop/. Never for a doubt.</text>
-    <text x="48" y="634"><tspan font-weight="700" fill="#e8edf4">YES</tspan>  nothing runs   <tspan font-weight="700" fill="#e8edf4">DONE</tspan>  a success stop line is there</text>
+    <text x="48" y="456"><tspan font-weight="700" fill="#e8edf4">WAIT</tspan>  do not stop it yet: something listed may still run, or</text>
+    <text x="48" y="476">the marker is in doubt. A doubt alone is never STOP NOW.</text>
+    <text x="48" y="496"><tspan font-weight="700" fill="#ff6b6b">STOP NOW</tspan>  do not wait: there is no marker, or a sign that</text>
+    <text x="48" y="516">something not listed wrote after it.</text>
+    <text x="48" y="536"><tspan font-weight="700" fill="#e8edf4">YES</tspan>  nothing listed runs   <tspan font-weight="700" fill="#e8edf4">DONE</tspan>  a success stop line is there</text>
+    <text x="48" y="556" fill="#e8edf4">Each answer prints its reasons. The full list of conditions is</text>
+    <text x="48" y="576" fill="#e8edf4">in docs/oversee.md, Replacing a lead after a hand-back.</text>
 
-    <rect x="488" y="408" width="440" height="262" rx="12" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
+    <rect x="488" y="408" width="440" height="190" rx="12" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
     <text x="504" y="432" font-size="15" font-weight="700" fill="#2ec4b6">Can the next lead work?</text>
     <text x="504" y="456"><tspan font-weight="700" fill="#e8edf4">NO</tspan>  check lists each reason: no stop line of this</text>
     <text x="504" y="474">marker in inbox.md, or something to settle first</text>
     <text x="504" y="492"><tspan font-weight="700" fill="#e8edf4">YES</tspan>  nothing is left to settle; check may still</text>
     <text x="504" y="510">print lines to write in log.md</text>
-    <text x="504" y="540" fill="#e8edf4">brief exits 1 (a recovery brief) when a reason is</text>
-    <text x="504" y="558" fill="#e8edf4">beyond the missing stop line of this marker, or</text>
-    <text x="504" y="576" fill="#e8edf4">there is no marker. The first answer does not</text>
-    <text x="504" y="594">change that exit.</text>
+    <text x="504" y="546" fill="#e8edf4">The next lead starts no work before this answer is YES</text>
+    <text x="504" y="564" fill="#e8edf4">again, after it has renamed the marker.</text>
   </g>
 
-  <rect x="32" y="690" width="896" height="44" rx="12" fill="#0e121a" stroke="#2c3547"/>
-  <text x="52" y="717" font-size="14" font-weight="700" fill="#f2b134">Not run live:</text>
-  <text x="164" y="717" font-size="14" fill="#e8edf4">WAIT, and a hand-back with agents or processes still running.</text>
+  <rect x="32" y="618" width="896" height="44" rx="12" fill="#0e121a" stroke="#2c3547"/>
+  <text x="52" y="645" font-size="14" font-weight="700" fill="#f2b134">Not run live:</text>
+  <text x="164" y="645" font-size="14" fill="#e8edf4">WAIT, and a hand-back with agents or processes still running.</text>
 </svg>

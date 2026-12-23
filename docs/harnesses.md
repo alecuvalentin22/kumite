@@ -33,7 +33,7 @@
   project install it is the kit checkout. The kit version is `version` in `.claude-plugin/plugin.json` of that root
   (Copilot: `.github/plugin/plugin.json`). A plugin load is compared with `installed_plugins.json`; a project copy
   has no manifest and is never compared. The first body line of every composed skill and agent is
-  `Loaded kit: <version>` (written by `tools/build_harness.py`, which reads the version from `version` in `.claude-plugin/plugin.json`; a manifest that cannot be read, or has no version of the form `<n>.<n>.<n>`, stops the build with exit 2 and nothing is written), so a skill
+  `Loaded kit: <version>` (written by `tools/build_harness.py`, which reads the version from `version` in `.claude-plugin/plugin.json`; a manifest that cannot be read, or has no version of the form `<n>.<n>.<n>` (a suffix such as `-rc.1` may follow), stops the build with exit 2 and nothing is written), so a skill
   that a session registered before an update still names the older kit; an agent is told to put that line first in its
   answer. The line says which kit the text was composed from; nothing proves that an agent obeys it, and a running
   session is not updated. A lead compares the lines of the skills it loaded with each other and with the manifest: a

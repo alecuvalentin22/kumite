@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="552" viewBox="0 0 960 552" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
-  <title id="t">Hand-back: the old lead is stopped after its agents end, or at once if it acts or a read fails</title>
-  <desc id="d">A lead that hands back writes next.md, then the HANDED-BACK marker, which lists each agent still running with its answer file or no file, and each background process (pid, command, the file it writes) or processes: none, and then it stops writing. The main session starts the next lead, unless a HALT file is there, brief exits 2 or the recovery brief says to stop and tell the main session, and sends the old lead nothing. The main session stops the old lead's task only after every task and process the marker lists has ended, with no time limit, or at once if the old lead writes or sends anything or a listed task's state cannot be read. It reads ps -p for each listed process just before and after the stop, then writes a stop line in inbox.md: old lead stopped, or stop failed. The next lead reads the latest stop line. After old lead stopped, it reads each listed agent's state itself and resumes by id only a no-file agent the stop cut off before its final answer, with no ordinary failure and no new start under a fresh tag or run number, then settles what its check lists, renames the marker and runs check --marker HANDED-BACK.&lt;n&gt; again (without it the tool looks for the old file name); before that second answer is YES it starts nothing. A CLI wrapper is never resumed; one that ended with no result runs again under a fresh tag or run number. Then the next lead starts work. With no line or after stop failed, it asks the main session, writes and starts nothing, and ends its turn, and the marker stays.</desc>
+  <title id="t">Hand-back: the old lead is stopped after its agents end, or at once if it acts or check says STOP NOW</title>
+  <desc id="d">A lead that hands back writes next.md, then the HANDED-BACK marker, which lists each agent still running with its answer file or no file, and each background process (pid, command, the file it writes) or processes: none, and then it stops writing. The main session starts the next lead, unless it already runs or a start condition in docs/oversee.md forbids it, and sends the old lead nothing. The main session stops the old lead's task only after every task and process the marker lists has ended, with no time limit; a listed task's state that cannot be read means WAIT too. It does not wait when check says STOP NOW or the old lead writes or sends anything. It reads ps -p for each listed process just before and after the stop, then writes a stop line in inbox.md: old lead stopped, or stop failed. The next lead reads the latest stop line. After old lead stopped, it reads each listed agent's state itself and resumes by id only a no-file agent the stop cut off before its final answer, with no ordinary failure and no new start under a fresh tag or run number, then settles what its check lists, renames the marker and runs check --marker HANDED-BACK.&lt;n&gt; again (without it the tool looks for the old file name); before that second answer is YES it starts nothing. A CLI wrapper is never resumed; one that ended with no result runs again under a fresh tag or run number. Then the next lead starts work. With no line or after stop failed, it asks the main session, writes and starts nothing, and ends its turn, and the marker stays.</desc>
   <defs>
     <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
   </defs>
@@ -20,20 +20,20 @@
 
     <rect x="263" y="88" width="203" height="150" rx="12" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
     <text x="279" y="112" font-size="15" font-weight="700" fill="#f2b134">2. Main session</text>
-    <text x="279" y="136" fill="#e8edf4">starts the next lead, but</text>
-    <text x="279" y="154" fill="#e8edf4">not with a HALT file, a brief</text>
-    <text x="279" y="172" fill="#e8edf4">that exits 2 or one that says</text>
-    <text x="279" y="190" fill="#e8edf4">to stop and tell it</text>
+    <text x="279" y="136" fill="#e8edf4">starts the next lead, unless</text>
+    <text x="279" y="154" fill="#e8edf4">it already runs or a start</text>
+    <text x="279" y="172" fill="#e8edf4">condition forbids it</text>
+    <text x="279" y="190" fill="#e8edf4">(docs/oversee.md).</text>
     <text x="279" y="208">Sends the old lead nothing</text>
     <text x="279" y="226">from now on.</text>
 
     <rect x="494" y="88" width="203" height="150" rx="12" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
     <text x="510" y="112" font-size="15" font-weight="700" fill="#f2b134">3. Main session waits</text>
-    <text x="510" y="136" fill="#e8edf4">until every listed task and</text>
-    <text x="510" y="154" fill="#e8edf4">process ended; no time limit.</text>
-    <text x="510" y="172">At once if the old lead writes</text>
-    <text x="510" y="190">or sends, or a read fails.</text>
-    <text x="510" y="208">Read ps -p, stop, read again;</text>
+    <text x="510" y="136" fill="#e8edf4">while check says WAIT, also</text>
+    <text x="510" y="154" fill="#e8edf4">for a state it cannot read;</text>
+    <text x="510" y="172" fill="#e8edf4">no time limit. No wait on</text>
+    <text x="510" y="190" fill="#e8edf4">STOP NOW, or if the old lead</text>
+    <text x="510" y="208">writes or sends. Then stop it;</text>
     <text x="510" y="226">write a line in inbox.md</text>
 
     <rect x="725" y="88" width="203" height="150" rx="12" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>

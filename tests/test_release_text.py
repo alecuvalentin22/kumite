@@ -5,6 +5,7 @@ Each test pins one claim of the README, the CHANGELOG, the docs or a picture to 
 import html
 import re
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,16 +22,35 @@ def unreleased(text=None):
     return text[head.end():].split("## [0.1.9]", 1)[0]
 
 
+def elements(rel, tag):
+    """The elements of one kind in an SVG, by local name; the XML parser drops comments."""
+    return [el for el in ET.parse(str(ROOT / rel)).iter() if el.tag.split("}")[-1] == tag]
+
+
+def words(found):
+    return " ".join(" ".join("".join(el.itertext()) for el in found).split())
+
+
 def visible(rel):
-    """What a reader sees in an SVG: no title, no description, no tags, entities read."""
-    svg = re.sub(r"<(title|desc)\b.*?</\1>", " ", (ROOT / rel).read_text(encoding="utf-8"), flags=re.S)
-    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", svg)).split())
+    """What a reader sees in an SVG: its `text` elements."""
+    return words(elements(rel, "text"))
 
 
 def described(rel):
-    """The description of an SVG, entities read."""
-    svg = (ROOT / rel).read_text(encoding="utf-8")
-    return " ".join(html.unescape(svg.split('<desc id="d">', 1)[1].split("</desc>", 1)[0]).split())
+    return words(elements(rel, "desc"))
+
+
+def box(rel, heading):
+    """The visible text inside the one box of an SVG that holds this heading."""
+    texts = elements(rel, "text")
+    head = [el for el in texts if "".join(el.itertext()) == heading]
+    assert len(head) == 1, heading
+
+    def inside(el, rect):
+        x, y, left, top, width, height = [float(v) for v in (el.get("x"), el.get("y"), *map(rect.get, ("x", "y", "width", "height")))]
+        return left <= x <= left + width and top <= y <= top + height
+    rect = min((r for r in elements(rel, "rect") if inside(head[0], r)), key=lambda r: float(r.get("width")) * float(r.get("height")))
+    return words([el for el in texts if inside(el, rect)])
 
 
 def alt_of(image):
@@ -47,6 +67,11 @@ def hand_back_paragraph():
 def readme_section(title):
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     return " ".join(text.split("\n## " + title, 1)[1].split("\n## ", 1)[0].split())
+
+
+def replacing_a_lead():
+    """The one full list of the conditions of a hand-back."""
+    return flat("docs/oversee.md").split("## Replacing a lead after a hand-back", 1)[1].split("## Not verified", 1)[0]
 
 
 def missing(text, phrases):
@@ -86,56 +111,61 @@ class HandBackTests(unittest.TestCase):
         self.assertLess(para.index("prints `brief`"), para.index("stops the old lead's task"))
         self.assertLess(para.index("stops the old lead's task"), para.index("writes the stop line with `stopline`"))
 
-    def test_stop_now_lists_the_no_marker_case_the_late_lines_and_what_does_not_count(self):
-        # Wrong version: "STOP NOW when a state cannot be read or a line or file is newer than the marker", in any one of the
-        # four places, the visible panel of the picture apart from its description.
-        for name, text in (("README paragraph", hand_back_paragraph()), ("README alt", alt_of("lead-handover.svg")),
-                           ("picture description", described("docs/images/lead-handover.svg")),
-                           ("picture panel", visible("docs/images/lead-handover.svg"))):
-            with self.subTest(place=name):
-                text = text.replace("`", "") if name == "README paragraph" else text
-                self.assertRegex(text, r"STOP NOW,? (when )?(there is )?no marker")
-                self.assertIn("log lines after the marker", text)
-                self.assertIn("nothing listed can have written", text)
-                self.assertRegex(text, r"[Nn]ever for a doubt")
-                self.assertIn("inbox.md", text)
-                self.assertIn("HALT", text)
-                self.assertNotIn("when a state or a marker field cannot be read, or when a line or file", text)
-        self.assertIn("the records in `stop/` do not count", hand_back_paragraph())
-        self.assertIn("(the answer, `.exit` and output files that the marker names, `inbox.md`", hand_back_paragraph())
-        self.assertIn("the marker files", visible("docs/images/lead-handover.svg"))
+    def test_one_page_lists_every_condition_of_the_first_answer(self):
+        # Wrong version: one exception of `STOP NOW` left out, the newer log left out, or `STOP NOW` for a state that cannot be read.
+        self.assertEqual(missing(replacing_a_lead(), [
+            "- `WAIT`: a listed agent or process runs, or nothing shows that it ended (a state that cannot be read too",
+            "`WAIT` also when the marker is not in the form `mark` prints. `check` then shows every line of the marker, and only the owner's word ends that wait",
+            "`STOP NOW`, also when a reason to wait is there: no marker; log lines after the marker;",
+            "a `log.md` newer than the marker, because late lines cannot be told;",
+            "a file newer than the marker that nothing listed can have written",
+            "Not counted: the answer, `.exit` and output files that the marker names, `inbox.md`, `HALT`, the marker files and the records in `stop/`.",
+            "A doubt alone is never `STOP NOW`."]), [])
 
-    def test_a_marker_that_is_not_in_the_form_of_mark_waits_and_only_the_owner_ends_it(self):
-        # Wrong version: "STOP NOW ... when a state or a marker field cannot be read", or no word of the owner.
-        for name, text in (("README paragraph", hand_back_paragraph()), ("README alt", alt_of("lead-handover.svg")),
-                           ("picture description", described("docs/images/lead-handover.svg")),
-                           ("picture panel", visible("docs/images/lead-handover.svg")),
-                           ("oversee page", flat("docs/oversee.md")), ("CHANGELOG", unreleased())):
-            with self.subTest(place=name):
-                text = text.replace("`", "")
-                self.assertIn("not in the form", text)
-                self.assertRegex(text, r"only the owner's word ends (that|the) wait")
-        self.assertIn("each line it could not read is shown", hand_back_paragraph())
-        self.assertIn("Each line not read is shown", visible("docs/images/lead-handover.svg"))
+    def test_one_page_lists_every_condition_that_stops_a_start(self):
+        # Wrong version: no word of the owner for a lead that left no marker, or no guard for a lead that already runs.
+        self.assertEqual(missing(replacing_a_lead(), [
+            "Start no lead when: - it already runs; - a `HALT` file is there; - `brief` exits 2; "
+            "- the recovery brief says `stop and tell the main session`; - there is no marker, until the harness was asked "
+            "whether the old lead ended and the owner gave the word (with Agora: released the hand-over).",
+            "`brief` exits 1 with a recovery brief when there is no marker, or when the second answer of `check` (can the next lead work) "
+            "lists a reason beyond the missing stop line of the marker; the first answer does not change that exit."]), [])
 
-    def test_brief_exit_one_names_the_second_answer_and_the_start_conditions(self):
-        # Wrong version: "exits 1 when check lists more than the missing stop line", with no word of which answer decides, and
-        # a start of the next lead with no condition.
-        para = hand_back_paragraph()
-        self.assertIn("exits 1 with a recovery brief when the second answer of `check` (can the next lead work) lists a reason beyond the missing stop line of the marker, as it does with no marker, and the first answer does not change that exit", para)
-        self.assertIn("unless a `HALT` file is there, `brief` exits 2, or its recovery brief says to stop and tell the main session", para)
-        for name, text in (("README alt", alt_of("lead-handover.svg")), ("picture description", described("docs/images/lead-handover.svg"))):
+    def test_the_other_texts_point_to_that_page_and_keep_the_two_start_rules(self):
+        # Wrong version: a summary with a part of the conditions, or a start with no marker and no word of the owner.
+        for name, text in (("README paragraph", hand_back_paragraph()), ("README alt", alt_of("lead-handover.svg")),
+                           ("picture description", described("docs/images/lead-handover.svg"))):
             with self.subTest(place=name):
-                self.assertIn("the second answer of check lists a reason beyond the missing stop line", text)
-                self.assertIn("unless HALT is there, brief exits 2, or the recovery brief says to stop and tell the main session", text.replace("which the main session starts and which only reads, ", ""))
-        panel = visible("docs/images/lead-handover.svg")
-        self.assertIn("the second answer of check lists a reason beyond the missing stop line", panel)
-        self.assertIn("which only reads, unless HALT is there, brief exits 2, or the brief says stop and tell the main session", panel)
-        for text in (para, panel, described("docs/images/lead-handover.svg"), alt_of("lead-handover.svg")):
-            self.assertNotIn("when check lists more than the missing stop line", text)
-            self.assertNotIn("when `check` lists more than the missing stop line", text)
-            self.assertNotIn("when a run ended with no result", text)
-        self.assertIn("(exit 1, when the second answer of `check` lists a reason beyond the missing stop line of the marker, or there is no marker; the first answer does not change the exit)", unreleased())
+                self.assertIn("docs/oversee.md", text)
+                self.assertRegex(text, r"starts (the next|that) lead, unless (it|that lead) already runs or a start condition forbids it; "
+                                       r"with no marker the owner's word comes first")
+                self.assertIn("The new lead only reads until the stop line is there", text)
+        self.assertIn("`docs/oversee.md`, \"Replacing a lead after a hand-back\", lists when each answer is given and when no next lead starts", unreleased())
+        for text in (flat("README.md"), unreleased(), flat("docs/images/lead-handover.svg"), flat("docs/oversee.md")):
+            self.assertNotRegex(text, r"[Ee]ach line (it could )?not read is shown")
+
+    def test_the_picture_boxes_hold_their_own_rules(self):
+        # Wrong version: the box loses its rule while another box of the picture still holds the same words.
+        lead = "docs/images/lead-handover.svg"
+        first = box(lead, "May the old lead be stopped?")
+        self.assertEqual(missing(first, [
+            "WAIT do not stop it yet: something listed may still run, or the marker is in doubt. A doubt alone is never STOP NOW.",
+            "STOP NOW do not wait: there is no marker, or a sign that something not listed wrote after it.",
+            "The full list of conditions is in docs/oversee.md, Replacing a lead after a hand-back."]), [])
+        self.assertIn("The main session starts that lead, unless it already runs or a start condition forbids it. "
+                      "With no marker the owner's word comes first. The new lead only reads until the stop line is there.", box(lead, "3. brief"))
+        self.assertIn("While check says WAIT, the main session waits; on STOP NOW it does not.", box(lead, "4. stopline"))
+
+    def test_a_state_that_cannot_be_read_waits_in_the_hand_back_picture_too(self):
+        # Wrong version: "at once if ... a listed task's state cannot be read", in the title, the description, the box or the alt text.
+        image = "docs/images/hand-back.svg"
+        self.assertIn("while check says WAIT, also for a state it cannot read; no time limit. No wait on STOP NOW, or if the old lead writes or sends.",
+                      box(image, "3. Main session waits"))
+        self.assertIn("a listed task's state that cannot be read means WAIT too", described(image))
+        self.assertIn("waits while check says WAIT, also for a state that cannot be read, but not on STOP NOW", alt_of("hand-back.svg"))
+        self.assertIn("at once if it acts or check says STOP NOW", words(elements(image, "title")))
+        for text in (flat(image), alt_of("hand-back.svg")):
+            self.assertNotRegex(text, r"a read fails|not at all if|or a (listed )?task's state cannot be read")
 
     def test_the_picture_numbers_the_brief_before_the_stop_line(self):
         # Wrong version: "3. stopline" and "4. brief".
@@ -152,12 +182,12 @@ class HandBackTests(unittest.TestCase):
         self.assertNotIn("scans the folder", back)
         self.assertIn("resumes by id only a no-file agent that the stop cut off before its final answer", back)
         self.assertIn("renames the marker and runs check --marker HANDED-BACK.<n> again, and starts no work before the second YES", back)
-        self.assertIn("(not with a HALT file, a brief that exits 2 or a recovery brief that says to stop and tell the main session)", back)
+        self.assertIn("starts the next lead, unless it already runs or a start condition in docs/oversee.md forbids it", back)
         self.assertIn("runs `check --marker HANDED-BACK.<n>` again (without `--marker` it looks for `HANDED-BACK` and finds no marker)", readme)
         self.assertIn("runs check --marker HANDED-BACK.<n> again (without it the tool looks for the old file name)", described("docs/images/hand-back.svg"))
         self.assertIn("It runs check --marker HANDED-BACK.<n> (the old name is gone)", visible("docs/images/hand-back.svg"))
-        self.assertIn("not with a HALT file, a brief that exits 2 or one that says to stop and tell it", visible("docs/images/hand-back.svg"))
-        self.assertIn("unless a HALT file is there, brief exits 2 or the recovery brief says to stop and tell the main session", described("docs/images/hand-back.svg"))
+        self.assertIn("starts the next lead, unless it already runs or a start condition forbids it (docs/oversee.md).", box("docs/images/hand-back.svg", "2. Main session"))
+        self.assertIn("unless it already runs or a start condition in docs/oversee.md forbids it", described("docs/images/hand-back.svg"))
         svg = flat("docs/images/hand-back.svg")
         self.assertIn("resumes by id only a no-file agent that the stop cut off", svg)
         self.assertIn("resumes by id only a no-file agent the stop cut off before its final answer, with no ordinary failure", svg)
@@ -190,19 +220,34 @@ class LoadedKitTests(unittest.TestCase):
     def test_the_texts_say_where_the_version_comes_from_and_that_an_installed_folder_is_not_enough(self):
         # Wrong version: the section and the picture say the folder decides, and name no manifest that stops the build.
         section = readme_section("Kit version")
-        self.assertIn("`python3 tools/build_harness.py` reads the version from `version` in `.claude-plugin/plugin.json`; a manifest it cannot read, or one with no version of the form `<n>.<n>.<n>`, stops the build (exit 2) and nothing is written", section)
+        self.assertIn("`python3 tools/build_harness.py` reads the version from `version` in `.claude-plugin/plugin.json`; a manifest it cannot read, or one with no version of the form `<n>.<n>.<n>` (a suffix such as `-rc.1` may follow), stops the build (exit 2) and nothing is written", section)
         self.assertIn("An installed folder alone does not show that the loaded kit is current", section)
         self.assertIn("A difference means the kit was updated in place under a running session", section)
         harnesses = flat("docs/harnesses.md")
-        self.assertIn("which reads the version from `version` in `.claude-plugin/plugin.json`; a manifest that cannot be read, or has no version of the form `<n>.<n>.<n>`, stops the build with exit 2 and nothing is written", harnesses)
+        self.assertIn("which reads the version from `version` in `.claude-plugin/plugin.json`; a manifest that cannot be read, or has no version of the form `<n>.<n>.<n>` (a suffix such as `-rc.1` may follow), stops the build with exit 2 and nothing is written", harnesses)
         self.assertIn("An installed folder alone does not show that the loaded kit is current", harnesses)
         self.assertIn("An installed folder alone does not show that the loaded kit is current", visible("docs/images/kit-version.svg"))
         self.assertIn("a manifest it cannot read stops the build", visible("docs/images/kit-version.svg"))
         self.assertIn("An installed folder alone does not show that the loaded kit is current", described("docs/images/kit-version.svg"))
         self.assertIn("An installed folder alone does not show that the loaded kit is current", alt_of("kit-version.svg"))
         self.assertIn("The loaded kit line (#2)", unreleased())
-        self.assertIn("stops the build with exit 2 and nothing is written", unreleased())
+        self.assertIn("(a suffix such as `-rc.1` may follow), stops the build with exit 2 and nothing is written", unreleased())
         self.assertIn("An installed folder alone does not show that the loaded kit is current", unreleased())
+
+
+class KitCaseTests(unittest.TestCase):
+    def test_the_table_and_the_picture_put_differing_lines_under_stale(self):
+        # Wrong version: an installed folder is always current, and stale is only for a folder that is not installed.
+        rows = {line.split(":", 1)[0]: line for line in (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
+                if line.startswith(("| current:", "| stale:"))}
+        self.assertIn("the `Loaded kit:` lines agree with each other and with the manifest, and the loaded folder is an installed one", rows["| current"])
+        self.assertIn("or the `Loaded kit:` lines differ, in an installed folder too", rows["| stale"])
+        for text in (alt_of("kit-version.svg"), described("docs/images/kit-version.svg")):
+            self.assertIn("Current: the Loaded kit lines agree with each other and with the manifest, and the loaded folder", text)
+            self.assertIn("or the Loaded kit lines differ, in an installed folder too;", text)
+        self.assertIn("Loaded kit lines agree;", box("docs/images/kit-version.svg", "Current"))
+        self.assertIn("Or Loaded kit lines differ.", box("docs/images/kit-version.svg", "Stale"))
+        self.assertIn("stale, in an installed folder too, no new chain", unreleased())
 
 
 class AgoraAndSizeTests(unittest.TestCase):
@@ -227,9 +272,11 @@ class AgoraAndSizeTests(unittest.TestCase):
         self.assertNotIn("<WORDS>", unreleased())
 
     def test_the_changelog_names_the_running_comparisons_and_no_figure_of_them(self):
-        text = unreleased()
-        self.assertIn("Two comparisons are running: one of a cheaper and a stronger implementer model, and one of kumite with a plain session. Their results come with an evidence page in a later release, good or bad.", text)
-        self.assertNotIn("evidence page and", text)
+        # Wrong version: a figure or a second sentence after the bullet, or a second bullet on the comparisons.
+        raw = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## [0.1.9]", 1)[0]
+        self.assertEqual([line for line in raw.splitlines() if re.search(r"comparisons|evidence page|implementer model|plain session", line)], [
+            "- Two comparisons are running: one of a cheaper and a stronger implementer model, and one of kumite with a plain session. "
+            "Their results come with an evidence page in a later release, good or bad."])
 
 
 class SparPictureTests(unittest.TestCase):
@@ -272,7 +319,13 @@ class SummaryScopeTests(unittest.TestCase):
         # Wrong version: "an empty stdin ... writes the exit code to the exit file" with no condition.
         self.assertIn("an empty stdin (unless `--stdin` names a file), ends its whole process group, and, with `--exit-file`, writes the exit code", unreleased())
         self.assertIn("with `--exit-file`, writes its exit code to a file", flat("docs/parts.md"))
-        self.assertIn("starts one command (a reviewer side or an experiment script)", flat("docs/parts.md"))
+        self.assertIn("starts one command (a command-line reviewer side or an experiment script)", flat("docs/parts.md"))
+        self.assertIn("once the group has ended (a group still there after KILL gets no exit file)", unreleased())
+        self.assertIn("writes its exit code to a file once the group has ended", flat("docs/parts.md"))
+
+    def test_the_changelog_names_the_record_that_clears_a_model_mark(self):
+        # Wrong version: logging the mismatch is enough.
+        self.assertIn("until the lead logs it and adds `ack=<log entry>` to the cost record", unreleased())
 
 
 class ToolSummaryTests(unittest.TestCase):
@@ -280,19 +333,16 @@ class ToolSummaryTests(unittest.TestCase):
         # Wrong version: "pass, not verified or not checked for each claim"; "proves that the quote and the version are on the page".
         readme = readme_section("How the researcher works")
         self.assertIn("prints `pass`, `not verified`, `not checked` or `lead only` for each claim", readme)
-        self.assertIn("A complete `snippet` claim is read nowhere and prints `lead only`; an absence claim prints `not checked` before any fetch, even when it is labelled `fetched`; a claim with a missing or bad field or a short quote prints `not verified` before any fetch, even when it is labelled `snippet`", readme)
-        self.assertIn("For each `fetched` claim that has every field and a quote of at least 12 characters, the tool reads the source again over https", readme)
-        self.assertNotIn("The tool reads each `fetched` source again", readme)
-        self.assertNotIn("reads the sources of a research answer again", flat("README.md"))
-        self.assertIn("reads again the sources of the complete `fetched` claims of a research answer", flat("README.md"))
-        parts = flat("docs/parts.md")
-        self.assertIn("reads again the source of each complete `fetched` claim of a research answer", parts)
-        self.assertIn("both before any fetch", parts)
-        self.assertNotIn("reads each source", parts)
-        self.assertNotIn("reads each source", unreleased())
-        self.assertIn("the source of each `fetched` claim that has every field and a quote of at least 12 characters", unreleased())
-        self.assertIn("an absence claim prints `not checked` before any fetch, even when it is labelled `fetched`", unreleased())
-        self.assertIn("a claim with a missing or bad field or a short quote prints `not verified` before any fetch", unreleased())
+        self.assertIn("`--help` and `CHANGELOG.md` say when", readme)
+        self.assertIn("`--help` and `CHANGELOG.md` have the conditions of each answer", flat("docs/parts.md"))
+        # The CHANGELOG has them all, in the order of the tool. Wrong version: "any snippet is `lead only`", or a fetch for each claim.
+        self.assertIn("by the first rule that fits: an absence claim is `not checked`; a claim with a missing or bad field, or with a quote under "
+                      "12 characters after each run of white space is made one space, is `not verified`; a `snippet` claim is `lead only`; "
+                      "a `fetched` claim whose URL the rules refuse is `not checked`. None of these reads a page.", unreleased())
+        self.assertIn("once for each URL in an answer", unreleased())
+        for rel in ("README.md", "CHANGELOG.md", "docs/parts.md"):
+            with self.subTest(file=rel):
+                self.assertNotRegex(flat(rel), r"snippet is only `lead only`|reads (each source|again the sources?)")
         self.assertIn("the version is in the page text or in the URL path, or that the claim says `undated`", readme)
         self.assertIn("only where the harness holds it to its web tools", readme)
         self.assertIn("not verified: read-only unavailable", readme)
