@@ -62,6 +62,9 @@ def field(name, state):
             "names, tell the owner: only the owner's word ends this wait" % (name, state))
 
 
+FORM = field("x", "y").replace("field x y", "not in the form of `mark`")
+
+
 def ask(agent, text):
     """The line of a wait for an agent whose state is not known."""
     return ("agent %s: %s: read its state from the harness or the end of its transcript and call again with --task; if it "
@@ -69,7 +72,7 @@ def ask(agent, text):
 
 
 UNKNOWN = "answer file not known and no state given"
-NO_EXIT = "no state given and no .exit file"
+NO_EXIT = "no state given and no completed .exit file"
 NO_STATE = "its state cannot be read"
 WAITS = ("agents", "processes", "entry number")     # a field that names what may run
 
@@ -159,6 +162,11 @@ class Base(unittest.TestCase):
     def stop(self, *argv):
         _, answers, out, _ = self.check(*argv)
         return answers[0], self.reasons(out, "stop")
+
+    def unread(self, *argv):
+        """The lines of the marker that the first answer does not read."""
+        head = "note: marker: line not read: "
+        return [line[len(head):] for line in self.check(*argv)[2].splitlines() if line.startswith(head)]
 
     def next(self, *argv, **kw):
         _, answers, out, _ = self.check(*argv, **kw)
@@ -407,15 +415,16 @@ class ReadMarker(Base):
                     self.assertIn("HANDED-BACK: marker: field %s missing" % name, reasons)
                 self.assertEqual(len([r for r in reasons if "missing" in r]), len(fields))
                 waits = [field(f, "missing") for f in fields if f in WAITS]
-                self.assertEqual(self.stop(), ("WAIT" if waits else "YES", waits))
+                self.assertEqual(self.stop(), ("WAIT", waits or [FORM]))
 
     def test_one_missing_number_holds_up_the_stop(self):
         now = self.mark_text().splitlines()[2]
         older = ["last log entry 12", "%d lines" % COUNT, "sha256 " + sha(LOG)]
-        for name, drop, answer in (("entry number", 0, "WAIT"), ("line count", 1, "YES"), ("sha256", 2, "YES")):
+        for name, drop, why in (("entry number", 0, field("entry number", "missing")), ("line count", 1, FORM),
+                                ("sha256", 2, FORM)):
             with self.subTest(field=name):
                 self.put_marker(self.mark_text().replace(now, "\n".join(older[:drop] + older[drop + 1:])))
-                self.assertEqual(self.stop(), (answer, [field(name, "missing")] if answer != "YES" else []))
+                self.assertEqual(self.stop(), ("WAIT", [why]))
                 self.assertIn("HANDED-BACK: marker: field %s missing" % name, self.next()[1])
 
     def test_unreadable_fields_count_against_the_second_answer_and_never_stop_the_lead(self):
@@ -454,6 +463,7 @@ class ReadMarker(Base):
                             ("agents", good.replace("agents: none", "agents:\n- agent a;b: x")),
                             ("agents", good.replace("agents: none", "Running: a/b no file")),
                             ("processes", good.replace("processes: none", "processes:\n- pid x: c | o")),
+                            ("processes", good.replace("processes: none", "processes:\n- pid 7: c")),
                             ("processes", good.replace("processes: none", "processes:\n- pid 7: c | o\n- pid 7: c | o")),
                             ("processes", good.replace("processes: none",
                                                        "processes:\n- pid 7: c | o\nprocesses:\n- pid 7: d | o")),
@@ -467,8 +477,8 @@ class ReadMarker(Base):
                 self.assertEqual([f for f, s in self.state(text).items() if s == "unreadable"], [name])
                 self.put_marker(text)
                 answer, reasons = self.stop()
-                self.assertEqual(answer, "WAIT" if name in WAITS else "YES")
-                self.assertEqual(field(name, "unreadable") in reasons, name in WAITS)
+                self.assertEqual(answer, "WAIT")
+                self.assertIn(field(name, "unreadable") if name in WAITS else FORM, reasons)
                 self.assertIn("HANDED-BACK: marker: field %s unreadable" % name, self.next()[1])
 
     def test_odd_white_space_or_a_control_character_inside_a_line_makes_its_field_unreadable(self):
@@ -494,11 +504,11 @@ class ReadMarker(Base):
                 text = good.replace(old, new)
                 self.assertEqual([f for f, s in self.state(text).items() if s == "unreadable"], fields)
                 self.put_marker(text)
-                self.assertEqual(self.check()[1], ("WAIT" if set(fields) & set(WAITS) else "YES", "NO"))
+                self.assertEqual(self.check()[1], ("WAIT", "NO"))
 
     def test_an_odd_last_line_with_no_line_feed_spoils_only_its_own_field(self):
         lines = self.mark_text(["agents:", "- agent a1: no file"], ["processes:", "- pid 7: c | o"]).splitlines()
-        older = self.mark_text(["Running: a1"]).splitlines()
+        older = self.mark_text(["Running: a1 x"]).splitlines()
         for field, rest, last in (("Result", lines[:-1], lines[-1].replace("handed ", "handed\t")),
                                   ("Kit", lines[1:], "Kit: 0.1\t9"), ("Result", older[:-1], older[-1].replace("new ", "new\t")),
                                   ("processes", lines[:5] + lines[7:], "processes:\n- pid 7: c\td | o"),
@@ -548,7 +558,8 @@ class ReadMarker(Base):
                 self.put_marker(good + line + "\n")
                 answer, reasons = self.stop()
                 waits = [field(f, "unreadable") for f in fields if f in WAITS]
-                self.assertEqual((answer, reasons), ("WAIT" if waits else "YES", waits))
+                self.assertEqual((answer, reasons), ("WAIT", waits or [FORM]))
+                self.assertEqual(self.unread(), [line])
                 self.assertEqual(self.next()[0], "NO")
         older = good.replace("agents: none", "Agents still running: none").replace(
             good.splitlines()[2], "Last log entry: 12; log.md %d lines, sha256 %s" % (COUNT, sha(LOG)))
@@ -558,22 +569,20 @@ class ReadMarker(Base):
         self.assertEqual((listed.state["agents"], listed.agents), ("unreadable", [("a1", None)]))
 
     def test_older_lists_give_only_ids(self):
-        for text, ids, state in (
+        for text, ids in (
                 ("Running: a1b2 (writer, fix round): answer file /x/w1.md (updated when done; now the version of 11:23).\n"
-                 "Running: c3d4 (writer): answer file /x/w2.md (not there yet).", ["a1b2", "c3d4"], "unreadable"),
-                ("running agents:\n- a1b2 (runner): decisions/report.md\n- c3d4 (arbiter): spar/a.txt", ["a1b2", "c3d4"], "unreadable"),
-                ("AGENTS STILL RUNNING: None.", [], "older"), ("Running: none\n- a1", ["a1"], "older"),
-                ("Running: `a1`: x\n- `a2`, y\n- a3; z\n- a4.\n- a5.: z", ["a1", "a2", "a3", "a4", "a5"], "unreadable"),
-                ("Running: `a1`\n- a4.", ["a1", "a4"], "older"),
-                ("Running:\n- \n- a1 x\n- time: y\n- log.md 9 lines", ["a1", "time", "log.md"], "unreadable"),
-                ("Running: a1\n-\n- a2", ["a1"], "unreadable"), ("Running: a1\n- \n- a2", ["a1", "a2"], "unreadable"),
-                ("Running: a1\n\n- a2 y", ["a1"], "unreadable"),
-                ("Running: a1\nmore text\n- a2 y", ["a1"], "unreadable"), ("Running: a1\nmore text", ["a1"], "older")):
+                 "Running: c3d4 (writer): answer file /x/w2.md (not there yet).", ["a1b2", "c3d4"]),
+                ("running agents:\n- a1b2 (runner): decisions/report.md\n- c3d4 (arbiter): spar/a.txt", ["a1b2", "c3d4"]),
+                ("AGENTS STILL RUNNING: None.", []), ("Running: none\n- a1 x", ["a1"]),
+                ("Running: `a1`: x\n- `a2`, y\n- a3; z\n- a4.\n- a5.: z", ["a1", "a2", "a3", "a4", "a5"]),
+                ("Running:\n- \n- a1 x\n- time: y\n- log.md 9 lines", ["a1", "time", "log.md"]),
+                ("Running: a1\n-\n- a2", ["a1"]), ("Running: a1\n- \n- a2", ["a1", "a2"]),
+                ("Running: a1 x\n\n- a2 y", ["a1"]), ("Running: a1 x\nmore text\n- a2 y", ["a1"])):
             with self.subTest(text=text):
                 marker = lead_handover.Marker("HANDED-BACK", self.mark_text(agents=[text]))
                 self.assertEqual(marker.agents, [(i, "") for i in ids])
                 self.assertEqual({f for f, s in marker.state.items() if s != "ok"}, {"agents"})
-                self.assertEqual(marker.state["agents"], state)
+                self.assertEqual(marker.state["agents"], "older")
 
     def test_white_space_at_the_ends_of_a_line_hides_nothing(self):
         for space in ("", " ", "   ", "\t", "\u00a0"):
@@ -586,21 +595,21 @@ class ReadMarker(Base):
             with self.subTest(space=space, item="Log"):
                 log = self.mark_text().splitlines()[2]
                 self.put_marker(self.mark_text().replace(log, space + log + space))
-                self.assertEqual(self.stop(), ("YES", []))
+                self.assertEqual(self.stop(), ("WAIT", [FORM]) if space else ("YES", []))
                 self.assertEqual(self.next(), ("NO", ["HANDED-BACK: no stop line of this marker in inbox.md"]))
         self.assertEqual(self.state(self.mark_text(agents=["agents:", "- agent a1: x", "- "]))["agents"], "unreadable")
 
-    def test_an_older_agent_line_with_no_item_below_it_is_unreadable(self):
+    def test_an_older_agent_line_with_no_text_is_no_item(self):
         older = "Background processes: none."
-        for lists in (["Running:"], ["Running:", ""], ["Agents still running: "], ["Running:", "- "],
-                      ["Running:", "Running: none"]):
+        for lists in (["Running:"], ["Running:", ""], ["Agents still running: "], ["Running:", "- "]):
             with self.subTest(lists=lists):
                 self.put_marker(agents=lists, processes=[older])
-                self.assertEqual(self.stop(), ("WAIT", [field("agents", "unreadable")]))
-                self.assertIn("HANDED-BACK: marker: field agents unreadable", self.next()[1])
-        self.put_marker(agents=["Running:", "- a2"], processes=[older])
-        self.assertEqual(self.stop(), ("WAIT", [ask("a2", UNKNOWN)]))
-        self.assertEqual(self.stop("--task", "a2=ended"), ("YES", []))
+                self.assertEqual(self.stop(), ("WAIT", [FORM]))
+                self.assertNotIn("HANDED-BACK: marker: field agents unreadable", self.next()[1])
+        for lists in (["Running:", "- a2"], ["Running:", "Running: a2"]):
+            self.put_marker(agents=lists, processes=[older])
+            self.assertEqual(self.stop(), ("WAIT", [ask("a2", UNKNOWN), FORM]))
+            self.assertEqual(self.stop("--task", "a2=ended"), ("WAIT", [FORM]))
 
     def test_older_process_lines_are_none_or_unreadable(self):
         none, bad = ("missing", True), ("unreadable", False)
@@ -613,24 +622,24 @@ class ReadMarker(Base):
         both = self.mark_text() + "Running: none.\nBackground processes: none.\n"
         self.assertEqual(set(self.state(both).values()), {"ok"})
         self.put_marker(both)
-        self.assertEqual(self.stop(), ("YES", []))
+        self.assertEqual(self.stop(), ("WAIT", [FORM]))
 
     def test_older_markers_in_use(self):
-        text = "spar lead, Agent tool; its table t.md and the answers are written by its wrappers"
-        wrapped = ("Running: a1b2 (" + text + "), no file.\nBackground processes (nohup) started by the lead: none.")
+        wrapped = ("Running: a1b2 (spar lead, Agent tool): no file (its table t.md and the answers are written by its "
+                   "wrappers).\nBackground processes (nohup) started by the lead: none.")
         for lists, ids in ((wrapped, ["a1b2"]),
                            ("Agents still running: none\nBackground processes still running: none", [])):
             with self.subTest(lists=lists):
                 self.put_marker(agents=[lists], processes=[])
                 tasks = ["--task"] + [i + "=ended" for i in ids] if ids else []
-                self.assertEqual(self.stop(*tasks), ("YES", []))
+                self.assertEqual(self.stop(*tasks), ("WAIT", [FORM]))
                 if ids:
-                    self.assertEqual(self.stop(), ("WAIT", [ask("a1b2", UNKNOWN)]))
-                    self.assertEqual(self.stop("--task", "a1b2=running"), ("WAIT", ["agent a1b2 runs"]))
+                    self.assertEqual(self.stop(), ("WAIT", [ask("a1b2", UNKNOWN), FORM]))
+                    self.assertEqual(self.stop("--task", "a1b2=running"), ("WAIT", ["agent a1b2 runs", FORM]))
                 self.assertEqual([l for l in self.check(*tasks)[2].splitlines() if l.startswith("note: ")],
-                                 ["note: marker: field agents in an older form"]
-                                 + ["note: marker: %s: answer file not read from an older form" % i for i in ids]
-                                 + ["note: marker: %s: in brackets, not read: %s" % (i, text) for i in ids])
+                                 ["note: marker: line not read: " + line for line in lists.split("\n")]
+                                 + ["note: marker: field agents in an older form"]
+                                 + ["note: marker: %s: answer file not read from an older form" % i for i in ids])
                 self.assertIn("HANDED-BACK: marker: field processes missing", self.next(*tasks)[1])
 
     def older(self, form, agents="Running: a1 (review of U3), no file"):
@@ -642,16 +651,16 @@ class ReadMarker(Base):
 
     def test_the_older_marker_with_a_no_file_agent(self):
         self.older("apart")
-        self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs"]))
-        self.assertEqual(self.stop(), ("WAIT", [ask("a1", UNKNOWN)]))
-        self.assertEqual(self.stop("--task", "a1=ended"), ("YES", []))
+        self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs", FORM]))
+        self.assertEqual(self.stop(), ("WAIT", [ask("a1", UNKNOWN), FORM]))
+        self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [FORM]))
         self.assertIn("HANDED-BACK: marker: field processes missing", self.next()[1])
 
     def test_the_other_older_markers(self):
         for form in ("apart", "together"):
             with self.subTest(form=form):
                 self.older(form, "Running: none.")
-                self.assertEqual(self.stop(), ("YES", []))
+                self.assertEqual(self.stop(), ("WAIT", [FORM]))
                 self.assertEqual(self.next(), ("NO", ["HANDED-BACK: marker: field processes missing",
                                                       "HANDED-BACK: no stop line of this marker in inbox.md"]))
 
@@ -899,39 +908,104 @@ class ADoubtNeverStopsALead(Base):
     def read(self, text):
         return lead_handover.Marker("HANDED-BACK", text)
 
-    def test_the_marker_by_hand_as_a_whole(self):
-        self.put_marker(self.ZONED)
-        marker = self.read(self.ZONED)
-        self.assertEqual({f: s for f, s in marker.state.items() if s != "ok"},
-                         {"Time": "older", "agents": "older", "processes": "older"})
-        runs = ["agent a1 runs"]
-        ended, running = ["--task", "a1=ended"], ["--task", "a1=running"]
-        self.assertEqual(self.stop(*running), ("WAIT", runs))
-        self.assertEqual(self.stop(*ended), ("YES", []))
-        self.pids = {"11216": ("running", "python3 when.py")}
-        pid = ["pid 11216 runs: python3 when.py | in the marker: tools/when.py (waits), writes into scratch/x/"]
-        self.assertEqual(self.stop(*running), ("WAIT", runs + pid))
-        self.assertEqual(self.stop(*ended), ("WAIT", pid))
-        notes = [l for l in self.check(*ended)[2].splitlines() if l.startswith("note: ")]
-        self.assertIn("note: marker: a1: in brackets, not read: writer", notes)
-        self.assertIn("note: marker: pid 11216: output file not read from an older form", notes)
-        self.write("late.md", "x")
-        self.assertEqual(self.stop(*ended), ("WAIT", pid + [self.LATE]))
-        self.pids = {}
-        self.assertEqual(self.stop(*running), ("WAIT", runs + [self.LATE]))
-        self.assertEqual(self.stop(*ended), ("STOP NOW", [self.LATE]))
+    def ended(self, text):
+        """`--task` with each agent that the marker names given as ended."""
+        ids = dict.fromkeys(self.read(text).ids())
+        return ["--task"] + [i + "=ended" for i in ids] if ids else []
 
-    def test_the_stop_of_that_marker_shows_its_pid(self):
+    def test_the_marker_by_hand_waits_in_every_state(self):
         self.put_marker(self.ZONED)
+        gone = field("processes", "missing")
+        lines = self.ZONED.splitlines()
+        for ps in (("running", "python3 when.py"), ("ended", None)):
+            self.pids = {"11216": ps}
+            self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs", gone]))
+            self.assertEqual(self.stop("--task", "a1=unreadable"), ("WAIT", [ask("a1", NO_STATE), gone]))
+            self.assertEqual(self.stop(), ("WAIT", [ask("a1", UNKNOWN), gone]))
+            self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [gone]))
+        self.assertEqual(self.unread("--task", "a1=ended"), lines[3:5])
+        self.assertEqual(self.next("--task", "a1=ended"), ("NO", [
+            "HANDED-BACK: marker: field processes missing", "HANDED-BACK: no stop line of this marker in inbox.md"]))
+        self.write("late.md", "x")
+        self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [gone, self.LATE]))
+        self.append("late\n")
+        self.assertEqual(self.stop("--task", "a1=ended")[0], "STOP NOW")
+        self.assertEqual(self.unread("--task", "a1=ended"), lines[3:5])
+
+    def test_after_the_owners_word_the_stop_of_that_marker_is_a_success(self):
+        self.put_marker(self.ZONED)
+        self.assertEqual(self.stop("--task", "a1=ended")[0], "WAIT")
         self.assertEqual(run_tool("stopline", "--after", "--focus", self.focus, "--lead", "L1", "--lead-state", "stopped",
                                   "--task", "a1=ended")[0], 0)
-        self.assertIn("pid 11216 unknown before, ended after", self.inbox.read_text())
         self.assertEqual(self.stop("--task", "a1=ended")[0], "DONE")
-        self.write("inbox.md", "")
-        self.stop_line("a1 finished before the stop")
-        self.assertIn("HANDED-BACK: stop line 1 leaves out pid 11216", self.next("--task", "a1=ended")[1])
+        self.assertEqual(self.unread("--task", "a1=ended"), [])
 
-    def test_rule_1_a_field_that_names_nothing_that_runs_is_no_reason(self):
+    def test_r30_each_line_of_the_closed_list_missing_doubled_or_out_of_its_place_waits(self):
+        lines = self.mark_text(["agents:", "- agent a1: no file"], ["processes:", "- pid 7: c | o"]).splitlines()
+        none = self.mark_text().splitlines()
+        self.assertEqual((len(lines), len(none)), (8, 6))
+        for rows in (lines, none):
+            self.put_marker("\n\n".join(rows))
+            self.assertEqual(self.stop(*self.ended("\n".join(rows))), ("YES", []))
+            for k, line in enumerate(rows):
+                rest = rows[:k] + rows[k + 1:]
+                for what, new in (("missing", rest), ("doubled", rows[:k + 1] + rows[k:]),
+                                  ("out of its place", [line] + rest if k else rest + [line])):
+                    with self.subTest(line=line, what=what):
+                        text = "\n".join(new) + "\n"
+                        self.put_marker(text)
+                        self.assertEqual(self.stop(*self.ended(text))[0], "WAIT")
+
+    def test_r30_the_text_that_mark_prints_is_a_yes_once_all_has_ended(self):
+        self.pids = {"7": ("running", "wait for pid 8 | tee"), "9": ("running", "")}
+        for argv in ([], ["--agent", "a1=a1.txt", "a2=no-file", "--process", "7=out/pid 8.log", "9=o", "--undeclared", "p 1", "p2"]):
+            with self.subTest(argv=argv):
+                code, text, err = run_tool("mark", "--focus", self.focus, "--kit", "any text: pid 8", *argv)
+                self.assertEqual((code, err), (0, ""))
+                self.put_marker(text)
+                self.write("a1.txt", "x", -60)
+                self.write("a1.txt.exit", "0", -60)
+                if argv:
+                    self.assertEqual(self.stop("--task", "a2=ended")[0], "WAIT")
+                    self.pids = {}
+                self.assertEqual(self.stop(*(["--task", "a2=ended"] if argv else [])), ("YES", []))
+                self.assertEqual(self.unread(), [])
+
+    def test_r30_one_older_line_for_no_processes_is_of_the_list(self):
+        for line, answer in (("Background processes: none", "YES"), ("BACKGROUND PROCESSES: NONE", "YES"),
+                             ("Background processes: none.", "WAIT"), ("Background processes (pid 8): none", "WAIT"),
+                             ("- Background processes: none", "WAIT"), ("Background processes: none\nprocesses: none", "WAIT")):
+            with self.subTest(line=line):
+                self.put_marker(processes=[line])
+                self.assertEqual(self.stop()[0], answer)
+
+    def test_r30_a_line_that_is_not_of_the_list_waits_and_is_shown(self):
+        self.pids = {"8": ("running", "x")}
+        good = self.mark_text(["agents:", "- agent a1: no file"], ["processes:", "- pid 7: c | o"])
+        for old, new, unread in (
+                ("agents:\n- agent a1: no file", "Running: a1\n\n- log.md (runner)", ["Running: a1", "- log.md (runner)"]),
+                ("agents:\n- agent a1: no file", "Running: a1, a2", ["Running: a1, a2"]),
+                ("- pid 7: c | o", "- pid 7: wait for pid: 8", ["- pid 7: wait for pid: 8"]),
+                ("processes:\n- pid 7: c | o", "Background processes (pid 8): none", ["Background processes (pid 8): none"]),
+                ("- agent a1: no file", "- agent a1: no file\n- pid 8: c | o", ["- pid 8: c | o"]),
+                ("- agent a1: no file", "- agent a1: no file\n- agent a2: ../x", ["- agent a2: ../x"]),
+                ("- agent a1: no file", "- agent a1: no file\n- agent a1: no file", ["- agent a1: no file"]),
+                ("- agent a1: no file", "- agent a1: no file\nfree words", ["free words"]),
+                ("10:11", "25:11", ["Time: 2026-12-22 25:11"]), ("10:11", "10:11 PM", ["Time: 2026-12-22 10:11 PM"]),
+                ("as listed", "undeclared: ../x", ["Result: handed back | new files: undeclared: ../x (intent 12)"]),
+                ("Result:", "pid 8, a.py\nResult:", ["pid 8, a.py"]), ("Kit:", "* a2 runs\nKit:", ["* a2 runs"])):
+            with self.subTest(new=new):
+                text = good.replace(old, new)
+                self.assertNotEqual(text, good)
+                self.put_marker(text)
+                self.assertEqual(self.stop(*self.ended(text))[0], "WAIT")
+                self.assertEqual(self.unread(*self.ended(text)), unread)
+                self.write("late.md", "x")
+                answer, reasons = self.stop(*self.ended(text))
+                self.assertEqual((answer, reasons[-1]), ("WAIT", self.LATE))
+                (self.focus / "late.md").unlink()
+
+    def test_rule_1_a_field_that_names_nothing_that_runs_never_stops_the_lead(self):
         agents = ["agents:", "- agent a1: no file"]
         good = self.mark_text(agents)
         for name, line, bad in (("Kit", 0, "Kit:"), ("Time", 1, "Time: noon"), ("Result", 5, "Result: x"),
@@ -941,18 +1015,18 @@ class ADoubtNeverStopsALead(Base):
                 with self.subTest(name=name, state=state, bad=bad):
                     text = "\n".join(rows[:line] + new + rows[line + 1:]) + "\n"
                     self.put_marker(text)
-                    self.assertEqual(self.stop(), ("YES", []))
+                    self.assertEqual(self.stop(), ("WAIT", [FORM]))
                     self.assertIn("HANDED-BACK: marker: field %s %s" % (name, state), self.next()[1])
                     self.put_marker(text.replace("agents: none", "\n".join(agents)))
-                    self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs"]))
+                    self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs", FORM]))
         self.put_marker(good.replace(sha(LOG), "abc"))
-        self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs"]))
-        self.assertEqual(self.stop("--task", "a1=ended"), ("YES", []))
+        self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs", FORM]))
+        self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [FORM]))
         self.assertIn("HANDED-BACK: marker: field sha256 unreadable", self.next("--task", "a1=ended")[1])
 
     def test_rule_2_a_field_that_names_what_runs_is_a_wait(self):
         good = self.mark_text(["agents:", "- agent a1: no file"], ["processes:", "- pid 7: c | o"])
-        for name, text in (("agents", good + "Running: b2, b3\n"), ("processes", good + "process: pid x\n"),
+        for name, text in (("agents", good + "Running: a2\n"), ("processes", good + "Background processes: a.py\n"),
                            ("entry number", good.replace("entry 12,", "entry twelve,"))):
             for state in ("running", "ended"):
                 with self.subTest(name=name, state=state):
@@ -960,6 +1034,7 @@ class ADoubtNeverStopsALead(Base):
                     answer, reasons = self.stop("--task", "a1=" + state)
                     self.assertEqual(answer, "WAIT")
                     self.assertIn(field(name, "unreadable"), reasons)
+                    self.assertEqual(self.unread("--task", "a1=" + state), [l for l in text.splitlines() if l not in good])
         for name, lists in (("agents", {"agents": []}), ("processes", {"processes": []})):
             self.put_marker(**lists)
             self.assertEqual(self.stop(), ("WAIT", [field(name, "missing")]))
@@ -976,13 +1051,13 @@ class ADoubtNeverStopsALead(Base):
                 self.put_marker(text)
                 self.write("log.md", LOG, -100)
                 self.assertEqual(self.read(text).state["line count"], state)
-                self.assertEqual(self.stop(), ("YES", []))
+                self.assertEqual(self.stop(), ("WAIT", [FORM]))
                 self.write("log.md", LOG)
                 self.assertEqual(self.stop(), ("STOP NOW", [
                     "log.md: newer than the marker, and field line count %s: late lines cannot be told" % state]))
                 same = os.stat(str(self.marker)).st_mtime_ns
                 os.utime(str(self.log), ns=(same, same))
-                self.assertEqual(self.stop(), ("YES", []))
+                self.assertEqual(self.stop(), ("WAIT", [FORM]))
         self.put_marker()
         self.write("log.md", LOG)       # with a count the lines decide, not the time
         self.assertEqual(self.stop(), ("YES", []))
@@ -1015,118 +1090,29 @@ class ADoubtNeverStopsALead(Base):
         self.append("late\n")
         self.assertEqual(self.stop()[0], "STOP NOW")        # the count still tells the late lines
 
-    def test_rule_5_the_forms_of_a_process_line(self):
-        for line, want in (("process: pid 7, a b", "a b"), ("- pid 7, a b", "a b"), ("- pid 7: a b", "a b"),
-                           ("process: pid 7, a | b", "a | b"), ("- pid 7, x --pid-file p", "x --pid-file p"),
-                           ("- pid 7", None), ("process: pid 7", None), ("process:", None), ("process: none", None),
-                           ("process: 7, a", None), ("- pid seven, a", None), ("- pid 7 a", None), ("- pids 7, 8", None),
-                           ("- pid7, a", None), ("process: pid 7, pid 8, a", None), ("- pid 7, a; pid 8, b", None),
-                           ("- pid 7: 8, a", None), ("- pid 7, and 8: a", None), ("- pid 7, a; pid: 8", None),
-                           ("- pid 7, a\tb", None), ("- pid 7: a | ../b", "a | ../b"), ("- pid 7: a | b", "a | b"),
-                           ("- pid 7: pid 8, a | b", None), ("- `pid 7`, a", None), ("process: `pid 7`, a", None)):
-            for lists in ({"processes": [line]}, {"processes": ["processes:", line]},
-                          {"processes": [], "agents": ["Running: a1", line, "- a2"]}):
-                if "processes:" in lists["processes"] and " | " in line and line.startswith("- pid 7: "):
-                    continue        # the form of `mark`, in its place
-                if "agents" in lists and line.startswith("- `"):
-                    continue        # there it is an agent that cannot be read
-                with self.subTest(line=line, lists=lists):
-                    marker = self.read(self.mark_text(**lists))
-                    self.assertEqual(marker.state["processes"], "older" if want else "unreadable")
-                    self.assertEqual(marker.processes, [("7", want, "")] if want else [])
-                    if "agents" in lists:       # it is no agent, and hides none below it
-                        self.assertEqual((marker.state["agents"], marker.ids()), ("older", ["a1", "a2"]))
-        self.assertEqual(self.read(self.mark_text() + "process: pid 7, a\n").state["processes"], "unreadable")     # and `none`
-
-    def test_rule_5_a_bare_pid_below_an_older_line_of_agents(self):
-        self.pids = {"7": ("running", "x")}
-        self.put_marker(agents=["Running: a1, no file", "- pid 7"], processes=[])
-        self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [field("processes", "unreadable")]))
-        self.put_marker(agents=["Running: a1, no file", "- pid 7, x"], processes=[])
-        self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", ["pid 7 runs: x | in the marker: x"]))
-        self.put_marker(agents=["Running: a1, no file", "- pid 7, x"], processes=["Background processes: none"])
-        self.assertIn(field("processes", "unreadable"), self.stop("--task", "a1=ended")[1])
-
-    def test_rule_5_the_forms_of_an_older_line_of_agents(self):
-        for item, note in (("a1", None), ("a1 (x, b2)", "x, b2"), ("a1, no file", None), ("a1 (x (y) z), no file", "x (y) z"),
-                           ("a1, a2", False), ("a1 a2", False), ("a1 and a2", False), ("a1 (x), a2 (y)", False),
-                           ("a1 (x) a2", False), ("a1: x.txt", False), ("a1 (x", False), ("a1, no file, a2", False),
-                           ("a1 no file", False)):
-            for lists in (["Running: " + item], ["Running:", "- " + item]):
-                with self.subTest(lists=lists):
-                    marker = self.read(self.mark_text(lists))
-                    self.assertEqual(marker.state["agents"], "unreadable" if note is False else "older")
-                    self.assertEqual(marker.ids(), ["a1"])
-                    self.assertEqual(marker.brackets, [("a1", note)] if note else [])
-        self.put_marker(agents=["Running: a1, a2"])
-        self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [field("agents", "unreadable")]))
-
-    def test_rule_5_an_older_process_line_gives_no_output_and_shows_its_text(self):
-        for line in ("- pid 7: producer | consumer", "- pid 7: a.py; 8, b.py", "- pid 7, a.py and 8, b.py"):
-            with self.subTest(line=line):
-                self.put_marker(agents=["Running: a1", line], processes=[])
-                note = "note: marker: pid 7: the text behind it, not read: " + line[9:]
-                self.assertIn(note, self.check("--task", "a1=ended")[2].splitlines())
-        self.pids = {"7": ("running", "x")}
-        self.write("late.md", "x")
-        self.put_marker(agents=["Running: a1", "- pid 7: producer | consumer"], processes=[])
-        self.assertEqual(self.stop("--task", "a1=ended"),
-                         ("WAIT", ["pid 7 runs: x | in the marker: producer | consumer", self.LATE]))
-
-    def test_rule_5_a_second_pid_in_the_form_of_mark_is_unreadable(self):
-        for command, state in (("wait for pid 8", "unreadable"), ("pid 8, helper", "unreadable"), ("tail --pid 8", "ok"),
-                               ("tail --pid=8", "ok"), ("cat run.pid", "ok")):
-            with self.subTest(command=command):
-                self.put_marker(processes=["processes:", "- pid 7: %s | out.txt" % command])
-                self.assertEqual(self.read(self.marker.read_text()).state["processes"], state)
-                self.assertEqual(self.stop()[0], "YES" if state == "ok" else "WAIT")
-
-    def test_rule_5_an_item_apart_from_its_older_list_waits(self):
-        for lists in (["Running: a1", "", "- a2, no file"], ["Running: a1", "free words", "- a2"], ["Running: a1", "Running: b2"],
-                      ["Running: a1", "Running:", "- b2"], ["Running: a1", "Kit: 0.1.9", "- a2"], ["Running: a1", "- a1"],
-                      ["Running: `a1"], ["Running: a1`"]):
-            with self.subTest(lists=lists):
-                self.put_marker(agents=lists)
-                task = ["--task"] + [i + "=ended" for i in self.read(self.marker.read_text()).ids()]
-                self.assertEqual(self.stop(*task), ("WAIT", [field("agents", "unreadable")]))
-        self.put_marker(self.mark_text(["Running: a1"]) + "- a2, no file\n")       # below `processes: none` and the Result
-        self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [field("agents", "unreadable")]))
-        self.put_marker(agents=["Running: `a1`", "", "free words", "- log.md: %d lines" % COUNT, "- Kit: 0.1.9"])
-        self.assertEqual(self.stop("--task", "a1=ended"), ("YES", []))
-
-    def test_rule_5_a_line_that_names_what_runs_in_no_known_form_waits(self):
-        for name, line in (("processes", "pid 7, a.py"), ("processes", "`process: pid 7, a.py`"), ("processes", "* pid 7: a.py"),
-                           ("processes", "still there: pid 7"), ("processes", "Background process: a.py"),
-                           ("processes", "Background processes: none\n- a.py runs"),
-                           ("processes", "Log: entry 12, %d lines, sha256 %s; pid 7 writes" % (COUNT, sha(LOG))),
-                           ("agents", "Still running: a2"), ("agents", "Running a2"), ("agents", "- Running: a2"),
-                           ("agents", "Agents still running (1): a2")):
-            with self.subTest(line=line):
-                self.put_marker(self.mark_text() + line + "\n")
-                self.assertEqual(self.stop(), ("WAIT", [field(name, "unreadable")]))
-
     def test_rule_4_the_count_of_a_log_line_stands_before_lines_and_before_the_hash(self):
         good = "Log: entry 12, %d lines, sha256 " % COUNT
         for line, count in ((good + "unavailable (copied from 99 lines)", COUNT), ("- " + good + "unavailable, 99 lines", COUNT),
                             (good.replace("sha256", "of %d lines, sha256" % COUNT) + "x", COUNT),
                             (good.replace("lines,", "lines, 99 lines,") + "x", None), ("Log: entry 12 lines, sha256 x", None),
                             ("Log: entry 12, sha256 x, 99 lines", None), ("Log: entry 12, about %d lines" % COUNT, COUNT),
-                            ("Log: entry 12, %d lines or 1,700 lines" % COUNT, None)):
+                            ("Log: entry 12, 1,700 lines", None)):
             with self.subTest(line=line):
                 self.assertEqual(self.read(self.mark_text().replace(self.mark_text().splitlines()[2], line)).count, count)
         self.put_marker(self.mark_text(["agents:", "- agent a1: no file"]).replace(sha(LOG), "gone (copied from 99 lines)"))
         self.write("log.md", LOG)
-        self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs"]))
+        self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs", FORM]))
 
     def test_rule_6_an_exit_with_no_exit_code_shows_no_end(self):
         self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
         self.write("a1.txt", "answer")
         for text, ended in (("error", False), ("-1", False), ("exit 0", False), ("\n", False), ("0", True), (" 0\r\n", True),
-                            ("words\n0\n", True)):
+                            ("words\n0\n", False), ("words\n124\n", False), ("0\n124", False)):
             with self.subTest(text=text):
                 self.write("a1.txt.exit", text)
                 self.assertEqual(self.stop(), ("YES", []) if ended else ("WAIT", [ask("a1", NO_EXIT)]))
                 self.assertEqual(self.stop("--task", "a1=ended"), ("YES", []))
+                self.assertEqual(self.stop("--task", "a1=unreadable"), ("WAIT", [ask("a1", NO_STATE)]))
 
     def test_rule_6_an_unreadable_state_has_no_recover_line_without_a_no_result_exit(self):
         self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
@@ -1172,12 +1158,11 @@ class ADoubtNeverStopsALead(Base):
         none, runs, gone = "processes: none", ("running", "x"), ("ended", None)
         for agents, processes, task, ps, answer in (
                 (["Running: a1"], [none], "running", gone, "WAIT"), (["Running: a1"], [none], None, gone, "WAIT"),
-                (["Running: a1"], [none], "unreadable", gone, "WAIT"), (["Running: a1"], [none], "ended", gone, "STOP NOW"),
+                (["Running: a1"], [none], "unreadable", gone, "WAIT"), (["Running: a1"], [none], "ended", gone, "WAIT"),
                 (["agents:", "- agent a1: no file"], [none], "running", gone, "WAIT"),
                 (["agents:", "- agent a1: no file"], [none], "ended", gone, "STOP NOW"),
                 (["agents:", "- agent a1: a1.txt"], [none], "running", gone, "STOP NOW"),
-                (["agents: none"], ["process: pid 7, x"], None, runs, "WAIT"),
-                (["agents: none"], ["process: pid 7, x"], None, gone, "STOP NOW"),
+                (["agents: none"], ["process: pid 7, x"], None, gone, "WAIT"),
                 (["agents: none"], ["processes:", "- pid 7: x | o"], None, runs, "STOP NOW"),
                 ([], [none], None, gone, "WAIT"), (["agents: none"], [], None, gone, "WAIT")):
             with self.subTest(agents=agents, processes=processes, task=task, ps=ps):
@@ -1185,10 +1170,6 @@ class ADoubtNeverStopsALead(Base):
                 self.put_marker(agents=agents, processes=processes)
                 got, reasons = self.stop(*(["--task", "a1=" + task] if task else []))
                 self.assertEqual((got, self.LATE in reasons), (answer, True))
-        self.pids = {"7": ("unreadable", None)}
-        self.put_marker(processes=["process: pid 7, x"])
-        code, answers, out, _ = self.check()
-        self.assertEqual((code, answers[0], self.LATE in self.reasons(out, "stop")), (2, "WAIT", True))
 
     def test_rule_8_late_log_lines_never_wait(self):
         self.append("late\n")
@@ -1727,8 +1708,9 @@ class ExitTwo(Base):
             total += len(text.splitlines())
             if not part:
                 for words in (text, lead_handover.__doc__):
-                    self.assertIn("A field that names something that may run and cannot be read gives WAIT, never STOP NOW; "
-                                  "its line says what ends the wait.", " ".join(words.split()))
+                    for part in ("any other line, or one that is missing, gives WAIT and never YES. A doubt alone is never STOP NOW",
+                                 "Each WAIT says what ends it; after the owner's word go on with stopline."):
+                        self.assertIn(part, " ".join(words.split()))
         self.assertLess(total, 60)
 
     def test_as_a_command_the_exit_code_and_nothing_written(self):
@@ -2144,7 +2126,7 @@ class Brief(Base):
         self.assertEqual(self.to_write(self.check("--marker", "HANDED-BACK.12")[2]), want)
 
     def test_an_agent_of_an_older_form_is_never_resumed(self):
-        self.put_marker(agents=["Running: a1 (writer), no file"])
+        self.put_marker(agents=["Running: a1 (writer): no file"])
         self.stop_line("a1 interrupted")
         code, lines, _ = self.brief("--task", "a1=ended")
         self.assertEqual((code, [l for l in lines if " -> " in l]), (1, [
