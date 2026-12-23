@@ -83,8 +83,6 @@ LINE_COUNTS = (re.compile(r"(?<![\w.,-])([0-9]+)\s+lines?\b", re.I),
 SHA_WORD = re.compile(r"sha256", re.I)
 SHA = re.compile(r"sha256:?\s+([0-9a-f]{64})(?!\w)", re.I)
 RESULT_NOW = re.compile(r"Result: handed back \| new files: (?:as listed|undeclared: \S.*) \(intent [0-9]+\)")
-# The undeclared paths of a Result, less the one space on each side: any more white space belongs to an item.
-UNDECLARED = re.compile(r"\|\s*new files:\s*undeclared:\s?(.*?)\s?(?:\(intent\s+[0-9]+\)|$)")
 TIME_NOW = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
 TIME_OLDER = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([0-9]{2}:[0-9]{2})(?::[0-9]{2})?"
                         r"(?:\s*(?:[+-][0-9:]{4,5}|[A-Z]{1,5}))?")
@@ -297,7 +295,7 @@ class Marker:
                 if fields[0] not in ("agents", "processes"):    # the items below these two are still read
                     continue
             bare = line[2:].lstrip() if bullet else line
-            if self.word(line, bare, bullet):
+            if self.word(line, bare, bullet, raw.strip()):
                 block = None
                 continue
             heading = None
@@ -312,12 +310,12 @@ class Marker:
                 self.blocks.append(block)
                 self.inline(block, heading[2])
             elif bullet and block and not LOG_BULLET.match(line):
-                self.item(block, line)
+                self.item(block, raw.strip())
             else:
                 self.numbers(line)
 
-    def word(self, line, bare, bullet):
-        """Kit, Time and Result; True if the line is one of them."""
+    def word(self, line, bare, bullet, raw):
+        """Kit, Time and Result; True if the line is one of them. `raw` is the line before `plain`."""
         found = re.match(r"(kit|time|result)(:|\s|$)\s*(.*)", bare, re.I)
         if not found or (bullet and found.group(2) != ":"):
             return False
@@ -345,9 +343,14 @@ class Marker:
             if not re.match(r"handed back\b", value, re.I) or len(refs) != 1 or focus_check.new_files_problem(value):
                 self.bad.add(field)
             files = focus_check.NEW_FILES.search(value)
-            paths = UNDECLARED.search(value)
-            if paths and any(bad_path(p) for p in paths.group(1).split(", ")):
-                self.bad.add(field)
+            if focus_check.undeclared(raw):
+                # `NEW_FILES` drops the white space around its value; more than one space on a side belongs to a path
+                found = focus_check.NEW_FILES.search(raw)
+                rest = raw[found.end(1):]
+                end = found.end(1) + len(rest) - len(rest.lstrip())
+                paths = re.fullmatch(r" ?(.*?) ?", raw[found.start(1) + len("undeclared:"):end]).group(1)
+                if any(bad_path(p) for p in paths.split(", ")):
+                    self.bad.add(field)
             self.add(field, (int(refs[0]) if refs else None, files.group(1) if files else None),
                      RESULT_NOW.fullmatch(line) is not None)
         return True
@@ -381,17 +384,18 @@ class Marker:
         elif text:
             block[3].append(None)
 
-    def item(self, block, line):
-        """One entry of a list; None stands for one that cannot be parsed."""
+    def item(self, block, raw):
+        """One entry of a list; None stands for one that cannot be parsed. A path is judged before `plain`,
+        which would hide a line break or white space outside ASCII."""
         parsed = None
         if block[0] == "agents":
-            found = AGENT_NOW.fullmatch(line)
+            found = AGENT_NOW.fullmatch(raw)
             if found and ID.fullmatch(found.group(1)) and not bad_path(found.group(2)):
-                parsed = Agent(found.group(1), None if found.group(2) == "no file" else found.group(2))
+                parsed = Agent(found.group(1), None if found.group(2) == "no file" else plain(found.group(2)))
         else:
-            found = PID_NOW.fullmatch(line)
+            found = PID_NOW.fullmatch(raw)
             if found and not bad_path(found.group(3)):
-                parsed = Process(str(int(found.group(1))), found.group(2), found.group(3))
+                parsed = Process(str(int(found.group(1))), plain(found.group(2)), plain(found.group(3)))
         block[3].append(parsed)
 
     def collect(self, field):

@@ -313,6 +313,19 @@ class ReadMarker(Base):
         self.assertEqual(marker.processes, [("7", "a | b", "o p.log")])
         self.assertEqual((marker.number, marker.count, marker.sha), (12, COUNT, sha(LOG)))
 
+    def test_a_path_outside_ascii_or_with_an_escape_as_text_is_readable(self):
+        marker = lead_handover.Marker("HANDED-BACK", self.mark_text(
+            ["agents:", "- agent a1: caf\u00e9.txt", "- agent a2: a\\u2028b"], ["processes:", "- pid 7: c | \u00e9.log"],
+            result="Result: handed back | new files: undeclared: \u00e9, a\\u2028b (intent 12)"))
+        self.assertEqual(set(marker.state.values()), {"ok"})
+        self.assertEqual(marker.agents, [("a1", "caf\\xe9.txt"), ("a2", "a\\u2028b")])
+        self.assertEqual(marker.processes, [("7", "c", "\\xe9.log")])
+
+    def test_the_undeclared_paths_end_where_focus_check_ends_them(self):
+        good = self.mark_text()
+        line = "- Result: handed back (intent 12) | new files: undeclared: x | answer-sha256: " + "a" * 64
+        self.assertEqual(self.state(good.replace(good.splitlines()[-1], line))["Result"], "older")
+
     def test_each_missing_field_is_named(self):
         lines = self.mark_text().splitlines()
         for drop, fields in ((0, ["Kit"]), (1, ["Time"]), (2, ["entry number", "line count", "sha256"]),
@@ -360,6 +373,14 @@ class ReadMarker(Base):
                             ("agents", good.replace("agents: none", "agents:\n- agent a1:  no file")),
                             ("agents", good.replace("agents: none", "agents:\n- agent a1: x | y")),
                             ("processes", good.replace("processes: none", "processes:\n- pid 7: c |  o")),
+                            ("Result", good.replace("as listed", "undeclared: x\u2028y")),
+                            ("Result", good.replace("as listed", "undeclared: x, \u00a0y")),
+                            ("Result", good.replace("Result: ", "- Result: ").replace("as listed ",
+                                                                                      "undeclared: x\u00a0")),
+                            ("agents", good.replace("agents: none", "agents:\n- agent a1: x\u2028y")),
+                            ("agents", good.replace("agents: none", "agents:\n- agent a1: \u00a0x")),
+                            ("processes", good.replace("processes: none", "processes:\n- pid 7: c | x\u2028y")),
+                            ("processes", good.replace("processes: none", "processes:\n- pid 7: c | \u00a0o")),
                             ("agents", good.replace("agents: none", "agents:")),
                             ("agents", good.replace("agents: none", "agents: a1 no file")),
                             ("agents", good.replace("agents: none", "agents: none\n- agent a1: x")),
