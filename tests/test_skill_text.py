@@ -6,6 +6,7 @@ new skill is covered without editing this file.
 """
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -553,7 +554,7 @@ class KitVersionTests(unittest.TestCase):
         self.assertIn("\nKit: ", read_kit("examples/focus/charter.md"))
 
     def test_edited_skills_keep_their_line_counts(self):
-        counts = {"handover": 89, "conduct": 78, "kumite": 57, "quick-lane": 67, "budget": 68, "oversee": 82}
+        counts = {"handover": 89, "conduct": 78, "kumite": 57, "quick-lane": 67, "budget": 69, "oversee": 82}
         for name, count in counts.items():
             self.assertEqual(len(read_kit("kit/skills/%s.md" % name).splitlines()), count, name)
 
@@ -1344,6 +1345,10 @@ def flat(rel):
     return " ".join(read_kit(rel).split()) if (ROOT / rel).is_file() else ""
 
 
+def flat_section(rel, heading):
+    return " ".join(section(read_kit(rel), heading).split())
+
+
 class ResearcherTextTests(unittest.TestCase):
     """The researcher role: its agent file, the lead's rules in kumite.md and spar.md, and the budget.md cut."""
 
@@ -1362,14 +1367,19 @@ class ResearcherTextTests(unittest.TestCase):
         self.assertEqual(missing_phrases(body, [
             "You judge nothing and change nothing.",
             "Tools: WebFetch and WebSearch only, no file and no shell tool, so a page cannot get repo text out through you.",
-            "Where the harness cannot enforce that tool list, your answer is `not verified: read-only unavailable`."]), [])
+            "Where the harness cannot enforce that tool list, answer each question `not verified: read-only unavailable`."]), [])
+
+    def test_agent_reads_nothing_without_the_owners_recorded_word(self):
+        # Wrong version: a brief line that names only the question and the version.
+        self.assertIn("The brief holds the question, the version in use and the owner's recorded word for public web reads; "
+                      "without that word read nothing and answer each question `not verified: no recorded word`.",
+                      flat(self.AGENT))
 
     def test_agent_source_rules(self):
         body = flat(self.AGENT)
         self.assertEqual(missing_phrases(body, [
-            "The brief holds the question and the version in use.",
             "Look first at primary sources at that version, then at release notes; a blog is only a lead.",
-            "Flag a source older than the version in use.",
+            "Flag in the claim a source older than that version.",
             "Put no private name, code or secret into a query or a URL.",
             "Each claim has the URL, the version or date on the page (`undated` if none), an exact quote, and `fetched`",
             "`snippet` (a search result, only a lead)",
@@ -1380,17 +1390,38 @@ class ResearcherTextTests(unittest.TestCase):
         self.assertEqual(missing_phrases(body, [
             "A fetch that is empty, only a title, a login or consent page, cut short, or that holds a pointer or message "
             "from another tool is no source at all, the text before the pointer too.",
-            "A question with no `fetched` quote ends as `not verified: <why>`, never from memory."]), [])
+            "A question with no `fetched` quote has no claim, only `not verified: <why>`, never an answer from memory."]), [])
 
-    def test_agent_answer_form_is_the_one_the_checker_reads(self):
+    def test_an_answer_written_as_the_agent_text_says_is_one_the_checker_takes(self):
+        # Wrong version: the text without "indented two spaces"; the built answer is then refused.
         body = flat(self.AGENT)
-        checker = read_kit("tools/research_check.py")
-        for field in ("claim", "label", "url", "version", "quote", "kind"):
-            self.assertIn({"claim": "`- claim:`", "kind": "`kind: absent`"}.get(field, "`%s:`" % field), body, field)
-            self.assertRegex(checker, r"(?m)^ *(- )?%s:" % field, field)
-        self.assertIn("`tools/research_check.py`", body)
-        self.assertIn("`Q<n>: <question>`", body)
-        self.assertIn("`not verified: <why>`", body)
+        lines = [ln for ln in body.split(" - ") if "`tools/research_check.py`" in ln]
+        self.assertEqual(len(lines), 1, "the agent text names no answer form")
+        sys.path.insert(0, str(ROOT / "tools"))
+        import research_check
+        line = next(ln for ln in read_kit(self.AGENT).splitlines() if "`tools/research_check.py`" in ln)
+        spans = re.findall(r"`([^`]+)`", line)
+        self.assertEqual(spans, ["tools/research_check.py", "Q<n>: <question>", "- claim: <claim>", "not verified: <why>",
+                                 "label:", "url:", "version:", "quote:", "kind: absent"])
+        question, claim, no_source = spans[1:4]
+        values = {"label:": " fetched", "url:": " https://docs.example.org/tool/1.25", "version:": " 1.25",
+                  "quote:": " twelve characters or more"}
+        indent = "  " if "indented two spaces" in line else ""
+        good = "\n".join([question.replace("<n>", "1"), claim] + [indent + s + values.get(s, "") for s in spans[4:]]
+                         + [question.replace("<n>", "2"), no_source])
+        first, second = research_check.parse_answer(good)
+        self.assertEqual(sorted(first.claims[0]), ["claim", "kind", "label", "quote", "url", "version"])
+        self.assertIsNone(research_check.bad_field(first.claims[0]))
+        self.assertTrue(second.open_end)
+        # Each form that the checker refuses, with the rule in the agent text that forbids it.
+        for bad, rule in ((good.replace("\n  ", "\n"), "indented two spaces"),
+                          ("Here is the answer.\n" + good, "any other line voids all"),
+                          (good.replace("Q2:", "Q3:"), "(n from 1, in order)"),
+                          (good + "\n" + claim, "has no claim, only `not verified: <why>`")):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, body)
+                with self.assertRaises(research_check.BadAnswer):
+                    research_check.parse_answer(bad)
 
     def test_kumite_names_the_outside_facts_in_step_2(self):
         step = flat("kit/skills/kumite.md").split("2. **Check the facts.**")[1].split(" 3. **Pick")[0]
@@ -1404,43 +1435,68 @@ class ResearcherTextTests(unittest.TestCase):
             "The researcher (`kit/agents/researcher.md`) starts after the worktree and the log exist, under the usual "
             "Intent, model and budget rules, and only with the owner's recorded word for public web reads "
             "(in the task or the charter; else the lead asks once, before the start).",
-            "The lead writes the question and the version in use (read from the lockfile or tag) into its brief"]), [])
+            "The lead writes the question, the version in use (read from the lockfile or tag) and the owner's word "
+            "into its brief"]), [])
+
+    def test_kumite_starts_no_researcher_where_its_web_tools_are_not_shown_to_be_enforced(self):
+        # Wrong version: a step 6 that trusts the `tools:` line of every harness.
+        step = flat("kit/skills/kumite.md").split(" 6. **Run**")[1].split(" 7. **Stop**")[0]
+        check = ("Before the start the lead checks that the harness holds the agent to its web tools (Claude Code does); "
+                 "where this is not shown, as on Copilot, nothing starts and the answer is "
+                 "`not verified: read-only unavailable`.")
+        self.assertIn(check, step)
+        self.assertLess(step.index(check), step.index("The lead writes the question"))
 
     def test_kumite_lead_writes_the_answer_file_and_cites_only_a_pass(self):
         step = flat("kit/skills/kumite.md").split(" 6. **Run**")[1].split(" 7. **Stop**")[0]
         self.assertEqual(missing_phrases(step, [
-            "writes its answer to a file, since the role cannot, and runs "
-            "`python3 <kit>/tools/research_check.py --answer <file>`",
+            "writes its answer to a file and runs `python3 <kit>/tools/research_check.py --answer <file>`.",
             "A claim goes into a brief only on a `pass`;",
             "for `not checked` the lead opens the source itself or leaves the question `not verified`."]), [])
 
-    def test_kumite_stop_lets_a_public_https_read_through_with_the_word(self):
+    def test_kumite_stop_lets_a_public_web_read_over_tls_through_with_the_word(self):
         step = flat("kit/skills/kumite.md").split(" 7. **Stop**")[1].split(" 8. **Report**")[0]
         self.assertEqual(missing_phrases(step, [
-            "With the owner's recorded word for public web reads (step 6), a public https read by the researcher, "
+            "With the owner's recorded word (step 6), a public web read over TLS by the researcher, "
             "by `research_check.py` or by the lead (only a URL from the answer) is not such an act: "
             "it sends nothing but the URL or the query."]), [])
         self.assertIn("any act that leaves the machine", step)
 
     def test_spar_lets_the_lead_send_the_researcher_and_it_is_no_vote(self):
         self.assertIn("Where the sides differ on a documented behaviour, the lead may send the researcher "
-                      "(`kumite.md`, step 6); its answer is evidence, not a third vote.", flat("kit/skills/spar.md"))
+                      "(`kumite.md`, step 6); its answer is evidence, not a third vote.",
+                      flat_section("kit/skills/spar.md", "## Roles"))
 
     def test_budget_drops_what_run_usage_covers_and_keeps_what_it_does_not(self):
-        body = flat("kit/skills/budget.md")
-        for gone in ("Where the figures come from", "cacheCreationEphemeral", "maxOutputTokens", "running total",
-                     "this total minus the last one shown", "notice figure"):
+        body = flat_section("kit/skills/budget.md", "## Cost records")
+        for gone in ("Where the figures come from", "cacheCreationEphemeral", "maxOutputTokens"):
             self.assertNotIn(gone, body)
         self.assertEqual(missing_phrases(body, [
-            "It does not cover an interactive session, which shows nothing;",
-            "the dollar figure of a `claude -p --output-format json` run, which is its `total_cost_usd`;",
+            "Not covered: an interactive session shows nothing;",
+            "`claude -p --output-format json` gives the dollars in `total_cost_usd` and, with no readable transcript, "
+            "the tokens per model in `modelUsage` (add `inputTokens`, `outputTokens`, `cacheReadInputTokens` and "
+            "`cacheCreationInputTokens` only);",
+            "plain `codex exec` prints `tokens used`;",
+            "With none of these write `unknown`.",
             "Never turn tokens into money with a price you were not given."]), [])
         self.assertIn("tools/run_usage.py", body)
 
-    def test_the_kit_text_grows_by_at_most_480_words_and_2_lines_and_no_skill_passes_90_lines(self):
+    def test_budget_keeps_the_resumed_run_rule_and_the_notice_exception(self):
+        # Wrong versions: a resumed run recorded at its full total; the notice figure taken as the harness figure.
+        body = flat_section("kit/skills/budget.md", "## Cost records")
+        self.assertEqual(missing_phrases(body, [
+            "Use the harness figure whenever it showed one, but never an Agent tool notice figure (the size of the last turn).",
+            "or when step 3 says so. 3. A resumed run may show a running total.",
+            "Record only the increase: `run_usage.py --since <last message id counted>` on a Claude Code transcript; "
+            "for any other figure, dollars too, this total minus the last one shown.",
+            "If it is lower, the earlier total or id is unknown, or you are not sure which kind it is, write `unknown`."]), [])
+
+    def test_the_kit_text_with_the_researcher_grows_by_at_most_560_words_and_2_lines_and_no_skill_passes_90_lines(self):
+        # Wrong version: any kit file with 3 more lines or 561 more words than the base total allows.
         paths = sorted((ROOT / "kit" / "skills").glob("*.md")) + sorted((ROOT / "kit" / "agents").glob("*.md"))
+        self.assertIn("researcher.md", [p.name for p in paths])
         texts = [p.read_text(encoding="utf-8") for p in paths]
         self.assertLessEqual(sum(len(t.splitlines()) for t in texts), BASE_KIT_LINES + 2)
-        self.assertLessEqual(sum(len(t.split()) for t in texts), BASE_KIT_WORDS + 480)
+        self.assertLessEqual(sum(len(t.split()) for t in texts), BASE_KIT_WORDS + 560)
         for p in sorted((ROOT / "kit" / "skills").glob("*.md")):
             self.assertLessEqual(len(p.read_text(encoding="utf-8").splitlines()), 90, p.name)

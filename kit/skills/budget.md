@@ -21,11 +21,12 @@ One line per agent run, in `cost/<unit>.cost` in the focus folder (`cost/feature
 Lifecycle:
 
 1. At launch, before the dispatch, write the line with `asked=`, `pending:` and the expected size the check printed.
-2. When the run ends, replace `model` and each figure once. Use the harness figure whenever it showed one. Write `unknown` only when it showed none.
-3. The lead's own session is `unit=- kind=other role=lead`, never pending. Write your own line before the hand-back table or the final report table. Later, add a line with only the increase.
-4. `next.md` lists the run ids still pending. Whoever leads next completes each one when its run ends.
+2. When the run ends, replace `model` and each figure once. Use the harness figure whenever it showed one, but never an Agent tool notice figure (the size of the last turn). Write `unknown` only when it showed no other, or when step 3 says so.
+3. A resumed run may show a running total. Record only the increase: `run_usage.py --since <last message id counted>` on a Claude Code transcript; for any other figure, dollars too, this total minus the last one shown. If it is lower, the earlier total or id is unknown, or you are not sure which kind it is, write `unknown`.
+4. The lead's own session is `unit=- kind=other role=lead`, never pending. Write your own line before the hand-back table or the final report table. Later, add a line with only the increase.
+5. `next.md` lists the run ids still pending. Whoever leads next completes each one when its run ends.
 
-Figures: `python3 <kit>/tools/run_usage.py <transcript>` prints the real model and the tokens of a Claude Code or `codex exec --json` run, a resumed one too (read its `--help`); with no readable transcript or output write `unknown`. It does not cover an interactive session, which shows nothing; the dollar figure of a `claude -p --output-format json` run, which is its `total_cost_usd`; or the model of a `codex exec` run, which is the header's `model:` line (the wrapper must save it). Never turn tokens into money with a price you were not given. An unknown figure is never counted as zero and never blocks a start.
+Figures: `python3 <kit>/tools/run_usage.py <transcript>` prints the real model and the tokens of a Claude Code run, and the tokens of a `codex exec --json` run. Not covered: an interactive session shows nothing; `claude -p --output-format json` gives the dollars in `total_cost_usd` and, with no readable transcript, the tokens per model in `modelUsage` (add `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens` only); plain `codex exec` prints `tokens used`; the model of a Codex run is the header's `model:` line (the wrapper must save it). With none of these write `unknown`. Never turn tokens into money with a price you were not given. An unknown figure is never counted as zero and never blocks a start.
 
 ## Before each start
 
@@ -65,4 +66,4 @@ Print the table at each state change in `units.md`, each hand-back and the final
 
 ## Not verified
 
-No lead was run against these rules. The harness figures above are copied from earlier text and not checked here. Nothing checks that a lead writes its own line or picks the models correctly.
+No lead was run against these rules. The harness figures above are copied from earlier text and not checked here. Nothing checks that a lead writes its own line, picks the models correctly or subtracts a resumed total right.

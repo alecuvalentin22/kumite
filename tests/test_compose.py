@@ -45,7 +45,13 @@ def agent_lists():
     def names(rel, suffix):
         return sorted(p.name[:-len(suffix)] for p in (ROOT / rel).glob("*" + suffix))
 
+    def said(rel, start):
+        line, = [ln for ln in (ROOT / rel).read_text(encoding="utf-8").splitlines() if ln.startswith(start)]
+        return [name for name in names("kit/agents", ".md") if name in line.split(")")[0]]
+
     return {
+        "AGENTS.md": said("AGENTS.md", "| Change the implementer"),
+        "copilot instructions.md": said("harnesses/copilot/instructions.md", "- Agents are in"),
         "kit/agents": names("kit/agents", ".md"),
         "install.py": sorted(install.AGENTS),
         "claude-code frontmatter.json": sorted(load("harnesses/claude-code/frontmatter.json")["agents"]),
@@ -91,6 +97,13 @@ class ComposeTests(unittest.TestCase):
             self.assertIn("Kit location.", text, rel)
             self.assertIn("plugin.json", text, rel)
 
+    def test_composed_kumite_holds_the_kit_location(self):
+        for rel in ("harnesses/claude-code/composed/skills/kumite/SKILL.md",
+                    "harnesses/copilot/composed/.github/skills/kumite/SKILL.md"):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn("python3 <kit>/tools/research_check.py", text, rel)
+            self.assertIn("Kit location.", text, rel)
+
     def test_frontmatter_lists_every_skill_and_route_names_arbiter_and_budget(self):
         for h in ("claude-code", "copilot"):
             data = json.loads((ROOT / "harnesses" / h / "frontmatter.json").read_text(encoding="utf-8"))
@@ -123,16 +136,17 @@ class AgentListTests(unittest.TestCase):
         lists = agent_lists()
         self.assertEqual(lists_that_lack(lists), {})
         self.assertIn("researcher", lists["kit/agents"])
+        for where in lists:      # wrong version: any one of the lists without the researcher
+            wrong = dict(lists, **{where: [name for name in lists[where] if name != "researcher"]})
+            self.assertEqual(lists_that_lack(wrong), {where: ["researcher"]})
 
-    def test_a_list_that_lacks_an_agent_is_found(self):
-        self.assertEqual(lists_that_lack({"a": ["x", "y"], "b": ["x"]}), {"b": ["y"]})
-        self.assertEqual(lists_that_lack({"a": ["x"], "b": ["x"]}), {})
-
-    def test_researcher_has_only_the_web_tools(self):
+    def test_researcher_front_matter_names_only_web_tools_and_the_owners_word(self):
+        # It shows what the file asks for, not that a harness enforces it: kumite.md step 6 settles that before a start.
         for rel, want in (("harnesses/claude-code/composed/agents/researcher.md", "tools: WebFetch, WebSearch"),
                           ("harnesses/copilot/composed/.github/agents/researcher.agent.md", "tools: web")):
             front = (ROOT / rel).read_text(encoding="utf-8").split("---\n")[1]
             self.assertEqual([l for l in front.splitlines() if l.startswith("tools:")], [want], rel)
+            self.assertIn("only for a kumite lead whose brief quotes the owner's recorded word for public web reads", front, rel)
 
 
 class InstallTests(unittest.TestCase):

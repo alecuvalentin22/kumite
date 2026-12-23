@@ -17,7 +17,7 @@ Start here to find the file to read first. "Works alone" says whether the part i
 | Skill: kumite | the entry point: picks the route, works in a new worktree, reviews, and stops before any push or deploy | `kit/skills/kumite.md` | yes |
 | Agent: implementer | works in its own worktree on the files in its brief | `kit/agents/implementer.md` | needs a brief from a lead |
 | Agent: reviewer | read-only final review with labelled findings | `kit/agents/reviewer.md` | needs a change and a brief to read |
-| Agent: researcher | answers one question from the public web with sourced quotes, with web tools only; judges nothing and changes nothing | `kit/agents/researcher.md` | needs a question and a version in a brief |
+| Agent: researcher | answers one question from the public web with sourced quotes, with web tools only; judges nothing and changes nothing | `kit/agents/researcher.md` | needs a question, a version and the owner's recorded word in a brief |
 | Guard | context-fill guard that warns early | `guard/` (use page: `docs/context-guard.md`) | yes, standard library only |
 | Focus check | checks the intent lines of a focus folder (K1 to K5: form, pairing, new files, agent records, hand-back); K3 and K4 prove form, not truth, as `new files:` is the lead's statement (K3) or the agent's (K4) | `tools/focus_check.py` | yes, standard library only, run from the kit root |
 | Kit version check | warns when a focus folder or a brief names an older kit than the installed one | `tools/kit_version_check.py` | yes, standard library only, read-only; needs a focus folder or a brief |

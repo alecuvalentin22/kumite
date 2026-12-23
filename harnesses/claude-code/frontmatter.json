@@ -15,6 +15,6 @@
   "agents": {
     "implementer": {"name": "implementer", "description": "Does one bounded piece of work from a brief, inside its own worktree.", "tools": "Read, Grep, Glob, Bash, Edit, Write"},
     "reviewer": {"name": "reviewer", "description": "Read-only final reviewer that judges a change against its brief and answers with labelled findings.", "tools": "Read, Grep, Glob, Bash"},
-    "researcher": {"name": "researcher", "description": "Answers one question from the public web with sourced quotes; judges nothing and changes nothing.", "tools": "WebFetch, WebSearch"}
+    "researcher": {"name": "researcher", "description": "Answers one question from the public web with sourced quotes, only for a kumite lead whose brief quotes the owner's recorded word for public web reads; judges nothing and changes nothing.", "tools": "WebFetch, WebSearch"}
   }
 }
