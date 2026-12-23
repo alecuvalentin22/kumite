@@ -6,7 +6,7 @@
 
 [![ci](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml/badge.svg)](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
-![version 0.1.7](https://img.shields.io/badge/version-0.1.7-informational.svg)
+![version 0.1.8](https://img.shields.io/badge/version-0.1.8-informational.svg)
 
 kumite is a small kit for bounded agent-coding work. A lead model plans, implementer models do the
 work, and a final reviewer checks it. A context-fill guard warns early, before a session runs out of room.
@@ -78,9 +78,11 @@ push, apply or deploy. You can also start one skill by name, for example `/kumit
 | `correct` | a repeated mistake that a script or test can detect | a check proven on the real past case |
 | `arbiter` | a spar ended `merge: no` with a blocker or important finding open | one fresh agent sorts each open finding: fix, new unit, owner question or wrong; each kind has its next step |
 | `budget` | a lead runs agents for a feature with a focus folder | a cost record for each agent run, a room check before each start, a cost table at each checkpoint |
+| `oversee` | two or more features run by different leads at once, and a running Agora | one main session that follows each lead through Agora: a portfolio, caps and a load rule, decision requests, rulings, and a replacement for a lead that ended; `tools/oversee_check.py` counts the caps |
 
-These are written skills that the lead follows. No command enforces or checks them. Each skill file ends with what
-was and was not tested live.
+These are written skills that the lead follows. No command enforces or checks them, except that `tools/oversee_check.py`
+counts the caps for `oversee` and `tools/cost_table.py` computes the cost table. Each skill file ends with what was and
+was not tested live.
 
 <p align="center">
   <img src="docs/images/route.svg" alt="use kumite: task. The lead reads the task and the repo's rules, picks the route without asking, and makes a new worktree. One small change with one check: quick lane, which is brief, the check on the unchanged base, implementer, the same check on the change, reviewer. Several parts: charter in a focus folder, split, conduct runs units in parallel, integrate merges, checks the result and the base, and the integration commit is reviewed. Long work: a focus folder that holds the routes. Risky change, when two model families are available: adds spar to the review. Every change is reviewed, units merge into the lead's branch, and the lead stops before push, apply or deploy." width="100%">
@@ -92,6 +94,36 @@ was and was not tested live.
 
 <p align="center">
   <img src="docs/images/focus-folder.svg" alt="The focus folder .kumite/focus/feature/; under kumite it is in the lead's worktree and never committed. charter.md: goal, completion and exit conditions, hard constraints, limits and files in scope; only the main session edits it. units.md: the unit table. log.md: append-only, one entry per step with the commit sha and each verdict and model. next.md: only the next step and the hashes it was written against. A new session reads the charter, then the log, checks next.md and the log line count and sha256 kept outside the folder, in its brief or the main session's own record, and compares the repository with the last log entry; changed old log lines mean stop." width="100%">
+</p>
+
+## Several leads at once
+
+The `oversee` skill (`docs/oversee.md`) lets one main session follow one lead for each feature. The Agora section below says what it uses.
+
+<p align="center">
+  <img src="docs/images/oversee.svg" alt="Oversee: the main session, a message service and the leads, one per feature, as a sequence of seven steps. The main session opens one hand-over per feature. A lead starts a session, accepts the hand-over and posts progress with a cost line at each checkpoint. The main session reads the progress and updates its portfolio. A lead posts a decision request with options and a recommendation. Rulings, stops and restarts are posted only by the main session, and the lead replies applied. A lead ends with a pause or done. Before it starts a lead the main session runs tools/oversee_check.py." width="100%">
+</p>
+
+## Intent line and hand-back
+
+Two rules for a lead that works across sessions.
+
+The intent line (`conduct.md`): before each action that can change something, the lead writes one `- Intent:` line in
+`log.md`. It names the unit, the command, where it runs, every file it will write and what ends it. After the action it
+writes the Result and lists any file the Intent did not name as `undeclared`. In 0.1.8 this is a written rule. No
+program checks it; a checker moves to 0.1.9.
+
+<p align="center">
+  <img src="docs/images/intent-line.svg" alt="The intent line in four steps: write the Intent line in log.md, with a copy in next.md and an empty stamp file; check that the folder's git head and path are the expected ones; run the action; write the Result and name any file changed since the stamp that the Intent did not list as undeclared. An example Intent line and Result line follow. In 0.1.8 no program checks the intent line." width="100%">
+</p>
+
+The hand-back stop (`handover.md`): a lead that hands back writes `HANDED-BACK`, which lists each agent still running
+and the file it will answer in, and then stops. The main session stops the old lead's task only after every listed task
+has ended, because stopping a lead's task also stops the agents it started. The next lead reads the stop line in
+`inbox.md` and resumes, by id, any agent cut off before its final answer.
+
+<p align="center">
+  <img src="docs/images/hand-back.svg" alt="Hand-back in four steps: the old lead writes next.md and the HANDED-BACK marker with each running agent and its answer file, then stops writing; the main session starts the next lead and sends the old lead nothing; the main session waits until every listed task has ended, then stops the old lead's task and writes a stop line in inbox.md; the next lead reads the marker and the latest stop line. After old lead stopped, the next lead resumes cut-off agents by id and goes on. With no line or after stop failed, it asks the main session and starts nothing." width="100%">
 </p>
 
 ## Agora
@@ -124,7 +156,7 @@ that proves it wrong, and ends with `VERDICT: PASS` or `VERDICT: ISSUES`. Detail
 ## Documentation
 
 Start at `docs/parts.md`: it lists every part and the page that explains it. Other pages: `docs/quick-lane.md`,
-`docs/models.md`, `docs/context-guard.md`, `docs/harnesses.md`.
+`docs/oversee.md`, `docs/models.md`, `docs/context-guard.md`, `docs/harnesses.md`.
 
 ## Report a bug
 
@@ -165,8 +197,14 @@ kumite was written from scratch from the author's earlier private tooling.
 - A live Codex session with the hook: that Codex runs it after you trust it, and how the warning shows on screen.
 - That the model aliases resolve for every user.
 - The lead skills hold by instruction only. `kumite` ran live once, with one unit. `split`, `spar` and `handover` ran
-  live once on a scratch clone, before later fixes. `conduct`, `integrate`, `correct`, `budget` and the revised
+  live once on a scratch clone, before later fixes. `conduct`, `integrate`, `correct`, `budget`, `oversee` and the revised
   `quick-lane` steps have not run live. `arbiter` was used by hand in one trial; the written text has not run.
+- `oversee` was not run live. A trial on data-olympus 0.13.0rc12 tried posts, decisions, inbox reads, session start and a
+  hand-over's accept, progress and done; the other Agora calls were read from its source. A dead lead was replaced from
+  its folder once, without Agora. Whether `install.py` installs `tools/` is not checked.
+- The intent line has no machine check in 0.1.8, and the `-cnewer` file compare was tested on BSD `find` and `bfs`, not
+  on Linux `find`. The hand-back stop of the old lead, the wait before it and the resume of cut-off agents were not run
+  live as one flow. A stop of a lead's task was seen once to stop its running agents.
 
 ## Licence
 

@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="490" viewBox="0 0 960 490" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">Hand-back: the old lead is stopped only after its agents end</title>
+  <desc id="d">A lead that hands back writes next.md, then the HANDED-BACK marker, which lists each agent still running with its answer file or no file, and then it stops writing. The main session starts the next lead and sends the old lead nothing. The main session stops the old lead's task only after every task the marker lists has ended, with no time limit, then writes a stop line in inbox.md: old lead stopped, or stop failed. The next lead reads the latest stop line. After old lead stopped, it reads each listed agent's state itself and resumes by id any agent cut off before its final answer, then scans and starts work. With no line or after stop failed, it asks the main session, writes and starts nothing, and ends its turn, and the marker stays.</desc>
+  <defs>
+    <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
+  </defs>
+  <rect x="2" y="2" width="956" height="486" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
+  <text x="32" y="44" font-size="20" font-weight="700" fill="#e8edf4">Hand-back: stop the old lead only after its agents end</text>
+  <text x="32" y="66" font-size="14" fill="#9fb0c3">Stopping a lead's task also stops the background agents it started. So the main session waits first.</text>
+
+  <g font-size="13" fill="#9fb0c3">
+    <rect x="32" y="88" width="203" height="132" rx="12" fill="#1e2533" stroke="#ff6b6b" stroke-width="2"/>
+    <text x="48" y="112" font-size="15" font-weight="700" fill="#ff6b6b">1. Old lead hands back</text>
+    <text x="48" y="136" fill="#e8edf4">writes next.md, then the</text>
+    <text x="48" y="154"><tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#e8edf4">HANDED-BACK</tspan> marker:</text>
+    <text x="48" y="172">each agent still running,</text>
+    <text x="48" y="190">its answer file or no file</text>
+    <text x="48" y="210" font-weight="700" fill="#ff6b6b">then it stops writing</text>
+
+    <rect x="263" y="88" width="203" height="132" rx="12" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
+    <text x="279" y="112" font-size="15" font-weight="700" fill="#f2b134">2. Main session</text>
+    <text x="279" y="136" fill="#e8edf4">starts the next lead</text>
+    <text x="279" y="154">sends the old lead nothing</text>
+    <text x="279" y="172">from now on; every message</text>
+    <text x="279" y="190">goes to the next lead</text>
+
+    <rect x="494" y="88" width="203" height="132" rx="12" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
+    <text x="510" y="112" font-size="15" font-weight="700" fill="#f2b134">3. Main session waits</text>
+    <text x="510" y="136" fill="#e8edf4">until every task the marker</text>
+    <text x="510" y="154" fill="#e8edf4">lists has ended; no time limit.</text>
+    <text x="510" y="172">Then it stops the old lead's</text>
+    <text x="510" y="190">task and writes a stop line</text>
+    <text x="510" y="208">in inbox.md</text>
+
+    <rect x="725" y="88" width="203" height="132" rx="12" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
+    <text x="741" y="112" font-size="15" font-weight="700" fill="#2ec4b6">4. Next lead reads</text>
+    <text x="741" y="136" fill="#e8edf4">the marker first, before it</text>
+    <text x="741" y="154" fill="#e8edf4">writes anything, then the</text>
+    <text x="741" y="172" fill="#e8edf4">latest stop line of that</text>
+    <text x="741" y="190" fill="#e8edf4">marker in inbox.md</text>
+  </g>
+  <g stroke="#9fb0c3" stroke-width="2.5" fill="none">
+    <line x1="235" y1="154" x2="259" y2="154" marker-end="url(#arr)"/>
+    <line x1="466" y1="154" x2="490" y2="154" marker-end="url(#arr)"/>
+    <line x1="697" y1="154" x2="721" y2="154" marker-end="url(#arr)"/>
+  </g>
+
+  <text x="32" y="262" font-size="16" font-weight="700" fill="#e8edf4">What the latest stop line says</text>
+  <g font-size="13" fill="#9fb0c3">
+    <rect x="32" y="278" width="440" height="124" rx="12" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
+    <text x="48" y="302" font-size="15" font-weight="700" fill="#2ec4b6">old lead stopped &lt;n&gt;</text>
+    <text x="48" y="326" fill="#e8edf4">The next lead reads each listed agent's state</text>
+    <text x="48" y="344" fill="#e8edf4">itself, not only its result file.</text>
+    <text x="48" y="362">An agent cut off before its final answer is</text>
+    <text x="48" y="380">resumed by its id. Then the scan, then new work.</text>
+
+    <rect x="488" y="278" width="440" height="124" rx="12" fill="#1e2533" stroke="#ff6b6b" stroke-width="2"/>
+    <text x="504" y="302" font-size="15" font-weight="700" fill="#ff6b6b">no line, or stop failed &lt;n&gt;</text>
+    <text x="504" y="326" fill="#e8edf4">The next lead asks the main session.</text>
+    <text x="504" y="344" fill="#e8edf4">It writes and starts nothing, and ends its turn.</text>
+    <text x="504" y="362">The marker stays. A result from one of its own</text>
+    <text x="504" y="380">agents is saved when a later stop line arrives.</text>
+  </g>
+
+  <rect x="32" y="422" width="896" height="44" rx="12" fill="#0e121a" stroke="#2c3547"/>
+  <text x="52" y="449" font-size="14" font-weight="700" fill="#f2b134">Not verified:</text>
+  <text x="160" y="449" font-size="14" fill="#e8edf4">the written steps have not run live as one flow. Two agents died with their lead's task in one trial.</text>
+</svg>

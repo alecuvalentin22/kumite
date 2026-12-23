@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="494" viewBox="0 0 960 494" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="512" viewBox="0 0 960 512" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">The focus folder</title>
-  <desc id="d">A long feature keeps its state in .kumite/focus/feature/ in the lead's worktree under kumite, never committed there. charter.md holds the goal, the completion and exit conditions, the hard constraints, the limits and the files in scope, and only the main session changes it. units.md is the unit table. log.md is append-only, one entry per step with the commit sha and each verdict with its model. next.md holds only the next step and the hashes it was written against. A new session reads the charter, then the log, checks next.md's hashes and a line count and hash kept outside the folder (in its brief, or the main session's own record), then compares the repository with the last log entry so a done step is not repeated. An edited log means stop; a newer log or charter means next.md is stale.</desc>
+  <desc id="d">A long feature keeps its state in .kumite/focus/feature/ in the lead's worktree under kumite, never committed there. charter.md holds the goal, the completion and exit conditions, the hard constraints, the limits and the files in scope, and only the main session changes it. units.md is the unit table. log.md is append-only, one entry per step with the commit sha and each verdict with its model. next.md holds only the next step and the hashes it was written against. A new session reads the charter, then the log, checks next.md's hashes and a line count and hash kept outside the folder (in its brief, or the main session's own record), then compares the repository with the last log entry so a done step is not repeated. Since 0.1.8 the folder also holds gates.md, intents/, inbox.md, stop/ and, after a hand-back, a HANDED-BACK marker. An edited log means stop; a newer log or charter means next.md is stale.</desc>
   <defs>
     <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
   </defs>
-  <rect x="2" y="2" width="956" height="490" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
+  <rect x="2" y="2" width="956" height="508" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
   <text x="32" y="44" font-size="20" font-weight="700" fill="#e8edf4">The focus folder keeps a long feature on track</text>
   <text x="32" y="66" font-size="14" fill="#9fb0c3"><tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#e8edf4">.kumite/focus/&lt;feature&gt;/</tspan>. Under kumite: in the lead's worktree, never committed. Otherwise: in the main checkout.</text>
 
@@ -41,7 +41,9 @@
     <text x="734" y="222" font-weight="700" fill="#e8edf4">rewritten each step</text>
   </g>
   <text x="32" y="264" font-size="13" fill="#9fb0c3">Also in the folder: <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#e8edf4">briefs/ · reports/ · integration.md · HALT</tspan>   (a HALT file stops new launches)</text>
+  <text x="32" y="284" font-size="13" fill="#9fb0c3">Since 0.1.8: <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#e8edf4">gates.md · intents/ · inbox.md · stop/ · HANDED-BACK</tspan>   (one Intent line before each action; the marker after a hand-back)</text>
 
+  <g transform="translate(0,18)">
   <text x="32" y="306" font-size="16" font-weight="700" fill="#e8edf4">A new session resumes in this order</text>
   <g font-size="13" fill="#9fb0c3">
     <rect x="32" y="322" width="203" height="92" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
@@ -74,4 +76,5 @@
   <text x="222" y="457" font-size="14" fill="#e8edf4">stop and tell the main session.</text>
   <text x="500" y="457" font-size="14" font-weight="700" fill="#f2b134">Later entries or new charter:</text>
   <text x="722" y="457" font-size="14" fill="#e8edf4">next.md is stale; rewrite it.</text>
+  </g>
 </svg>

@@ -4,6 +4,26 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-23
+
+- Oversee skill: `kit/skills/oversee.md` and `docs/oversee.md`. One main session follows several features, one lead each, through Agora (part of Data Olympus, used as it ships; kumite builds none of it). The main session keeps a portfolio file, the caps and the load rule, reads progress and decisions, posts rulings, and replaces a lead that ended. `tools/oversee_check.py` counts the caps. The skill is registered for both harnesses, listed in `install.py` and in the skill feedback form.
+- Short cost line: `tools/cost_table.py --short` prints one line a lead posts to Agora at each checkpoint. A value too long for the line prints as `>999999999999999`, and a count over 999 prints `999+`.
+- Leak scan: `tools/leakscan.sh` skips three exact values, `127.0.0.1`, `0.0.0.0` and `999999999999`, decided per match, so other numbers on the same line still count.
+- Lead rule 1, the intent line (`conduct.md`, `handover.md`, `quick-lane.md`, the agent briefs and `examples/focus/`): before each action that can change something the lead writes one `- Intent:` line in `log.md`, copies it to `next.md` and makes an empty stamp file; it reads the folder's git head and runs only at the expected path and sha; after the run it lists the files changed since the stamp, and any file the Intent did not name goes in `undeclared:` in the Result line. 0.1.8 has no machine check of the intent line.
+- Hand-back stop (`handover.md`, `conduct.md`): `HANDED-BACK` lists each running agent with its answer file or `no file`. After a hand-back the old lead's agents report by file only. The main session stops the old lead's task only after every task the marker lists has ended, with no time limit, and writes a stop line in `inbox.md`: `old lead stopped <n>` or `stop failed <n>`. The next lead reads the latest stop line, resumes by id an agent cut off before its final answer, and with no line or a failed stop asks the main session and starts nothing. An unknown stop state counts as a failed stop.
+- Shared skills carry the `oversee` clauses: restart reuses the worktree and branch, rulings, questions for the owner as one decision each, and the owner's mark for a remote endpoint (`conduct.md`, `handover.md`, `arbiter.md`, `split.md`, `quick-lane.md`, `kumite.md`).
+- Two 0.1.7 nits: the stale sentence in `budget.md` that said the skill was not installed, and the skill lists that missed `arbiter` and `budget`.
+- Tests: key phrases of the hand-back rule, the intent line and `oversee` are checked by computation (`tests/test_skill_text.py`, `tests/test_oversee_text.py`, `tests/test_oversee_shared.py`), with tests for `tools/oversee_check.py` and the new leak scan rule.
+- README: diagrams for oversee, the intent line and the hand-back stop (`docs/images/`), and a changed focus folder diagram.
+
+### Known limits
+
+- The walkthrough is not in 0.1.8. It moves to 0.1.9.
+- `focus_check.py`, the checker for the intent line, is not in 0.1.8. It moves to 0.1.9. Nothing checks that an Intent was written before its action, or that `new files:` is true.
+- `oversee` has not run live. Posts, decisions, inbox reads, session start and a hand-over's accept, progress and done were tried once on Agora 0.13.0rc12, a release candidate. Release, heartbeat, session end, open-discussion lists and closing a discussion were read from the Agora source and not tried. The holder check narrows the two-leads case but does not close it. A read-only observer needs an open project (`docs/oversee.md`). Whether `install.py` installs `tools/` is not checked.
+- The hand-back stop of the old lead, the wait before it, the stop line and the resume of cut-off agents have not run live as one flow. Whether the main session or the next lead can read the state of another lead's agent by its id, and whether a resumed agent reports to the old lead, are not tested on any harness.
+- The `-cnewer` file compare was tested on BSD `find` and `bfs`, not on Linux `find`.
+
 ## [0.1.7] - 2026-12-22
 
 - Arbiter skill: `kit/skills/arbiter.md`. After a spar ends `merge: no` with a blocker or important finding open, one fresh agent sorts each open finding into fix, new unit, owner question or wrong. Confirm rounds and fix commits are not quick-lane or split rounds; a passing confirm counts as the head's review.
@@ -23,12 +43,6 @@ All notable changes are listed here, in the keep-a-changelog style.
 - No test checks the key phrases of the lead rules.
 - `budget.md` is composed but was not run live.
 - The design shows the caption "this lead session is not yet counted" (nit B1).
-
-### Coming in 0.1.8
-
-- The walkthrough and `oversee`.
-- Rule 1 (the intent line) with `focus_check.py`.
-- S1 and S2.
 
 ## [0.1.6] - 2026-12-22
 
