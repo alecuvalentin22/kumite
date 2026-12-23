@@ -28,7 +28,7 @@ class PartsSync(unittest.TestCase):
 
     def test_parts_names_the_run_usage_tool(self):
         text = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")
-        self.assertEqual(missing_entries(["`tools/run_usage.py`"], text), [])
+        self.assertEqual(missing_entries(["tools/run_usage.py"], text), [])
         self.assertTrue((ROOT / "tools" / "run_usage.py").is_file())
 
     def test_missing_entry_is_found(self):

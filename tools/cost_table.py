@@ -15,8 +15,8 @@ A finished record with asked is marked UNKNOWN when model=unknown, and MISMATCH 
 in model= does not fit the asked one. Table mode lists each marked record after the total
 line. Headroom mode refuses the start (exit 1, one stderr line per record) while a marked
 record of the same kind has no ack. A folder with neither charter.md nor units.md (the
-standalone quick lane) has no caps. --focus reads <folder>/cost, or the folder itself when it
-holds no cost/.
+standalone quick lane) has no caps. --focus reads <folder>/cost only. In headroom mode a focus
+that holds *.cost files itself is a usage error: give its parent.
 
 Exit codes: 0 ok or unknown, 1 a bad record or a marked record with no ack, 2 a usage error,
 3 headroom short.
@@ -243,10 +243,21 @@ def cost_files_in(folder):
 
 
 def cost_files(folder):
-    """The records of a focus or lane folder. With no cost/ in it the folder itself is read: it
-    may be the cost folder, and a folder that is gone by now is an error, not "no records"."""
+    """The cost files of a focus or lane folder: those under its cost/, none when it has no cost/."""
     cost = Path(folder) / "cost"
-    return cost_files_in(folder if absent(cost) else cost)
+    return [] if absent(cost) else cost_files_in(cost)
+
+
+def check_above_cost(focus):
+    """Headroom mode: a focus that holds *.cost names itself is a cost folder, whose records
+    would be left out. A folder that cannot be listed is a usage error, not "no records"."""
+    try:
+        names = os.listdir(focus)
+    except OSError as err:
+        raise Usage("cannot list %s: %s" % (focus, err))
+    if any(name.endswith(".cost") for name in names):
+        raise Usage("the focus %s holds *.cost files itself; give its parent %s"
+                    % (focus, os.path.dirname(os.path.realpath(focus))))
 
 
 def mode_of(path):
@@ -542,6 +553,7 @@ def run(argv):
     focus = Path(args.focus)
     check_focus(focus)
     charter, overrides = read_limits(focus)
+    check_above_cost(focus)
     records = read_records(cost_files(focus))
     check_marks(records, args.kind)
     state, line = headroom(records, charter, overrides, units, args.kind, args.runs)

@@ -147,6 +147,15 @@ class ClaudeTests(Case):
         self.refused([bad, good], "input_tokens is not the sum", 1)
         self.refused([good, bad], "input_tokens is not the sum", 2)
 
+    def test_b2_the_merged_figures_are_checked_too(self):
+        def record(*inputs):
+            entries = [dict(usage(i), type="message") for i in inputs]
+            return answer(use=usage(3, out=2, iterations=entries))
+        first, second = record(1, 2), record(2, 1)
+        for alone in (first, second):
+            self.assertIn("requests=2 input=3 ", self.lines([alone])[2])
+        self.refused([first, second], "input_tokens is not the sum", 1)
+
     def test_b2_cache_parts_are_compared_when_an_entry_shows_none(self):
         def record(top, first):
             entries = [dict(usage(write=5, parts=first), type="message"), dict(usage(write=5), type="message")]
@@ -225,6 +234,11 @@ class ClaudeTests(Case):
         self.assertEqual(calls(answer(content=[no_id])), "advisor_calls=1")
         self.assertEqual(calls(answer(content=[no_id]), answer(content=[no_id])), "advisor_calls=1")
         self.assertEqual(calls(answer(content=[no_id, no_id])), "advisor_calls=2")
+        # a block that has its id on only one of two lines is one call; two blocks on one line are two
+        one = usage(iterations=[entry])
+        self.assertEqual(calls(answer(content=[no_id], use=one), answer(content=two[:1], use=one)), "advisor_calls=1")
+        self.assertEqual(calls(answer(content=two[:1]), answer(content=[no_id])), "advisor_calls=1")
+        self.assertEqual(calls(answer(content=[two[0], no_id])), "advisor_calls=2")
         for other in (dict(ADVISOR_BLOCK, name="web_search"), dict(ADVISOR_BLOCK, type="tool_use")):
             self.assertEqual(calls(answer(content=[other])), "advisor_calls=0")
 
@@ -252,11 +266,13 @@ class ClaudeTests(Case):
         self.assertEqual(self.lines(records, "--summary"), full[2:])
 
     def test_b7_an_answer_that_goes_on_after_since_counts_once(self):
-        records = [answer("m1"), answer("m2", use=usage(20)), answer("m1"), answer("m2", use=usage(25))]
-        out = self.lines(records, "--since", "m1")
-        self.assertEqual(len(out), 4)
-        self.assertTrue(out[0].startswith("request id=m2 "))
-        self.assertEqual(out[-1], "total tokens=26")
+        for before, after in ((20, 25), (25, 20)):
+            with self.subTest(before=before, after=after):
+                records = [answer("m1"), answer("m2", use=usage(before)), answer("m1"), answer("m2", use=usage(after))]
+                out = self.lines(records, "--since", "m1")
+                self.assertEqual(len(out), 4)
+                self.assertTrue(out[0].startswith("request id=m2 "))
+                self.assertEqual(out[-1], "total tokens=26")
 
     def test_b7_since_counts_only_later_answers(self):
         records = [answer("m1", use=usage(100)), answer("m2", use=usage(20)), answer("m1", use=usage(100)),
@@ -356,6 +372,13 @@ class FailClosedTests(Case):
                 raise OSError(5, "read failed")
 
         with mock.patch("builtins.open", lambda *args, **more: Broken(real(*args, **more))):
+            code, out, err = call(path)
+        self.assertEqual((code, out, err.count("\n")), (2, "unknown\n", 1))
+        self.assertIn("cannot read the file (OSError)", err)
+
+    def test_b8_a_type_check_that_fails_after_the_open(self):
+        path = self.file(self.GOOD)
+        with mock.patch.object(run_usage.os, "fstat", side_effect=OSError(5, "refused")):
             code, out, err = call(path)
         self.assertEqual((code, out, err.count("\n")), (2, "unknown\n", 1))
         self.assertIn("cannot read the file (OSError)", err)

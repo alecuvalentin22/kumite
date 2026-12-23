@@ -197,7 +197,7 @@ class Answer:
         self.top = None
         self.entries = []
         self.blocks = set()                # ids of the advisor blocks
-        self.unnamed = 0                   # advisor blocks with no id: the most on one line
+        self.most = 0                      # advisor blocks, with or without an id: the most on one line
 
     def add(self, message, line):
         if name_of(message, "model", line) != self.model:
@@ -220,18 +220,20 @@ class Answer:
         content = message.get("content")
         if not isinstance(content, list) or not all(isinstance(block, dict) for block in content):
             raise Untrusted("the content of an answer is not a list of blocks", line)
-        unnamed = 0
+        named, unnamed = set(), 0
         for block in content:
             if block.get("type") == "server_tool_use" and block.get("name") == "advisor":
                 if isinstance(block.get("id"), str):
-                    self.blocks.add(block["id"])
+                    named.add(block["id"])
                 else:
                     unnamed += 1
-        self.unnamed = max(self.unnamed, unnamed)  # a repeated line is not a second call
+        self.blocks |= named
+        # a block with no id may repeat a block of another line: only those of one line add up
+        self.most = max(self.most, len(named) + unnamed)
 
     def advisor_calls(self):
         seen = sum(1 for kind, _, _ in self.entries if kind != "message")
-        return max(len(self.blocks) + self.unnamed, seen)
+        return max(len(self.blocks), self.most, seen)
 
     def check(self):
         """The merged figures must hold as each line did."""

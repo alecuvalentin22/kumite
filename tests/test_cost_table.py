@@ -621,6 +621,17 @@ class AskedTests(unittest.TestCase):
         self.assertEqual(call("--short", "--focus", str(f.root)),
                          (0, "tokens=10; unknown 0, pending 0; usd=1.00; unknown 0, pending 0\n", ""))
 
+    def test_a7_a_focus_without_a_cost_folder_still_has_no_records(self):
+        f = Focus(self)
+        (f.root / "notes").mkdir()
+        for name in ("x.cost", "notes/y.cost"):
+            (f.root / name).write_text(rec(run=name) + "\n", encoding="utf-8")
+        self.assertEqual(call("--short", "--focus", str(f.root)),
+                         (0, "tokens=0; unknown 0, pending 0; usd=0.00; unknown 0, pending 0\n", ""))
+        code, out, err = call("--focus", str(f.root))
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Total: tokens=0; no tokens figure: none; usd=0; no usd figure: none\n", out)
+
     def test_a8_docstring_names_the_keys_and_the_rule(self):
         text = " ".join(cost_table.__doc__.split())
         for words in ("[asked=<model>] [ack=<n>]", "a pending record needs it", "Headroom mode refuses the start (exit 1",
@@ -642,12 +653,18 @@ class AskedTests(unittest.TestCase):
         f.write("more.cost", [rec(asked="A", model="B", run="r2")])
         self.assertEqual(self.start(f)[:2], (1, ""))
 
-    def test_a9_the_cost_folder_itself_as_focus_reads_the_same_records(self):
+    def test_a9_the_cost_folder_itself_as_focus_exits_two(self):
         f = self.lane()
         f.write("more.cost", [rec(asked="A", model="B", run="r2")])
-        code, out, err = call("--headroom", "--focus", str(f.root / "cost"), "--unit", "U1", "--kind", "implement")
-        self.assertEqual((code, out), (1, ""))
-        self.assertIn("run r2: MISMATCH", err)
+        cost = f.root / "cost"
+        for below in (False, True):
+            if below:
+                (cost / "cost").mkdir()
+            for focus in (cost, cost / ".." / "cost"):
+                with self.subTest(below=below, focus=str(focus)):
+                    code, out, err = call("--headroom", "--focus", str(focus), "--unit", "U1", "--kind", "implement")
+                    self.assertEqual((code, out), (2, ""))
+                    self.assertTrue(err.endswith("; give its parent %s\n" % os.path.realpath(str(f.root))), err)
 
     def test_a9_units_without_a_charter_exits_two(self):
         self.assertEqual(self.start(self.lane("units.md"))[:2], (2, ""))
