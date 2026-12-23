@@ -44,7 +44,7 @@ class ModelsText(unittest.TestCase):
 
     def test_models_table_equals_defaults(self):
         text = (ROOT / "docs" / "models.md").read_text(encoding="utf-8")
-        rows = dict(re.findall(r"(?m)^\|\s*(lead|implementer|reviewer)\s*\|\s*([^|\s]+)\s*\|\s*$", text))
+        rows = dict(re.findall(r"(?m)^\|\s*(lead|implementer|reviewer|researcher)\s*\|\s*([^|\s]+)\s*\|\s*$", text))
         data = json.loads((ROOT / "kit" / "models.default.json").read_text(encoding="utf-8"))
         self.assertEqual(rows, data["roles"])
 

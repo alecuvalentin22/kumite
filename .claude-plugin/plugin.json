@@ -9,7 +9,8 @@
   "skills": "./harnesses/claude-code/composed/skills",
   "agents": [
     "./harnesses/claude-code/composed/agents/implementer.md",
-    "./harnesses/claude-code/composed/agents/reviewer.md"
+    "./harnesses/claude-code/composed/agents/reviewer.md",
+    "./harnesses/claude-code/composed/agents/researcher.md"
   ],
   "hooks": "./harnesses/claude-code/hooks.json"
 }

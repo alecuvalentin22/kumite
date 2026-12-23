@@ -9,7 +9,7 @@
 ![version 0.1.9](https://img.shields.io/badge/version-0.1.9-informational.svg)
 
 kumite is a small kit for bounded agent-coding work. A lead model plans, implementer models do the
-work, and a final reviewer checks it. A context-fill guard warns early, before a session runs out of room.
+work, a final reviewer checks it, and a researcher reads the public web for a documented fact. A context-fill guard warns early, before a session runs out of room.
 Which model plays each role is a user setting. Everything is Python standard library only.
 
 ## Install

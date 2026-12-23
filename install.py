@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 SKILLS = ["quick-lane", "correct", "handover", "spar", "split", "conduct", "integrate", "arbiter", "budget", "oversee", "kumite"]
-AGENTS = ["implementer", "reviewer"]
+AGENTS = ["implementer", "reviewer", "researcher"]
 
 
 def codex_hooks_text(guard_hook):

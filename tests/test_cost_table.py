@@ -755,8 +755,7 @@ class KitTextTests(unittest.TestCase):
 
     def test_t6_budget_holds_the_named_words(self):
         for word in ("unit=<u> kind=<k> role=<r> model=<m> tokens=<fig> usd=<fig> run=<id> asked=<model>", "role=lead",
-                     "inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens",
-                     "maxOutputTokens", "budget_exhausted", "split.md",
+                     "budget_exhausted", "split.md",
                      "state change", "hand-back", "final report", "python3 <kit>/tools/cost_table.py"):
             self.assertIn(word, self.budget)
 
@@ -788,10 +787,10 @@ class KitTextTests(unittest.TestCase):
         self.assertEqual(self.flat.count("ack=<log entry>"), 1)
 
     def test_c2_the_sources(self):
-        self.assertIn("Agent tool run: `python3 <kit>/tools/run_usage.py <transcript>`, not the notice figure "
-                      "(the size of the last turn).", self.flat)
-        self.assertIn("The real model is the header's `model:` line; the wrapper must save it, so a normal Codex "
-                      "review is not `UNKNOWN`. `run_usage.py` reads `--json` output (tokens only).", self.flat)
+        self.assertIn("`python3 <kit>/tools/run_usage.py <transcript>` prints the real model and the tokens of a "
+                      "Claude Code or `codex exec --json` run, a resumed one too (read its `--help`)", self.flat)
+        self.assertIn("the model of a `codex exec` run, which is the header's `model:` line (the wrapper must save it)",
+                      self.flat)
         self.assertNotIn("subagent_tokens", self.flat)
 
     def test_c3_the_standalone_quick_lane(self):

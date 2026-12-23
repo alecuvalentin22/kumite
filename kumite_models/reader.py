@@ -7,7 +7,7 @@ import re
 import sys
 from pathlib import Path
 
-ROLES = ("lead", "implementer", "reviewer")
+ROLES = ("lead", "implementer", "reviewer", "researcher")
 TOP_KEYS = ("version", "roles", "harness_roles", "aliases")
 HARNESS_RE = re.compile(r"^[A-Za-z0-9-]+$")
 DEFAULTS = Path(__file__).resolve().parent.parent / "kit" / "models.default.json"

@@ -7,7 +7,7 @@ python3 -m kumite_models show --harness <name> --role <role> [--user-config FILE
 ```
 
 Run it with the kit root as the working directory, and add `--project-dir <project folder>` so the
-project's `kumite.json` is read. Roles are `lead`, `implementer` and `reviewer`.
+project's `kumite.json` is read. Roles are `lead`, `implementer`, `reviewer` and `researcher`.
 
 ## Defaults
 
@@ -16,6 +16,7 @@ project's `kumite.json` is read. Roles are `lead`, `implementer` and `reviewer`.
 | lead | opus |
 | implementer | sonnet |
 | reviewer | fable |
+| researcher | sonnet |
 
 The copilot lead default is the `harness_roles` entry in `kit/models.default.json`, which replaces the lead
 value above when the harness is `copilot`.
@@ -56,7 +57,7 @@ Anything else is refused with one line on standard error naming the file and the
 
 Cost mode makes the reviewer cheaper and leaves the lead as it is. On Claude Code the snippet below keeps the
 implementer on its default (`sonnet`, already the shipped default in `kit/models.default.json`) and makes only
-the reviewer cheaper; it adds no new model. On Copilot it sets both roles. It is an ad hoc setting, not a preset: the reader knows no `preset` key and no fourth role, and refuses both
+the reviewer cheaper; it adds no new model. On Copilot it sets both roles. It is an ad hoc setting, not a preset: the reader knows no `preset` key and no fifth role, and refuses both
 with exit code 2. Merge these keys into the project's `kumite.json`. If the file already exists, add the
 keys to it; do not replace it, or a `lead` or other value set there is lost. For example, a file that had
 `"roles": {"lead": "my-lead"}` becomes `"roles": {"lead": "my-lead", "implementer": "sonnet", "reviewer": "sonnet"}`.

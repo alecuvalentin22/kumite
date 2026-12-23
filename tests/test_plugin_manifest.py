@@ -20,7 +20,7 @@ class CopilotPluginManifest(unittest.TestCase):
         self.assertEqual(sorted(p.parent.name for p in (ROOT / copilot["skills"]).glob("*/SKILL.md")),
                          ["arbiter", "budget", "conduct", "correct", "handover", "integrate", "kumite", "oversee", "quick-lane", "spar", "split"])
         self.assertEqual(sorted(p.name for p in (ROOT / copilot["agents"]).glob("*.agent.md")),
-                         ["implementer.agent.md", "reviewer.agent.md"])
+                         ["implementer.agent.md", "researcher.agent.md", "reviewer.agent.md"])
         self.assertTrue((ROOT / copilot["hooks"]).is_file())
 
     def test_plugin_hooks_run_the_guard_hook_from_the_plugin_root_for_copilot(self):

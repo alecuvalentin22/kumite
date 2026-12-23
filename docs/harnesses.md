@@ -22,7 +22,7 @@
   python3 install.py --harness claude-code [--target DIR] [--apply]
   ```
 
-  Without `--apply` this is a dry run and writes nothing. With `--apply` it copies the two agents and
+  Without `--apply` this is a dry run and writes nothing. With `--apply` it copies the three agents and
   11 skills (`quick-lane`, `correct`, `handover`, `spar`, `split`, `conduct`, `integrate`, `arbiter`, `budget`, `oversee`, `kumite`) under `.claude/`; it refuses to overwrite an existing file unless `--force` is given. With
   `--force` it first saves each file it replaces as `<name>.kumite-bak` beside it (an earlier backup is kept; if a file
   differs from both that backup and the new file, `--force` refuses until the backup is moved).
@@ -35,7 +35,7 @@
   has no manifest and is never compared. `tools/kit_version_check.py` warns when a focus folder or a brief names
   an older kit.
 - The guard keeps its state per user, in `~/.local/state/kumite/guard`, not in the project. Add `.kumite/` to the project's `.gitignore` (it holds `fillguard.json`).
-- Wired by the plugin: the skills and the two agents from `harnesses/claude-code/composed/`, and the
+- Wired by the plugin: the skills and the three agents from `harnesses/claude-code/composed/`, and the
   guard hook from `harnesses/claude-code/hooks.json`.
 - Not wired by the project-level install: the guard hook. Use the plugin for that. A guard block applies
   on prompt events only.

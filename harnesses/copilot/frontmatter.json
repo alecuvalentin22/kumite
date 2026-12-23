@@ -14,6 +14,7 @@
   },
   "agents": {
     "implementer": {"name": "implementer", "description": "Does one bounded piece of work from a brief, inside its own worktree.", "tools": "read, search, edit, execute"},
-    "reviewer": {"name": "reviewer", "description": "Read-only final reviewer that judges a change against its brief and answers with labelled findings.", "tools": "read, search, execute"}
+    "reviewer": {"name": "reviewer", "description": "Read-only final reviewer that judges a change against its brief and answers with labelled findings.", "tools": "read, search, execute"},
+    "researcher": {"name": "researcher", "description": "Answers one question from the public web with sourced quotes; judges nothing and changes nothing.", "tools": "web"}
   }
 }

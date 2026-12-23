@@ -41,6 +41,10 @@ class ModelsTest(unittest.TestCase):
         self.assertEqual(self.get("claude-code", "implementer"), "sonnet")
         self.assertEqual(self.get("claude-code", "reviewer"), "fable")
 
+    def test_researcher_default_is_sonnet(self):
+        self.assertEqual(self.get("claude-code", "researcher"), "sonnet")
+        self.assertEqual(self.get("copilot", "researcher"), "sonnet")
+
     def test_copilot_builtin_override(self):
         self.assertEqual(self.get("copilot", "lead"), "claude-opus-5.5")
         self.assertEqual(self.get("copilot", "reviewer"), "fable")

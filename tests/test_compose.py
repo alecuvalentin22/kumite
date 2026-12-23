@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ["quick-lane", "correct", "handover", "spar", "split", "conduct", "integrate", "arbiter", "budget", "oversee", "kumite"]
-AGENTS = ["implementer", "reviewer"]
+AGENTS = ["implementer", "reviewer", "researcher"]
 CLAUDE = sorted([".claude/agents/%s.md" % a for a in AGENTS] + [".claude/skills/%s/SKILL.md" % s for s in SKILLS])
 
 
@@ -31,6 +31,37 @@ def run(*args):
 
 def files(folder):
     return sorted(p.relative_to(folder).as_posix() for p in Path(folder).rglob("*") if p.is_file())
+
+
+def agent_lists():
+    """Every place that lists the agents, with the names it holds."""
+    sys.path.insert(0, str(ROOT))
+    import install
+    from kumite_models import reader
+
+    def load(rel):
+        return json.loads((ROOT / rel).read_text(encoding="utf-8"))
+
+    def names(rel, suffix):
+        return sorted(p.name[:-len(suffix)] for p in (ROOT / rel).glob("*" + suffix))
+
+    return {
+        "kit/agents": names("kit/agents", ".md"),
+        "install.py": sorted(install.AGENTS),
+        "claude-code frontmatter.json": sorted(load("harnesses/claude-code/frontmatter.json")["agents"]),
+        "copilot frontmatter.json": sorted(load("harnesses/copilot/frontmatter.json")["agents"]),
+        ".claude-plugin/plugin.json": sorted(Path(a).stem for a in load(".claude-plugin/plugin.json")["agents"]),
+        "claude-code composed": names("harnesses/claude-code/composed/agents", ".md"),
+        "copilot composed": names("harnesses/copilot/composed/.github/agents", ".agent.md"),
+        "models.default.json roles": sorted(set(load("kit/models.default.json")["roles"]) - {"lead"}),
+        "kumite_models ROLES": sorted(set(reader.ROLES) - {"lead"}),
+    }
+
+
+def lists_that_lack(lists):
+    """For each list, the agents that another list has and it lacks."""
+    every = set().union(*(set(got) for got in lists.values()))
+    return {where: sorted(every - set(got)) for where, got in lists.items() if every - set(got)}
 
 
 class ComposeTests(unittest.TestCase):
@@ -85,6 +116,23 @@ class ComposeTests(unittest.TestCase):
         tools = [l for l in front.splitlines() if l.startswith("tools:")]
         self.assertEqual(len(tools), 1)
         self.assertIsNone(re.search(r"\b(Edit|Write|MultiEdit)\b", tools[0]))
+
+
+class AgentListTests(unittest.TestCase):
+    def test_no_list_lacks_an_agent_that_another_has(self):
+        lists = agent_lists()
+        self.assertEqual(lists_that_lack(lists), {})
+        self.assertIn("researcher", lists["kit/agents"])
+
+    def test_a_list_that_lacks_an_agent_is_found(self):
+        self.assertEqual(lists_that_lack({"a": ["x", "y"], "b": ["x"]}), {"b": ["y"]})
+        self.assertEqual(lists_that_lack({"a": ["x"], "b": ["x"]}), {})
+
+    def test_researcher_has_only_the_web_tools(self):
+        for rel, want in (("harnesses/claude-code/composed/agents/researcher.md", "tools: WebFetch, WebSearch"),
+                          ("harnesses/copilot/composed/.github/agents/researcher.agent.md", "tools: web")):
+            front = (ROOT / rel).read_text(encoding="utf-8").split("---\n")[1]
+            self.assertEqual([l for l in front.splitlines() if l.startswith("tools:")], [want], rel)
 
 
 class InstallTests(unittest.TestCase):
