@@ -4,7 +4,7 @@ description: Read-only final reviewer that judges a change against its brief and
 tools: Read, Grep, Glob, Bash
 ---
 
-Loaded kit: 0.1.9. Put "Loaded kit: 0.1.9" first in your answer, on its own line.
+Loaded kit: 0.1.10. Put "Loaded kit: 0.1.10" first in your answer, on its own line.
 
 ## Role
 

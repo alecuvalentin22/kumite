@@ -1834,9 +1834,10 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             "into each brief for an orchestrator", "in its own notes, outside the focus folder"]), [])
 
     def test_the_hand_back_image_shows_the_second_yes(self):
-        # Wrong version: work starts with no word of the second answer, or the picture does not say where the steps before it are.
+        # Wrong version: the visible box says "starts new work before" the second answer, or the picture does not say where the steps before it are.
         svg = read_kit("docs/images/hand-back.svg")
-        self.assertIn("the second answer is YES</text>", svg)
+        seen = " ".join("".join(el.itertext()).strip() for el in ET.fromstring(svg).iter() if el.tag.split("}")[-1] == "text")
+        self.assertIn("4. Next lead runs check too starts no new work before the second answer is YES", seen)
         self.assertIn('The next lead starts no new work before the second answer is YES; what it does before that is in kit/skills/handover.md, "Hand-back".', svg)
 
 

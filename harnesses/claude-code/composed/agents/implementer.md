@@ -4,7 +4,7 @@ description: Does one bounded piece of work from a brief, inside its own worktre
 tools: Read, Grep, Glob, Bash, Edit, Write
 ---
 
-Loaded kit: 0.1.9. Put "Loaded kit: 0.1.9" first in your answer, on its own line.
+Loaded kit: 0.1.10. Put "Loaded kit: 0.1.10" first in your answer, on its own line.
 
 ## Role
 

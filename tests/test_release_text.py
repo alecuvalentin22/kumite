@@ -3,7 +3,10 @@
 Each test pins one claim of the README, the CHANGELOG, the docs or a picture to the rule it summarises.
 """
 import html
+import json
 import re
+import subprocess
+import sys
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -85,8 +88,10 @@ class LiveRunTests(unittest.TestCase):
 
 class HandBackTests(unittest.TestCase):
     def test_readme_hand_back_gives_the_mark_command_in_full(self):
-        # Wrong version: `lead_handover.py mark` with no argument.
-        self.assertIn("python3 tools/lead_handover.py mark --focus <focus folder> --kit <kit version>", hand_back_paragraph())
+        # Wrong version: `mark` with only --focus and --kit, which says `none` for agents and processes that still run.
+        self.assertIn("python3 tools/lead_handover.py mark --focus <focus folder> --kit <kit version> [--agent <id>=<answer file> ...] "
+                      "[--process <pid>=<output file> ...] [--undeclared <path> ...]`; it names every agent and process still running and every undeclared path",
+                      hand_back_paragraph())
 
     def test_readme_holds_the_agreed_sentences_and_every_text_names_the_skill_sections(self):
         # Wrong version: one agreed sentence changed or left out, or a page or picture that does not say where the rules are.
@@ -96,13 +101,13 @@ class HandBackTests(unittest.TestCase):
             "A doubt alone gives `WAIT`, never `STOP NOW`.",
             'The next lead starts no new work before the second answer is `YES`; what it does before that is in `kit/skills/handover.md`, "Hand-back".',
             "The tool judges no result and stops, starts and messages nothing."]), [])
-        self.assertLessEqual(len(para.split()), 170)
+        self.assertLessEqual(len(para.split()), 205)
         self.assertEqual(missing(readme_section("Kit version"), [
             "| `current`: a known kit other than a copy passes all comparisons that apply |",
             "| `stale`: a loaded version or folder fails a comparison that applies |",
             "| the lead starts no new chain and the user restarts |",
             'The exact comparison is in `kit/skills/quick-lane.md`, "Roles", and `harnesses/<name>/kit-location.md`.']), [])
-        places = {"README": para, "docs/oversee.md": flat("docs/oversee.md").split("## Replacing a lead after a hand-back", 1)[1]}
+        places = {"README": para, "docs/oversee.md": flat("docs/oversee.md").split("## Replacing a lead after a hand-back", 1)[1].split(" ## ", 1)[0]}
         for image in ("lead-handover.svg", "hand-back.svg"):
             places.update({image: visible("docs/images/" + image), image + " description": described("docs/images/" + image), image + " alt": alt_of(image)})
         for name, text in places.items():
@@ -138,6 +143,44 @@ class ReleaseHeadingTests(unittest.TestCase):
                 self.assertIn("a limit", text)
                 self.assertNotIn("old bullet", text)
         self.assertIn("one bullet", unreleased("## [0.1.10] - 2026-12-24\n\none\nbullet\n## [0.1.9] - x\n"))
+
+
+class VersionTests(unittest.TestCase):
+    def test_manifests_badge_and_changelog_name_one_version(self):
+        # Wrong version: a badge or a CHANGELOG heading left at the version before.
+        found = {json.loads((ROOT / rel).read_text(encoding="utf-8"))["version"] for rel in (".claude-plugin/plugin.json", ".github/plugin/plugin.json")}
+        found.update(re.search(r"!\[version (\S+)\]\(https://img\.shields\.io/badge/version-(\S+?)-informational", flat("README.md")).groups())
+        found.add(re.search(r"^## \[(.+?)\]", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M).group(1))
+        self.assertEqual(len(found), 1, found)
+
+    def test_readme_and_changelog_name_the_python_versions_of_ci(self):
+        # Wrong version: "Python 3.9 and with Python 3.13", with 3.14 in the matrix.
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        named = re.findall(r'"([\d.]+)"', re.search(r"python-version: \[(.*)\]", ci).group(1))
+        phrase = "Python " + ", ".join(named[:-1]) + " and " + named[-1]
+        self.assertIn("in CI on ubuntu-24.04 with " + phrase, readme_section("What you need"))
+        self.assertIn("CI runs the tests with " + phrase, unreleased())
+
+
+class FocusDoctorTests(unittest.TestCase):
+    def test_every_text_says_that_the_doctor_changes_nothing(self):
+        # Wrong version: a text that lets the reader think the doctor repairs a state.
+        for name, text in (("README", readme_section("Intent line and hand-back").split("Run `python3 tools/focus_doctor.py <focus folder>`", 1)[-1].split("<p align", 1)[0]),
+                           ("CHANGELOG", unreleased()), ("alt", alt_of("focus-doctor.svg")),
+                           ("picture", visible("docs/images/focus-doctor.svg")), ("description", described("docs/images/focus-doctor.svg"))):
+            with self.subTest(place=name):
+                self.assertRegex(text, r"[Ii]t writes nothing, repairs nothing, and starts, stops and messages nothing")
+
+    def test_the_picture_gives_the_exit_codes_of_the_help(self):
+        # Wrong version: exit 1 and exit 2 the other way round.
+        done = subprocess.run([sys.executable, str(ROOT / "tools/focus_doctor.py"), "--help"], stdout=subprocess.PIPE, universal_newlines=True)
+        self.assertIn("Exit codes: 0 nothing broken (`noted` and `warning` lines may be there), 1 a broken state, 2 a usage error, "
+                      "or something could not be read (one `unreadable:` line each) or printed.", " ".join(done.stdout.split()))
+        self.assertIn("Exit 0 nothing broken; noted and warning lines may be there Exit 1 a broken state Exit 2 a usage error, "
+                      "or something could not be read (one unreadable: line each) or printed", visible("docs/images/focus-doctor.svg"))
+
+    def test_the_changelog_names_the_answer_of_the_cost_table_with_no_record(self):
+        self.assertIn("`tools/cost_table.py` now says `unknown (no records)` in place of 0", unreleased())
 
 
 class LoadedKitTests(unittest.TestCase):

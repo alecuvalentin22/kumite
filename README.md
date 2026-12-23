@@ -6,7 +6,7 @@
 
 [![ci](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml/badge.svg)](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
-![version 0.1.9](https://img.shields.io/badge/version-0.1.9-informational.svg)
+![version 0.1.10](https://img.shields.io/badge/version-0.1.10-informational.svg)
 
 kumite is a small kit for bounded agent-coding work. A lead model plans, implementer models do the
 work, a final reviewer checks it, and a researcher reads the public web for a documented fact. A context-fill guard warns early, before a session runs out of room.
@@ -14,7 +14,7 @@ Which model plays each role is a user setting. Everything is Python standard lib
 
 ## What you need
 
-The tests run in CI on ubuntu-24.04 with Python 3.9 and with Python 3.13. On macOS they are run by hand by the author. Windows is not supported and not tested. WSL is not tested.
+The tests run in CI on ubuntu-24.04 with Python 3.9, 3.13 and 3.14. They were also run by hand on Linux (Ubuntu 24.04) with Python 3.13 and 3.14. On macOS they are run by hand by the author. Windows is not supported and not tested. WSL is not tested.
 
 The kit calls these tools: `python3`, a POSIX shell, `git`, `find`, `ps`, `shasum` and `uptime`. Two steps also read the machine: `sysctl` or `/proc/sys/fs/file-nr` for the open files (`conduct.md`), and `lsof` for the clean-up after a merge (`integrate.md`).
 
@@ -101,7 +101,7 @@ These are written skills that the lead follows. No command enforces or checks th
 `tools/run_usage.py` prints the real model and the tokens of one agent run (a `codex exec --json` file names no model, so it prints `not_shown`), `tools/run_limited.py` starts a command with a time
 limit and ends its whole process group, `tools/focus_check.py` checks the form of the intent lines, `tools/kit_version_check.py`
 warns about an older kit, `tools/lead_handover.py` prints the marker and the brief of a hand-back and says whether the old lead may be
-stopped, and `tools/research_check.py` looks for the quotes of a research answer on their source pages. Each skill file ends with what was and
+stopped, `tools/focus_doctor.py` lists what is broken in a focus folder, and `tools/research_check.py` looks for the quotes of a research answer on their source pages. Each skill file ends with what was and
 was not tested live.
 
 <p align="center">
@@ -156,7 +156,8 @@ the agent's own statement, and that a line was written before its action cannot 
 </p>
 
 The hand-back stop (`handover.md`) has four calls. The old lead runs
-`python3 tools/lead_handover.py mark --focus <focus folder> --kit <kit version>`; it prints the text of the `HANDED-BACK` marker, which the lead writes. The main
+`python3 tools/lead_handover.py mark --focus <focus folder> --kit <kit version> [--agent <id>=<answer file> ...] [--process <pid>=<output file> ...] [--undeclared <path> ...]`;
+it names every agent and process still running and every undeclared path, since the marker shows only what it is given. `mark` prints the text of the `HANDED-BACK` marker, which the lead writes. The main
 session runs `check`, `brief` and `stopline`; the next lead runs `check` too. `check` writes nothing, answers two questions and prints
 its reasons: may the old lead be stopped (`WAIT`, `STOP NOW`, `YES`, `DONE`), and can the next lead work (`YES`, `NO`)?
 `brief` prints the next lead's brief. `stopline` writes `stop/<n>.before` and the stop line in `inbox.md`.
@@ -172,6 +173,13 @@ The tool judges no result and stops, starts and messages nothing. `--help` has t
 
 <p align="center">
   <img src="docs/images/hand-back.svg" alt="Hand-back: who runs which call of lead_handover.py, in four boxes. The old lead runs mark, which prints the text of the HANDED-BACK marker; the lead writes it. The main session runs check, brief and stopline; the next lead runs check too. check writes nothing, answers two questions and prints its reasons: may the old lead be stopped (WAIT, STOP NOW, YES, DONE), and can the next lead work (YES, NO)? brief prints the next lead's brief. stopline writes stop/&lt;n&gt;.before and the stop line in inbox.md. The main session reads both answers and then follows kit/skills/oversee.md, &quot;Start or replace a lead&quot;; an answer alone permits nothing. A doubt alone gives WAIT, never STOP NOW. Stopping a lead also stops its agents, which is why WAIT exists. The next lead starts no new work before the second answer is YES; what it does before that is in kit/skills/handover.md, &quot;Hand-back&quot;. The tool judges no result and stops, starts and messages nothing. --help has the exit codes." width="100%">
+</p>
+
+Run `python3 tools/focus_doctor.py <focus folder>` by hand after a lead died or handed over, or before a lead is replaced. It prints one line for each
+broken state, with the evidence and the next step. It writes nothing, repairs nothing, and starts, stops and messages nothing. `--help` and `docs/parts.md` say what it looks for.
+
+<p align="center">
+  <img src="docs/images/focus-doctor.svg" alt="focus_doctor.py: what is broken in a focus folder. A person or a lead runs it by hand, after a lead died or handed over, or before a lead is replaced. It reads the focus folder (log.md, next.md, charter.md, units.md, inbox.md, briefs, cost and the HANDED-BACK markers) and asks git, ps and lsof. It prints one line for each state, with the evidence, the next step and a key. A line with nothing in front is a broken state. noted is a state that a later log entry marks as handled. warning is only listed. Exit 0: nothing broken; noted and warning lines may be there. Exit 1: a broken state. Exit 2: a usage error, or something could not be read (one unreadable: line each) or printed. It writes nothing, repairs nothing, and starts, stops and messages nothing. --help has the 16 rows." width="100%">
 </p>
 
 ## Kit version

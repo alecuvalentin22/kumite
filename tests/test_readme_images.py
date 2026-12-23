@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 IMAGES = sorted((ROOT / "docs" / "images").glob("*.svg"))
 SIZE_CAP = 15 * 1024
-EXPECTED = {"logo.svg", "cover.svg", "how-it-works.svg", "install.svg", "reviewer.svg"}
+EXPECTED = {"logo.svg", "cover.svg", "how-it-works.svg", "install.svg", "reviewer.svg", "focus-doctor.svg"}
 
 
 DENY_TAGS = {"script", "foreignobject", "image", "iframe"}

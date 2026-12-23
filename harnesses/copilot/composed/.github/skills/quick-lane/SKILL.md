@@ -3,7 +3,7 @@ name: quick-lane
 description: Run one bounded piece of work, where a lead briefs, an implementer works in an isolated worktree, one check runs, one review follows.
 ---
 
-Loaded kit: 0.1.9
+Loaded kit: 0.1.10
 
 # Quick lane
 
