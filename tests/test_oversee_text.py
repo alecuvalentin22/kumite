@@ -290,6 +290,15 @@ class ReplaceTests(Base):
         self.has(self.replace, "its logged pid is gone (`ps -p`)", "the wait, checked once more, is still unmet", "then it becomes `blocked (orphaned)`",
                  "the unit is `blocked (orphaned)` at once", "keeps its slot until its `ended` ruling")
 
+    def test_units_bullet_closes_a_lost_run_and_waits_on_dead_background_steps(self):
+        bullets = [ln for ln in self.replace.splitlines() if ln.startswith("- Units:")]
+        self.assertEqual(len(bullets), 1)
+        units = bullets[0]
+        self.has(units,
+                 "With no pid, only an `ended <unit> <run>` ruling marks it lost. The new lead closes the open Intent of a lost run with a Result that begins `interrupted:`.",
+                 "For each background step of the dead lead (no wrapper) with an open Intent, it waits until `ps -p <pid>` shows no process, "
+                 "takes no result from its output, closes the Intent the same way and starts the step again under a new one, unless a ruling says otherwise.")
+
     def test_ended_ruling_carries_a_run(self):
         self.has(self.replace, "`ended <unit> <run>`", "`<run>` is `r<n>`, or for a spar side that side's answer file name")
 

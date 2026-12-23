@@ -1,6 +1,6 @@
 # Split
 
-Before any spec or lane, the lead splits a task into small units. Small units review in one round, merge alone, and can run side by side. This is an ad hoc version: the lead follows it by hand and no command checks it.
+Before any spec or lane, the lead splits a task into small units. Small units review in one round, merge alone, and can run side by side.
 
 ## When to use
 
@@ -27,7 +27,7 @@ Two units that may run at the same time never share a file. If they must, make o
 5. **Write the unit table** (below).
 6. **Run ready units.** Each ready unit runs as its own quick lane, in its own worktree, with its own brief. Ready units with no shared file run in parallel.
 7. **Review.** Each unit is reviewed as the quick lane says. Where two model families must agree, use `spar.md`.
-8. **Merge in dependency order.** A unit that merges alone merges as the quick lane says, then the lead cleans up (`integrate.md`, step 12); then set the dependents' base sha to the new tip of the target branch (the merge rule in `conduct.md`). When two or more units merge together, use `integrate.md`. A unit merges only after every unit it depends on has merged or ended `done`, and only if the target branch is an ancestor of its reviewed commit (`git merge-base --is-ancestor <target> <sha>`). If not, bring the unit onto the target, run its check on that result, and review that new commit before it merges; a review of the old commit does not carry over. A finding in a merge commit goes to the unit being merged.
+8. **Merge in dependency order.** A unit that merges alone merges as the quick lane says, then the lead cleans up (`integrate.md`, step 12); then set the dependents' base sha to the new tip of the target branch (the merge rule in `conduct.md`). When two or more units merge together, use `integrate.md`. A unit merges only after every unit it depends on has merged or ended `done`, and only if the target branch is an ancestor of its reviewed commit (`git merge-base --is-ancestor <target> <sha>`). If not, bring the unit onto the target, run its check on that result, and review that new commit before it merges; a review of the old commit does not carry over.
 9. **Update the table** after every change of state.
 
 ## The unit table
@@ -66,4 +66,4 @@ Splitting a unit is the lead's choice, not a stop. Each cut of a spec unit adds 
 
 ## Not verified
 
-Run live on 2026-12-22 in a scratch-clone test of the kit (before the later fixes); the revised text is not yet tested live. Nothing checks the table, the order or the checker rule.
+The lead follows this by hand. Run live on 2026-12-22, before the later fixes. Nothing checks the table, the order or the checker rule.

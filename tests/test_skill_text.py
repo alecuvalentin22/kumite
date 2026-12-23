@@ -275,7 +275,7 @@ class HandBackRuleTests(unittest.TestCase):
         self.assertNotIn("shows as running or unknown", hand_back)
         self.assertNotIn("as a mismatch", hand_back)
         self.assertNotIn("also stops its children", not_verified)
-        self.assertEqual(missing_phrases(not_verified, ["also interrupted"]), [])
+        self.assertEqual(missing_phrases(not_verified, ["the resume of interrupted agents"]), [])
 
     def test_missing_phrase_is_found(self):
         text = "# T\n\n### Hand-back\n\nthe old lead stops\n\n### Next\n\nother words\n"
@@ -570,17 +570,18 @@ class KitCheckTextTests(unittest.TestCase):
                    "exit 1 or 2 goes to the main session"]
         self.assertEqual(missing_phrases(gen, phrases), [])
 
-    def test_not_verified_lines_name_the_check_and_say_it_ran_in_tests_only(self):
+    def test_not_verified_lines_name_the_check_and_say_what_ran_live(self):
         for rel in ("kit/skills/handover.md",):          # quick-lane.md leaves these limits to handover.md
             text = section(read_kit(rel), NOT_VERIFIED)
             self.assertIn("`tools/kit_version_check.py`", text, rel)
-            self.assertIn("only in its tests", text, rel)
+            self.assertIn("Run live once, on one harness", text, rel)
+            self.assertNotIn("only in its tests", text, rel)
             self.assertNotIn("nothing checks them", text, rel)
 
     def test_handover_says_the_check_does_not_judge_a_kept_line(self):
         text = section(read_kit("kit/skills/handover.md"), NOT_VERIFIED)
-        phrases = ["prints each `Kit kept:` line as a `note:` without judging it",
-                   "warns about a charter or brief with no `Kit:` line", "The main session decides from the notes"]
+        phrases = ["it prints a `Kit kept:` line as a `note:`",
+                   "warns when a charter or brief has no `Kit:`", "Neither judges truth; the main session decides."]
         self.assertEqual(missing_phrases(text, phrases), [])
         self.assertNotIn("(chain <first>)", read_kit("kit/skills/handover.md"))
         self.assertNotIn("units.md", section(read_kit("kit/skills/handover.md"), "### Each new generation"))
@@ -1012,7 +1013,7 @@ class TestAndLaunchTextTests(unittest.TestCase):
     def test_finding_in_a_merge_commit_goes_to_the_unit_merged(self):
         sentence = "A finding in a merge commit goes to the unit being merged."
         self.assertIn(sentence, self.line("quick-lane", "8. **Merge.**"))
-        self.assertIn(sentence, self.line("split", "8. **Merge in dependency order.**"))
+        self.assertNotIn(sentence, self.line("split", "8. **Merge in dependency order.**"))     # the quick lane's rule, said once
 
     def test_conduct_ruling_for_unit_agents_goes_into_each_bound_units_brief(self):
         launch = self.line("conduct", "5. With an `Agora:` line")
@@ -1298,8 +1299,8 @@ class AcceptedResidualTests(unittest.TestCase):
         for name in ("focus_check.py", "kit_version_check.py"):
             self.assertNotIn(name, body)
         handover = section(read_kit("kit/skills/handover.md"), NOT_VERIFIED)
-        named = [s for s in re.split(r"(?<=\.)\s+", handover) if "focus_check.py" in s]
-        self.assertTrue(any(re.search(r"\bform\b.*\bnot\b.*\btruth\b", s) for s in named), named)
+        named = handover[handover.index("`tools/focus_check.py`"):]
+        self.assertTrue(re.search(r"\bform\b.*\bNeither judges truth\b", named), named)
 
     def test_only_the_owner_sets_accepted_residual_and_it_names_numbers_and_sha(self):
         for path in sorted((ROOT / "kit").rglob("*.md")):
@@ -1316,7 +1317,7 @@ class AcceptedResidualTests(unittest.TestCase):
 
 
 BASE_KIT_LINES, BASE_KIT_WORDS = 844, 22457     # kit/skills and kit/agents at 1a68f82, before the researcher
-KIT_WORD_LIMIT = 22123                          # kit/skills and kit/agents after the hand-over text moved to tools/lead_handover.py; the lead sets the final number
+KIT_WORD_LIMIT = 22120                          # kit/skills and kit/agents after the hand-over text moved to tools/lead_handover.py; the lead sets the final number
 
 
 def flat(rel):
@@ -1620,16 +1621,15 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
     def test_not_verified_is_the_tool_text(self):
         body = section(read_kit("kit/skills/handover.md"), NOT_VERIFIED)
         self.assertEqual(missing_phrases(body, [
-            "`tools/lead_handover.py` ran only in its tests and on copies of older markers",
+            "`tools/lead_handover.py` checks forms, hashes, task states it is told and pids, not whether an entry or an answer is true",
             "`ps -p` cannot tell a pid that another process took",
-            "Not run live: the wrapper restart, the `no-file` path and the several-orchestrators case",
+            "Not run live: `WAIT` and a hand-back with agents or processes running (resume, wrapper restart, `no-file`, late files)",
             "Checked by nothing: the size limit, the log times, whether every running agent and process was passed to `mark`, and the `Scratch:` line",
-            "The main session decides from the notes."]), [])
+            "Neither judges truth; the main session decides."]), [])
         # Wrong version: the list of what no harness has shown is taken out.
         untested = body.split("Not tested on any harness: ")[1].split(". ")[0]
         self.assertEqual(missing_phrases(untested, [
-            "whether the main session can read the state of a lead's child by its id",
-            "or the next lead the state or transcript of another lead's agent",
+            "whether the next lead can read the state or transcript of another lead's agent",
             "whether the end of a transcript shows how an agent ended",
             "whether a resumed agent returns its result to the lead that resumed it",
             "whether a message resumes a stopped lead",
@@ -1742,3 +1742,83 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         svg = read_kit("docs/images/hand-back.svg")
         self.assertIn("starts after a second YES.</text>", svg)
         self.assertIn("renames the marker and runs check again; before that second answer is YES it starts nothing", svg)
+
+
+class FinishedReviewRuleTests(unittest.TestCase):
+    """The rule on a review that leaves a check undone lives in quick-lane.md step 8; other files point to it."""
+
+    def one(self, rel, start):
+        found = [ln for ln in read_kit(rel).splitlines() if ln.lstrip().startswith(start)]
+        self.assertEqual(len(found), 1, rel + ": " + start)
+        return found[0]
+
+    def test_quick_lane_step_8_holds_the_rule_and_not_the_old_sentence(self):
+        step = self.one("kit/skills/quick-lane.md", "8. **Merge.**")
+        self.assertEqual(missing_phrases(step, [
+            "Output of the reviewed commit that the lead supplies counts as checked.",
+            "A review is unfinished, never a pass, while it leaves undone, however it says so, a check that the brief or the kit asks of it: "
+            "the lead supplies the fact, logs it and asks for the review again, once per review.",
+            "Any other `could not check` line is a note."]), [])
+        for gone in ("The reviewer says in its findings when it could not check something",
+                     "A review that names something unchecked is not finished", "the retried review must name nothing unchecked"):
+            self.assertNotIn(gone, step)
+
+    def test_reviewer_runs_only_reads_and_names_what_the_brief_asks(self):
+        text = read_kit("kit/agents/reviewer.md")
+        self.assertEqual(missing_phrases(text, [
+            "You run no command that is not a read, a test run included. Output of this commit in the brief counts as checked.",
+            "Name as `could not check` what the brief or the kit asks of this review and neither the brief nor a read shows."]), [])
+        self.assertNotIn("is one you do not run", text)
+        self.assertNotIn("and the lead supplies its output", text)
+
+    def test_spar_points_to_step_8_in_both_places_and_holds_no_old_rule(self):
+        text = read_kit("kit/skills/spar.md")
+        self.assertEqual(missing_phrases(self.one("kit/skills/spar.md", "4. **Stop early**"), [
+            "say `VERDICT: PASS` and are finished (`quick-lane.md`, step 8), and no finding carried in (step 8) is open"]), [])
+        self.assertEqual(missing_phrases(self.one("kit/skills/spar.md", "`merge: yes` only when"), [
+            "says `VERDICT: PASS`, is finished (`quick-lane.md`, step 8), answered every number open"]), [])
+        self.assertEqual(missing_phrases(text, [
+            "it runs only reads, and uses `could not check` as `kit/agents/reviewer.md` says.",
+            "For missing facts follow `quick-lane.md`, step 8 (a rerun, not round 2: \"Reading answers\")."]), [])
+        for gone in ("nothing they could not check", "nothing the side could not check", "a `could not check` line is not a pass",
+                     "A side may name what its vantage point could not check", "is named `could not check`"):
+            self.assertNotIn(gone, text)
+
+    def test_integrate_and_arbiter_point_to_the_rule_and_hold_no_old_rule(self):
+        step = self.one("kit/skills/integrate.md", "1. **Start only when ready.**")
+        self.assertIn("with a finished review (`quick-lane.md`, step 8)", step)
+        self.assertNotIn("left unchecked", step)
+        text = read_kit("kit/skills/arbiter.md")
+        self.assertIn("it runs no command that is not a read, a test run included, and uses `could not check` as the reviewer does;", text)
+        self.assertNotIn("and names it as `could not check`", text)
+
+    def test_spar_image_says_finished_not_nothing_unchecked(self):
+        svg = read_kit("docs/images/spar.svg")
+        self.assertNotIn("unchecked", svg)
+        self.assertIn("say PASS, are finished, and no carried finding is open:</text>", svg)
+        self.assertIn("last round: both valid, PASS, finished, every number open at its start answered", svg)
+        self.assertIn("say PASS, are finished and no carried finding is open, the spar stops", svg)
+
+    def test_conduct_compare_line_allows_another_leads_folder_and_a_handled_rule(self):
+        line = self.one("kit/skills/conduct.md", "- After the run, list")
+        self.assertEqual(missing_phrases(line, [
+            "if it is another portfolio lead's own work in that lead's focus folder, or if an Intent that was open after stamp `<n>` lists it",
+            "When every one is false and each gap in an agent's record (K4) is accounted for, "
+            "a later entry explains each and holds `- Handled: intent <n>`."]), [])
+        self.assertNotIn("Close a false one with a later entry", line)
+
+    def test_handover_not_verified_says_what_ran_live_and_what_did_not(self):
+        body = section(read_kit("kit/skills/handover.md"), NOT_VERIFIED)
+        self.assertEqual(missing_phrases(body, [
+            "Run live once, on one harness, before the last changes: a hand-back with nothing running, and a lead killed with no marker",
+            "Not run live: `WAIT` and a hand-back with agents or processes running"]), [])
+        for gone in ("not yet tested live", "ran only in its tests", "Done by hand once, on one harness: the stop of the old lead"):
+            self.assertNotIn(gone, body)
+
+    def test_oversee_not_verified_says_what_ran_live_and_that_agora_did_not(self):
+        body = section(read_kit("kit/skills/oversee.md"), NOT_VERIFIED)
+        self.assertEqual(missing_phrases(body, [
+            "Run live once, without Agora, before the last changes of this text: two small features, one lead replaced after a hand-back, "
+            "one killed and its feature recovered. Nothing with Agora was run live."]), [])
+        self.assertNotIn("Nothing here was run live", body)
+        self.assertNotIn("A dead lead was replaced from its folder once, live", body)

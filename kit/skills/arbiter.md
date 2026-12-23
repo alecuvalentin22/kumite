@@ -1,6 +1,6 @@
 # Arbiter
 
-When a spar ends `merge: no`, one fresh agent sorts every open finding into four kinds, and each kind has its own next step. The lead runs it by hand; no command checks it.
+When a spar ends `merge: no`, one fresh agent sorts every open finding into four kinds, and each kind has its own next step.
 
 ## When to use
 
@@ -11,7 +11,7 @@ The lead takes this route at once, unless it asks for `accepted-residual` (`quic
 ## Roles
 
 - **Lead**: starts the arbiter, hands it the input, applies the sort, keeps `units.md` and the budget line.
-- **Arbiter**: a fresh agent run. It is not the author and not a side of the spar. It is read-only and edits nothing: it runs no command that is not a read, a test run included, and names it as `could not check`; its brief says "write no files", and the lead runs the after-run compare of `conduct.md` after the run against its dispatch Intent's `files:`, as `spar.md` does for a side. Prefer a model family that is not the author's, where one is available.
+- **Arbiter**: a fresh agent run. It is not the author and not a side of the spar. It is read-only and edits nothing: it runs no command that is not a read, a test run included, and uses `could not check` as the reviewer does; its brief says "write no files", and the lead runs the after-run compare of `conduct.md` after the run against its dispatch Intent's `files:`, as `spar.md` does for a side. Prefer a model family that is not the author's, where one is available.
 - **Author**: applies the replacement text. It is the same author as before, or a fresh run.
 - **Confirmer**: one fresh reviewer, one side of the spar, not both.
 
@@ -73,4 +73,4 @@ Record each arbiter run and each confirm run with its figure as `conduct.md`'s b
 
 ## Not verified
 
-This text is new and not run live, the chain count and the confirm as batch evidence (`integrate.md`) included. Nothing checks the after-run compare (limits: `conduct.md`, "Not verified").
+This text is new and not run live, the chain count and the confirm as batch evidence (`integrate.md`) included. Nothing checks it or the after-run compare (limits: `conduct.md`, "Not verified").
