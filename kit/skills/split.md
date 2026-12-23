@@ -57,7 +57,7 @@ Rounds, extra rounds and what stops a unit are in `quick-lane.md`, "Rounds". Rou
 
 Splitting a unit that keeps raising new findings is the lead's choice, not a stop. Each cut of a spec unit adds an author and a spar (about 4 sessions).
 
-**Chain count.** A chain is a unit and every unit split off it, by a cut, an arbiter (b) unit or a new delta. A child keeps its parent's count: the chain has one count of its reviews, kept in `log.md` by the lead, who charges each review to it before starting it; a resumed lead first counts the chain's earlier reviews there. Each review, spar session (each side, failed ones too), arbiter pass and confirm is one, though for rounds a whole spar is still one review. A review needed only because main moved counts too. The count shows the cost and stops nothing by itself (`quick-lane.md`, "Rounds").
+**Chain count.** A chain is a unit and every unit split off it, by a cut, an arbiter (b) unit or a new delta. A child keeps its parent's count: the chain has one count of its reviews, kept in `log.md` by the lead, who charges each review to it before starting it; a resumed lead first counts the chain's earlier reviews there. A later entry takes back the charge of a launch `spar.md` does not count. Each review, spar session (each side, failed ones too), arbiter pass and confirm is one, though for rounds a whole spar is still one review. A review needed only because main moved counts too. The count shows the cost and stops nothing by itself (`quick-lane.md`, "Rounds").
 
 ## Not for
 

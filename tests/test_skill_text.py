@@ -937,6 +937,13 @@ class TestAndLaunchTextTests(unittest.TestCase):
             "The reviewer reads the list and the output and names any behaviour missing from it",
             "A text-only unit is exempt"]), [])
 
+    def test_wrong_version_rule_reaches_the_implementer_and_the_reviewer(self):
+        self.assertIn("Unless the unit is text-only, include step 4's wrong-version rule, ask for its list and output, "
+                      "and name the scratch copy `<worktree>/.kumite/scratch/`, deleted at the end.",
+                      self.line("quick-lane", "1. **Brief.**"))
+        self.assertIn("The lead gives the reviewer the change, the brief, the check output and step 4's list and output.",
+                      self.line("quick-lane", "5. **Review.**"))
+
     def test_spar_puts_double_dash_before_the_prompt(self):
         side = self.line("spar", "- **Side A and side B**")
         self.assertIn("Put `--` before the prompt of a command-line side", side)
@@ -952,6 +959,11 @@ class TestAndLaunchTextTests(unittest.TestCase):
             "every started session counted, failed ones too",
             "A launch proven to fail before the model started is a lead error and counts neither as a session "
             "nor in the chain; if unsure, it counts"]), [])
+        tag = self.line("spar", "2. **Tag each session.**")
+        self.assertIn("a side started there finds no login, and its launch fails.", tag)
+        self.assertNotIn("session is spent", tag)
+        self.assertIn("A later entry takes back the charge of a launch `spar.md` does not count.",
+                      self.line("split", "**Chain count.**"))
 
     def test_file_list_names_generated_files_and_their_command(self):
         phrase = "the generated files and the command that writes them"
@@ -968,10 +980,14 @@ class TestAndLaunchTextTests(unittest.TestCase):
         self.assertIn(sentence, self.line("quick-lane", "8. **Merge.**"))
         self.assertIn(sentence, self.line("split", "8. **Merge in dependency order.**"))
 
-    def test_conduct_ruling_for_unit_agents_goes_into_the_shared_brief(self):
+    def test_conduct_ruling_for_unit_agents_goes_into_each_bound_units_brief(self):
         launch = section(read_kit("kit/skills/conduct.md"), "## Before each launch")
-        self.assertIn("A ruling that binds unit agents goes into the shared brief, not only the log.", launch)
+        self.assertIn("A ruling that binds unit agents goes into each bound unit's `briefs/<unit>.md`, "
+                      "not only the log.", launch)
+        self.assertNotIn("shared brief", launch)
 
     def test_conduct_reads_an_entry_number_back_before_citing_it(self):
+        every = self.line("conduct", "Before each action the lead writes one Intent line")
+        self.assertIn("Append every log entry and read its number back before citing it.", every)
         intent = self.line("conduct", "- Intent, a field of a numbered log entry")
-        self.assertIn("append the entry and read its number back before citing it", intent)
+        self.assertNotIn("read its number back", intent)
