@@ -22,8 +22,9 @@ It stops, starts and messages nothing, and writes only what `stopline` says.
 
 The first answer of check reads only the form that `mark` prints: any other line, or one that is missing, gives
 WAIT and never YES. A doubt alone is never STOP NOW: that is for no marker, late log lines (a newer log, if the
-marker has no line count) and newer files that nothing listed can have written. Each WAIT says what ends it;
-after the owner's word go on with stopline.
+marker has no whole `Log:` line) and newer files that nothing listed can have written. Each WAIT says what ends
+it; after the owner's word go on with stopline.
+A list that stopline cannot read ends in `stop failed`, outside this tool, and goes back to the owner.
 
 Exit 2: a usage error, or something could not be read, listed, run or written.
 mark: 0 printed, 1 refused. check: 0 when the answers are YES or DONE, then YES; else 1.
@@ -81,9 +82,10 @@ PID_PART = re.compile(r"pid ([0-9]+) (%s)" % STATE_WORDS)
 AGENT_PART = re.compile(r"(%s) (%s)" % (ID_WORD, STATE_WORDS))
 
 # The lines of a marker: the exact form that `mark` prints, then the older ones.
+LOG_FORM = "Log: entry %d, %d lines, sha256 %s"
+RESULT_FORM = "Result: handed back | new files: %s (intent %d)"
 LOG_NOW = re.compile(r"Log: entry ([0-9]+), ([0-9]+) lines, sha256 ([0-9a-f]{64})")
 LOG_ENTRY = re.compile(r"^(?:- )?log:?\s+entry:?\s+([0-9]+)(?=[;,.]?(?:\s|$))", re.I)
-LOG_WORD = re.compile(r"(?:- )?log:", re.I)
 LINE_COUNTS = (re.compile(r"(?<![\w.,-])([0-9]+)\s+lines?\b", re.I),
                re.compile(r"\blines:?\s+([0-9]+)(?=[;,.]?(?:\s|$))", re.I))
 SHA_WORD = re.compile(r"sha256", re.I)
@@ -91,13 +93,13 @@ SHA = re.compile(r"sha256:?\s+([0-9a-f]{64})(?!\w)", re.I)
 RESULT_NOW = re.compile(r"Result: handed back \| new files: (?:as listed|undeclared: \S.*) \(intent [0-9]+\)")
 TIME_NOW = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
 TIME_OLDER = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([0-9]{2}:[0-9]{2})(?::[0-9]{2})?"
-                        r"(?:\s*(?:[+-][0-9:]{2,5}|[A-Z]{1,5}))?")
+                        r"(?:\s*(?:[+-][0-9:]{4,5}|[A-Z]{1,5}))?")
 LOG_BULLET = re.compile(r"- (?:last\s+log\s+entry|log:|log\s+entry|log\.md:?\s|sha256:?\s)", re.I)
-# A line that starts so is read in the form of `mark` only; `Time:` may have a zone, `Log:` is read field by field.
+# A line that starts so is read in the form of `mark` only; `Time:` may have a zone.
 NEW_LINE = re.compile(r"(kit|time|log|agents|processes|result):", re.I)
 # The lines that `mark` prints, in their order; `Time:` also with one zone behind it, and one older line for no processes.
 FORMS = tuple(re.compile(form) for form in (
-    r"Kit: \S.*", r"Time: %s(?: ?(?:[+-][0-9]{2}(?::?[0-9]{2})?|(?![AP]M\b)[A-Z]{1,5}))?" % TIME_NOW.pattern,
+    r"Kit: \S.*", r"Time: %s(?: ?(?:[+-](?:0[0-9]|1[0-4]):[0-5][0-9]|(?![AP]M\b)[A-Z]{1,5}))?" % TIME_NOW.pattern,
     LOG_NOW.pattern, "agents:(?: none)?", "processes:(?: none)?|(?i:background processes: none)", RESULT_NOW.pattern))
 NEW_FORM = re.compile("|".join(form.pattern for form in FORMS))
 STANDS_FOR = {"kit": ("Kit",), "time": ("Time",), "log": ("entry number", "line count", "sha256"),
@@ -316,11 +318,10 @@ class Marker:
             if ODD.search(line) or line != line.strip():
                 good = False
             elif place is None:
-                good = item is not None and item[0] not in seen
+                good = item is not None and item[0] not in seen and printable(line, item)
                 seen.update(item[:1] if item else ())
             else:
-                # a time that does not exist, or a path that `mark` refuses, has the form but is none
-                good = place > at and (place in (3, 4) or "unreadable" not in Marker("", line).state.values())
+                good = place > at and (place in (3, 4) or printable(line))
                 if good:
                     at, places, seen = place, places + 1, set()
                     below = line[:-1] if line.endswith("s:") and place in (3, 4) else None
@@ -350,11 +351,6 @@ class Marker:
             new = NEW_LINE.match(line)
             if new and (self.odd or not NEW_FORM.fullmatch(line)):
                 fields = STANDS_FOR[new.group(1).lower()]
-                if len(fields) > 1:     # `Log:`: only a field that this line does not give is unreadable
-                    had = {field: len(self.found[field]) for field in fields}
-                    self.numbers(line)
-                    self.bad.update(field for field in fields if len(self.found[field]) == had[field])
-                    continue
                 self.bad.update(fields)
                 if fields[0] not in ("agents", "processes"):    # the items below these two are still read
                     continue
@@ -435,12 +431,8 @@ class Marker:
             self.bad.add("entry number")
         for value in entries + LOG_ENTRY.findall(line):
             self.add("entry number", int(value), False)
-        part = line
-        if LOG_WORD.match(line):        # its count stands between the entry number and the hash
-            head = LOG_ENTRY.match(line)
-            part = SHA_WORD.split(line[head.end() if head else 0:])[0]
         for pattern in LINE_COUNTS:
-            for value in pattern.findall(part):
+            for value in pattern.findall(line):
                 self.add("line count", int(value), False)
         shas = SHA.findall(line)
         if len(shas) != len(SHA_WORD.findall(line)):
@@ -515,6 +507,28 @@ def parse_item(name, line):
     if name == "processes":
         return Process(str(int(found.group(1))), found.group(2), found.group(3))
     return Agent(found.group(1), None if found.group(2) == "no file" else found.group(2))
+
+
+def is_pid(text):
+    """True for a pid as `mark` takes it."""
+    return re.fullmatch(r"[1-9][0-9]*", text) is not None
+
+
+def printable(line, item=None):
+    """True if `mark` can print the values of a line that has its form: an item, or `Kit:`, `Time:`, `Log:`, `Result:`."""
+    if not line.startswith("Kit:") and focus_check.SAYS_LAST.search(line):
+        return False
+    if item:
+        return isinstance(item, Agent) or (is_pid(PID_NOW.fullmatch(line).group(1)) and item.command == item.command.strip())
+    one = Marker("", line)
+    if "unreadable" in one.state.values():      # a time that does not exist, or a path that `mark` refuses
+        return False
+    if line.startswith("Log:"):
+        return line == LOG_FORM % (one.number, one.count, one.sha)
+    if line.startswith("Result:"):
+        intent, files = one.value("Result")
+        return line == RESULT_FORM % (files, intent)
+    return True
 
 
 # -- the stop lines ------------------------------------------------------------
@@ -696,11 +710,10 @@ class View:
         return next((i.st_mtime_ns for i in infos if i.st_size), None)
 
     def exit_code(self, agent):
-        """The number that is all the text of the `.exit` file of an agent; "" if there is none: no end is shown."""
-        # an empty one is read too: one that cannot be opened is never passed over
-        texts = [read_text(p) for p in spellings(self.folder, agent.answer + ".exit") if look(p) is not None]
-        code = next(filter(None, texts), "").strip()
-        return code if re.fullmatch("[0-9]+", code) else ""
+        """The number that is all the text of the `.exit` file of an agent; "" if there is none, or if a file at
+        another spelling of the path holds anything else: no end is shown."""
+        codes = [read_text(p).strip() for p in spellings(self.folder, agent.answer + ".exit") if look(p) is not None]
+        return codes[0] if codes and all(re.fullmatch("[0-9]+", code) for code in codes) else ""
 
     def no_result(self, agent):
         """The exit code of an agent whose `.exit` file shows a run with no result, else None."""
@@ -831,14 +844,15 @@ class View:
                 text = "pid %s runs: %s | in the marker: %s" % (process.pid, command, process.command)
                 wait.append(Reason("running", text))
                 notes.append("note: " + text)
-        if marker.count is not None:
+        counted = marker.state["line count"]
+        if counted == "ok":         # only a `Log:` line in the form of `mark` gives the count here
             lines = self.late(marker)
             if lines:
                 stop.append(Reason("after", "log.md: %d lines after the marker's count: lines %s"
                                    % (len(lines), self.log.spans(lines)), write=self.correct_lines(marker)))
         elif self.log_changed > marker.changed:
             stop.append(Reason("marker", "log.md: newer than the marker, and field line count %s: late lines cannot be told"
-                               % marker.state["line count"]))
+                               % ("unreadable" if counted == "older" else counted)))
         named = []
         for field in ("agents", "processes", "entry number"):
             state = marker.state[field]
@@ -1011,13 +1025,13 @@ def mark(args, out, err):
         processes.append(Process(pid, plain((command or "").strip()), plain(output)))
     if not why:
         lines = ["Kit: " + args.kit, "Time: " + now(),
-                 "Log: entry %d, %d lines, sha256 %s" % (entry.number, log.feeds, log.sha(log.feeds)),
+                 LOG_FORM % (entry.number, log.feeds, log.sha(log.feeds)),
                  "agents:" if args.agent else "agents: none"]
         lines += ["- agent %s: %s" % (i, "no file" if answer is None else answer) for i, answer in args.agent]
         lines.append("processes:" if processes else "processes: none")
         lines += ["- pid %s: %s | %s" % p for p in processes]
         files = "undeclared: " + ", ".join(args.undeclared) if args.undeclared else "as listed"
-        lines.append("Result: handed back | new files: %s (intent %d)" % (files, entry.number))
+        lines.append(RESULT_FORM % (files, entry.number))
         text = "\n".join(plain(line) for line in lines)
         back = Marker("HANDED-BACK", text)
         same = (back.value("Kit") == plain(args.kit) and set(back.state.values()) == {"ok"}
@@ -1315,7 +1329,7 @@ def parse(argv):
         args.agent = [(i, None if a == "no-file" else a) for i, a in pairs(args.agent, "--agent")]
         args.process = pairs(args.process, "--process")
         args.undeclared = [path for group in args.undeclared or [] for path in group]
-        if any(not re.fullmatch(r"[1-9][0-9]*", pid) for pid, _ in args.process):
+        if any(not is_pid(pid) for pid, _ in args.process):
             raise Usage("--process: a pid is a number")
         if not args.kit.strip() or not all(args.undeclared):
             raise Usage("--kit or --undeclared is empty")

@@ -542,12 +542,12 @@ class ReadMarker(Base):
         self.put_marker()
         self.assertNotIn("note:", self.check()[2])
 
-    def test_a_line_that_starts_as_a_new_one_is_read_in_the_new_form_only_but_a_log_line_field_by_field(self):
+    def test_a_line_that_starts_as_a_new_one_is_read_in_the_new_form_only(self):
         good = self.mark_text()
         log = ["entry number", "line count", "sha256"]
-        for line, fields in (("Log: entry2, %d lines, sha256 %s" % (COUNT, sha(LOG)), log[:1]),
-                             ("log: entry2, %d lines, sha256 %s" % (COUNT, sha(LOG)), log[:1]),
-                             ("LOG: entry 12, %d lines, sha256 %s" % (COUNT, sha(LOG)), []), ("Log:", log),
+        for line, fields in (("Log: entry2, %d lines, sha256 %s" % (COUNT, sha(LOG)), log),
+                             ("log: entry2, %d lines, sha256 %s" % (COUNT, sha(LOG)), log),
+                             ("LOG: entry 12, %d lines, sha256 %s" % (COUNT, sha(LOG)), log), ("Log:", log),
                              ("kit: 0.1.9", ["Kit"]), ("Kit:0.1.9", ["Kit"]), ("time: 2026-12-22 10:11", ["Time"]),
                              ("Time: 2026-12-22 10:11:30", ["Time"]), ("Agents: none", ["agents"]),
                              ("agents: none.", ["agents"]), ("Processes: none", ["processes"]),
@@ -1020,8 +1020,9 @@ class ADoubtNeverStopsALead(Base):
                     self.put_marker(text.replace("agents: none", "\n".join(agents)))
                     self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs", FORM]))
         self.put_marker(good.replace(sha(LOG), "abc"))
-        self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs", FORM]))
-        self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [FORM]))
+        entry = field("entry number", "unreadable")
+        self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs", entry]))
+        self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [entry]))
         self.assertIn("HANDED-BACK: marker: field sha256 unreadable", self.next("--task", "a1=ended")[1])
 
     def test_rule_2_a_field_that_names_what_runs_is_a_wait(self):
@@ -1042,66 +1043,56 @@ class ADoubtNeverStopsALead(Base):
         self.assertEqual(self.stop(), ("YES", []))
 
     def test_rule_3_no_line_count_stops_only_for_a_log_newer_than_the_marker(self):
-        for state, new in (("unreadable", "many lines"), ("missing", None)):
-            with self.subTest(state=state):
-                now = "%d lines, sha256 %s" % (COUNT, sha(LOG))
-                text = self.mark_text().replace(now, "%s, sha256 %s" % (new, sha(LOG)))
-                if new is None:
-                    text = text.replace("Log: entry 12, None, ", "last log entry 12\n")
-                self.put_marker(text)
+        log, agents = self.mark_text().splitlines()[2], ["agents:", "- agent a1: no file"]
+        bad = "Log: entry 12, %s, sha256 " + sha(LOG)
+        entry = field("entry number", "unreadable")
+        for new, state, why in (
+                (bad % "many lines", "unreadable", entry), ("Log: none", "unreadable", entry),
+                ("Log: entry 12, 1,700 lines (copied from 1 line), sha256 unavailable", "unreadable", entry),
+                (log.replace(sha(LOG), "abc"), "unreadable", entry), (log + " (by hand)", "unreadable", entry),
+                (log.replace("Log: entry", "- Log: entry"), "unreadable", FORM),
+                ("last log entry 12\nlog.md: 1 lines", "unreadable", FORM), ("last log entry 12", "missing", FORM)):
+            with self.subTest(new=new):
+                self.put_marker(self.mark_text(agents).replace(log, new))
                 self.write("log.md", LOG, -100)
-                self.assertEqual(self.read(text).state["line count"], state)
-                self.assertEqual(self.stop(), ("WAIT", [FORM]))
+                self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs", why]))
                 self.write("log.md", LOG)
-                self.assertEqual(self.stop(), ("STOP NOW", [
+                self.assertEqual(self.stop("--task", "a1=running"), ("STOP NOW", [
                     "log.md: newer than the marker, and field line count %s: late lines cannot be told" % state]))
                 same = os.stat(str(self.marker)).st_mtime_ns
                 os.utime(str(self.log), ns=(same, same))
-                self.assertEqual(self.stop(), ("WAIT", [FORM]))
+                self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [why]))
         self.put_marker()
         self.write("log.md", LOG)       # with a count the lines decide, not the time
         self.assertEqual(self.stop(), ("YES", []))
 
     def test_rule_4_a_time_with_a_zone_is_read(self):
-        for zone, state in ((" EET", "older"), ("Z", "older"), (" Z", "older"), ("+02:00", "older"), (" -0330", "older"),
-                            (" +02", "older"), ("", "ok"), (" PM", "unreadable"), (" EET EET", "unreadable"),
+        for zone, state in ((" EET", "older"), ("Z", "older"), (" Z", "older"), ("+02:00", "older"), (" -03:30", "older"),
+                            (" +14:59", "older"), (" +00:00", "older"), (" -0330", "unreadable"), (" +02", "unreadable"),
+                            (" +02:99", "unreadable"), (" +02:60", "unreadable"), (" +15:00", "unreadable"),
+                            (" -99:00", "unreadable"), (" +2:00", "unreadable"), ("", "ok"), (" PM", "unreadable"), (" EET EET", "unreadable"),
                             (" EET +02:00", "unreadable"), (" later", "unreadable"), (" EET, or so", "unreadable")):
             with self.subTest(zone=zone):
                 marker = self.read(self.mark_text().replace("10:11", "10:11" + zone))
                 self.assertEqual(marker.state["Time"], state)
                 if state != "unreadable":
                     self.assertEqual(marker.value("Time"), "2026-12-22 10:11")
+                self.put_marker(self.mark_text().replace("10:11", "10:11" + zone))
+                self.assertEqual(self.stop(), ("WAIT", [FORM]) if state == "unreadable" else ("YES", []))
         for old, new in (("10:11", "25:11 EET"), ("12-22", "13-22"), ("12-22", "02-30")):
             self.assertEqual(self.read(self.mark_text().replace(old, new)).state["Time"], "unreadable")
 
-    def test_rule_4_the_fields_of_a_log_line_are_read_one_by_one(self):
-        log = self.mark_text().splitlines()[2]
-        names = ("entry number", "line count", "sha256")
-        for new, bad in ((log.replace(sha(LOG), "abc"), ["sha256"]), (log.replace(", sha256 " + sha(LOG), ""), ["sha256"]),
-                         (log.replace("entry 12", "entry x"), ["entry number"]),
-                         (log.replace("%d lines" % COUNT, "x lines"), ["line count"]),
-                         (log.replace("%d lines" % COUNT, "%d lines, 9 lines" % COUNT), ["line count"]),
-                         (log + " (by hand)", []), ("Log: none", list(names))):
+    def test_a_value_that_mark_cannot_print_waits_and_is_shown(self):
+        good = self.mark_text(["agents:", "- agent a1: no file"], ["processes:", "- pid 7: c | o"])
+        for old, new in (("pid 7", "pid 007"), ("pid 7", "pid 0"), ("7: c", "7:  c"), ("c | o", "c  | o"),
+                         ("a1: no file", "a1: last log entry"), ("entry 12", "entry 012"),
+                         ("%d lines" % COUNT, "0%d lines" % COUNT), ("intent 12", "intent 012")):
             with self.subTest(new=new):
-                marker = self.read(self.mark_text().replace(log, new))
-                self.assertEqual({f: marker.state[f] for f in names},
-                                 {f: "unreadable" if f in bad else "older" for f in names})
-        self.put_marker(self.mark_text().replace(sha(LOG), "abc"))
-        self.append("late\n")
-        self.assertEqual(self.stop()[0], "STOP NOW")        # the count still tells the late lines
-
-    def test_rule_4_the_count_of_a_log_line_stands_before_lines_and_before_the_hash(self):
-        good = "Log: entry 12, %d lines, sha256 " % COUNT
-        for line, count in ((good + "unavailable (copied from 99 lines)", COUNT), ("- " + good + "unavailable, 99 lines", COUNT),
-                            (good.replace("sha256", "of %d lines, sha256" % COUNT) + "x", COUNT),
-                            (good.replace("lines,", "lines, 99 lines,") + "x", None), ("Log: entry 12 lines, sha256 x", None),
-                            ("Log: entry 12, sha256 x, 99 lines", None), ("Log: entry 12, about %d lines" % COUNT, COUNT),
-                            ("Log: entry 12, 1,700 lines", None)):
-            with self.subTest(line=line):
-                self.assertEqual(self.read(self.mark_text().replace(self.mark_text().splitlines()[2], line)).count, count)
-        self.put_marker(self.mark_text(["agents:", "- agent a1: no file"]).replace(sha(LOG), "gone (copied from 99 lines)"))
-        self.write("log.md", LOG)
-        self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs", FORM]))
+                text = good.replace(old, new)
+                self.put_marker(text)
+                self.assertEqual(self.stop("--task", "a1=ended")[0], "WAIT")
+                self.assertEqual(self.unread("--task", "a1=ended"), [l for l in text.splitlines() if l not in good.splitlines()])
+        self.assertEqual(self.read(good.replace("pid 7", "pid 007")).processes, [("7", "c", "o")])   # the base's reader stays
 
     def test_rule_6_an_exit_with_no_exit_code_shows_no_end(self):
         self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
@@ -1113,6 +1104,21 @@ class ADoubtNeverStopsALead(Base):
                 self.assertEqual(self.stop(), ("YES", []) if ended else ("WAIT", [ask("a1", NO_EXIT)]))
                 self.assertEqual(self.stop("--task", "a1=ended"), ("YES", []))
                 self.assertEqual(self.stop("--task", "a1=unreadable"), ("WAIT", [ask("a1", NO_STATE)]))
+
+    def test_rule_6_each_exit_at_a_spelling_of_the_path_is_a_complete_one(self):
+        self.put_marker(agents=["agents:", "- agent a1: caf\\xe9.txt"])
+        self.write("caf\u00e9.txt", "answer")
+        plain, real = "caf\\xe9.txt.exit", "caf\u00e9.txt.exit"
+        for texts, ended in (({plain: "0", real: "words"}, False), ({plain: "words", real: "0"}, False),
+                             ({plain: "0", real: ""}, False), ({plain: "", real: "0"}, False),
+                             ({plain: "0", real: "0"}, True), ({plain: "0"}, True), ({real: "0"}, True)):
+            with self.subTest(texts=texts):
+                for name in (plain, real):
+                    if name in texts:
+                        self.write(name, texts[name])
+                    elif (self.focus / name).exists():
+                        (self.focus / name).unlink()
+                self.assertEqual(self.stop(), ("YES", []) if ended else ("WAIT", [ask("a1", NO_EXIT)]))
 
     def test_rule_6_an_unreadable_state_has_no_recover_line_without_a_no_result_exit(self):
         self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
@@ -1711,6 +1717,8 @@ class ExitTwo(Base):
                     for part in ("any other line, or one that is missing, gives WAIT and never YES. A doubt alone is never STOP NOW",
                                  "Each WAIT says what ends it; after the owner's word go on with stopline."):
                         self.assertIn(part, " ".join(words.split()))
+                    self.assertIn("A list that stopline cannot read ends in `stop failed`, outside this tool, and goes back to the "
+                                  "owner.", words.splitlines())
         self.assertLess(total, 60)
 
     def test_as_a_command_the_exit_code_and_nothing_written(self):
