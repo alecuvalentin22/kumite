@@ -77,9 +77,9 @@ class DraftBody(unittest.TestCase):
             self.assertIn("- %s: not found" % name, body)
 
     def test_empty_path_finds_no_harness_without_a_runner(self):
-        empty = tempfile.mkdtemp()
-        with mock.patch.dict(os.environ, {"PATH": empty}):
-            self.assertEqual(report.harness_version("claude"), "not found")
+        with tempfile.TemporaryDirectory() as empty:
+            with mock.patch.dict(os.environ, {"PATH": empty}):
+                self.assertEqual(report.harness_version("claude"), "not found")
 
     def test_timeout_and_empty_output_give_not_found(self):
         def slow(cmd, timeout):

@@ -221,6 +221,7 @@ kumite was written from scratch from the author's earlier private tooling.
 - Inspired by `claudex-loop` (ideas only).
 - Inspired by `fable-foreman` (ideas only).
 - Inspired by `poshan0126/cnp-review` (ideas only; no text used): the reviewer's first three questions and its dismissal rule.
+- Inspired by `agent-cleanup` (MIT; ideas only, no code): the clean-up after a merge, with a scan, classes, one confirmation and a check again before each delete.
 
 ## Not verified
 

@@ -1517,3 +1517,77 @@ class ResearcherTextTests(unittest.TestCase):
         self.assertLessEqual(sum(len(t.split()) for t in texts), BASE_KIT_WORDS + 560)
         for p in sorted((ROOT / "kit" / "skills").glob("*.md")):
             self.assertLessEqual(len(p.read_text(encoding="utf-8").splitlines()), 90, p.name)
+
+
+class CleanUpAndLimitsTests(unittest.TestCase):
+    """Clean-up after a merge (integrate.md step 12), limits for experiments (conduct.md), temp folders of the tests."""
+
+    def clean_up(self):
+        found = [ln for ln in read_kit("kit/skills/integrate.md").splitlines() if ln.startswith("12. **Clean up.**")]
+        self.assertEqual(len(found), 1)
+        return found[0]
+
+    def conduct_step(self, start):
+        found = [ln for ln in read_kit("kit/skills/conduct.md").splitlines() if ln.startswith(start)]
+        self.assertEqual(len(found), 1, start)
+        return found[0]
+
+    def test_clean_up_starts_after_the_merge_and_reads_again_before_each_removal(self):
+        self.assertEqual(missing_phrases(self.clean_up(), [
+            "Once the merge is confirmed in the target",
+            "reading again before each removal; a failed check or an answer it cannot read means keep",
+            "`log.md` shows this feature's lead created the worktree or folder",
+            "the path is not a link",
+            "no row of `units.md` or `next.md` uses it",
+            "`lsof +D <path>` exits 1 with no output and no error text (any other failure counts as in use)",
+            "its head is merged and only the unit's own records are untracked, changed or ignored"]), [])
+        split8 = [ln for ln in read_kit("kit/skills/split.md").splitlines() if ln.startswith("8. **Merge in dependency order.**")]
+        self.assertEqual(len(split8), 1)
+        self.assertIn("then the lead cleans up (`integrate.md`, step 12)", split8[0])
+
+    def test_clean_up_removes_a_record_only_when_its_masked_text_matches_the_archive(self):
+        self.assertEqual(missing_phrases(self.clean_up(), [
+            "For each run of the unit, mask the record as `conduct.md` says; remove the original only if the masked text "
+            "has the sha256 of the archived copy in `intents/`."]), [])
+
+    def test_clean_up_never_forces_and_logs_what_it_keeps(self):
+        self.assertEqual(missing_phrases(self.clean_up(), [
+            "Run `git worktree remove` without `--force`; the branch stays.",
+            "Remove only this unit's temp folders; the feature's scratch folder stays until it is closed.",
+            "Log what you keep and why.",
+            "Never delete a lock, a log or raw output to make a tree look clean."]), [])
+        self.assertIn("kept with a reason (step 12)", section(read_kit("kit/skills/integrate.md"), "## Close-out"))
+
+    def test_clean_up_only_lists_what_others_made(self):
+        self.assertIn("Only list what another unit, lead or person made.", self.clean_up())
+
+    def test_experiments_start_through_the_limited_tool_with_a_limit_read_back(self):
+        step = self.conduct_step("5. Do not change tooling")
+        self.assertEqual(missing_phrases(step, [
+            "`python3 <kit>/tools/run_limited.py --minutes 10 --files 1024 -- <command>`",
+            "ends its process group at the limit",
+            "a brief may name other numbers, with a reason, up to 4096 files and 60 minutes",
+            "The lead reads the limit back first (`-- sh -c \"ulimit -n\"`).",
+            "At most 4 such scripts run at once.",
+            "Reading the limit before the start is not enough: a run of many (a sweep, a suite with workers) "
+            "has at most 4 workers, reads the load between its parts, pauses above the limit and goes on under it; "
+            "one full suite at a time per lead."]), [])
+
+    def test_machine_check_reads_the_open_files_of_the_whole_machine(self):
+        step = self.conduct_step("4. Check the machine")
+        self.assertEqual(missing_phrases(step, [
+            "Read the open files of the whole machine (`sysctl kern.num_files kern.maxfiles`, or `/proc/sys/fs/file-nr`)",
+            "above half of the limit, or unreadable, start nothing and tell the main session, as for load."]), [])
+
+    def test_test_helpers_remove_their_temp_folders_when_a_test_fails(self):
+        self.assertIn("Test helpers remove their temp folders on failure too.", self.conduct_step("5. Do not change tooling"))
+        # a folder made outside a with block needs addCleanup on the next lines; a mkdtemp inside another folder needs none
+        bad = []
+        for path in sorted((ROOT / "tests").glob("*.py")) + sorted((ROOT / "guard" / "tests").glob("*.py")):
+            lines = path.read_text(encoding="utf-8").splitlines()
+            for n, ln in enumerate(lines):
+                made = "mkdtemp(" in ln and "dir=" not in ln
+                made = made or ("TemporaryDirectory(" in ln and not ln.lstrip().startswith("with "))
+                if made and not any("addCleanup" in nxt for nxt in lines[n:n + 3]):
+                    bad.append(f"{path.name}:{n + 1}")
+        self.assertEqual(bad, [])
