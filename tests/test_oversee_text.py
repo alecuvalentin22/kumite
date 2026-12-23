@@ -273,7 +273,7 @@ class ReplaceTests(Base):
     def test_resume_checks_starting_rows_against_harness(self):
         self.has(self.replace, "asks the harness for a task of every `starting` row's lead", "A task running keeps the row",
                  "A harness that cannot answer keeps the reservation, and the owner is told once", "It never messages a lead to ask",
-                 "acts only when the harness reports that the lead ended", "\"quiet since <time>\"")
+                 "acts when the harness reports that the lead ended, or when a `HANDED-BACK` marker is there", "\"quiet since <time>\"")
 
     def test_dead_lead_path_names_owner_release_not_takeover(self):
         self.has(self.replace, "A dead lead is not taken over", "The owner releases the hand-over, which sends the old session a stop notice",
