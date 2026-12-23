@@ -198,6 +198,7 @@ class Case(unittest.TestCase):
 
     # --- helpers
     def cmd(self, code, *more):
+        code = "import signal; signal.alarm(60)\n" + code      # every child ends by itself, one without HEAD too
         return [sys.executable, "-S", "-c", code, str(self.dir)] + [str(m) for m in more]    # -S: a quick start
 
     def args(self, minutes, *options, exit_file=True):
@@ -529,7 +530,7 @@ class UsageTests(Case):
         self.assertEqual(os.listdir(self.out), ["side.exit"])
 
     def test_files_sets_the_soft_and_the_hard_limit_of_the_command_only(self):
-        show = "import resource; print(*resource.getrlimit(resource.RLIMIT_NOFILE))"
+        show = "import signal; signal.alarm(60); import resource; print(*resource.getrlimit(resource.RLIMIT_NOFILE))"
         tool = self.run_tool(self.args(SECOND, "--files", 64), [sys.executable, "-c", show])
         self.assertEqual(tool.stdout.split(), ["64", "64"])
         same = self.run_tool(self.args(SECOND, exit_file=False), [sys.executable, "-c", show])
@@ -561,17 +562,24 @@ class CleanupTests(Case):
                 self.assertIsNone(tool.group())
 
     def test_a_child_ends_by_itself_with_the_alarm_of_its_text(self):
-        # The alarm of HEAD set to one second; nothing signals the child and the tool is not used.
-        code = HEAD.replace("signal.alarm(60)", "signal.alarm(1)") + "mark('pid-a'); time.sleep(60)"
-        child = subprocess.Popen(self.cmd(code), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL)
-        self.addCleanup(child.wait)
-        self.addCleanup(child.kill)
-        try:
-            status = child.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            self.fail("the child did not end by itself")
-        self.assertEqual(status, -signal.SIGALRM)
+        # The alarm of every child set to one second in the built command; nothing signals the child
+        # and the tool is not used. The second child has no HEAD and its stdin stays open.
+        for code, stdin in ((HEAD + "mark('pid-a'); time.sleep(60)", subprocess.DEVNULL),
+                            ("import sys; sys.stdin.read()", subprocess.PIPE)):
+            with self.subTest(code=code[-30:]):
+                command = self.cmd(code)
+                command[3] = command[3].replace("signal.alarm(60)", "signal.alarm(1)")
+                child = subprocess.Popen(command, stdin=stdin, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL)
+                self.addCleanup(child.wait)
+                self.addCleanup(child.kill)
+                if stdin == subprocess.PIPE:
+                    self.addCleanup(child.stdin.close)
+                try:
+                    status = child.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    self.fail("the child did not end by itself")
+                self.assertEqual(status, -signal.SIGALRM)
 
 
 class TextTests(Case):
