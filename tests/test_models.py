@@ -24,6 +24,7 @@ class ModelsTest(unittest.TestCase):
         self.proj = self.tmp / "proj"
         self.proj.mkdir()
         self.user = self.tmp / "user.json"
+        self.timed_out = False
         patch = mock.patch("pathlib.Path.home", side_effect=RuntimeError("home read"))
         patch.start()
         self.addCleanup(patch.stop)
@@ -185,9 +186,16 @@ class ModelsTest(unittest.TestCase):
             path.unlink()
 
     def show(self, kit, role="lead", harness="copilot"):
+        """One run of the command. After a run that timed out, the later ones of the same test fail at once: one wait, not one per subtest."""
+        if self.timed_out:
+            self.fail("not run: an earlier run of this test timed out")
         env = {"PATH": os.environ.get("PATH", ""), "HOME": str(self.tmp), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(kit)}
-        done = subprocess.run([sys.executable, "-m", "kumite_models", "show", "--harness", harness, "--role", role,
-                               "--project-dir", str(self.proj)], cwd=str(self.proj), env=env, capture_output=True, text=True, timeout=60)
+        try:
+            done = subprocess.run([sys.executable, "-m", "kumite_models", "show", "--harness", harness, "--role", role,
+                                   "--project-dir", str(self.proj)], cwd=str(self.proj), env=env, capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            self.timed_out = True
+            raise
         return done.returncode, done.stdout, done.stderr
 
     def test_show_names_the_kit_the_command_runs_from_on_stderr_only(self):
@@ -225,6 +233,17 @@ class ModelsTest(unittest.TestCase):
                 self.set_manifest(kit, manifest)
                 self.assertEqual(self.show(kit), (0, "claude-opus-5.5\n", "command kit unknown\n"))
 
+    def test_a_command_that_blocks_costs_one_wait_per_test(self):
+        # Wrong version: a timeout inside a subtest, after which the loop waits again for each of the other cases.
+        for name in ("test_show_names_the_kit_for_every_harness_and_role",
+                     "test_a_kit_version_that_cannot_be_read_is_unknown_and_changes_nothing_else"):
+            result = unittest.TestResult()
+            with self.subTest(test=name):
+                with mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired("show", 60)) as runs:
+                    type(self)(name).run(result)
+                self.assertEqual((runs.call_count, result.wasSuccessful()), (1, False))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no FIFO on this system")
     def test_a_manifest_that_is_a_pipe_is_unknown_and_does_not_block(self):
         # Wrong version: a read that waits for a writer that never comes.
         kit = self.copy_command(None)

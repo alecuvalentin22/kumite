@@ -220,9 +220,20 @@ def copy_kit(folder, version):
     return Path(folder)
 
 
+TIMED_OUT = []       # filled by a build that timed out, emptied before each test
+
+
 def build(kit, *args):
-    return subprocess.run([sys.executable, str(Path(kit) / "tools" / "build_harness.py")] + list(args),
-                          cwd=str(kit), capture_output=True, text=True, timeout=60)
+    """One run of the build tool of a kit copy. After a run that timed out, the later ones of the same test fail at once,
+    so that a tool that blocks costs one wait and not one for each subtest."""
+    if TIMED_OUT:
+        raise AssertionError("not run: an earlier build of this test timed out")
+    try:
+        return subprocess.run([sys.executable, str(Path(kit) / "tools" / "build_harness.py")] + list(args),
+                              cwd=str(kit), capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        TIMED_OUT.append(True)
+        raise
 
 
 def markdown(folder):
@@ -249,6 +260,7 @@ class LoadedKitLineTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
+        TIMED_OUT.clear()
 
     def check_lines(self, kit, version):
         line = "Loaded kit: " + version
@@ -341,10 +353,12 @@ class LoadedKitLineTests(unittest.TestCase):
             away.rename(path)
         self.assertEqual((build(kit).returncode, build(kit, "--check").returncode), (0, 0))
 
+    @unittest.skipIf(os.name == "nt" or not hasattr(os, "symlink"), "no symbolic link on this system")
     def test_a_link_to_nothing_is_refused_and_not_taken_as_a_missing_file(self):
         # Wrong version: such a kit-location.md taken as "no note"; a build that writes through such a composed file.
         self.refused(lambda path: path.symlink_to("absent.md"))
 
+    @unittest.skipIf(os.name == "nt" or not hasattr(os, "symlink"), "no symbolic link on this system")
     def test_a_link_to_a_regular_file_is_refused(self):
         # Wrong version: a build that writes through the link into a file that is not its own.
         (self.tmp / "other.md").write_text("other", encoding="utf-8")
@@ -354,9 +368,44 @@ class LoadedKitLineTests(unittest.TestCase):
     def test_a_folder_in_the_place_of_a_file_is_refused(self):
         self.refused(lambda path: path.mkdir())
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no FIFO on this system")
     def test_a_pipe_is_refused_and_does_not_block(self):
         # Wrong version: a read or a write that waits for the other end of the pipe.
         self.refused(lambda path: os.mkfifo(str(path)))
+
+    def test_a_build_that_blocks_costs_one_wait_per_test(self):
+        # Wrong version: a timeout inside a subtest, after which the loop waits again for each of the other cases.
+        real = subprocess.run
+        for name in ("test_a_folder_in_the_place_of_a_file_is_refused", "test_a_version_with_a_suffix_is_taken",
+                     "test_a_composed_path_below_a_regular_file_is_refused_and_not_missing",
+                     "test_a_manifest_with_no_usable_version_is_exit_2_with_one_line_and_nothing_is_written"):
+            runs, result = [], unittest.TestResult()
+
+            def blocks_after_the_first(*args, **kw):
+                runs.append(args)
+                if len(runs) == 1:
+                    return real(*args, **kw)
+                raise subprocess.TimeoutExpired(args[0], kw["timeout"])
+
+            with self.subTest(test=name):
+                with mock.patch("subprocess.run", blocks_after_the_first):
+                    type(self)(name).run(result)
+                self.assertEqual((len(runs), result.wasSuccessful()), (2, False))
+
+    def test_the_tests_with_a_link_or_a_pipe_run_on_a_system_without_them(self):
+        # Wrong version: a fixture that calls os.mkfifo or os.symlink where the system has none, an error before any assertion.
+        code = ("import os, sys, unittest\n"
+                "for name in ('mkfifo', 'symlink'):\n"
+                "    if hasattr(os, name):\n"
+                "        delattr(os, name)\n"
+                "unittest.main(module=None, argv=['tests'] + sys.argv[1:])\n")
+        here = "tests.test_compose.LoadedKitLineTests."
+        r = run("-c", code, here + "test_a_link_to_nothing_is_refused_and_not_taken_as_a_missing_file",
+                here + "test_a_link_to_a_regular_file_is_refused", here + "test_a_pipe_is_refused_and_does_not_block",
+                here + "test_the_file_list_fails_on_what_it_cannot_read",
+                "tests.test_models.ModelsTest.test_a_manifest_that_is_a_pipe_is_unknown_and_does_not_block")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("OK (skipped=4)", r.stderr)
 
     def test_a_composed_path_below_a_regular_file_is_refused_and_not_missing(self):
         # Wrong version: only "not there" is absence; here the path cannot be looked at.
@@ -381,7 +430,12 @@ class LoadedKitLineTests(unittest.TestCase):
         with self.assertRaises(OSError):
             files(self.tmp / "absent")              # a folder that cannot be listed
         odd = self.tmp / "sub" / "odd"
-        for put in (lambda: odd.symlink_to("odd"), lambda: odd.symlink_to("a.md"), lambda: os.mkfifo(str(odd))):
+        puts = []
+        if os.name != "nt" and hasattr(os, "symlink"):
+            puts += [lambda: odd.symlink_to("odd"), lambda: odd.symlink_to("a.md")]
+        if hasattr(os, "mkfifo"):
+            puts.append(lambda: os.mkfifo(str(odd)))
+        for put in puts:
             put()
             for look in (files, snapshot):
                 with self.assertRaises(AssertionError):
