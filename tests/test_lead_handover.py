@@ -178,6 +178,10 @@ class Mark(Base):
                           (["--agent", "a=x\ny"], "answer file"), (["--agent", "a=x | y"], "answer file"),
                           (["--process", "5=x\ny"], "output file"), (["--process", "5=x | y"], "output file"),
                           (["--undeclared", "x\ny"], "undeclared path"), (["--undeclared", "x | y"], "undeclared path"),
+                          (["--agent", "a=x/../y"], "answer file"), (["--agent", "a=.."], "answer file"),
+                          (["--agent", "a= x"], "answer file"), (["--agent", "a=x\u00a0"], "answer file"),
+                          (["--process", "5=../x"], "output file"), (["--process", "5=x "], "output file"),
+                          (["--undeclared", "x/.."], "undeclared path"), (["--undeclared", "\tx"], "undeclared path"),
                           (["--agent", "a=x", "a=y"], "agent id is given twice"),
                           (["--process", "5=x", "5=y"], "pid is given twice")):
             with self.subTest(argv=argv):
@@ -413,6 +417,21 @@ class ReadMarker(Base):
                 self.assertEqual({f for f, s in marker.state.items() if s != "ok"}, {"agents"})
                 self.assertEqual(marker.state["agents"], "older")
 
+    def test_white_space_at_the_ends_of_a_line_hides_nothing(self):
+        for space in ("", " ", "   ", "\t", "\u00a0"):
+            for lists, item in ((["agents:", "- agent a1: x.txt"], "- agent a2: no file"), (["Running: a1"], "- a2")):
+                with self.subTest(space=space, item=item):
+                    self.put_marker(agents=lists + [space + item + space])
+                    answer, reasons = self.stop("--task", "a1=ended")
+                    self.assertEqual(answer, "STOP NOW")
+                    self.assertTrue(any(r.startswith("agent a2: ") for r in reasons), reasons)
+            with self.subTest(space=space, item="Log"):
+                log = self.mark_text().splitlines()[2]
+                self.put_marker(self.mark_text().replace(log, space + log + space))
+                self.assertEqual(self.stop(), ("YES", []))
+                self.assertEqual(self.next(), ("NO", ["HANDED-BACK: no stop line of this marker in inbox.md"]))
+        self.assertEqual(self.state(self.mark_text(agents=["agents:", "- agent a1: x", "- "]))["agents"], "unreadable")
+
     def test_older_process_lines_are_none_or_unreadable(self):
         none, bad = ("missing", True), ("unreadable", False)
         for line, want in (("Background processes: none", none), ("Background processes still running: none", none),
@@ -537,23 +556,43 @@ class StopTheOldLead(Base):
                 self.assertEqual((code, out), (2, ""))
                 self.assertIn(path, err)
 
-    def test_a_listed_path_is_looked_at_once_and_known_by_its_text(self):
-        self.agent("./out/a1.txt")
+    def test_a_listed_path_in_the_plain_spelling_is_not_newer(self):
         self.write("out/a1.txt", "x")
         self.write("out/a1.txt.exit", "0")
-        real, asked = os.stat, []
+        real = self.focus
+        (self.tmp / "other").symlink_to(real)
+        for focus in (real, self.tmp / "other"):        # the same folder by another name
+            for path in ("out/a1.txt", str(real / "out/a1.txt")):
+                with self.subTest(focus=focus, path=path):
+                    self.focus = focus
+                    self.agent(path)
+                    self.assertEqual(self.stop("--task", "a1=ended"), ("YES", []))
 
-        def look(path, *args, **kw):
-            asked.append(str(path))
-            return real(path, *args, **kw)
-        with mock.patch.object(lead_handover.os, "stat", look):
-            self.assertEqual(self.stop("--task", "a1=ended"), ("YES", []))
-        self.assertEqual(sorted(p for p in asked if "a1.txt" in p),
-                         [str(self.focus) + "/./out/a1.txt" + end for end in ("", ".exit")])
-        self.agent(str(self.focus / "out/a1.txt"))
-        (self.tmp / "other").symlink_to(self.focus)
-        self.focus = self.tmp / "other"     # the same folder by another name
-        self.assertEqual(self.stop("--task", "a1=ended"), ("YES", []))
+    def test_a_listed_path_never_hides_another_file(self):
+        self.write("plain", "x", -60)
+        self.write("late.log", "x")
+        late = "newer than the marker: late.log"
+        for path in ("plain/../late.log", "none/../late.log", str(self.focus / "plain/../late.log")):
+            for kw, field in (({"agents": ["agents:", "- agent a1: " + path]}, "agents"),
+                              ({"processes": ["processes:", "- pid 7: c | " + path]}, "processes")):
+                with self.subTest(path=path, field=field):
+                    self.put_marker(**kw)
+                    self.assertEqual(self.stop(), ("STOP NOW", [late, "marker: field %s unreadable" % field]))
+        for path in ("late.log/.", "late.log/"):
+            with self.subTest(path=path):
+                self.put_marker(processes=["processes:", "- pid 7: c | " + path])
+                self.assertEqual(self.stop(), ("STOP NOW", [late]))
+
+    def test_an_answer_or_exit_that_is_a_link_to_itself_is_exit_2(self):
+        self.agent("a1.txt")
+        for name in ("a1.txt", "a1.txt.exit"):
+            with self.subTest(name=name):
+                (self.focus / name).symlink_to(name)
+                for task in ([], ["--task", "a1=ended"]):
+                    code, _, out, err = self.check(*task)
+                    self.assertEqual((code, out), (2, ""))
+                    self.assertIn(name, err)
+                (self.focus / name).unlink()
 
     def test_a_running_pid_waits_and_an_unreadable_one_is_exit_2(self):
         self.put_marker(processes=["processes:", "- pid 7: old name | o.log"])
@@ -1272,8 +1311,13 @@ class Brief(Base):
         self.stop_line("a1 interrupted")
         code, lines, _ = self.brief("--task", "a1=ended")
         self.assertEqual((code, [l for l in lines if " -> " in l]), (1, [
-            "HANDED-BACK: agent a1: `interrupted` in stop line 1, not settled in log.md -> "
-            + lead_handover.ACTIONS["unlisted"]]))
+            "HANDED-BACK: agent a1: `interrupted` -> " + lead_handover.ACTIONS["unlisted"]]))
+
+    def test_no_stop_line_and_no_entry_for_an_agent_of_an_older_form(self):
+        self.put_marker(agents=["Running: a1"], processes=["Background processes: none"])
+        self.assertEqual([l for l in self.brief()[1] if re.search(r"\ba1\b", l)], [
+            "agent a1: answer file not known and no state given -> " + lead_handover.ACTIONS["unlisted"]])
+        self.assertNotRegex(lead_handover.ACTIONS["unlisted"], "stop line|log|entry")
 
     def test_only_an_agent_that_a_new_line_names_for_sure_is_resumed_or_started_again(self):
         new, wrapper = ["agents:", "- agent a1: no file"], ["agents:", "- agent a1: a1.txt"]

@@ -250,7 +250,7 @@ class Marker:
         self.bad = set()
         self.blocks = []                                # [heading, exact, saw none, items]
         self.older = {"agents": [], "processes": []}    # the texts of the older lines
-        self.read(plain(text).split("\n"))
+        self.read(text.split("\n"))
         self.agents = self.collect("agents")
         self.processes = self.collect("processes")
         self.collect_older()
@@ -276,10 +276,10 @@ class Marker:
     def read(self, lines):
         block, run = None, False    # run: in the `- ` lines right below an older line of agents
         for raw in lines:
-            line = raw.strip()
-            bullet = line.startswith("- ")
+            # white space at the ends never hides a line; `- ` alone is still an item, `-` is none
+            line, bullet = plain(raw.strip()), raw.lstrip().startswith("- ")
             older = OLDER_AGENTS.match(line)
-            run = bool(older or (run and raw.lstrip().startswith("- ")))      # `- ` alone is an empty item, `-` is none
+            run = bool(older or (run and bullet))
             if run:
                 self.older["agents"].append(line[older.end() if older else 1:].strip())
             elif OLDER_PROCESSES.match(line):
@@ -380,11 +380,11 @@ class Marker:
         parsed = None
         if block[0] == "agents":
             found = AGENT_NOW.fullmatch(line)
-            if found and ID.fullmatch(found.group(1)):
+            if found and ID.fullmatch(found.group(1)) and not climbs(found.group(2)):
                 parsed = Agent(found.group(1), None if found.group(2) == "no file" else found.group(2))
         else:
             found = PID_NOW.fullmatch(line)
-            if found:
+            if found and not climbs(found.group(3)):
                 parsed = Process(str(int(found.group(1))), found.group(2), found.group(3))
         block[3].append(parsed)
 
@@ -523,6 +523,10 @@ def look(path):
         raise Unreadable(path, exc)
 
 
+def climbs(path):
+    return ".." in path.split("/")
+
+
 def spellings(folder, path):
     """The paths a marker can mean: as written, and with the escapes of `put` undone."""
     undone = ESCAPED.sub(lambda m: chr(int(next(g for g in m.groups() if g), 16)), path)
@@ -536,9 +540,10 @@ def named_files(marker):
 
 
 def newer_files(folder, marker, scanned):
-    """The files newer than the marker; those it names are known by the text of their path alone."""
-    bases = (os.path.abspath(folder), os.path.realpath(folder))
-    own = {os.path.normpath(p) for base in bases for name in named_files(marker) for p in spellings(base, name)}
+    """The files newer than the marker, less those it names in the plain spelling: nothing is normalised,
+    since `x/.` names no file `x`."""
+    bases = (folder, os.path.realpath(folder))
+    own = {p for base in bases for name in named_files(marker) for p in spellings(base, name)}
     return [path for path, changed in scanned
             if changed > marker.changed and not any(os.path.join(base, path) in own for base in bases)
             and not path.startswith("stop" + os.sep)
@@ -569,7 +574,6 @@ class View:
         self.log = Log(read_text(os.path.join(self.folder, "log.md")))
         self.marker, self.tasks = pick_marker(args)
         self.unread = []        # pids that `ps` could not read
-        self.looked = {}        # listed path -> the stat of each of its spellings
         if self.marker is None:
             return
         inbox = os.path.join(self.folder, "inbox.md")
@@ -582,10 +586,8 @@ class View:
                        and not self.cancelled(name)]
 
     def look(self, path):
-        """What `stat` says of a listed path, asked once."""
-        if path not in self.looked:
-            self.looked[path] = [look(p) for p in spellings(self.folder, path)]
-        return self.looked[path]
+        """What `stat` says of each spelling of a listed path."""
+        return [look(p) for p in spellings(self.folder, path)]
 
     def filled(self, path):
         """The modification time, in nanoseconds, of a listed regular file that is not empty, else None."""
@@ -789,6 +791,13 @@ def broken(text):
     return text.splitlines() != [text]
 
 
+BAD_PATH = "holds a line break, ` | ` or a `..` part, or starts or ends with white space"
+
+
+def bad_path(path):
+    return broken(path) or " | " in path or climbs(path) or path != path.strip()
+
+
 def mark(args, out, err):
     log = Log(read_text(os.path.join(args.focus, "log.md")))
     why = []
@@ -807,13 +816,13 @@ def mark(args, out, err):
     for agent, answer in args.agent:
         if not ID.fullmatch(agent):
             why.append("an agent id is not one word of letters, digits, `-`, `_`, `.`, `@`")
-        if answer is not None and (broken(answer) or " | " in answer):
-            why.append("the answer file of agent %s holds a line break or ` | `" % agent)
+        if answer is not None and bad_path(answer):
+            why.append("the answer file of agent %s %s" % (agent, BAD_PATH))
     for pid, output in args.process:
-        if broken(output) or " | " in output:
-            why.append("the output file of pid %s holds a line break or ` | `" % pid)
-    if any(broken(p) or " | " in p for p in args.undeclared):
-        why.append("an undeclared path holds a line break or ` | `")
+        if bad_path(output):
+            why.append("the output file of pid %s %s" % (pid, BAD_PATH))
+    if any(bad_path(p) for p in args.undeclared):
+        why.append("an undeclared path " + BAD_PATH)
     for what, given in (("agent id", args.agent), ("pid", args.process)):
         if len({key for key, _ in given}) != len(given):
             why.append("one %s is given twice" % what)
@@ -889,10 +898,11 @@ def kit_version(harness, kit_root):
         raise Failed("kit version: " + "; ".join(run.errors))
 
 
-def action(marker, reason):
-    """What the brief says to do about a reason; each of its actions comes from here."""
-    known = reason.agent is None or marker.names(reason.agent)
-    return ACTIONS[reason.kind if known else "unlisted"]
+def advice(marker, reason):
+    """A reason and what the brief says to do about it; each of its actions comes from here."""
+    if reason.agent is None or marker.names(reason.agent):
+        return "%s -> %s" % (reason.text, ACTIONS[reason.kind])
+    return "%s -> %s" % (reason.text.partition(" in stop line ")[0], ACTIONS["unlisted"])      # names no stop line
 
 
 def brief(args, out, err):
@@ -932,7 +942,7 @@ def brief(args, out, err):
     if any(r.kind == "hash" for _, _, r in reasons):
         reasons = [found for found in reasons if found[2].kind == "hash"]
     out += ["RECOVERY: start nothing else"] + lines
-    out += ["%s%s -> %s" % (name, r.text, action(m, r)) for name, m, r in reasons]
+    out += [name + advice(m, r) for name, m, r in reasons]
     return 1
 
 
