@@ -1,6 +1,6 @@
 # Budget
 
-Keep a record of what each agent run cost, check the room left before each start, and print a cost table at each checkpoint. The lead follows this by hand; only `cost_table.py` computes. The standalone quick lane writes the same lines in `.kumite/lane/<branch>/cost/` and checks with `--focus .kumite/lane/<branch>`, without caps.
+Keep a record of what each agent run cost, check the room left before each start, and print a cost table at each checkpoint. The lead follows this by hand; only `cost_table.py` computes. Standalone quick lane: the lead first makes `.kumite/lane/<branch>/cost`, writes the same lines there and checks with `--focus .kumite/lane/<branch>`, without caps.
 
 ## When to use
 

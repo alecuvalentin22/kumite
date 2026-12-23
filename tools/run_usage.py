@@ -28,6 +28,7 @@ import os
 import re
 import stat
 import sys
+from collections import Counter
 
 TOKENS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
 PARTS = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
@@ -196,7 +197,7 @@ class Answer:
         self.line = line                   # its first line
         self.top = None
         self.entries = []
-        self.blocks = set()                # ids of the advisor blocks
+        self.blocks = Counter()            # id -> advisor blocks with it: the most on one line
         self.most = 0                      # advisor blocks, with or without an id: the most on one line
 
     def add(self, message, line):
@@ -220,20 +221,20 @@ class Answer:
         content = message.get("content")
         if not isinstance(content, list) or not all(isinstance(block, dict) for block in content):
             raise Untrusted("the content of an answer is not a list of blocks", line)
-        named, unnamed = set(), 0
+        named, unnamed = Counter(), 0
         for block in content:
             if block.get("type") == "server_tool_use" and block.get("name") == "advisor":
                 if isinstance(block.get("id"), str):
-                    named.add(block["id"])
+                    named[block["id"]] += 1
                 else:
                     unnamed += 1
-        self.blocks |= named
+        self.blocks |= named               # an id joins blocks of different lines, never of one
         # a block with no id may repeat a block of another line: only those of one line add up
-        self.most = max(self.most, len(named) + unnamed)
+        self.most = max(self.most, sum(named.values()) + unnamed)
 
     def advisor_calls(self):
         seen = sum(1 for kind, _, _ in self.entries if kind != "message")
-        return max(len(self.blocks), self.most, seen)
+        return max(sum(self.blocks.values()), self.most, seen)
 
     def check(self):
         """The merged figures must hold as each line did."""

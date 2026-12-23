@@ -14,9 +14,9 @@ the number of the log entry in which the lead dealt with the row; it needs asked
 A finished record with asked is marked UNKNOWN when model=unknown, and MISMATCH when a model
 in model= does not fit the asked one. Table mode lists each marked record after the total
 line. Headroom mode refuses the start (exit 1, one stderr line per record) while a marked
-record of the same kind has no ack. A folder with neither charter.md nor units.md (the
-standalone quick lane) has no caps. --focus reads <folder>/cost only. In headroom mode a focus
-that holds *.cost files itself is a usage error: give its parent.
+record of the same kind has no ack. --focus reads <folder>/cost only. In headroom mode a
+folder without charter.md (the standalone quick lane) has no caps; it needs a cost/ directory
+and no units.md, anything else is a usage error.
 
 Exit codes: 0 ok or unknown, 1 a bad record or a marked record with no ack, 2 a usage error,
 3 headroom short.
@@ -248,18 +248,6 @@ def cost_files(folder):
     return [] if absent(cost) else cost_files_in(cost)
 
 
-def check_above_cost(focus):
-    """Headroom mode: a focus that holds *.cost names itself is a cost folder, whose records
-    would be left out. A folder that cannot be listed is a usage error, not "no records"."""
-    try:
-        names = os.listdir(focus)
-    except OSError as err:
-        raise Usage("cannot list %s: %s" % (focus, err))
-    if any(name.endswith(".cost") for name in names):
-        raise Usage("the focus %s holds *.cost files itself; give its parent %s"
-                    % (focus, os.path.dirname(os.path.realpath(focus))))
-
-
 def mode_of(path):
     """The mode of what the path names, links followed; any error is a usage error."""
     try:
@@ -386,11 +374,13 @@ def short_line(records):
 # ------------------------------------------------------------ headroom mode
 
 def read_limits(focus):
-    """The caps of the charter; none for a folder with neither a charter nor units.md."""
-    charter = focus / "charter.md"
-    if absent(charter) and absent(focus / "units.md"):
-        return {key: None for _, key, _ in LABELS}, {}
-    return read_charter(charter)
+    """The caps of the charter; none for a folder without one that has cost/ and no units.md."""
+    charter, cost = focus / "charter.md", focus / "cost"
+    if not absent(charter):
+        return read_charter(charter)
+    if absent(cost) or not stat.S_ISDIR(mode_of(cost)) or not absent(focus / "units.md"):
+        raise Usage("without charter.md, --focus requires a cost/ directory and no units.md: %s" % focus)
+    return {key: None for _, key, _ in LABELS}, {}
 
 
 def check_marks(records, kind):
@@ -553,7 +543,6 @@ def run(argv):
     focus = Path(args.focus)
     check_focus(focus)
     charter, overrides = read_limits(focus)
-    check_above_cost(focus)
     records = read_records(cost_files(focus))
     check_marks(records, args.kind)
     state, line = headroom(records, charter, overrides, units, args.kind, args.runs)

@@ -653,21 +653,28 @@ class AskedTests(unittest.TestCase):
         f.write("more.cost", [rec(asked="A", model="B", run="r2")])
         self.assertEqual(self.start(f)[:2], (1, ""))
 
-    def test_a9_the_cost_folder_itself_as_focus_exits_two(self):
-        f = self.lane()
-        f.write("more.cost", [rec(asked="A", model="B", run="r2")])
-        cost = f.root / "cost"
-        for below in (False, True):
-            if below:
-                (cost / "cost").mkdir()
-            for focus in (cost, cost / ".." / "cost"):
-                with self.subTest(below=below, focus=str(focus)):
-                    code, out, err = call("--headroom", "--focus", str(focus), "--unit", "U1", "--kind", "implement")
-                    self.assertEqual((code, out), (2, ""))
-                    self.assertTrue(err.endswith("; give its parent %s\n" % os.path.realpath(str(f.root))), err)
+    NEEDS = "without charter.md, --focus requires a cost/ directory and no units.md"
 
-    def test_a9_units_without_a_charter_exits_two(self):
-        self.assertEqual(self.start(self.lane("units.md"))[:2], (2, ""))
+    def test_a9_without_a_charter_anything_but_cost_and_no_units_exits_two(self):
+        no_cost, file_cost, inside = Focus(self), Focus(self), self.lane()
+        (file_cost.root / "cost").write_text("", encoding="utf-8")
+        inside.root = inside.root / "cost"
+        both_missing = Focus(self)
+        (both_missing.root / "units.md").write_text("# t\n", encoding="utf-8")
+        for name, f in (("no cost", no_cost), ("cost is a file", file_cost), ("the cost folder itself", inside),
+                        ("units.md", self.lane("units.md")), ("units.md, no cost", both_missing)):
+            with self.subTest(name=name):
+                code, out, err = self.start(f)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn(self.NEEDS, err)
+
+    def test_a9_cost_files_beside_the_cost_folder_are_not_looked_at(self):
+        empty = Focus(self)
+        (empty.root / "cost").mkdir()
+        for name, f in (("lane", self.lane()), ("empty cost", empty), ("charter, no cost", Focus(self, charter()))):
+            (f.root / "x.cost").write_text("bad\n", encoding="utf-8")
+            with self.subTest(name=name):
+                self.assertEqual(self.start(f)[0], 0)
 
     def test_a9_a_folder_that_vanishes_after_the_first_check_exits_two(self):
         f = self.lane()
@@ -756,8 +763,8 @@ class KitTextTests(unittest.TestCase):
         self.assertNotIn("subagent_tokens", self.flat)
 
     def test_c3_the_standalone_quick_lane(self):
-        self.assertIn("The standalone quick lane writes the same lines in `.kumite/lane/<branch>/cost/` and checks "
-                      "with `--focus .kumite/lane/<branch>`, without caps.", self.flat)
+        self.assertIn("Standalone quick lane: the lead first makes `.kumite/lane/<branch>/cost`, writes the same "
+                      "lines there and checks with `--focus .kumite/lane/<branch>`, without caps.", self.flat)
         self.assertNotIn("no cost files", self.flat)
 
     def test_c3_the_standalone_quick_lane_is_a_use(self):
