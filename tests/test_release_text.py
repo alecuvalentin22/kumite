@@ -258,7 +258,7 @@ class AgoraAndSizeTests(unittest.TestCase):
         raw = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## [0.1.9]", 1)[0]
         bullets = re.split(r"^(?=- |#)", raw, flags=re.M)
         self.assertEqual([b.rstrip("\n") for b in bullets if re.search(r"comparisons|evidence page|implementer model|plain session", b)], [
-            "- Two comparisons are running: one of a cheaper and a stronger implementer model, and one of kumite with a plain session. "
+            "- Two comparisons: one of a cheaper and a stronger implementer model is running, and one of kumite with a plain session is planned. "
             "Their results come with an evidence page in a later release, good or bad."])
 
 
