@@ -110,6 +110,8 @@ def resolve(harness, role, user_path=None, project_dir=None, environ=None):
 def kit_version():
     """The version of the kit this command runs from, or "unknown"; it is not the kit that a session loaded."""
     try:
+        if not MANIFEST.is_file():      # a pipe would block the read
+            return "unknown"
         data = json.loads(MANIFEST.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return "unknown"

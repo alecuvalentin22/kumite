@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ["quick-lane", "correct", "handover", "spar", "split", "conduct", "integrate", "arbiter", "budget", "oversee", "kumite"]
@@ -31,12 +32,22 @@ def run(*args):
     return subprocess.run([sys.executable] + list(args), cwd=str(ROOT), capture_output=True, text=True)
 
 
-def files(folder):
-    """Every regular file. A folder or a path that cannot be read is an error, never a file that is not there."""
-    def stop(exc):
-        raise exc
-    found = [Path(base) / name for base, _, names in os.walk(str(folder), onerror=stop) for name in names]
-    return sorted(p.relative_to(folder).as_posix() for p in found if stat.S_ISREG(p.stat().st_mode))
+def files(folder, but=None):
+    """Every regular file. What cannot be read is an error, and a link or a special file an AssertionError; only the path `but` is left out."""
+    found, todo = [], [Path(folder)]
+    while todo:
+        with os.scandir(str(todo.pop())) as entries:
+            for entry in entries:
+                rel, mode = Path(entry.path).relative_to(folder).as_posix(), entry.stat(follow_symlinks=False).st_mode
+                if rel == but:
+                    continue
+                if stat.S_ISDIR(mode):
+                    todo.append(Path(entry.path))
+                elif stat.S_ISREG(mode):
+                    found.append(rel)
+                else:
+                    raise AssertionError("%s is not a regular file or a folder" % entry.path)
+    return sorted(found)
 
 
 def agents_in(text, known):
@@ -211,16 +222,16 @@ def copy_kit(folder, version):
 
 def build(kit, *args):
     return subprocess.run([sys.executable, str(Path(kit) / "tools" / "build_harness.py")] + list(args),
-                          cwd=str(kit), capture_output=True, text=True)
+                          cwd=str(kit), capture_output=True, text=True, timeout=60)
 
 
 def markdown(folder):
     return [Path(folder) / rel for rel in files(folder) if rel.endswith(".md")]
 
 
-def snapshot(kit):
-    """{path: (content, modification time)} of every file."""
-    return {rel: ((Path(kit) / rel).read_bytes(), (Path(kit) / rel).stat().st_mtime_ns) for rel in files(kit)}
+def snapshot(kit, but=None):
+    """{path: (content, modification time)} of every file except the path `but`."""
+    return {rel: ((Path(kit) / rel).read_bytes(), (Path(kit) / rel).stat().st_mtime_ns) for rel in files(kit, but)}
 
 
 def composed(kit):
@@ -304,23 +315,63 @@ class LoadedKitLineTests(unittest.TestCase):
         self.assertEqual({rel: after.get(rel) for rel in before}, before)
         self.assertEqual(build(kit, "--check").returncode, 0)
 
-    def test_a_file_that_cannot_be_read_is_exit_2_and_not_a_missing_file(self):
-        # Wrong version: a stat error on kit-location.md taken as "no note", in the build and in the check alike.
-        # A link to itself gives such an error for every user.
-        for rel in ("harnesses/claude-code/kit-location.md", "harnesses/copilot/kit-location.md",
-                    "harnesses/copilot/frontmatter.json", "kit/skills/spar.md", "kit/agents/reviewer.md",
-                    "harnesses/copilot/hooks.json", "harnesses/copilot/instructions.md",
-                    "harnesses/claude-code/composed/skills/spar/SKILL.md"):
-            with self.subTest(file=rel), tempfile.TemporaryDirectory() as tmp:
-                kit = copy_kit(Path(tmp) / "kit", "3.2.1")
-                self.assertEqual(build(kit).returncode, 0)
-                (kit / rel).unlink()
-                (kit / rel).symlink_to((kit / rel).name)
-                r = build(kit, "--check")
-                self.assertEqual((r.returncode, r.stdout, len(r.stderr.splitlines())), (2, "", 1), r.stderr)
-                self.assertTrue(r.stderr.startswith(rel + ": cannot read"), r.stderr)
-                if "/composed/" not in rel:         # the build reads only its sources
-                    self.assertEqual((build(kit).returncode, build(kit).stdout), (2, ""))
+    SOURCES = (".claude-plugin/plugin.json", "harnesses/claude-code/kit-location.md", "harnesses/copilot/kit-location.md",
+               "harnesses/copilot/frontmatter.json", "kit/skills/spar.md", "kit/agents/reviewer.md",
+               "harnesses/copilot/hooks.json", "harnesses/copilot/instructions.md")
+    COMPOSED = "harnesses/claude-code/composed/skills/spar/SKILL.md"
+
+    def refused(self, put):
+        """With `put(path)` in the place of each file the tool reads or writes, one build and one check refuse and change nothing."""
+        kit = copy_kit(self.tmp / "kit", "3.2.1")
+        self.assertEqual(build(kit).returncode, 0)
+        set_version(kit, "3.2.2")               # so a build that writes before it refuses changes the composed files
+        for rel in self.SOURCES + (self.COMPOSED,):
+            path, away = kit / rel, self.tmp / "away"
+            path.rename(away)
+            put(path)
+            for args in ((), ("--check",)):
+                with self.subTest(file=rel, args=args):
+                    before, odd = snapshot(kit, but=rel), os.lstat(str(path))
+                    r = build(kit, *args)
+                    self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", rel + ": cannot read (not a regular file)\n"))
+                    self.assertEqual(snapshot(kit, but=rel), before)
+                    now = os.lstat(str(path))
+                    self.assertEqual((now.st_mode, now.st_ino, now.st_mtime_ns), (odd.st_mode, odd.st_ino, odd.st_mtime_ns))
+            path.rmdir() if stat.S_ISDIR(os.lstat(str(path)).st_mode) else path.unlink()
+            away.rename(path)
+        self.assertEqual((build(kit).returncode, build(kit, "--check").returncode), (0, 0))
+
+    def test_a_link_to_nothing_is_refused_and_not_taken_as_a_missing_file(self):
+        # Wrong version: such a kit-location.md taken as "no note"; a build that writes through such a composed file.
+        self.refused(lambda path: path.symlink_to("absent.md"))
+
+    def test_a_link_to_a_regular_file_is_refused(self):
+        # Wrong version: a build that writes through the link into a file that is not its own.
+        (self.tmp / "other.md").write_text("other", encoding="utf-8")
+        self.refused(lambda path: path.symlink_to(self.tmp / "other.md"))
+        self.assertEqual((self.tmp / "other.md").read_text(encoding="utf-8"), "other")
+
+    def test_a_folder_in_the_place_of_a_file_is_refused(self):
+        self.refused(lambda path: path.mkdir())
+
+    def test_a_pipe_is_refused_and_does_not_block(self):
+        # Wrong version: a read or a write that waits for the other end of the pipe.
+        self.refused(lambda path: os.mkfifo(str(path)))
+
+    def test_a_composed_path_below_a_regular_file_is_refused_and_not_missing(self):
+        # Wrong version: only "not there" is absence; here the path cannot be looked at.
+        kit = copy_kit(self.tmp / "kit", "3.2.1")
+        self.assertEqual(build(kit).returncode, 0)
+        set_version(kit, "3.2.2")
+        folder = (kit / self.COMPOSED).parent
+        shutil.rmtree(str(folder))
+        folder.write_text("a file", encoding="utf-8")
+        before = snapshot(kit)
+        for args in ((), ("--check",)):
+            with self.subTest(args=args):
+                r = build(kit, *args)
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", self.COMPOSED + ": cannot read (NotADirectoryError)\n"))
+                self.assertEqual(snapshot(kit), before)
 
     def test_the_file_list_fails_on_what_it_cannot_read(self):
         # Wrong version: a list that leaves the path out, so that two snapshots are equal and nobody looked at it.
@@ -329,10 +380,36 @@ class LoadedKitLineTests(unittest.TestCase):
         self.assertEqual(files(self.tmp), ["sub/a.md"])
         with self.assertRaises(OSError):
             files(self.tmp / "absent")              # a folder that cannot be listed
-        (self.tmp / "sub" / "loop").symlink_to("loop")
-        for read in (files, snapshot):
-            with self.assertRaises(OSError):
-                read(self.tmp)
+        odd = self.tmp / "sub" / "odd"
+        for put in (lambda: odd.symlink_to("odd"), lambda: odd.symlink_to("a.md"), lambda: os.mkfifo(str(odd))):
+            put()
+            for look in (files, snapshot):
+                with self.assertRaises(AssertionError):
+                    look(self.tmp)
+            odd.unlink()
+
+    def test_the_file_list_fails_when_it_cannot_tell_a_folder_from_a_file(self):
+        # Wrong version: os.walk, which takes such an entry as a file, so that nobody looks below the folder.
+        class Listing(list):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def __next__(self):
+                if not self:
+                    raise StopIteration
+                return self.pop(0)
+
+        (self.tmp / "sub").mkdir()
+        entry = mock.Mock(path=str(self.tmp / "sub"))
+        entry.name = "sub"
+        for call in (entry.is_dir, entry.is_file, entry.is_symlink, entry.stat):
+            call.side_effect = PermissionError("no")
+        for look in (files, snapshot):
+            with mock.patch("os.scandir", return_value=Listing([entry])), self.assertRaises(PermissionError):
+                look(self.tmp)
 
     def test_a_version_with_a_suffix_is_taken(self):
         kit = copy_kit(self.tmp / "kit", "3.2.1")

@@ -7,11 +7,13 @@ The first body line of every composed skill and agent is `Loaded kit: <version>`
 `version` of .claude-plugin/plugin.json.
 
 Exit codes: 0 written, or nothing differs; 1 with --check, a composed file differs or is
-missing; 2 a usage error, a manifest with no version that can be read, or another file that is
-there but cannot be read (nothing is written).
+missing; 2 a usage error, a manifest with no version that can be read, or another path that cannot
+be read or is not a regular file, a link too (nothing is written).
 """
 import json
+import os
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -25,20 +27,36 @@ class Refused(Exception):
     pass
 
 
+def is_there(rel):
+    """True for a regular file, False if nothing is at the path. Anything else there (a link too) and every other error is a refusal."""
+    try:
+        info = os.lstat(str(ROOT / rel))
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError) as exc:
+        raise Refused("%s: cannot read (%s)" % (rel, exc.__class__.__name__))
+    if not stat.S_ISREG(info.st_mode):
+        raise Refused("%s: cannot read (not a regular file)" % rel)
+    return True
+
+
 def read(rel, may_be_missing=False):
-    """The text of a file, or None if it may be missing and is. Every other error is a refusal, never taken as absence."""
+    """The text of a file, or None if it may be missing and is. Every file that is read here passes through this."""
+    if not is_there(rel):
+        if may_be_missing:
+            return None
+        raise Refused("%s: cannot read (not there)" % rel)
     try:
         return (ROOT / rel).read_text(encoding="utf-8")
     except (OSError, ValueError) as exc:
-        if may_be_missing and isinstance(exc, (FileNotFoundError, NotADirectoryError)):
-            return None
         raise Refused("%s: cannot read (%s)" % (rel, exc.__class__.__name__))
 
 
 def read_json(rel):
+    text = read(rel)
     try:
-        return json.loads((ROOT / rel).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        return json.loads(text)
+    except ValueError as exc:
         raise Refused("%s: cannot read as JSON (%s)" % (rel, exc.__class__.__name__))
 
 
@@ -88,7 +106,8 @@ def main(argv):
         return 2
     try:
         files = outputs()
-        found = {rel: read(rel, may_be_missing=True) for rel in files} if argv else {}
+        # the build reads no composed file, but it writes only over a regular one
+        found = {rel: read(rel, may_be_missing=True) if argv else is_there(rel) for rel in files}
     except Refused as exc:
         print(str(exc), file=sys.stderr)
         return 2

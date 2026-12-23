@@ -187,7 +187,7 @@ class ModelsTest(unittest.TestCase):
     def show(self, kit, role="lead", harness="copilot"):
         env = {"PATH": os.environ.get("PATH", ""), "HOME": str(self.tmp), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(kit)}
         done = subprocess.run([sys.executable, "-m", "kumite_models", "show", "--harness", harness, "--role", role,
-                               "--project-dir", str(self.proj)], cwd=str(self.proj), env=env, capture_output=True, text=True)
+                               "--project-dir", str(self.proj)], cwd=str(self.proj), env=env, capture_output=True, text=True, timeout=60)
         return done.returncode, done.stdout, done.stderr
 
     def test_show_names_the_kit_the_command_runs_from_on_stderr_only(self):
@@ -224,6 +224,12 @@ class ModelsTest(unittest.TestCase):
             with self.subTest(manifest=manifest):
                 self.set_manifest(kit, manifest)
                 self.assertEqual(self.show(kit), (0, "claude-opus-5.5\n", "command kit unknown\n"))
+
+    def test_a_manifest_that_is_a_pipe_is_unknown_and_does_not_block(self):
+        # Wrong version: a read that waits for a writer that never comes.
+        kit = self.copy_command(None)
+        os.mkfifo(str(kit / ".claude-plugin" / "plugin.json"))
+        self.assertEqual(self.show(kit), (0, "claude-opus-5.5\n", "command kit unknown\n"))
 
     def test_a_refusal_keeps_its_line_and_its_exit_code_after_the_kit_line(self):
         code, out, err = self.show(self.copy_command(b'{"version": "3.2.1"}'), role="boss")
