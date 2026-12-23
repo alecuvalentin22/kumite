@@ -26,6 +26,7 @@ import argparse
 import json
 import os
 import re
+import stat
 import sys
 
 TOKENS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
@@ -68,10 +69,24 @@ def no_constant(text):
     raise ValueError("not JSON")
 
 
+def no_duplicates(pairs):
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise ValueError("a key appears twice")
+    return found
+
+
+def at_once(path, flags):
+    """An opener that does not wait for a writer (a FIFO) or take a terminal."""
+    return os.open(path, flags | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0))
+
+
 def read_lines(path):
     """[(line number, object)] for every line of the file."""
     try:
-        with open(path, "rb") as handle:
+        with open(path, "rb", opener=at_once) as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                raise Untrusted("not a regular file")
             data = handle.read()
     except (OSError, ValueError) as err:
         raise Untrusted("cannot read the file (%s)" % type(err).__name__)
@@ -87,9 +102,9 @@ def read_lines(path):
         except UnicodeDecodeError:
             raise Untrusted("not UTF-8", number)
         try:
-            item = json.loads(text, parse_constant=no_constant)
+            item = json.loads(text, parse_constant=no_constant, object_pairs_hook=no_duplicates)
         except (ValueError, RecursionError):
-            raise Untrusted("not a JSON object", number)
+            raise Untrusted("not a JSON object, or a key appears twice", number)
         if not isinstance(item, dict):
             raise Untrusted("not a JSON object", number)
         found.append((number, item))
@@ -149,6 +164,29 @@ def read_iterations(usage, line):
     return found
 
 
+def verify(model, top, entries, line):
+    """One reading of an answer: the cache parts fit every total, and the top-level figures
+    are the sum of the message entries."""
+    for figures in [top] + [entry[2] for entry in entries]:
+        columns(figures, line)
+    own = [entry for entry in entries if entry[0] == "message"]
+    if not own:
+        return
+    if any(name not in (None, model) for _, name, _ in own):
+        raise Untrusted("a message entry has another model than its answer", line)
+    for key in TOKENS:
+        if sum(figures[key] for _, _, figures in own) != top[key]:
+            raise Untrusted("%s is not the sum of the message entries" % key, line)
+    if top["parts"] is None:
+        return
+    # what the shown parts leave over must fit in the cache writes of the entries with no parts
+    shown = [figures["parts"] for _, _, figures in own if figures["parts"] is not None]
+    hidden = sum(figures["cache_creation_input_tokens"] for _, _, figures in own if figures["parts"] is None)
+    rest = [top["parts"][key] - sum(parts[key] for parts in shown) for key in PARTS]
+    if min(rest) < 0 or sum(rest) > hidden:
+        raise Untrusted("cache_creation is not the sum of the message entries", line)
+
+
 class Answer:
     """One answer, from every line that has its message id."""
 
@@ -159,7 +197,7 @@ class Answer:
         self.top = None
         self.entries = []
         self.blocks = set()                # ids of the advisor blocks
-        self.unnamed = 0                   # advisor blocks with no id
+        self.unnamed = 0                   # advisor blocks with no id: the most on one line
 
     def add(self, message, line):
         if name_of(message, "model", line) != self.model:
@@ -168,43 +206,36 @@ class Answer:
         if not isinstance(usage, dict):
             raise Untrusted("an answer has no usage", line)
         top = read_figures(usage, line)
+        entries = read_iterations(usage, line)
+        verify(self.model, top, entries, line)     # each line alone: a merge can hide a bad one
         self.top = top if self.top is None else largest(self.top, top)
-        for index, entry in enumerate(read_iterations(usage, line)):
+        for index, (kind, model, figures) in enumerate(entries):
             if index == len(self.entries):
-                self.entries.append(entry)
+                self.entries.append((kind, model, figures))
                 continue
-            old = self.entries[index]
-            if old[:2] != entry[:2]:
+            old_kind, old_model, old_figures = self.entries[index]
+            if kind != old_kind or (None not in (model, old_model) and model != old_model):
                 raise Untrusted("two lines of one answer have different iterations", line)
-            self.entries[index] = old[:2] + (largest(old[2], entry[2]),)
+            self.entries[index] = (kind, old_model or model, largest(old_figures, figures))
         content = message.get("content")
         if not isinstance(content, list) or not all(isinstance(block, dict) for block in content):
             raise Untrusted("the content of an answer is not a list of blocks", line)
+        unnamed = 0
         for block in content:
             if block.get("type") == "server_tool_use" and block.get("name") == "advisor":
                 if isinstance(block.get("id"), str):
                     self.blocks.add(block["id"])
                 else:
-                    self.unnamed += 1
+                    unnamed += 1
+        self.unnamed = max(self.unnamed, unnamed)  # a repeated line is not a second call
 
     def advisor_calls(self):
         seen = sum(1 for kind, _, _ in self.entries if kind != "message")
         return max(len(self.blocks) + self.unnamed, seen)
 
     def check(self):
-        """The top-level figures are the sum of the message entries, and the parts fit."""
-        columns(self.top, self.line)
-        own = [entry for entry in self.entries if entry[0] == "message"]
-        if any(model not in (None, self.model) for _, model, _ in own):
-            raise Untrusted("a message entry has another model than its answer", self.line)
-        for key in TOKENS:
-            if own and sum(figures[key] for _, _, figures in own) != self.top[key]:
-                raise Untrusted("%s is not the sum of the message entries" % key, self.line)
-        split = [figures["parts"] for _, _, figures in own]
-        if own and self.top["parts"] is not None and None not in split:
-            for key in PARTS:
-                if sum(parts[key] for parts in split) != self.top["parts"][key]:
-                    raise Untrusted("%s is not the sum of the message entries" % key, self.line)
+        """The merged figures must hold as each line did."""
+        verify(self.model, self.top, self.entries, self.line)
 
     def requests(self):
         rows = [] if any(kind == "message" for kind, _, _ in self.entries) else [
@@ -253,7 +284,7 @@ def read_claude(records, since):
             if any(sum(row.figures) for row in answer.requests()):
                 raise Untrusted("a synthetic answer has tokens", answer.line)
             continue
-        if since is not None and answer.line <= last[since]:
+        if since is not None and last[answer.ident] <= last[since]:
             continue
         rows.extend(answer.requests())
         calls += answer.advisor_calls()

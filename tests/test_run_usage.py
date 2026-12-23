@@ -139,6 +139,30 @@ class ClaudeTests(Case):
         entry = dict(usage(write=5, parts=(5, 0)), type="message")
         self.refused([answer(use=usage(write=5, parts=(0, 5), iterations=[entry]))], "is not the sum", 1)
 
+    def test_b2_each_line_is_checked_before_the_merge(self):
+        self.refused([answer(use=usage(write=1, parts=(2, 0))), answer(use=usage(write=2, parts=(2, 0)))],
+                     "more than its total", 1)
+        entry = dict(usage(2), type="message")
+        good, bad = answer(use=usage(2, iterations=[entry])), answer(use=usage(1, iterations=[entry]))
+        self.refused([bad, good], "input_tokens is not the sum", 1)
+        self.refused([good, bad], "input_tokens is not the sum", 2)
+
+    def test_b2_cache_parts_are_compared_when_an_entry_shows_none(self):
+        def record(top, first):
+            entries = [dict(usage(write=5, parts=first), type="message"), dict(usage(write=5), type="message")]
+            return answer(use=usage(2, write=10, out=2, parts=top, iterations=entries))
+        self.refused([record((0, 5), (5, 0))], "cache_creation is not the sum", 1)
+        self.refused([record((10, 0), (0, 0))], "cache_creation is not the sum", 1)
+        self.assertIn("requests=2 ", self.lines([record((10, 0), (5, 0))])[2])
+
+    def test_b2_a_model_may_be_missing_on_one_of_two_lines(self):
+        def record(**more):
+            return answer(use=usage(iterations=[dict(usage(9), type="advisor_message", **more)]))
+        for records in ([record(), record(model="model-z")], [record(model="model-z"), record()]):
+            out = self.lines(records, "--summary")
+            self.assertTrue(out[1].startswith("model=model-z role=advisor requests=1 input=9 "), out)
+        self.refused([record(model="model-y"), record(model="model-z")], "different iterations", 2)
+
     def test_b2_shapes_that_cannot_be_trusted(self):
         message = dict(usage(), type="message")
         for use, reason in ((usage(iterations={}), "iterations is not a list"),
@@ -199,6 +223,8 @@ class ClaudeTests(Case):
         self.assertEqual(calls(answer(content=two[:1]), answer(content=two[:1])), "advisor_calls=1")
         no_id = {"type": "server_tool_use", "name": "advisor"}
         self.assertEqual(calls(answer(content=[no_id])), "advisor_calls=1")
+        self.assertEqual(calls(answer(content=[no_id]), answer(content=[no_id])), "advisor_calls=1")
+        self.assertEqual(calls(answer(content=[no_id, no_id])), "advisor_calls=2")
         for other in (dict(ADVISOR_BLOCK, name="web_search"), dict(ADVISOR_BLOCK, type="tool_use")):
             self.assertEqual(calls(answer(content=[other])), "advisor_calls=0")
 
@@ -225,6 +251,13 @@ class ClaudeTests(Case):
         self.assertEqual(len(full), 6)
         self.assertEqual(self.lines(records, "--summary"), full[2:])
 
+    def test_b7_an_answer_that_goes_on_after_since_counts_once(self):
+        records = [answer("m1"), answer("m2", use=usage(20)), answer("m1"), answer("m2", use=usage(25))]
+        out = self.lines(records, "--since", "m1")
+        self.assertEqual(len(out), 4)
+        self.assertTrue(out[0].startswith("request id=m2 "))
+        self.assertEqual(out[-1], "total tokens=26")
+
     def test_b7_since_counts_only_later_answers(self):
         records = [answer("m1", use=usage(100)), answer("m2", use=usage(20)), answer("m1", use=usage(100)),
                    answer("m3", use=usage(3))]
@@ -232,6 +265,13 @@ class ClaudeTests(Case):
         self.assertEqual(len(out), 4)
         self.assertTrue(out[0].startswith("request id=m3 "))
         self.assertEqual(out[-1], "total tokens=4")
+
+    def test_b7_entries_before_since_are_still_checked(self):
+        for kind in ("message", "advisor_message"):
+            with self.subTest(kind=kind):
+                entry = dict(usage(write=1, parts=(2, 0)), type=kind)
+                self.refused([answer("m1", use=usage(write=1, iterations=[entry])), answer("m2")],
+                             "more than its total", 1, ("--since", "m1"))
 
     def test_b7_since_that_cannot_be_used(self):
         self.refused([answer("m1")], "--since id is not in the file", argv=("--since", "m9"))
@@ -296,12 +336,44 @@ class FailClosedTests(Case):
         self.assertEqual((code, out), (2, "unknown\n"))
         self.assertIn("cannot read the file (PermissionError)", err)
 
+    def test_b8_a_read_that_fails_after_the_open(self):
+        path, real = self.file(self.GOOD), open
+
+        class Broken:
+            def __init__(self, handle):
+                self.handle = handle
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *error):
+                self.handle.close()
+
+            def fileno(self):
+                return self.handle.fileno()
+
+            def read(self, *size):
+                raise OSError(5, "read failed")
+
+        with mock.patch("builtins.open", lambda *args, **more: Broken(real(*args, **more))):
+            code, out, err = call(path)
+        self.assertEqual((code, out, err.count("\n")), (2, "unknown\n", 1))
+        self.assertIn("cannot read the file (OSError)", err)
+
+    def test_b8_a_bare_carriage_return_is_no_line_end(self):
+        self.refused(self.GOOD[:-1] + b"\r" + self.GOOD, "not a JSON object", 1)
+
     def test_b8_lines_that_are_not_records(self):
         self.refused(b"", "the file is empty")
         self.refused(self.GOOD + b"\xff\n", "not UTF-8", 2)
         for raw in (b"\n", b"[1]\n", b"7\n", b"words\n", b'{"a": NaN}\n', b"[" * 100000 + b"\n"):
             with self.subTest(raw=raw[:9]):
                 self.refused(self.GOOD + raw + self.GOOD, "not a JSON object", 2)
+
+    def test_b8_a_key_that_appears_twice(self):
+        twice = self.GOOD.replace(b'"input_tokens": 1', b'"input_tokens": -1, "input_tokens": 1')
+        self.assertNotEqual(twice, self.GOOD)
+        self.refused(self.GOOD + twice, "a key appears twice", 2)
 
     def test_b8_a_last_line_that_is_still_being_written(self):
         self.refused(self.GOOD + self.GOOD[:40], "not a JSON object", 2)
@@ -364,6 +436,14 @@ class CommandTests(Case):
                 done = self.command(*argv)
                 self.assertEqual((done.returncode, done.stdout), (2, "unknown\n"))
                 self.assertIn("usage error", done.stderr)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no FIFO on this system")
+    def test_b8_a_fifo_is_refused_at_once(self):
+        path = self.file([answer()]).parent / "fifo"
+        os.mkfifo(str(path))
+        done = self.command(path)
+        self.assertEqual((done.returncode, done.stdout), (2, "unknown\n"))
+        self.assertIn("not a regular file", done.stderr)
 
     def test_b9_figures_that_cannot_be_written_are_exit_two(self):
         read, write = os.pipe()

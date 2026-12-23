@@ -1,10 +1,10 @@
 # Budget
 
-Keep a record of what each agent run cost, check the room left before each start, and print a cost table at each checkpoint. The lead follows this by hand; only `cost_table.py` computes. The standalone quick lane writes the same lines in `.kumite/lane/<branch>/cost/` and runs the same check, with no caps.
+Keep a record of what each agent run cost, check the room left before each start, and print a cost table at each checkpoint. The lead follows this by hand; only `cost_table.py` computes. The standalone quick lane writes the same lines in `.kumite/lane/<branch>/cost/` and checks with `--focus .kumite/lane/<branch>`, without caps.
 
 ## When to use
 
-- A lead runs agents for a feature that has a focus folder (`handover.md`, `conduct.md`).
+- Agents run for a focus folder (`handover.md`, `conduct.md`) or a standalone quick lane.
 
 ## Cost records
 
@@ -29,7 +29,7 @@ Lifecycle:
 Where the figures come from:
 
 - `claude -p --output-format json` gives `total_cost_usd` and per-model tokens in `modelUsage`. Add `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens` only. Never add `maxOutputTokens`, which is a limit, nor the `cacheCreationEphemeral*` fields, which repeat cache creation.
-- `codex exec` prints `tokens used`. The real model is the one its wrapper saved from the CLI's own output, so a normal Codex review is not `UNKNOWN`. `run_usage.py` reads `--json` output.
+- `codex exec` prints `tokens used`. The real model is the header's `model:` line; the wrapper must save it, so a normal Codex review is not `UNKNOWN`. `run_usage.py` reads `--json` output (tokens only).
 - Agent tool run: `python3 <kit>/tools/run_usage.py <transcript>`, not the notice figure (the size of the last turn). No readable transcript or output: write `unknown`.
 
 Never turn tokens into money with a price you were not given. An unknown figure is never counted as zero and never blocks a start.

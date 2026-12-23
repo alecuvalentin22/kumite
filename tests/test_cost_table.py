@@ -1,7 +1,9 @@
 import contextlib
+import errno
 import io
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -504,12 +506,19 @@ class AskedTests(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("headroom ok", out)
 
+    def test_a6_two_wrong_models_give_two_lines_at_the_third_start(self):
+        records = [rec(asked="A", model="B", run="r1"), rec(asked="A", model="B", run="r2")]
+        code, out, err = head(self, charter(), records, "U1")
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual([line.split(": run ")[1].split(": asked")[0] for line in err.splitlines()],
+                         ["r1: MISMATCH", "r2: MISMATCH"])
+
     def test_a6_other_kinds_do_not_stop_the_start(self):
         records = [rec(asked="A", model="B")]
         self.assertEqual(head(self, charter(), records, "U1", kind="fix")[0], 0)
         self.assertEqual(head(self, charter(), records, "U1", kind="implement")[0], 1)
 
-    @unittest.skipIf(os.geteuid() == 0, "root reads every folder")
+    @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "root, or no user ids on this system")
     def test_a6_a_cost_folder_that_cannot_be_listed_is_never_no_records(self):
         f = Focus(self, charter(), [rec(asked="A", model="B")])
         folder = f.root / "cost" / "more"
@@ -530,15 +539,54 @@ class AskedTests(unittest.TestCase):
                 self.assertEqual(shown, (2, ""))
                 self.assertEqual(inside, (2, ""))
 
+    def test_a6_a_name_that_cannot_be_checked_is_never_left_out(self):
+        f = Focus(self, charter(), [rec()])
+        folder = f.root / "cost" / "more"
+        folder.mkdir()
+        (folder / "x.cost").write_text(rec(asked="A", model="B", run="r2") + "\n", encoding="utf-8")
+        real = os.lstat
+
+        def lstat(path, *args, **more):
+            if Path(path).name == "more":
+                raise OSError(5, "refused")
+            return real(path, *args, **more)
+
+        with mock.patch.object(cost_table.os, "lstat", lstat):
+            done = call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")
+        self.assertEqual(done[:2], (2, ""))
+
     def test_a6_a_cost_name_that_is_no_folder_exits_two(self):
         f = Focus(self, charter())
         (f.root / "cost").write_text(rec() + "\n", encoding="utf-8")
         self.assertEqual(call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")[:2], (2, ""))
 
+    def test_a6_an_error_of_the_first_type_check_is_not_hidden(self):
+        f = Focus(self, None, [rec()])
+        real, failed = os.stat, []
+
+        def stat_once(path, *args, **more):
+            if not failed and str(path).endswith("feature.cost"):
+                failed.append(path)
+                raise OSError(errno.ELOOP, "refused")
+            return real(path, *args, **more)
+
+        with mock.patch.object(cost_table.os, "stat", stat_once):
+            done = call(str(f.root / "cost" / "feature.cost"))
+        self.assertEqual(done[:2], (2, ""))
+
     def test_a6_a_folder_with_a_cost_file_name_exits_two(self):
         f = Focus(self, charter(), [rec()])
         (f.root / "cost" / "more.cost").mkdir()
         self.assertEqual(call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")[:2], (2, ""))
+
+    @unittest.skipIf(os.name == "nt", "no line break in a name on this system")
+    def test_a6_a_line_break_in_the_path_keeps_one_line_per_record(self):
+        folder = Focus(self).root / "a\nb"
+        (folder / "cost").mkdir(parents=True)
+        (folder / "cost" / "x.cost").write_text(rec(asked="A", model="B") + "\n", encoding="utf-8")
+        code, out, err = call("--headroom", "--focus", str(folder), "--unit", "U1", "--kind", "implement")
+        self.assertEqual((code, out, len(err.splitlines())), (1, "", 1), err)
+        self.assertIn("a\\nb", err)
 
     def test_a7_table_lists_marks_after_the_total_and_keeps_the_sums(self):
         plain = [rec(model="unknown", tokens="5", run="r1"), rec(model="B", unit="U1+U2", tokens="7", run="r2"),
@@ -549,6 +597,18 @@ class AskedTests(unittest.TestCase):
                          + "MISMATCH: run=r2 unit=U1+U2 kind=implement asked=A model=B ack=2\n")
         self.assertEqual(self.marks(rec(unit="-", asked="A", model="B")),
                          ["MISMATCH: run=r1 unit=- kind=implement asked=A model=B ack=none"])
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no FIFO on this system")
+    def test_a6_a_fifo_is_refused_at_once(self):
+        for name in ("charter.md", "cost/x.cost"):
+            with self.subTest(name=name):
+                f = Focus(self, None, [rec()])
+                os.mkfifo(str(f.root / name))
+                done = subprocess.run([sys.executable, str(ROOT / "tools" / "cost_table.py"), "--headroom", "--focus",
+                                       str(f.root), "--unit", "U1", "--kind", "fix"],
+                                      capture_output=True, text=True, timeout=10)
+                self.assertEqual((done.returncode, done.stdout), (2, ""))
+                self.assertIn("not a regular file", done.stderr)
 
     def test_a7_no_mark_no_change(self):
         self.assertEqual(table(self, [rec(asked="A")]),
@@ -582,8 +642,31 @@ class AskedTests(unittest.TestCase):
         f.write("more.cost", [rec(asked="A", model="B", run="r2")])
         self.assertEqual(self.start(f)[:2], (1, ""))
 
+    def test_a9_the_cost_folder_itself_as_focus_reads_the_same_records(self):
+        f = self.lane()
+        f.write("more.cost", [rec(asked="A", model="B", run="r2")])
+        code, out, err = call("--headroom", "--focus", str(f.root / "cost"), "--unit", "U1", "--kind", "implement")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("run r2: MISMATCH", err)
+
     def test_a9_units_without_a_charter_exits_two(self):
         self.assertEqual(self.start(self.lane("units.md"))[:2], (2, ""))
+
+    def test_a9_a_folder_that_vanishes_after_the_first_check_exits_two(self):
+        f = self.lane()
+        moved = f.root.with_name(f.root.name + "-moved")
+        real = cost_table.read_limits
+
+        def vanish(focus):
+            f.root.rename(moved)
+            return real(focus)
+
+        try:
+            with mock.patch.object(cost_table, "read_limits", vanish):
+                done = self.start(f)
+        finally:
+            moved.rename(f.root)
+        self.assertEqual(done[:2], (2, ""))
 
     def test_a9_a_charter_that_cannot_be_read_exits_two(self):
         f = self.lane()
@@ -651,17 +734,20 @@ class KitTextTests(unittest.TestCase):
     def test_c2_the_sources(self):
         self.assertIn("Agent tool run: `python3 <kit>/tools/run_usage.py <transcript>`, not the notice figure "
                       "(the size of the last turn).", self.flat)
-        self.assertIn("The real model is the one its wrapper saved from the CLI's own output, so a normal Codex "
-                      "review is not `UNKNOWN`. `run_usage.py` reads `--json` output.", self.flat)
+        self.assertIn("The real model is the header's `model:` line; the wrapper must save it, so a normal Codex "
+                      "review is not `UNKNOWN`. `run_usage.py` reads `--json` output (tokens only).", self.flat)
         self.assertNotIn("subagent_tokens", self.flat)
 
     def test_c3_the_standalone_quick_lane(self):
-        self.assertIn("The standalone quick lane writes the same lines in `.kumite/lane/<branch>/cost/` and runs "
-                      "the same check, with no caps.", self.flat)
+        self.assertIn("The standalone quick lane writes the same lines in `.kumite/lane/<branch>/cost/` and checks "
+                      "with `--focus .kumite/lane/<branch>`, without caps.", self.flat)
         self.assertNotIn("no cost files", self.flat)
 
-    def test_parts_names_the_run_usage_tool(self):
-        self.assertIn("`tools/run_usage.py`", (ROOT / "docs" / "parts.md").read_text(encoding="utf-8"))
+    def test_c3_the_standalone_quick_lane_is_a_use(self):
+        self.assertIn("- Agents run for a focus folder (`handover.md`, `conduct.md`) or a standalone quick lane.",
+                      self.budget)
+        self.assertIn("needs a focus folder or a standalone quick lane; `tools/cost_table.py` computes",
+                      (ROOT / "docs" / "parts.md").read_text(encoding="utf-8"))
 
     def test_t6_budget_has_no_price(self):
         self.assertIsNone(re.search(r"\$\s?\d", self.budget))

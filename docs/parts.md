@@ -11,7 +11,7 @@ Start here to find the file to read first. "Works alone" says whether the part i
 | Skill: arbiter | after a spar ends `merge: no` with a blocker or important finding open, one fresh agent sorts each open finding into fix, new unit, owner question or wrong | `kit/skills/arbiter.md` | needs a spar table |
 | Skill: split | cuts a task into small units that merge alone and runs them as quick lanes in dependency order | `kit/skills/split.md` | yes |
 | Skill: conduct | runs a feature's ready units in parallel under a cap and a load limit, with a failure ladder and a halt file | `kit/skills/conduct.md` | needs a unit table from split |
-| Skill: budget | cost records for each agent run, a headroom check before each start, and a cost table at each checkpoint | `kit/skills/budget.md` | needs a focus folder; `tools/cost_table.py` computes |
+| Skill: budget | cost records for each agent run, a headroom check before each start, and a cost table at each checkpoint | `kit/skills/budget.md` | needs a focus folder or a standalone quick lane; `tools/cost_table.py` computes |
 | Skill: oversee | one main session runs several features at once, one lead each, through Agora, with a portfolio, a cap on leads and units, a load rule, rulings and stops, and one owner inbox | `kit/skills/oversee.md` | needs a running Agora and focus folders; `tools/oversee_check.py` counts the caps (use page: `docs/oversee.md`) |
 | Skill: integrate | a separate merger merges reviewed units in order and runs the full check once | `kit/skills/integrate.md` | needs reviewed units |
 | Skill: kumite | the entry point: picks the route, works in a new worktree, reviews, and stops before any push or deploy | `kit/skills/kumite.md` | yes |

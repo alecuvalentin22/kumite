@@ -15,7 +15,8 @@ A finished record with asked is marked UNKNOWN when model=unknown, and MISMATCH 
 in model= does not fit the asked one. Table mode lists each marked record after the total
 line. Headroom mode refuses the start (exit 1, one stderr line per record) while a marked
 record of the same kind has no ack. A folder with neither charter.md nor units.md (the
-standalone quick lane) has no caps.
+standalone quick lane) has no caps. --focus reads <folder>/cost, or the folder itself when it
+holds no cost/.
 
 Exit codes: 0 ok or unknown, 1 a bad record or a marked record with no ack, 2 a usage error,
 3 headroom short.
@@ -24,6 +25,7 @@ Nothing is printed to stdout unless the exit code is 0 or 3.
 import argparse
 import os
 import re
+import stat
 import sys
 import decimal
 from decimal import Decimal
@@ -179,13 +181,26 @@ def parse_line(where, line):
                   tokens, usd, seen["run"], asked, ack)
 
 
+def at_once(path, flags):
+    """An opener that does not wait for a writer (a FIFO) or take a terminal."""
+    return os.open(path, flags | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0))
+
+
+def read_text(path):
+    """The text of a regular file; the check is made on the thing opened, not on the path."""
+    try:
+        with open(path, "rb", opener=at_once) as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                raise Usage("cannot read %s: not a regular file" % path)
+            return handle.read().decode("utf-8")
+    except (OSError, ValueError) as err:       # ValueError: not UTF-8, or a bad path
+        raise Usage("cannot read %s: %s" % (path, err))
+
+
 def read_records(files):
     records, ids = [], {}
     for path in files:
-        try:
-            text = Path(path).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as err:
-            raise Usage("cannot read %s: %s" % (path, err))
+        text = read_text(path)
         for number, line in enumerate(text.splitlines(), 1):
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
@@ -210,32 +225,56 @@ def absent(path):
 
 
 def cost_files_in(folder):
-    """Every *.cost name under the folder; a folder that cannot be listed is a usage error."""
-    def stop(err):
-        raise Usage("cannot list %s: %s" % (folder, err))
-
-    return sorted(Path(base) / name for base, dirs, names in os.walk(folder, onerror=stop)
-                  for name in dirs + names if name.endswith(".cost"))
+    """Every *.cost name under the folder (links to folders are not followed). A name that
+    cannot be listed or checked is a usage error; os.walk would leave it out in silence."""
+    found, todo = [], [Path(folder)]
+    while todo:
+        base = todo.pop()
+        try:
+            for name in os.listdir(base):
+                path = base / name
+                if name.endswith(".cost"):
+                    found.append(path)
+                elif stat.S_ISDIR(os.lstat(path).st_mode):
+                    todo.append(path)
+        except (OSError, ValueError) as err:
+            raise Usage("cannot list %s: %s" % (base, err))
+    return sorted(found)
 
 
 def cost_files(folder):
+    """The records of a focus or lane folder. With no cost/ in it the folder itself is read: it
+    may be the cost folder, and a folder that is gone by now is an error, not "no records"."""
     cost = Path(folder) / "cost"
-    return [] if absent(cost) else cost_files_in(cost)
+    return cost_files_in(folder if absent(cost) else cost)
+
+
+def mode_of(path):
+    """The mode of what the path names, links followed; any error is a usage error."""
+    try:
+        return os.stat(path).st_mode
+    except (OSError, ValueError) as err:
+        raise Usage("cannot read %s: %s" % (path, err))
+
+
+def check_focus(focus):
+    if not stat.S_ISDIR(mode_of(focus)):
+        raise Usage("the focus is not a folder: %s" % focus)
 
 
 def collect_files(paths, focus):
     files = []
     for item in paths:
         p = Path(item)
-        if p.is_dir():
+        mode = mode_of(p)
+        if stat.S_ISDIR(mode):
             files.extend(cost_files_in(p))
-        elif p.is_file():
+        elif stat.S_ISREG(mode):
             files.append(p)
         else:
-            raise Usage("no such file or folder: %s" % item)
+            raise Usage("not a file or folder: %s" % item)
     if focus is not None:
-        if not Path(focus).is_dir():
-            raise Usage("no such focus folder: %s" % focus)
+        check_focus(focus)
         files.extend(cost_files(focus))
     return files
 
@@ -352,10 +391,7 @@ def check_marks(records, kind):
 
 
 def read_charter(path):
-    try:
-        text = Path(path).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as err:
-        raise Usage("cannot read charter %s: %s" % (path, err))
+    text = read_text(path)
     values = {key: None for _, key, _ in LABELS}
     overrides = {}
 
@@ -504,13 +540,21 @@ def run(argv):
         raise Usage("--runs must be 1 or more")
     units = parse_units(args.unit)
     focus = Path(args.focus)
-    if not focus.is_dir():
-        raise Usage("no such focus folder: %s" % args.focus)
+    check_focus(focus)
     charter, overrides = read_limits(focus)
     records = read_records(cost_files(focus))
     check_marks(records, args.kind)
     state, line = headroom(records, charter, overrides, units, args.kind, args.runs)
     return (3 if state == "short" else 0), [line]
+
+
+def plain(text):
+    """The text on one line, in ASCII (as in run_usage.py): a path may hold a line break."""
+    return "".join(c if " " <= c <= "~" else ascii(c)[1:-1] for c in text)
+
+
+def complain(text):
+    print(plain("cost_table: %s" % text), file=sys.stderr)
 
 
 def main(argv=None):
@@ -519,17 +563,17 @@ def main(argv=None):
             ctx.prec = decimal.MAX_PREC    # sums and caps are exact: no rounding at 28 digits
             code, lines = run(sys.argv[1:] if argv is None else argv)
     except Usage as err:
-        print("cost_table: %s" % err, file=sys.stderr)
+        complain(err)
         return 2
     except BadRecord as err:
-        print("cost_table: %s" % err, file=sys.stderr)
+        complain(err)
         return 1
     except Unacknowledged as err:
         for line in err.lines:
-            print("cost_table: %s" % line, file=sys.stderr)
+            complain(line)
         return 1
     except OSError as err:
-        print("cost_table: cannot read: %s" % err, file=sys.stderr)
+        complain("cannot read: %s" % err)
         return 2
     print("\n".join(lines))
     return code
