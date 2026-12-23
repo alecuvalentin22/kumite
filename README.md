@@ -179,11 +179,11 @@ short warning line. Only if you set `block_tokens` does it refuse a prompt, and 
 
 ## How the reviewer works
 
-The reviewer is read-only. It asks three questions (inputs, callers, behaviour), may drop a finding only with a quoted line
+The reviewer is read-only. It asks four questions (inputs, callers, behaviour, the repo's own pattern), may drop a finding only with a quoted line
 that proves it wrong, and ends with `VERDICT: PASS` or `VERDICT: ISSUES`. Details: `kit/agents/reviewer.md`.
 
 <p align="center">
-  <img src="docs/images/reviewer.svg" alt="The read-only reviewer asks three questions: inputs, callers and behaviour. It drops a finding only with a quoted line. Findings are labelled blocker, important or nit, and the answer ends with VERDICT: PASS or VERDICT: ISSUES." width="100%">
+  <img src="docs/images/reviewer.svg" alt="The read-only reviewer asks four questions: inputs, callers, behaviour and the repo's own pattern. It drops a finding only with a quoted line. Findings are labelled blocker, important or nit, and the answer ends with VERDICT: PASS or VERDICT: ISSUES." width="100%">
 </p>
 
 ## Documentation
@@ -220,7 +220,7 @@ kumite was written from scratch from the author's earlier private tooling.
 - `/correct`: adapted from the pstack `/correct` skill (MIT; source repository backnotprop/pstack). See `THIRD_PARTY_NOTICES.md`.
 - Inspired by `claudex-loop` (ideas only).
 - Inspired by `fable-foreman` (ideas only).
-- Inspired by `poshan0126/cnp-review` (ideas only; no text used): the reviewer's three questions and its dismissal rule.
+- Inspired by `poshan0126/cnp-review` (ideas only; no text used): the reviewer's first three questions and its dismissal rule.
 
 ## Not verified
 

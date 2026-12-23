@@ -545,7 +545,7 @@ class KitVersionTests(unittest.TestCase):
         self.assertIn("\nKit: ", read_kit("examples/focus/charter.md"))
 
     def test_edited_skills_keep_their_line_counts(self):
-        counts = {"handover": 89, "conduct": 78, "kumite": 57, "quick-lane": 72, "budget": 75, "oversee": 82}
+        counts = {"handover": 89, "conduct": 78, "kumite": 57, "quick-lane": 70, "budget": 75, "oversee": 82}
         for name, count in counts.items():
             self.assertEqual(len(read_kit("kit/skills/%s.md" % name).splitlines()), count, name)
 
@@ -627,3 +627,88 @@ class KitPathTests(unittest.TestCase):
     def test_kit_location_names_tools(self):
         for rel in KIT_LOCATIONS:
             self.assertIn("`kumite_models/` and `tools/`", read_kit(rel), rel)
+
+
+class PatternQuestionTests(unittest.TestCase):
+    """The reviewer asks a fourth question: how the repo already does the same thing."""
+
+    REVIEWER = "kit/agents/reviewer.md"
+
+    def test_reviewer_judges_against_the_brief_and_the_repos_pattern(self):
+        text = read_kit(self.REVIEWER)
+        self.assertIn("Judge the change against the brief and the repo's own pattern, not against your own taste.", text)
+        self.assertNotIn("against the brief, not against your own taste", text)
+
+    def test_reviewer_has_four_questions_always_answered(self):
+        text = read_kit(self.REVIEWER)
+        self.assertIn("## Four questions", text)
+        self.assertNotIn("Three questions", text)
+        body = section(text, "## Four questions")
+        self.assertEqual(missing_phrases(body, ["answer all four", "4. The repo's pattern:"]), [])
+
+    def test_reviewer_pattern_question_text(self):
+        body = section(read_kit(self.REVIEWER), "## Four questions")
+        phrases = [
+            "how does this repo already do the same thing? Name the nearest example (file and line), "
+            "reading beyond the diff as far as needed and permitted.",
+            "A departure is another place, structure, registration or naming for the same kind of thing. Name each one.",
+            "Each is at least `important` unless the brief cites the owner's decision for it (who, when, what); "
+            "then it is no finding.",
+            "Differences of taste or polish alone are not departures.",
+            "A brief that only orders the departure is not a decision.",
+            "`- nit: pattern: follows <file>:<line>`",
+            "`- nit: pattern: approved departure from <file>:<line>`",
+            "`- nit: pattern: no example; looked in <where>`",
+            "these are notes and replace `No findings.`",
+        ]
+        self.assertEqual(missing_phrases(body, phrases), [])
+
+    def test_spar_pattern_question_is_answered_from_the_whole_repo(self):
+        text = read_kit("kit/skills/spar.md")
+        phrase = ("The pattern question is answered from the whole repo; a departure is a finding on the "
+                  "change's own lines and gets a number.")
+        self.assertIn(phrase, text)
+        self.assertGreater(text.index(phrase), text.index("Give the scope in the brief too"))
+
+    def test_arbiter_confirmer_may_read_examples_beyond_the_delta(self):
+        text = read_kit("kit/skills/arbiter.md")
+        self.assertIn("For the pattern question alone the confirmer may read examples beyond the delta; "
+                      "its findings stay on the delta's lines.", text)
+
+    def test_arbiter_kind_c_takes_departures(self):
+        line = next(ln for ln in read_kit("kit/skills/arbiter.md").splitlines() if ln.startswith("- **(c)"))
+        self.assertIn("also a departure that the brief orders with no owner's decision, and a finding whose fix "
+                      "would start or widen a departure; never (a).", line)
+
+    def test_quick_lane_brief_cites_the_owners_decision_for_a_departure(self):
+        text = read_kit("kit/skills/quick-lane.md")
+        phrase = ("A brief that departs from how the repo already does the same thing cites the owner's decision; "
+                  "with none, ask first. A known weakness of the pattern is a reason to ask, not to decide.")
+        self.assertIn(phrase, section(text, "## Steps").split("2. **Worktree")[0])
+
+    def test_quick_lane_fix_pass_asks_the_owner_first(self):
+        text = read_kit("kit/skills/quick-lane.md")
+        step = next(ln for ln in text.splitlines() if ln.startswith("6. **One fix pass.**"))
+        phrases = ["Before the fix pass the lead asks the owner about any fix that would move the change further "
+                   "from the pattern, and about a pattern finding whose fix breaks a `must` or the file list.",
+                   "An implementer who meets such a fix in its brief stops and says so."]
+        self.assertEqual(missing_phrases(step, phrases), [])
+
+    def test_readme_docs_and_picture_say_four_questions_not_three(self):
+        readme = read_kit("README.md")
+        svg = read_kit("docs/images/reviewer.svg")
+        self.assertEqual(missing_phrases(readme, ["asks four questions (inputs, callers, behaviour, the repo's own pattern)",
+                                                  "The read-only reviewer asks four questions"]), [])
+        self.assertGreaterEqual(svg.count("four questions"), 2)   # desc and title text
+        for label in ("1. Inputs", "2. Callers", "3. Behaviour", "4. Repo pattern"):
+            self.assertIn(label, svg)
+        files = {"README.md": readme, "docs/images/reviewer.svg": svg}
+        for path in sorted((ROOT / "docs").glob("*.md")):
+            files["docs/" + path.name] = path.read_text(encoding="utf-8")
+        for rel, text in files.items():
+            for number, line in enumerate(text.splitlines(), 1):
+                if re.search(r"(?i)\bthree questions\b", line):
+                    # the credit line names the ideas source and its original three questions
+                    self.assertIn("first three questions", line, "%s:%d" % (rel, number))
+                    self.assertIn("cnp-review", line, "%s:%d" % (rel, number))
+
