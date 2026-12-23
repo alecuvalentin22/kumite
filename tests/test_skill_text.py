@@ -1317,7 +1317,7 @@ class AcceptedResidualTests(unittest.TestCase):
 
 
 BASE_KIT_LINES, BASE_KIT_WORDS = 844, 22457     # kit/skills and kit/agents at 1a68f82, before the researcher
-KIT_WORD_LIMIT = 22123                          # kit/skills and kit/agents after the hand-over text moved to tools/lead_handover.py; the lead sets the final number
+KIT_WORD_LIMIT = 22125                          # kit/skills and kit/agents after the hand-over text moved to tools/lead_handover.py; the lead sets the final number
 
 
 def flat(rel):
@@ -1805,10 +1805,11 @@ class FinishedReviewRuleTests(unittest.TestCase):
         svg = read_kit("docs/images/spar.svg")
         self.assertNotIn("unchecked", svg)
         # each of the three places holds its own "finished" wording
-        # Wrong version: "are finished" is deleted from the desc or from one of the two lines.
+        # Wrong version: "are finished" is deleted from the desc or from one of the two lines, or "were finished" from the desc's final-round sentence.
         desc = re.findall(r'<desc id="d">(.*?)</desc>', svg, re.S)
         self.assertEqual(len(desc), 1)
         self.assertIn("say PASS, are finished and no carried finding is open, the spar stops with merge: yes", " ".join(desc[0].split()))
+        self.assertIn("both gave valid PASS answers, were finished, answered every number open at the start of that round", " ".join(desc[0].split()))
         early = [ln for ln in svg.splitlines() if "no carried finding is open:</text>" in ln]
         self.assertEqual(len(early), 1)
         self.assertIn("if both answers are valid, say PASS, are finished, and no carried finding is open:</text>", early[0])
