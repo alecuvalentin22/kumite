@@ -33,6 +33,12 @@ def files(folder):
     return sorted(p.relative_to(folder).as_posix() for p in Path(folder).rglob("*") if p.is_file())
 
 
+def agents_in(text, known):
+    """The known agent names that stand in the text as whole names: `researcher-old` is not `researcher`."""
+    words = set(re.findall(r"[\w-]+", text))
+    return [name for name in known if name in words]
+
+
 def agent_lists():
     """Every place that lists the agents, with the names it holds."""
     sys.path.insert(0, str(ROOT))
@@ -47,7 +53,7 @@ def agent_lists():
 
     def said(rel, start):
         line, = [ln for ln in (ROOT / rel).read_text(encoding="utf-8").splitlines() if ln.startswith(start)]
-        return [name for name in names("kit/agents", ".md") if name in line.split(")")[0]]
+        return agents_in(line.split(")")[0], names("kit/agents", ".md"))
 
     return {
         "AGENTS.md": said("AGENTS.md", "| Change the implementer"),
@@ -139,6 +145,16 @@ class AgentListTests(unittest.TestCase):
         for where in lists:      # wrong version: any one of the lists without the researcher
             wrong = dict(lists, **{where: [name for name in lists[where] if name != "researcher"]})
             self.assertEqual(lists_that_lack(wrong), {where: ["researcher"]})
+
+    def test_an_agent_name_is_read_as_a_whole_name(self):
+        # Wrong version: `researcher-old` in harnesses/copilot/instructions.md counted as `researcher`.
+        known = ["implementer", "researcher", "reviewer"]
+        self.assertEqual(agents_in("(`implementer`, `researcher-old`, `reviewer`", known), ["implementer", "reviewer"])
+        self.assertEqual(agents_in("(`implementer`, `researcher`, `reviewer`", known), known)
+        self.assertEqual(agents_in("Change the implementer, reviewer or researcher agent", known), known)
+        text = (ROOT / "harnesses/copilot/instructions.md").read_text(encoding="utf-8")
+        self.assertIn("`researcher`", text)
+        self.assertEqual(agent_lists()["copilot instructions.md"], known)
 
     def test_researcher_front_matter_names_only_web_tools_and_the_owners_word(self):
         # It shows what the file asks for, not that a harness enforces it: kumite.md step 6 settles that before a start.

@@ -1413,6 +1413,13 @@ class ResearcherTextTests(unittest.TestCase):
         self.assertEqual(sorted(first.claims[0]), ["claim", "kind", "label", "quote", "url", "version"])
         self.assertIsNone(research_check.bad_field(first.claims[0]))
         self.assertTrue(second.open_end)
+        # The least quote length is the one the agent text states: a quote of that length is taken, one less is refused.
+        least, = re.findall(r"`quote:` \((\d+) characters or more\)", line)
+        for length, status in ((int(least), research_check.LEAD), (int(least) - 1, research_check.NOT_VERIFIED)):
+            with self.subTest(quote_length=length):
+                short = {k: v for k, v in first.claims[0].items() if k != "kind"}
+                short.update(label="snippet", quote="q" * length)
+                self.assertEqual(research_check.judge_claim(short, {})[0], status)
         # Each form that the checker refuses, with the rule in the agent text that forbids it.
         for bad, rule in ((good.replace("\n  ", "\n"), "indented two spaces"),
                           ("Here is the answer.\n" + good, "any other line voids all"),
@@ -1482,7 +1489,8 @@ class ResearcherTextTests(unittest.TestCase):
         self.assertIn("tools/run_usage.py", body)
 
     def test_budget_keeps_the_resumed_run_rule_and_the_notice_exception(self):
-        # Wrong versions: a resumed run recorded at its full total; the notice figure taken as the harness figure.
+        # Wrong versions: a resumed run recorded at its full total; the notice figure taken as the harness figure;
+        # either rule moved out of its numbered step.
         body = flat_section("kit/skills/budget.md", "## Cost records")
         self.assertEqual(missing_phrases(body, [
             "Use the harness figure whenever it showed one, but never an Agent tool notice figure (the size of the last turn).",
@@ -1490,6 +1498,15 @@ class ResearcherTextTests(unittest.TestCase):
             "Record only the increase: `run_usage.py --since <last message id counted>` on a Claude Code transcript; "
             "for any other figure, dollars too, this total minus the last one shown.",
             "If it is lower, the earlier total or id is unknown, or you are not sure which kind it is, write `unknown`."]), [])
+        steps = {}
+        for ln in section(read_kit("kit/skills/budget.md"), "## Cost records").splitlines():
+            found = re.match(r"(\d+)\. (.*)", ln)
+            if found:
+                steps[int(found.group(1))] = " ".join(found.group(2).split())
+        self.assertIn("never an Agent tool notice figure (the size of the last turn)", steps[2])
+        self.assertIn("Record only the increase:", steps[3])
+        self.assertIn("this total minus the last one shown", steps[3])
+        self.assertIn("write `unknown`", steps[3])
 
     def test_the_kit_text_with_the_researcher_grows_by_at_most_560_words_and_2_lines_and_no_skill_passes_90_lines(self):
         # Wrong version: any kit file with 3 more lines or 561 more words than the base total allows.
