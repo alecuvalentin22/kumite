@@ -1046,32 +1046,42 @@ class ADoubtNeverStopsALead(Base):
         log, agents = self.mark_text().splitlines()[2], ["agents:", "- agent a1: no file"]
         bad = "Log: entry 12, %s, sha256 " + sha(LOG)
         entry = field("entry number", "unreadable")
-        for new, state, why in (
-                (bad % "many lines", "unreadable", entry), ("Log: none", "unreadable", entry),
-                ("Log: entry 12, 1,700 lines (copied from 1 line), sha256 unavailable", "unreadable", entry),
-                (log.replace(sha(LOG), "abc"), "unreadable", entry), (log + " (by hand)", "unreadable", entry),
-                (log.replace("Log: entry", "- Log: entry"), "unreadable", FORM),
-                (log.replace("%d lines" % COUNT, "01 lines"), "unreadable", FORM),
-                (log.replace("%d lines" % COUNT, "0%d lines" % COUNT), "unreadable", FORM),
-                (log.replace("entry 12, %d lines" % COUNT, "entry 012, 1 lines"), "unreadable", FORM),
-                ("last log entry 12\nlog.md: 1 lines", "unreadable", FORM), ("last log entry 12", "missing", FORM)):
+        for new, why in (
+                (bad % "many lines", entry), ("Log: none", entry),
+                ("Log: entry 12, 1,700 lines (copied from 1 line), sha256 unavailable", entry),
+                (log.replace(sha(LOG), "abc"), entry), (log + " (by hand)", entry),
+                (log.replace("Log: entry", "- Log: entry"), FORM),
+                (log.replace("%d lines" % COUNT, "01 lines"), FORM),
+                (log.replace("%d lines" % COUNT, "0%d lines" % COUNT), FORM),
+                (log.replace("entry 12, %d lines" % COUNT, "entry 012, 1 lines"), FORM),
+                ("last log entry 12\nlog.md: 1 lines", FORM), ("last log entry 12", FORM)):
             with self.subTest(new=new):
                 self.put_marker(self.mark_text(agents).replace(log, new))
                 self.write("log.md", LOG, -100)
                 self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs", why]))
                 self.write("log.md", LOG)
                 self.assertEqual(self.stop("--task", "a1=running"), ("STOP NOW", [
-                    "log.md: newer than the marker, and field line count %s: late lines cannot be told" % state]))
+                    "log.md: newer than the marker, and field line count unreadable: late lines cannot be told"]))
                 same = os.stat(str(self.marker)).st_mtime_ns
                 os.utime(str(self.log), ns=(same, same))
                 self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [why]))
-        rows = self.mark_text(count=1).splitlines()
-        self.put_marker("\n".join(rows[:2] + rows[3:] + rows[2:3]) + "\n")     # the `Log:` line out of its place
-        self.write("log.md", LOG, -100)
-        self.assertEqual(self.stop(), ("WAIT", [FORM]))
         self.put_marker()
         self.write("log.md", LOG)       # with a count the lines decide, not the time
         self.assertEqual(self.stop(), ("YES", []))
+
+    def test_rule_3_a_short_count_in_a_marker_that_is_not_whole_never_stops_the_lead(self):
+        rows = self.mark_text(["agents:", "- agent a1: no file"], count=1).splitlines()
+        log, rest = rows[2], rows[:2] + rows[3:]
+        for what, new in (("first", [log] + rest), ("last", rest + [log]), ("doubled", rows[:3] + rows[2:]),
+                          ("a second count", rows + ["log.md: 1 lines"]),
+                          ("a leading zero", rows[:2] + [log.replace("1 lines", "01 lines")] + rows[3:])):
+            with self.subTest(what=what):
+                self.put_marker("\n".join(new) + "\n")
+                self.write("log.md", LOG, -100)
+                self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs", FORM]))
+                self.write("log.md", LOG)
+                self.assertEqual(self.stop("--task", "a1=running"), ("STOP NOW", [
+                    "log.md: newer than the marker, and field line count unreadable: late lines cannot be told"]))
 
     def test_rule_4_a_time_with_a_zone_is_read(self):
         for zone, state in ((" EET", "older"), ("Z", "older"), (" Z", "older"), ("+02:00", "older"), (" -03:30", "older"),
@@ -1143,6 +1153,25 @@ class ADoubtNeverStopsALead(Base):
             self.assertEqual(self.stop(), ("YES", []))
             (self.focus / other).unlink()
 
+    def test_rule_6_an_exit_below_a_folder_that_cannot_be_reached_is_not_a_complete_one(self):
+        plain, real = "caf\\xe9", "caf\u00e9"
+        self.put_marker(agents=["agents:", "- agent a1: caf\\xe9/a1.txt"])
+        for bad, good in ((real, plain), (plain, real)):
+            self.write(good + "/a1.txt", "answer")
+            for what in ("a link to nothing", "a file"):
+                if what == "a file":
+                    self.write(bad, "x", -60)
+                else:
+                    (self.focus / bad).symlink_to("nowhere")
+                for code in ("0", "124"):
+                    with self.subTest(bad=bad, what=what, code=code):
+                        self.write(good + "/a1.txt.exit", code)
+                        self.assertEqual(self.stop(), ("WAIT", [ask("a1", NO_EXIT)]))
+                (self.focus / bad).unlink()
+            self.write(good + "/a1.txt.exit", "0")
+            self.assertEqual(self.stop(), ("YES", []))
+            shutil.rmtree(str(self.focus / good))
+
     def test_rule_6_an_unreadable_state_has_no_recover_line_without_a_no_result_exit(self):
         self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
         self.write("a1.txt", "")
@@ -1202,10 +1231,12 @@ class ADoubtNeverStopsALead(Base):
 
     def test_rule_8_late_log_lines_never_wait(self):
         self.append("late\n")
-        want = ["log.md: 1 lines after the marker's count: lines %d-%d" % (COUNT + 1, COUNT + 1)]
-        for lists in ({"agents": ["Running: a1"]}, {"agents": ["Running: a1"], "processes": []}):
+        lines = "log.md: 1 lines after the marker's count: lines %d-%d" % (COUNT + 1, COUNT + 1)
+        newer = "log.md: newer than the marker, and field line count unreadable: late lines cannot be told"
+        for lists, want in (({"agents": ["agents:", "- agent a1: no file"]}, lines), ({"agents": ["Running: a1"]}, newer),
+                            ({"agents": ["Running: a1"], "processes": []}, newer)):
             self.put_marker(**lists)
-            self.assertEqual(self.stop("--task", "a1=running"), ("STOP NOW", want))
+            self.assertEqual(self.stop("--task", "a1=running"), ("STOP NOW", [want]))
 
 
 class NextLead(Base):
