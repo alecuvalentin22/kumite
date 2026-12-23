@@ -18,6 +18,13 @@ SOURCE = ROOT / "tools" / "kit_version_check.py"
 REAL_OWN_ROOT = kit_version_check.own_root
 
 
+def child_env(encoding="utf-8"):
+    """The environment of a child process: no PYTHON* variable of the caller, the named output encoding."""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("PYTHON")}
+    env["PYTHONIOENCODING"] = encoding
+    return env
+
+
 def run_tool(*argv):
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -490,9 +497,8 @@ class ExitTwoTests(unittest.TestCase):
         self.assertIn("note: log.md:2: - Kit kept: 0.1.8 (installed 0.1.9) until U1", out)
 
     def child(self, w, encoding):
-        env = dict(os.environ, PYTHONIOENCODING=encoding)
         return subprocess.run([sys.executable, str(SOURCE), "--harness", "claude-code", "--focus", str(w.focus)],
-                              env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                              env=child_env(encoding), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def test_a_character_the_output_cannot_write_never_raises(self):
         w = World(self)
@@ -520,11 +526,10 @@ class ExitTwoTests(unittest.TestCase):
         self.assertNotIn(b"Traceback", odd.stderr)
 
     def run_child(self, encoding, *argv, shell=False):
-        env = dict(os.environ, PYTHONIOENCODING=encoding)
         command = [sys.executable, str(SOURCE)] + list(argv)
         if shell:       # stdout closed before the tool starts
             command = ["sh", "-c", 'exec "$0" "$@" >&-'] + command
-        done = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        done = subprocess.run(command, env=child_env(encoding), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertNotIn(b"Traceback", done.stdout + done.stderr)
         return done
 
@@ -565,14 +570,15 @@ class ExitTwoTests(unittest.TestCase):
         os.close(reader)
         try:
             done = subprocess.run([sys.executable, str(SOURCE), "--harness", "claude-code", "--focus", str(w.focus)],
-                                  stdout=writer, stderr=subprocess.PIPE)
+                                  env=child_env(), stdout=writer, stderr=subprocess.PIPE)
         finally:
             os.close(writer)
         self.assertEqual(done.returncode, 2)
         self.assertNotIn(b"Traceback", done.stderr)
 
     def test_help_still_prints_and_exits_0(self):
-        done = subprocess.run([sys.executable, str(SOURCE), "--help"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        done = subprocess.run([sys.executable, str(SOURCE), "--help"], env=child_env(),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertEqual((done.returncode, done.stderr), (0, b""))
         self.assertIn(b"usage:", done.stdout)
 
