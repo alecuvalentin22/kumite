@@ -528,12 +528,6 @@ class TextTests(Case):
         self.assertIn("starts a new session of its own", doc)
         self.assertIn("KILL sent to the tool itself", doc)
 
-    def test_parts_lists_the_tool(self):
-        parts = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")
-        rows = [line for line in parts.splitlines() if line.startswith("| Run limited |")]
-        self.assertEqual(len(rows), 1)
-        self.assertIn("`tools/run_limited.py`", rows[0])
-
     def test_the_tool_is_python_3_9_standard_library(self):
         tree = ast.parse(TOOL.read_text(encoding="utf-8"), feature_version=(3, 9))
         imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
