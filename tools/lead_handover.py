@@ -67,10 +67,13 @@ STOP_STATES = {
     ("unreadable", "unreadable"): "unknown before and after",
 }
 STATE_WORDS = "|".join(re.escape(s) for s in sorted(set(STOP_STATES.values()), key=len, reverse=True))
+ENDED = ("finished before the stop", "interrupted", "unknown before, ended after")
+ID_WORD = r"[A-Za-z0-9_.@-]+"
+ID = re.compile(ID_WORD)
 STOP_LINE = re.compile(r"(old lead stopped|stop failed) ([0-9]+):(.*)")
-LEAD_PART = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} (.+) (%s)" % "|".join(LEAD_STATES))
+LEAD_PART = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}) (%s) (%s)" % (ID_WORD, "|".join(LEAD_STATES)))
 PID_PART = re.compile(r"pid ([0-9]+) (%s)" % STATE_WORDS)
-AGENT_PART = re.compile(r"(.+?) (%s)" % STATE_WORDS)
+AGENT_PART = re.compile(r"(%s) (%s)" % (ID_WORD, STATE_WORDS))
 
 # The lines of a marker: the exact form that `mark` prints, then the older ones.
 LOG_NOW = re.compile(r"Log: entry ([0-9]+), ([0-9]+) lines, sha256 ([0-9a-f]{64})")
@@ -105,6 +108,7 @@ WAIT_ACTION = "it keeps its row in next.md and its wait; start nothing in its pl
 CORRECT_ACTION = ("log it in one correction entry `written after hand-back, writer not known` with the marker's "
                   "number and the lines or paths named here; never edit or remove it")
 ASK_ACTION = "write and start nothing, ask the main session and end the turn"
+NOT_RESUMED = "log `not resumed <id>:` and why; cite the stop line"
 # The kind of a reason -> what `handover.md` says to do.
 ACTIONS = {
     "hash": STOP_AND_TELL,
@@ -114,8 +118,18 @@ ACTIONS = {
     "unreadable": WAIT_ACTION + "; tell the main session",
     "no state": "read its state from the harness or the end of its transcript; if it cannot be read, tell the main session",
     "running": WAIT_ACTION,
-    "recover": "log `%s` with its id, then start it again under a fresh tag or the next run number" % NO_RESULT,
-    "unsettled": "read its state; if it ended before its final answer, log `resume <id>`, resume it by its id and log "
+    # an agent with an answer file is a CLI wrapper: it is never resumed
+    "recover": "unless the log shows it done already: log `%s` with its id, cite the stop line if one shows it, then "
+               "start it again under a fresh tag or the next run number, by the usual start rules and session limits"
+               % NO_RESULT,
+    "no review": "log it as `no valid review`, the usual fail; if a stop line shows it, log it as "
+                 "`not resumed <id>: no valid review` and cite that line",
+    "saved": "its answer counts; " + NOT_RESUMED,
+    "wrapper runs": WAIT_ACTION + "; " + NOT_RESUMED,
+    "wrapper unknown": WAIT_ACTION + "; tell the main session; " + NOT_RESUMED,
+    "unlisted": "tell the main session; never resume it, it can be a CLI wrapper; " + NOT_RESUMED,
+    "unsettled": "read its state; if it still runs, log `resumed <id>: running` and send it nothing; if it ended before "
+                 "its final answer and by no ordinary failure, log `resume <id>`, resume it by its id and log "
                  "`resumed <id>:`; else log `not resumed <id>:` and why; cite the stop line",
     "after": CORRECT_ACTION,
 }
@@ -141,17 +155,6 @@ AFTER = r"(?=[,;:.]*(?:[\s\"'`)\]>|]|$))"
 
 def whole(text):
     return BEFORE + re.escape(text) + AFTER
-
-
-def spans(numbers):
-    """`31-33, 40-40` for a sorted list of line numbers."""
-    out = []
-    for n in numbers:
-        if out and out[-1][1] == n - 1:
-            out[-1][1] = n
-        else:
-            out.append([n, n])
-    return ", ".join("%d-%d" % (a, b) for a, b in out)
 
 
 # -- the log ---------------------------------------------------------------
@@ -202,7 +205,17 @@ class Log:
         return hashlib.sha256(b"".join(self.raw[:count])).hexdigest()
 
     def blank(self, number):
-        return not self.lines[number - 1].strip()
+        return not self.lines[number - 1].strip(" \t\n")
+
+    def spans(self, numbers):
+        """`31-33, 40-40` for a sorted list of line numbers; blank lines between two of them split nothing."""
+        out = []
+        for n in numbers:
+            if out and all(self.blank(k) for k in range(out[-1][1] + 1, n)):
+                out[-1][1] = n
+            else:
+                out.append([n, n])
+        return ", ".join("%d-%d" % (a, b) for a, b in out)
 
     def last_marked(self, count):
         """The number of the last entry in the first `count` lines, None if there is none."""
@@ -212,17 +225,10 @@ class Log:
     def after(self, count):
         return [e for e in self.entries if e.first > count]
 
-    def foreign(self, count, ids):
-        """The lines after `count` that are not of a resume entry; the blank lines
-        just above a resume entry go with it."""
-        own = set()
-        for e in self.after(count):
-            if e.resumes(ids):
-                first = e.first
-                while first - 1 > count and self.blank(first - 1):
-                    first -= 1
-                own.update(range(first, e.last + 1))
-        return [n for n in range(count + 1, self.total + 1) if n not in own]
+    def foreign(self, count, resume):
+        """The lines after `count` that are not blank and not of an entry for which `resume` is true."""
+        own = {n for e in self.after(count) if resume(e) for n in range(e.first, e.last + 1)}
+        return [n for n in range(count + 1, self.total + 1) if n not in own and not self.blank(n)]
 
 
 # -- the marker --------------------------------------------------------------
@@ -311,7 +317,9 @@ class Marker:
             refs = focus_check.REF.findall(value)
             if not re.match(r"handed back\b", value, re.I) or len(refs) != 1 or focus_check.new_files_problem(value):
                 self.bad.add(field)
-            self.add(field, int(refs[0]) if refs else None, RESULT_NOW.fullmatch(line) is not None)
+            files = focus_check.NEW_FILES.search(value)
+            self.add(field, (int(refs[0]) if refs else None, files.group(1) if files else None),
+                     RESULT_NOW.fullmatch(line) is not None)
         return True
 
     def numbers(self, line):
@@ -357,26 +365,29 @@ class Marker:
         parsed = None
         if name == "agents":
             found = AGENT_NOW.fullmatch(line)
-            if found and found.group(1) == found.group(1).strip():
+            if found and ID.fullmatch(found.group(1)):
                 parsed = Agent(found.group(1), None if found.group(2) == "no file" else found.group(2))
         elif name == "running":
             words = text.replace("`", "").split()
             if words and words[0].lower() == "agent":
                 words = words[1:]
             agent = words[0].rstrip(":,.") if words else ""
-            if agent and re.search(r"\bno\s+file\b", text, re.I):
+            if not ID.fullmatch(agent):
+                pass
+            elif re.search(r"\bno\s+file\b", text, re.I):
                 parsed = Agent(agent, None)
-            elif agent and len(words) > 1 and words[-1].rstrip(".,"):
+            elif len(words) > 1 and words[-1].rstrip(".,"):
                 parsed = Agent(agent, words[-1].rstrip(".,"))
         elif name == "processes":
             found = PID_NOW.fullmatch(line)
             if found:
                 parsed = Process(str(int(found.group(1))), found.group(2), found.group(3))
         else:
-            found = re.search(r"(?<![\w.])[0-9]+(?!\w)", text)
+            # the first digits of the entry are its number, or the entry is unreadable
+            found = re.match(r"[^0-9]*(?<![\w.])([0-9]+)(?!\w)", text)
             if found:
                 command, _, output = text.rpartition(" | ")
-                parsed = Process(str(int(found.group())), command or text, output if command else None)
+                parsed = Process(str(int(found.group(1))), command or text, output if command else None)
         block[3].append(parsed)
 
     def collect(self, field, now, older):
@@ -394,7 +405,7 @@ class Marker:
             if field == "processes" and name in older:
                 older_line = True           # rule R3: it is not the field itself
             else:
-                self.add(field, tuple(sorted((i[0], i[-1] or "") for i in good)), exact)
+                self.add(field, tuple(sorted(tuple(part or "" for part in i) for i in good)), exact)
             items += [i for i in good if i[0] not in {k[0] for k in items}]
         if any(one != lists[0] for one in lists):
             self.bad.add(field)
@@ -421,7 +432,8 @@ class StopLine:
         self.pids = []      # [(pid, state)]
         parts = [part.strip() for part in rest.split(";")]
         lead = LEAD_PART.fullmatch(parts[0])
-        self.lead_state = lead.group(2) if lead else None
+        self.lead_state = lead.group(3) if lead else None
+        self.time = datetime.strptime(lead.group(1), "%Y-%m-%d %H:%M").timestamp() if lead else None
         for part in parts[1:]:
             pid, agent = PID_PART.fullmatch(part), AGENT_PART.fullmatch(part)
             if pid:
@@ -438,6 +450,11 @@ class StopLine:
         left = [i for i in marker.ids() if i not in [k for k, _ in self.agents]]
         left += ["pid " + p.pid for p in marker.processes if p.pid not in [k for k, _ in self.pids]]
         return "leaves out " + ", ".join(left) if left else None
+
+
+def cut(state):
+    """True for a state of a stop line that a log entry has to settle."""
+    return state == "interrupted" or "unknown" in state
 
 
 def stop_lines(text, number):
@@ -485,8 +502,8 @@ def scan_folder(folder):
     return sorted(found)
 
 
-def file_size(path):
-    """The size of a regular file, None if it is not there; any other answer raises."""
+def file_info(path):
+    """The stat of a regular file, None if it is not there; any other answer raises."""
     try:
         info = os.stat(path)
     except FileNotFoundError as exc:
@@ -497,7 +514,7 @@ def file_size(path):
         raise Unreadable(path, exc)
     if not stat.S_ISREG(info.st_mode):
         raise Unreadable(path, "not a regular file")
-    return info.st_size
+    return info
 
 
 def spellings(folder, path):
@@ -506,9 +523,10 @@ def spellings(folder, path):
     return [os.path.join(folder, p) for p in ([path] if undone == path else [path, undone])]
 
 
-def size_of(folder, path):
-    sizes = [file_size(p) for p in spellings(folder, path)]
-    return next((s for s in sizes if s is not None), None)
+def filled(folder, path):
+    """The modification time of a regular file that is not empty, else None."""
+    infos = [file_info(p) for p in spellings(folder, path)]
+    return next((i.st_mtime for i in infos if i is not None and i.st_size), None)
 
 
 def own_files(folder, marker):
@@ -585,6 +603,28 @@ class View:
     def stops(self, marker):
         return stop_lines(self.inbox, marker.number) if marker.number is not None else []
 
+    def late(self, marker):
+        """The lines after the marker's count, less the resume entries and the entries that
+        settle an agent which only a stop line names."""
+        others = [(agent, k) for k, line in enumerate(self.stops(marker), 1) for agent, state in line.agents
+                  if cut(state) and agent not in marker.ids()]
+        return self.log.foreign(marker.count, lambda e: e.resumes(marker.ids())
+                                or any(settles(e, agent, k) for agent, k in others))
+
+    def left(self, marker, agent):
+        """The kind of what is left of an agent with an answer file. Once a stop line shows it
+        ended, only an `.exit` older than the time of the first such line lets its answer count."""
+        wrote = filled(self.folder, agent.answer + ".exit")
+        shown = [(line.time, state) for line in self.stops(marker) for i, state in line.agents if i == agent.id]
+        ended = [when for when, state in shown if state in ENDED]
+        if wrote is not None and (not ended or (ended[0] is not None and wrote < ended[0])):
+            return "saved" if filled(self.folder, agent.answer) is not None else "no review"
+        if ended or (not shown and self.tasks.get(agent.id) == "ended"):
+            return "recover"
+        if shown and shown[-1][1].endswith(("unknown after", "before and after")):
+            return "wrapper unknown"
+        return "wrapper runs"
+
     def stop_old(self):
         """(answer, its reasons, the agents to recover, the notes on running pids)."""
         marker = self.marker
@@ -599,11 +639,12 @@ class View:
                 if state is None:
                     stop.append(Reason("no state", "agent %s: `no file` and no state given" % agent.id))
                 continue
-            closed = size_of(self.folder, agent.answer + ".exit") is not None
+            closed = filled(self.folder, agent.answer + ".exit") is not None
             if state is None and not closed:
                 wait.append(Reason("running", "agent %s: no state given and no .exit file" % agent.id))
-            if (state == "ended" or closed) and not (closed and size_of(self.folder, agent.answer)):
-                recover.append(Reason("recover", "recover: %s ended with no valid answer" % agent.id))
+            kind = self.left(marker, agent)
+            if kind != "saved" and (state == "ended" or closed or kind == "recover"):
+                recover.append(Reason(kind, "recover: %s ended with no valid answer" % agent.id))
         stops = self.stops(marker)
         if stops and stops[-1].problem(marker) is None:
             done = "stop line %d of marker %d is a success" % (len(stops), marker.number)
@@ -618,10 +659,10 @@ class View:
                 wait.append(Reason("running", text))
                 notes.append("note: " + text)
         if marker.count is not None:
-            lines = self.log.foreign(marker.count, marker.ids())
+            lines = self.late(marker)
             if lines:
                 stop.append(Reason("after", "log.md: %d lines after the marker's count: lines %s"
-                                   % (len(lines), spans(lines))))
+                                   % (len(lines), self.log.spans(lines))))
         stop += [Reason("after", "newer than the marker: " + path) for path in self.newer]
         for reason, field in ((r, r.text.split("field ")[1].rsplit(" ", 1)[0]) for r in marker.field_reasons()):
             missing = marker.state[field] == "missing"
@@ -648,9 +689,9 @@ class View:
             named = MARKER_FILE.fullmatch(marker.name).group(1)
             if named is not None and int(named) != number:
                 reasons.append(Reason("marker", "marker: its file name is not of entry %d" % number))
-            if marker.value("Result") not in (None, number):
-                reasons.append(Reason("marker", "marker: its Result closes intent %d, not %d"
-                                      % (marker.value("Result"), number)))
+            closes = (marker.value("Result") or (None,))[0]
+            if closes not in (None, number):
+                reasons.append(Reason("marker", "marker: its Result closes intent %d, not %d" % (closes, number)))
             if count is not None and log.last_marked(count) != number:
                 reasons.append(Reason("marker", "marker: entry %d is not the last entry of the marked lines" % number))
         # 2: the marked lines are unchanged
@@ -668,20 +709,22 @@ class View:
         later = log.after(count)
         for k, line in enumerate(stops, 1):
             for agent, state in line.agents:
-                if agent in marker.ids() and (state == "interrupted" or "unknown" in state) \
-                        and not any(settles(e, agent, k) for e in later):
-                    reasons.append(Reason("unsettled", "agent %s: `%s` in stop line %d, not settled in log.md"
-                                          % (agent, state, k)))
+                if cut(state) and not any(settles(e, agent, k) for e in later):
+                    listed = next((a for a in marker.agents if a.id == agent), None)
+                    kind = ("unlisted" if listed is None else "unsettled" if listed.answer is None
+                            else self.left(marker, listed))
+                    reasons.append(Reason(kind, "agent %s: `%s` in stop line %d, not settled in log.md%s"
+                                          % (agent, state, k, "" if listed else ", not listed in the marker")))
         # 5: the lines after the marker
         corrections = [e for e in later if e.corrects(number)]
-        lines = log.foreign(count, marker.ids())
+        lines = self.late(marker)
         if lines and not any(self.covers(e, lines) for e in corrections):
             if corrections:
                 before = [n for n in lines if n < corrections[0].first]
                 text = ("log.md: the correction entry does not hold `lines %d-%d`"
                         % (before[0], corrections[0].first - 1))
             else:
-                text = "log.md: lines %s after the marker's count, and no correction entry" % spans(lines)
+                text = "log.md: lines %s after the marker's count, and no correction entry" % log.spans(lines)
             reasons.append(Reason("after", text))
         # 6: the files after the marker
         if marker.name == "HANDED-BACK":
@@ -691,11 +734,16 @@ class View:
         return reasons
 
     def covers(self, entry, lines):
-        """True if a correction entry names the lines that stand before it."""
-        before = [n for n in lines if n < entry.first]
-        if all(self.log.blank(n) for n in before):
+        """True if a correction entry names the lines that stand before it; blank lines make no difference."""
+        first, last = lines[0], entry.first - 1
+        if first > last:
             return True
-        return re.search(r"(?<!\w)lines %d-%d(?!\w|[-.,]\w)" % (before[0], entry.first - 1), entry.text) is not None
+        for a, b in re.findall(r"(?<!\w)lines ([0-9]+)-([0-9]+)(?!\w|[-.,]\w)", entry.text):
+            a, b = int(a), int(b)
+            if 0 < a <= first and b <= last \
+                    and all(self.log.blank(n) for n in list(range(a, first)) + list(range(b + 1, last + 1))):
+                return True
+        return False
 
 
 def settles(entry, agent, k):
@@ -744,13 +792,17 @@ def mark(args, out, err):
     intents = entry.fields.get("Intent") if entry else []
     if len(intents) != 1:
         why.append("the last entry of the log does not hold exactly one Intent")
-    elif focus_check.split_intent(intents[0])[1].get("run") != "write HANDED-BACK":
-        why.append("the `run:` of the last Intent is not `write HANDED-BACK`")
+    else:
+        _, values, problems = focus_check.split_intent(intents[0])
+        if problems:
+            why.append("the last Intent cannot be read: " + "; ".join(problems))
+        elif values["run"] != "write HANDED-BACK":
+            why.append("the `run:` of the last Intent is not `write HANDED-BACK`")
     if log.total != log.feeds:
         why.append("the log does not end with a line feed")
     for agent, answer in args.agent:
-        if broken(agent) or ":" in agent:
-            why.append("an agent id holds a line break or `:`")
+        if not ID.fullmatch(agent):
+            why.append("an agent id is not one word of letters, digits, `-`, `_`, `.`, `@`")
         if answer is not None and (broken(answer) or " | " in answer):
             why.append("the answer file of agent %s holds a line break or ` | `" % agent)
     for pid, output in args.process:
@@ -814,7 +866,7 @@ def lead_model(harness, project):
     """The model `kumite_models` gives for the role `lead`, None if the role has none."""
     folder = project if project is not None else os.getcwd()
     list_folder(folder)
-    file_size(os.path.join(folder, "kumite.json"))      # the reader itself takes an error for "not there"
+    file_info(os.path.join(folder, "kumite.json"))      # the reader itself takes an error for "not there"
     try:
         return reader.resolve(harness, "lead", os.environ.get("KUMITE_MODELS_CONFIG") or None, folder)
     except reader.Refused as exc:
@@ -1054,7 +1106,9 @@ def parse(argv):
         if not args.kit.strip() or any(not path.strip() for path in args.undeclared):
             raise Usage("--kit or --undeclared is empty")
         return args
-    tasks = [(plain(i), state) for i, state in pairs(args.task, "--task")]
+    tasks = pairs(args.task, "--task")
+    if any(not ID.fullmatch(i) for i, _ in tasks):
+        raise Usage("--task: an id is one word of letters, digits, `-`, `_`, `.`, `@`")
     args.tasks = dict(tasks)
     if len(args.tasks) != len(tasks):
         raise Usage("--task: an id is given twice")
@@ -1065,9 +1119,8 @@ def parse(argv):
     if args.command == "stopline":
         if args.after != (args.lead_state is not None):
             raise Usage("--lead-state goes with --after")
-        args.lead = plain(args.lead)
-        if not args.lead.strip() or args.lead != args.lead.strip() or ";" in args.lead or CONTROL.search(args.lead):
-            raise Usage("--lead: an id with no `;`, no line break and no space at its ends")
+        if not ID.fullmatch(args.lead):
+            raise Usage("--lead: an id is one word of letters, digits, `-`, `_`, `.`, `@`")
     else:
         saved = re.fullmatch(r"([0-9]+):([0-9a-fA-F]{64})", args.saved)
         if not saved:
