@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="512" viewBox="0 0 960 512" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">The focus folder</title>
-  <desc id="d">A long feature keeps its state in .kumite/focus/feature/ in the lead's worktree under kumite, never committed there. charter.md holds the goal, the completion and exit conditions, the hard constraints, the limits and the files in scope, and only the main session changes it. units.md is the unit table. log.md is append-only, one entry per step with the commit sha and each verdict with its model. next.md holds only the next step and the hashes it was written against. A new session reads the charter, then the log, checks next.md's hashes and a line count and hash kept outside the folder (in its brief, or the main session's own record), then compares the repository with the last log entry so a done step is not repeated. charter.md also holds one Kit: line, the version of the kit the main session started on. Since 0.1.8 the folder also holds gates.md and intents/. At a hand-back it holds the main session's inbox.md and stop/ and a HANDED-BACK marker, as before. An edited log means stop; a newer log or charter means next.md is stale.</desc>
+  <desc id="d">A long feature keeps its state in .kumite/focus/feature/ in the lead's worktree under kumite, never committed there. charter.md holds the goal, the completion and exit conditions, the hard constraints, the limits and the files in scope, and only the main session changes it. units.md is the unit table. log.md is append-only, one entry per step with the commit sha and each verdict with its model. next.md holds only the next step and the hashes it was written against. A new session reads the charter, then the log, checks next.md's hashes and a line count and hash kept outside the folder (in its brief, or the main session's own record), compares its kit with the Kit: line, then compares the repository with the last log entry so a done step is not repeated. charter.md also holds one Kit: line, the kit version; the main session changes it when the kit changes. Since 0.1.8 the folder also holds gates.md and intents/. At a hand-back it holds the main session's inbox.md and stop/ and a HANDED-BACK marker, as before. An edited log means stop; a newer log or charter means next.md is stale.</desc>
   <defs>
     <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
   </defs>
@@ -55,13 +55,13 @@
     <text x="279" y="368">in full; never rewrite,</text>
     <text x="279" y="386">shorten or summarise it</text>
     <rect x="494" y="322" width="203" height="92" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
-    <text x="510" y="346" font-size="15" font-weight="700" fill="#e8edf4">3. Check the hashes</text>
+    <text x="510" y="346" font-size="15" font-weight="700" fill="#e8edf4">3. Hashes, then kit</text>
     <text x="510" y="368">against next.md and a pair</text>
     <text x="510" y="386">kept outside the folder;</text>
-    <text x="510" y="404">next.md alone is not enough</text>
+    <text x="510" y="404">then Kit: with the charter</text>
     <rect x="725" y="322" width="203" height="92" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
     <text x="741" y="346" font-size="15" font-weight="700" fill="#e8edf4">4. Check the repo</text>
-    <text x="741" y="368">head, git status, Kit: line;</text>
+    <text x="741" y="368">branch head, git status;</text>
     <text x="741" y="386">a step already done is</text>
     <text x="741" y="404">logged, not done again</text>
   </g>

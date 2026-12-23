@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="520" viewBox="0 0 960 520" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">Kit version: write what you run, compare it with what is installed</title>
-  <desc id="d">The lead reads the version in the manifest of the kit it loaded, then reads the plugin registry and compares the loaded folder with each installed one. Four cases. Current: the loaded folder is an installed one; the lead writes Kit with the version; if the charter says the same it goes on, if not it logs Kit changed and asks the main session to change the charter. Stale: the loaded folder is not an installed one; the lead writes Kit with the loaded version and the installed version, starts no new chain and tells the user to restart; an open chain that started on the loaded version may finish on it, with a Kit kept line in the log. Copy: an install.py copy in the project; the registry is not read; the lead writes Kit copy with the checkout version; a copy is never called stale. Unknown: the folder or the version cannot be found or read; the lead writes Kit unknown with the reason, never a guess, asks the user where the kit is, and a new lead generation stops and tells the user to restart. After the compare the lead runs tools/kit_version_check.py, which warns when a charter, a brief or the log names an older kit: exit 1. It prints a Kit kept line as a note and never judges it. A read failure is exit 2.</desc>
+  <desc id="d">The lead reads the version in the manifest of the kit it loaded. A load from the Claude Code plugin folder is compared with the plugin registry; no other load is. Four cases. Current: the loaded folder is an installed one, or was not compared; the lead writes Kit with the version; if the charter says the same it goes on, if not it logs Kit changed and asks the main session to change the charter. Stale: the folder was compared and is not an installed one; the lead writes Kit with the loaded version and the installed version, starts no new chain and tells the user to restart; an open chain that started on the loaded version may finish on it, with a Kit kept line in the log. Copy: an install.py copy in the project; the registry is not read; the lead writes Kit copy with the checkout version; a copy is never called stale. Unknown: the folder or the version cannot be found or read; the lead writes Kit unknown with the reason, never a guess, asks the user where the kit is, and a new lead generation stops and tells the user to restart. A lead that goes on then runs tools/kit_version_check.py, with --kit-root unless the kit was loaded from the Claude Code plugin folder. Exit 1 is a warning: a Kit value is older, newer, unknown or unreadable, the charter or a brief has none, or a line names an older kit path. A Kit kept line is printed as a note and clears no warning. Exit 2 is a usage error or a read failure.</desc>
   <defs>
     <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
   </defs>
@@ -10,8 +10,8 @@
 
   <rect x="32" y="84" width="896" height="58" rx="12" fill="#1e2533" stroke="#2c3547" stroke-width="2"/>
   <g font-size="13">
-    <text x="48" y="108" fill="#e8edf4">The lead reads <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">version</tspan> in the plugin.json of the kit it loaded, then reads the registry of installed plugins</text>
-    <text x="48" y="128" fill="#9fb0c3">and compares the loaded folder with every installed kumite folder. The result is one <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#e8edf4">Kit:</tspan> value, in four cases.</text>
+    <text x="48" y="108" fill="#e8edf4">The lead reads <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">version</tspan> in the plugin.json of the kit it loaded. A load from the Claude Code plugin folder is</text>
+    <text x="48" y="128" fill="#9fb0c3">compared with the plugin registry; no other load is. The result is one <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#e8edf4">Kit:</tspan> value, in four cases.</text>
   </g>
   <line x1="480" y1="144" x2="480" y2="162" stroke="#9fb0c3" stroke-width="2.5" marker-end="url(#arr)"/>
 
@@ -19,18 +19,19 @@
     <rect x="32" y="166" width="203" height="212" rx="12" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>
     <text x="48" y="190" font-size="15" font-weight="700" fill="#2ec4b6">Current</text>
     <text x="48" y="212" fill="#e8edf4">The loaded folder is an</text>
-    <text x="48" y="230" fill="#e8edf4">installed one.</text>
-    <text x="48" y="254" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2ec4b6">Kit: 0.1.8</text>
-    <text x="48" y="278">Charter says the same:</text>
-    <text x="48" y="296">go on. It differs: log</text>
-    <text x="48" y="314">Kit changed and ask the</text>
-    <text x="48" y="332">main session to change</text>
-    <text x="48" y="350">the charter.</text>
+    <text x="48" y="230" fill="#e8edf4">installed one, or was</text>
+    <text x="48" y="248" fill="#e8edf4">not compared.</text>
+    <text x="48" y="270" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2ec4b6">Kit: 0.1.8</text>
+    <text x="48" y="292">Charter says the same:</text>
+    <text x="48" y="310">go on. It differs: log</text>
+    <text x="48" y="328">Kit changed and ask the</text>
+    <text x="48" y="346">main session to change</text>
+    <text x="48" y="364">the charter.</text>
 
     <rect x="263" y="166" width="203" height="212" rx="12" fill="#1e2533" stroke="#ff6b6b" stroke-width="2"/>
     <text x="279" y="190" font-size="15" font-weight="700" fill="#ff6b6b">Stale</text>
-    <text x="279" y="212" fill="#e8edf4">The loaded folder is not</text>
-    <text x="279" y="230" fill="#e8edf4">an installed one.</text>
+    <text x="279" y="212" fill="#e8edf4">The folder was compared:</text>
+    <text x="279" y="230" fill="#e8edf4">not an installed one.</text>
     <text x="279" y="254" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#ff6b6b">Kit: 0.1.7</text>
     <text x="279" y="270" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#ff6b6b">(installed 0.1.8)</text>
     <text x="279" y="294">No new chain: tell the</text>
@@ -63,10 +64,10 @@
   </g>
 
   <rect x="32" y="398" width="896" height="102" rx="12" fill="#0e121a" stroke="#2c3547"/>
-  <text x="52" y="422" font-size="14" font-weight="700" fill="#e8edf4">Then the lead runs the check</text>
-  <text x="52" y="444" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2ec4b6">python3 &lt;kit&gt;/tools/kit_version_check.py --harness &lt;name&gt; --focus &lt;focus folder&gt;</text>
+  <text x="52" y="422" font-size="14" font-weight="700" fill="#e8edf4">A lead that goes on then runs the check. No --kit-root for a load from the Claude Code plugin folder.</text>
+  <text x="52" y="444" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2ec4b6">python3 &lt;kit&gt;/tools/kit_version_check.py --harness &lt;name&gt; --focus &lt;focus folder&gt; --kit-root &lt;kit&gt;</text>
   <g font-size="13">
-    <text x="52" y="466" fill="#e8edf4">Exit 1: a charter, a brief or the log names an older kit. Exit 2: a read failed. Exit 0: nothing older.</text>
-    <text x="52" y="486" fill="#e8edf4">A <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">Kit kept:</tspan> line is printed as a note and never judged: the main session decides from it.</text>
+    <text x="52" y="466" fill="#e8edf4">Exit 1: a Kit: value is older, newer, unknown or missing, or a kit path is older. Exit 2: a usage or read error.</text>
+    <text x="52" y="486" fill="#e8edf4">A <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">Kit kept:</tspan> line is printed as a note and clears no warning: the main session decides from it.</text>
   </g>
 </svg>
