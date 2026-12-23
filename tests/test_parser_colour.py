@@ -3,7 +3,6 @@
 argparse colours its help and its usage errors from Python 3.14 on. On an older Python these
 tests pass by nature; they are skipped on no version.
 """
-import ast
 import os
 import subprocess
 import sys
@@ -13,56 +12,65 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+BAD = "--no-such-option"
+# (file with the parser, the arguments behind python3, what to add for a usage error).
+# A subcommand is called with nothing more: its own parser then misses an option that it needs.
+# None: the subcommand needs no option, so its usage error is the one of the parent.
+COMMANDS = (
+    ("guard/cli.py", "-m guard", BAD),
+    ("guard/cli.py", "-m guard hook", ""),
+    ("guard/cli.py", "-m guard check", ""),
+    ("guard/cli.py", "-m guard snooze", ""),
+    ("guard/cli.py", "-m guard config", ""),
+    ("guard/cli.py", "-m guard harnesses", None),
+    ("guard/harness/run.py", "-m guard.harness", BAD),
+    ("install.py", "install.py", BAD),
+    ("kumite_models/reader.py", "-m kumite_models", BAD),
+    ("kumite_models/reader.py", "-m kumite_models show", ""),
+    ("tools/cost_table.py", "tools/cost_table.py", BAD),
+    ("tools/kit_version_check.py", "tools/kit_version_check.py", BAD),
+    ("tools/lead_handover.py", "tools/lead_handover.py", BAD),
+    ("tools/lead_handover.py", "tools/lead_handover.py mark", ""),
+    ("tools/lead_handover.py", "tools/lead_handover.py check", ""),
+    ("tools/lead_handover.py", "tools/lead_handover.py stopline", ""),
+    ("tools/lead_handover.py", "tools/lead_handover.py brief", ""),
+    ("tools/oversee_check.py", "tools/oversee_check.py", BAD),
+    ("tools/report.py", "tools/report.py", BAD),
+    ("tools/research_check.py", "tools/research_check.py", BAD),
+    ("tools/run_limited.py", "tools/run_limited.py", BAD),
+    ("tools/run_usage.py", "tools/run_usage.py", BAD),
+)
 # Not covered: this hook has no --help and exits 0 on a usage error. That error is still coloured.
-NOT_A_TOOL = {"hooks/guard_hook.py"}
-
-
-def called(node):
-    return getattr(node.func, "attr", getattr(node.func, "id", ""))
-
-
-def parser_files():
-    """{path: names of its subcommands} of each file that makes a parser, tests left out."""
-    found = {}
-    for path in sorted(ROOT.rglob("*.py")):
-        rel = path.relative_to(ROOT)
-        if "tests" in rel.parts or any(part.startswith(".") for part in rel.parts):
-            continue
-        calls = [n for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(n, ast.Call)]
-        if any(called(call).endswith("Parser") for call in calls):
-            found[rel.as_posix()] = [call.args[0].value for call in calls if called(call) == "add_parser"
-                                     and call.args and isinstance(call.args[0], ast.Constant)]
-    return found
-
-
-def command(rel):
-    """A file of a package runs as that package, any other file as a script."""
-    path = ROOT / rel
-    if (path.parent / "__init__.py").is_file():
-        return [sys.executable, "-m", ".".join(path.parent.relative_to(ROOT).parts)]
-    return [sys.executable, str(path)]
+NOT_A_TOOL = "hooks/guard_hook.py"
 
 
 class ParserColourTests(unittest.TestCase):
+    def test_the_table_names_each_file_that_makes_a_parser(self):
+        listed = subprocess.run(["git", "ls-files", "-z", "--", "*.py"], cwd=str(ROOT), check=True,
+                                stdout=subprocess.PIPE).stdout.decode("utf-8").split("\0")
+        found = set()
+        for rel in filter(None, listed):
+            if "tests" not in rel.split("/"):
+                with open(str(ROOT / rel), encoding="utf-8") as file:
+                    if "Parser(" in file.read():
+                        found.add(rel)
+        self.assertEqual(found, {rel for rel, _, _ in COMMANDS} | {NOT_A_TOOL})
+
     def test_help_and_usage_errors_hold_no_escape_byte(self):
-        tools = {rel: names for rel, names in parser_files().items() if rel not in NOT_A_TOOL}
-        self.assertIn("tools/research_check.py", tools)
-        self.assertIn("snooze", tools["guard/cli.py"])
         env = {name: value for name, value in os.environ.items()
                if not name.startswith("PYTHON") and name != "NO_COLOR"}
         env.update(FORCE_COLOR="1", TERM="xterm-256color", PYTHONDONTWRITEBYTECODE="1")
-        runs = [(command(rel) + part + [option], code) for rel, names in tools.items()
-                for part in [[]] + [[name] for name in names]
-                for option, code in (("--help", 0), ("--no-such-option", 2))]
+        runs = [(command.split() + ["--help"], 0) for _, command, _ in COMMANDS]
+        runs += [(command.split() + error.split(), 2) for _, command, error in COMMANDS if error is not None]
 
         with tempfile.TemporaryDirectory() as home, ThreadPoolExecutor(4) as pool:
             env["HOME"] = home
 
             def child(run):
-                return subprocess.run(run[0], cwd=str(ROOT), env=env, stdin=subprocess.DEVNULL,
+                return subprocess.run([sys.executable] + run[0], cwd=str(ROOT), env=env, stdin=subprocess.DEVNULL,
                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
-            for (argv, code), done in zip(runs, pool.map(child, runs)):
-                with self.subTest(argv=argv[1:]):
+            for (args, code), done in zip(runs, pool.map(child, runs)):
+                with self.subTest(args=args):
                     self.assertEqual(done.returncode, code, done.stderr)
                     self.assertTrue(done.stderr if code else done.stdout)
                     self.assertNotIn(b"\x1b", done.stdout + done.stderr)

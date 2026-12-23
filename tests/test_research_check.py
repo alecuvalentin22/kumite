@@ -626,7 +626,11 @@ class LimitTests(Case):
             self.ask(self.claim())
         self.patch(research_check, "SECONDS", 0.3)
         self.slow = True
+        before = set(threading.enumerate())
         self.ask(self.claim())
+        for worker in set(threading.enumerate()) - before:      # the read that is over its time closes its response later
+            worker.join(10)
+            self.assertFalse(worker.is_alive())
         gc.collect()
         self.assertEqual(reported, [])
 
