@@ -78,7 +78,7 @@ push, apply or deploy. You can also start one skill by name, for example `/kumit
 | `correct` | a repeated mistake that a script or test can detect | a check proven on the real past case |
 | `arbiter` | a spar ended `merge: no` with a blocker or important finding open | one fresh agent sorts each open finding: fix, new unit, owner question or wrong; each kind has its next step |
 | `budget` | a lead runs agents for a feature with a focus folder | a cost record for each agent run, a room check before each start, a cost table at each checkpoint |
-| `oversee` | two or more features run by different leads at once, and a running Agora | one main session that follows each lead through Agora: a portfolio, caps and a load rule, decision requests, rulings, and a replacement for a lead that ended; `tools/oversee_check.py` counts the caps |
+| `oversee` | two or more features run by different leads at once, with a running Agora or without one | one main session that follows each lead through Agora: a portfolio, caps and a load rule, decision requests, rulings, and a replacement for a lead that ended; `tools/oversee_check.py` counts the caps |
 
 These are written skills that the lead follows. No command enforces or checks them, except that `tools/oversee_check.py`
 counts the caps for `oversee` and `tools/cost_table.py` computes the cost table. Each skill file ends with what was and
@@ -93,7 +93,7 @@ was not tested live.
 </p>
 
 <p align="center">
-  <img src="docs/images/focus-folder.svg" alt="The focus folder .kumite/focus/feature/; under kumite it is in the lead's worktree and never committed. charter.md: goal, completion and exit conditions, hard constraints, limits and files in scope; only the main session edits it. units.md: the unit table. log.md: append-only, one entry per step with the commit sha and each verdict and model. next.md: only the next step and the hashes it was written against. A new session reads the charter, then the log, checks next.md and the log line count and sha256 kept outside the folder, in its brief or the main session's own record, and compares the repository with the last log entry; changed old log lines mean stop." width="100%">
+  <img src="docs/images/focus-folder.svg" alt="The focus folder .kumite/focus/feature/; under kumite it is in the lead's worktree and never committed. charter.md: goal, completion and exit conditions, hard constraints, limits and files in scope; only the main session edits it. units.md: the unit table. log.md: append-only, one entry per step with the commit sha and each verdict and model. next.md: only the next step and the hashes it was written against. A new session reads the charter, then the log, checks next.md and the log line count and sha256 kept outside the folder, in its brief or the main session's own record, and compares the repository with the last log entry; changed old log lines mean stop. Since 0.1.8 the folder also holds gates.md and intents/; inbox.md, stop/ and HANDED-BACK are used at a hand-back." width="100%">
 </p>
 
 ## Several leads at once
@@ -110,20 +110,22 @@ Two rules for a lead that works across sessions.
 
 The intent line (`conduct.md`): before each action that can change something, the lead writes one `- Intent:` line in
 `log.md`. It names the unit, the command, where it runs, every file it will write and what ends it. After the action it
-writes the Result and lists any file the Intent did not name as `undeclared`. In 0.1.8 this is a written rule. No
+writes the Result and lists as `undeclared` any changed file that the Intent, an Intent open after its stamp, and the closed list do not name. In 0.1.8 this is a written rule. No
 program checks it; a checker moves to 0.1.9.
 
 <p align="center">
-  <img src="docs/images/intent-line.svg" alt="The intent line in four steps: write the Intent line in log.md, with a copy in next.md and an empty stamp file; check that the folder's git head and path are the expected ones; run the action; write the Result and name any file changed since the stamp that the Intent did not list as undeclared. An example Intent line and Result line follow. In 0.1.8 no program checks the intent line." width="100%">
+  <img src="docs/images/intent-line.svg" alt="The intent line in four steps: write the Intent line in log.md, with a copy in next.md and an empty stamp file; check that the folder's git head and path are the expected ones; run the action; write the Result and name as undeclared any file changed since the stamp that the Intent, a later open Intent and the closed list do not name. An example Intent line and Result line follow. In 0.1.8 no program checks the intent line." width="100%">
 </p>
 
 The hand-back stop (`handover.md`): a lead that hands back writes `HANDED-BACK`, which lists each agent still running
 and the file it will answer in, and then stops. The main session stops the old lead's task only after every listed task
-has ended, because stopping a lead's task also stops the agents it started. The next lead reads the stop line in
-`inbox.md` and resumes, by id, any agent cut off before its final answer.
+has ended, because stopping a lead's task also stops the agents it started. If the old lead writes or sends anything,
+or a listed task's state cannot be read, it stops the old lead at once. The next lead reads the stop line in
+`inbox.md` and resumes, by id, an agent the stop cut off before its final answer. A CLI wrapper is never resumed: it
+runs again under a fresh tag or run number.
 
 <p align="center">
-  <img src="docs/images/hand-back.svg" alt="Hand-back in four steps: the old lead writes next.md and the HANDED-BACK marker with each running agent and its answer file, then stops writing; the main session starts the next lead and sends the old lead nothing; the main session waits until every listed task has ended, then stops the old lead's task and writes a stop line in inbox.md; the next lead reads the marker and the latest stop line. After old lead stopped, the next lead resumes cut-off agents by id and goes on. With no line or after stop failed, it asks the main session and starts nothing." width="100%">
+  <img src="docs/images/hand-back.svg" alt="Hand-back in four steps: the old lead writes next.md and the HANDED-BACK marker with each running agent and its answer file, then stops writing; the main session starts the next lead and sends the old lead nothing; the main session waits until every listed task has ended, or not at all if the old lead writes or sends anything or a task's state cannot be read, then stops the old lead's task and writes a stop line in inbox.md; the next lead reads the marker and the latest stop line. After old lead stopped, the next lead resumes cut-off agents by id, except a CLI wrapper, which runs again, and goes on. With no line or after stop failed, it asks the main session and starts nothing." width="100%">
 </p>
 
 ## Agora

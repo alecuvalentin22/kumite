@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="456" viewBox="0 0 960 456" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">The intent line: say it first, check it after</title>
-  <desc id="d">Before each action the lead writes one Intent line in log.md: the unit, the command, where it runs, every file it will write and what ends it. It copies the line to next.md and makes an empty stamp file. It then reads the git head of the folder and runs only if the path and the sha are the expected ones. After the run it lists the files changed since the stamp. A path the Intent did not list, and that is not on the closed list, is named as undeclared in the Result line. In 0.1.8 this is a written rule the lead follows; no program checks the intent line.</desc>
+  <desc id="d">Before each action the lead writes one Intent line in log.md: the unit, the command, where it runs, every file it will write and what ends it. It copies the line to next.md and makes an empty stamp file. It then reads the git head of the folder and runs only if the path and the sha are the expected ones. After the run it lists the files changed since the stamp. A path the Intent did not list, that no Intent open after its stamp lists, and that is not on the closed list, is named as undeclared in the Result line. In 0.1.8 this is a written rule the lead follows; no program checks the intent line.</desc>
   <defs>
     <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
   </defs>
@@ -33,9 +33,10 @@
     <rect x="725" y="88" width="203" height="132" rx="12" fill="#1e2533" stroke="#ff6b6b" stroke-width="2"/>
     <text x="741" y="112" font-size="15" font-weight="700" fill="#ff6b6b">4. Write the Result</text>
     <text x="741" y="136" fill="#e8edf4">list the files changed since</text>
-    <text x="741" y="154" fill="#e8edf4">the stamp. A path the Intent</text>
-    <text x="741" y="172" fill="#e8edf4">did not list is named in the</text>
-    <text x="741" y="190" fill="#e8edf4">Result as <tspan font-weight="700" fill="#ff6b6b">undeclared</tspan></text>
+    <text x="741" y="154" fill="#e8edf4">the stamp. A path not named</text>
+    <text x="741" y="172" fill="#e8edf4">by this Intent, a later open</text>
+    <text x="741" y="190" fill="#e8edf4">one or the closed list goes</text>
+    <text x="741" y="208" fill="#e8edf4">in the Result as <tspan font-weight="700" fill="#ff6b6b">undeclared</tspan></text>
   </g>
   <g stroke="#9fb0c3" stroke-width="2.5" fill="none">
     <line x1="235" y1="154" x2="259" y2="154" marker-end="url(#arr)"/>

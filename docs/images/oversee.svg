@@ -19,7 +19,7 @@
     <text x="373" y="114" font-size="16" font-weight="700" fill="#f2b134">Agora</text>
     <text x="373" y="138" fill="#e8edf4">inbox, decisions, hand-overs</text>
     <text x="373" y="157">as it ships; kumite builds none</text>
-    <text x="373" y="176">reached on a loopback address</text>
+    <text x="373" y="176">loopback, unless owner-approved</text>
 
     <rect x="678" y="88" width="250" height="104" rx="14" fill="#1e2533" stroke="#e8edf4" stroke-opacity="0.5" stroke-width="2"/>
     <text x="696" y="114" font-size="16" font-weight="700" fill="#e8edf4">Leads, one per feature</text>
@@ -49,7 +49,7 @@
     <text x="641" y="274"><tspan font-weight="700" fill="#e8edf4">2</tspan> starts a session, accepts the hand-over</text>
     <text x="641" y="322"><tspan font-weight="700" fill="#e8edf4">3</tspan> progress at each checkpoint, with cost</text>
     <text x="318" y="370"><tspan font-weight="700" fill="#2ec4b6">4</tspan> reads progress, updates the portfolio</text>
-    <text x="641" y="418"><tspan font-weight="700" fill="#e8edf4">5</tspan> decision request, with a recommendation</text>
+    <text x="641" y="418"><tspan font-weight="700" fill="#e8edf4">5</tspan> decision request; the owner decides in Agora</text>
     <text x="318" y="466"><tspan font-weight="700" fill="#2ec4b6">6</tspan> ruling, stop or restart (owner's word)</text>
     <text x="641" y="514"><tspan font-weight="700" fill="#e8edf4">7</tspan> replies applied; pause or done</text>
   </g>
@@ -58,5 +58,5 @@
   <text x="52" y="585" font-size="14" font-weight="700" fill="#f2b134">Before it starts a lead:</text>
   <text x="222" y="585" font-size="14" fill="#e8edf4">the main session runs</text>
   <text x="372" y="585" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2ec4b6">tools/oversee_check.py</text>
-  <text x="552" y="585" font-size="14" fill="#e8edf4">(caps and load; no network). Not run live.</text>
+  <text x="552" y="585" font-size="14" fill="#e8edf4">(caps and load; no network). Skill not run live.</text>
 </svg>
