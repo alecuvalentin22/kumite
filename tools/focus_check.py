@@ -33,14 +33,28 @@ Rules of the reading (every error a checker meets counts as unsafe):
     numbered log. A numbered log with a `## <n> -` line above an Intent is read
     as a `##` log and checked in full as one. An Intent line above the first
     entry of the chosen form fails K1.
+  - From the first Intent on, each entry number is higher than the one before
+    it; a repeated or lower number fails K2, as `(intent <n>)` is then unclear.
+  - `new files:` counts only as a field of its own, after a `|`. `Handled:`
+    counts only as `intent <n>`, alone or with a remark in parentheses.
   - A `files:` path of a record that cannot be compared with the folder fails
     K4, also when the Intent is handled.
+  - The last line of a marker names one Intent, and its number is also the one
+    in the marker's file name and in its `last log entry:` line, where it has
+    them; else K5 fails.
   - A `git merge` run is split like a shell would split it: quotes and
     backslashes make word text, never an operator. A run that cannot be split
     fails K1. A run with a backquote, a `$` (also inside double quotes), `<(`,
     `>(`, or an unquoted `{`, `*`, `?`, `[` in a word or `~` at the start of a
     word, outside single quotes and not after a backslash, fails K1 as
     "cannot be analysed": the shell would change the words.
+  - Every merge of a chained run is checked, not only the first command. It is
+    written `git merge ...`, with `-C <folder>` or `-c <name=value>` before
+    `merge` at most; any other way to write it (`env git merge`, a quoted
+    script) fails K1. So does an option that is not on the list of this file,
+    a short one joined to another (`-nm`) or a cut one (`--mess`), and a
+    redirection with no target. A merge inside an alias or a script file is
+    not seen.
 """
 import os
 import re
@@ -58,9 +72,10 @@ AT = re.compile(r"^\S.*@(?:[0-9a-fA-F]{7,40}|sha256:[0-9a-fA-F]{64}|none)$")
 SHA = re.compile(r"[0-9a-fA-F]{7,40}")
 REF = re.compile(r"\(intent\s+(\d+)\)")
 NEW_FILES = re.compile(
-    r"new files:\s*(.*?)(?=\s*\(intent\s+\d+\)|\s*\|\s*answer-sha256|\s*$)")
+    r"\|\s*new files:\s*(.*?)(?=\s*\(intent\s+\d+\)|\s*\|\s*answer-sha256|\s*$)")
 RECORD_PATH = re.compile(r"(?:^|/)intents/([^/]+\.md)$")
-MARKER_NAME = re.compile(r"^HANDED-BACK(?:\.\d+)?$")
+HANDLED = re.compile(r"intent\s+(\d+)(?:\s*\(.*\))?")
+MARKER_NAME = re.compile(r"^HANDED-BACK(?:\.(\d+))?$")
 LAST_ENTRY = re.compile(r"^last log entry:\s*(\d+)\b")
 
 
@@ -89,16 +104,35 @@ class Unreadable(Exception):
 OPEN_FLAGS = os.O_RDONLY | (os.O_NONBLOCK | os.O_NOCTTY if os.name != "nt" else 0)
 
 
+def broken_link(path):
+    """The first part of `path`, from the top, that is a link to nothing; None
+    if the path is only not there. Any other error is raised as it is."""
+    for part in list(reversed(Path(path).parents)) + [Path(path)]:
+        try:
+            os.stat(part)
+        except FileNotFoundError:
+            try:
+                os.lstat(part)
+            except FileNotFoundError:
+                return None
+            return part
+    return None
+
+
 def present(path):
     """True if `path` is there (a link counts as there), False if it is not.
-    Any other error raises Unreadable."""
+    A link to nothing on the way to it, or any other error, raises Unreadable."""
     try:
-        os.lstat(path)
-    except FileNotFoundError:
-        return False
+        try:
+            os.lstat(path)
+            return True
+        except FileNotFoundError:
+            link = broken_link(path)
     except (OSError, ValueError) as exc:
         raise Unreadable(path, exc)
-    return True
+    if link is not None:
+        raise Unreadable(path, "%s is a link to nothing" % link)
+    return False
 
 
 def list_folder(path):
@@ -116,18 +150,19 @@ def read_text(path):
     except (OSError, ValueError) as exc:
         raise Unreadable(path, exc)
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise Unreadable(path, "not a regular file")
-        chunks = []
-        while True:
-            chunk = os.read(fd, 65536)
-            if not chunk:
-                break
-            chunks.append(chunk)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise Unreadable(path, "not a regular file")
+            chunks = []
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+        finally:
+            os.close(fd)
     except OSError as exc:
         raise Unreadable(path, exc)
-    finally:
-        os.close(fd)
     try:
         return b"".join(chunks).decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -208,7 +243,7 @@ def new_files_problem(text):
     """None if `text` has a well formed `new files:`, else why not."""
     found = NEW_FILES.search(text)
     if not found:
-        return "no `new files:`"
+        return "no `| new files:` field"
     value = found.group(1).strip()
     if value == "as listed":
         return None
@@ -294,7 +329,8 @@ def shell_words(run):
                 if d == "\\":
                     if i + 1 >= len(run):
                         raise ValueError("a double quote is not closed")
-                    word.append(run[i + 1])
+                    # the shell drops this backslash only before these four
+                    word.append(run[i + 1] if run[i + 1] in '$`"\\' else run[i:i + 2])
                     i += 2
                     continue
                 if d in "$`":
@@ -326,34 +362,77 @@ def shell_words(run):
     return out
 
 
+# Text that may hold a `git ... merge` command, quotes and backslashes removed.
+MERGE = re.compile(r"\bgit[\s<>&](?:.*\W)?merge(?![\w.=/-])")
+# Options of `git merge`: those whose value is the next word, those with none,
+# and those that carry their value in the same word.
+VALUE_OPTIONS = ("-m", "-F", "-s", "-X", "--message", "--file", "--strategy", "--strategy-option",
+                 "--into-name", "--cleanup")
+OTHER_OPTIONS = re.compile(
+    r"-[neqvS]|--ff-only|--(?:no-)?(?:ff|commit|edit|squash|stat|summary|log|verify|verify-signatures|signoff"
+    r"|quiet|verbose|progress|autostash|gpg-sign|rerere-autoupdate|overwrite-ignore|allow-unrelated-histories)"
+    r"|-[mFsXS].+|--[a-z-]+=.*", re.S)
+
+
+def says_merge(text):
+    return bool(MERGE.search(re.sub(r"[\\'\"]", "", text)))
+
+
 def merge_problem(run):
-    """None if the `git merge` command itself, before the first operator, has a
-    sha as a whole argument; else why not. Quotes keep words together, and the
-    value of `-m`, `-F` and the like (a message) does not count."""
+    """None if `run` holds no `git merge` command, or if each one has a sha as a
+    whole argument; else why not. Quotes keep words together, and the value of
+    `-m`, `-F` and the like (a message) does not count."""
+    if not says_merge(run):
+        return None
     try:
         tokens = shell_words(run)
     except Expands as exc:
         return "a `git merge` run cannot be analysed: `%s` would be expanded by the shell" % exc
     except ValueError as exc:
         return "a `git merge` run names no sha: the command cannot be split (%s)" % exc
-    value_of = ("-m", "-F", "-s", "-X", "--message", "--file", "--strategy", "--strategy-option", "--into-name")
-    skip = False    # the next word is the value of an option such as -m
-    target = False  # the next word is the target of a redirection
-    for kind, word in tokens[2:]:
+    commands = [[]]  # the words of each command; an operator ends one
+    target = False   # the next word is the target of a redirection, no argument
+    for kind, word in tokens + [("end", "")]:
+        if target and kind != "word":
+            return "a `git merge` run cannot be analysed: a redirection has no target"
         if kind == "end":
-            break  # an option value never crosses an operator
-        if kind == "redirect":
-            target = True  # the operator and its target are not arguments
-            continue
-        if target:
-            target = False
-        elif skip:
+            commands.append([])
+        elif kind == "word" and not target:
+            commands[-1].append(word)
+        target = kind == "redirect"
+    for words in commands:
+        problem = command_problem(words)
+        if problem:
+            return problem
+    return None
+
+
+def command_problem(words):
+    """`merge_problem` for the words of one command, redirections left out."""
+    while words[:1] == ["git"] and words[1:2] in (["-C"], ["-c"]):
+        words = words[:1] + words[3:]
+    if words[:2] != ["git", "merge"]:
+        git = next((i for i, w in enumerate(words) if w.split("/")[-1] == "git"), len(words))
+        if "merge" in words[git:] or (git > 0 and any(says_merge(w) for w in words)):
+            return ("a `git merge` run cannot be analysed: write the merge as `git merge <sha>` "
+                    "or `git -C <folder> merge <sha>`")
+        return None
+    skip = False   # the next word is the value of an option such as -m
+    found = False
+    for word in words[2:]:
+        if skip:
             skip = False
-        elif word in value_of:
+        elif word in VALUE_OPTIONS:
             skip = True
+        elif word.startswith("-"):
+            if not OTHER_OPTIONS.fullmatch(word):
+                return ("a `git merge` run cannot be analysed: option `%s` is not known here, "
+                        "write each option alone and in full" % word)
         elif SHA.fullmatch(word):
-            return None
-    return "a `git merge` run names no sha"
+            found = True
+    if skip or not found:
+        return "a `git merge` run names no sha" + (": the last option has no value" if skip else "")
+    return None
 
 
 def names_intent(line):
@@ -368,18 +447,24 @@ class Incomparable(Exception):
 
 def same_folder(a, b):
     """True if `a` and `b` are one folder as the system opens them. A path that
-    is simply not there is False; a missing part before `..`, a part that is not
-    a folder, a link loop or any other error raises Incomparable."""
+    is simply not there is False; a missing part before `..`, a link to nothing,
+    a part that is not a folder, a link loop or any other error raises
+    Incomparable."""
     stats = []
     for path in (a, b):
         try:
-            stats.append(os.stat(path))
-        except FileNotFoundError:
-            if ".." in Path(path).parts:
-                raise Incomparable("a part before `..` is not there")
-            return False
+            try:
+                stats.append(os.stat(path))
+                continue
+            except FileNotFoundError:
+                link = broken_link(path)
         except (OSError, ValueError) as exc:
             raise Incomparable(exc)
+        if link is not None:
+            raise Incomparable("%s is a link to nothing" % link)
+        if ".." in Path(path).parts:
+            raise Incomparable("a part before `..` is not there")
+        return False
     return stat.S_ISDIR(stats[0].st_mode) and os.path.samestat(stats[0], stats[1])
 
 
@@ -411,8 +496,9 @@ class Checker:
         self.handled = {}   # intent n -> [entry numbers]
         for e in entries:
             for value in e.get("Handled"):
-                for n in re.findall(r"\bintent\s+(\d+)\b", value):
-                    self.handled.setdefault(int(n), []).append(e.number)
+                m = HANDLED.fullmatch(value)
+                if m:
+                    self.handled.setdefault(int(m.group(1)), []).append(e.number)
             for value in e.get("Result"):
                 for n in (int(x) for x in REF.findall(value)):
                     bucket = self.running if is_running(value) else self.closing
@@ -439,16 +525,18 @@ class Checker:
                 self.fail("K1", self.entry_label(e), "more than one `- Intent:` in one entry")
             for text in e.get("Intent"):
                 unit, values, problems = split_intent(text)
-                run = values.get("run", "")
-                if run.startswith("git merge"):
-                    problem = merge_problem(run)
-                    if problem:
-                        problems.append(problem)
+                problem = merge_problem(values.get("run", ""))
+                if problem:
+                    problems.append(problem)
                 for p in problems:
                     self.fail("K1", self.entry_label(e), "Intent: " + p)
 
     # -- K2 -------------------------------------------------------------
     def k2(self):
+        for before, e in zip(self.entries, self.entries[1:]):
+            if e.number <= before.number:
+                self.fail("K2", "log.md line %d" % e.line,
+                          "entry number %d does not follow %d: numbers must go up" % (e.number, before.number))
         for e in self.entries:
             for value in e.get("Result"):
                 if len(REF.findall(value)) > 1:
@@ -524,15 +612,15 @@ class Checker:
 
     def record_problems(self, n, e, unit, values):
         tokens = [t for t in re.split(r"[,\s]+", values.get("files", "").replace("`", "")) if t]
-        here = self.folder / "intents"
+        base = os.path.realpath(self.folder)  # a relative `files:` path starts here
+        here = Path(base, "intents")
         records = []
         for t in tokens:
             m = RECORD_PATH.search(t)
             if not m:
                 continue
             try:
-                counts = t == "intents/" + m.group(1) or (
-                    Path(t).is_absolute() and same_folder(Path(t).parent, here))
+                counts = t == "intents/" + m.group(1) or same_folder(Path(base, t).parent, here)
             except Incomparable as exc:
                 # at once, not through `problems`: a handled Intent cannot drop it
                 self.fail("K4", "Intent %d (entry %d)" % (n, e.number),
@@ -549,7 +637,8 @@ class Checker:
         closed = bool(closing)
         exempt = False
         if closed:
-            result = next((v for v in closing[0].get("Result") if REF.search(v)), "")
+            result = next((v for v in closing[0].get("Result")
+                           if n in [int(x) for x in REF.findall(v)] and not is_running(v)), "")
             body = result.strip().lower()
             exempt = body.startswith("interrupted:") or ("no actions" in body and not has_commit(closing[0]))
         path = self.folder / "intents" / name
@@ -568,24 +657,28 @@ class Checker:
         markers = []
         for name in list_folder(self.folder):
             path = self.folder / name
-            if MARKER_NAME.match(name):
+            named = MARKER_NAME.match(name)
+            if named:
                 lines = [l.strip() for l in read_text(path).splitlines() if l.strip()]
                 last = next((int(m.group(1)) for m in map(LAST_ENTRY.match, lines) if m), None)
                 if (last is not None and (self.first is None or last < self.first)
                         and not names_intent(lines[-1])):
                     continue  # written before the first Intent (a marker from before 0.1.8)
-                markers.append((path.name, lines[-1] if lines else ""))
+                own = {last, int(named.group(1)) if named.group(1) else None} - {None}
+                markers.append((path.name, lines[-1] if lines else "", own))
         return markers
 
     def k5(self):
         marker_closed = {}
-        for name, last in self.markers:
+        for name, last, own in self.markers:
             line = re.sub(r"^-\s+", "", last)
             refs = [int(x) for x in REF.findall(line)]
             if not line.startswith("Result:") or not refs or is_running(line[len("Result:"):]):
                 self.fail("K5", name, "last line is not a `Result: ... (intent <n>)` line")
                 continue
             n = refs[0]
+            if len(refs) > 1:
+                self.fail("K5", name, "last line names more than one `(intent <n>)`")
             marker_closed.setdefault(n, []).append(name)
             intent = self.intents.get(n)
             if intent is None:
@@ -594,6 +687,8 @@ class Checker:
                 _, values, _ = split_intent(intent.first("Intent"))
                 if not values.get("run", "").startswith("write HANDED-BACK"):
                     self.fail("K5", name, "intent %d is not a `write HANDED-BACK` Intent" % n)
+                for k in sorted(own - {n}):
+                    self.fail("K5", name, "last line closes intent %d, but the marker is of entry %d" % (n, k))
             problem = new_files_problem(line)
             if problem:
                 self.fail("K3", name, "closing Result of intent %d: %s" % (n, problem))
@@ -604,7 +699,7 @@ class Checker:
             if total > 1:
                 self.fail("K5", "Intent %d" % n, "has %d closing Results (marker and log), not one" % total)
         self.marker_closed = marker_closed
-        if any(name == "HANDED-BACK" for name, _ in self.markers):
+        if any(name == "HANDED-BACK" for name, _, _ in self.markers):
             for n in sorted(self.open_intents()):
                 if n in marker_closed:
                     continue
