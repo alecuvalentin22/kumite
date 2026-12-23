@@ -6,7 +6,7 @@
 
 [![ci](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml/badge.svg)](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
-![version 0.1.8](https://img.shields.io/badge/version-0.1.8-informational.svg)
+![version 0.1.9](https://img.shields.io/badge/version-0.1.9-informational.svg)
 
 kumite is a small kit for bounded agent-coding work. A lead model plans, implementer models do the
 work, and a final reviewer checks it. A context-fill guard warns early, before a session runs out of room.
@@ -71,17 +71,18 @@ push, apply or deploy. You can also start one skill by name, for example `/kumit
 | `kumite` | a task that changes files, done outside your own checkout | the route picked for you, a reviewed branch, one next step |
 | `quick-lane` | one small change with one check | an implementer in its own worktree, the check run before and after, a reviewer's verdict |
 | `split` | more work than one short brief can hold | units that each merge alone, in a unit table |
-| `conduct` | two or more units that do not depend on each other | ready units run in parallel, under a cap and a load limit |
+| `conduct` | two or more units that do not depend on each other | ready units run in parallel, under a cap and a load limit; each agent's report is checked against its branch |
 | `integrate` | reviewed units to merge together | a separate merger merges them in order, runs the full check on the result and on the base; the result gets its own review |
 | `spar` | a risky change, with two model families available | two reviewers answer each other's numbered findings; `merge: yes` or `merge: no` |
-| `handover` | a session fills up, or work spans sessions | a handover note; for long work also a focus folder with charter, units, log and next step |
+| `handover` | a session fills up, or work spans sessions | a handover note; for long work also a focus folder with charter, units, log, next step and the kit version it started on |
 | `correct` | a repeated mistake that a script or test can detect | a check proven on the real past case |
 | `arbiter` | a spar ended `merge: no` with a blocker or important finding open | one fresh agent sorts each open finding: fix, new unit, owner question or wrong; each kind has its next step |
 | `budget` | a lead runs agents for a feature with a focus folder | a cost record for each agent run, a room check before each start, a cost table at each checkpoint |
 | `oversee` | two or more features run by different leads at once, with a running Agora or without one | one main session that follows each lead, through Agora or, without it, from `next.md`, `HALT` and `HANDED-BACK`: a portfolio, caps and a load rule, decision requests through Agora, rulings, and a replacement for a lead that ended; `tools/oversee_check.py` counts the caps |
 
 These are written skills that the lead follows. No command enforces or checks them, except that `tools/oversee_check.py`
-counts the caps for `oversee` and `tools/cost_table.py` computes the cost table. Each skill file ends with what was and
+counts the caps for `oversee`, `tools/cost_table.py` computes the cost table, `tools/focus_check.py` checks the form of
+the intent lines and `tools/kit_version_check.py` warns about an older kit. Each skill file ends with what was and
 was not tested live.
 
 <p align="center">
@@ -93,7 +94,7 @@ was not tested live.
 </p>
 
 <p align="center">
-  <img src="docs/images/focus-folder.svg" alt="The focus folder .kumite/focus/feature/; under kumite it is in the lead's worktree and never committed. charter.md: goal, completion and exit conditions, hard constraints, limits and files in scope; only the main session edits it. units.md: the unit table. log.md: append-only, one entry per step with the commit sha and each verdict and model. next.md: only the next step and the hashes it was written against. A new session reads the charter, then the log, checks next.md and the log line count and sha256 kept outside the folder, in its brief or the main session's own record, and compares the repository with the last log entry; changed old log lines mean stop. Since 0.1.8 the folder also holds gates.md and intents/; inbox.md, stop/ and HANDED-BACK are used at a hand-back." width="100%">
+  <img src="docs/images/focus-folder.svg" alt="The focus folder .kumite/focus/feature/; under kumite it is in the lead's worktree and never committed. charter.md: goal, completion and exit conditions, hard constraints, limits, files in scope and one Kit: line with the kit version; only the main session edits it. units.md: the unit table. log.md: append-only, one entry per step with the commit sha and each verdict and model. next.md: only the next step and the hashes it was written against. A new session reads the charter, then the log, checks next.md and the log line count and sha256 kept outside the folder, in its brief or the main session's own record, and compares the repository with the last log entry; changed old log lines mean stop. Since 0.1.8 the folder also holds gates.md and intents/; inbox.md, stop/ and HANDED-BACK are used at a hand-back." width="100%">
 </p>
 
 ## Several leads at once
@@ -110,22 +111,48 @@ Two rules for a lead that works across sessions.
 
 The intent line (`conduct.md`): before each action that can change something, the lead writes one `- Intent:` line in
 `log.md`. It names the unit, the command, where it runs, every file it will write and what ends it. After the action it
-writes the Result and lists as `undeclared` any changed file that the Intent, an Intent open after its stamp, and the closed list do not name. In 0.1.8 this is a written rule. No
-program checks it; a checker moves to 0.1.9.
+writes the Result and lists as `undeclared` any changed file that the Intent, an Intent open after its stamp, and the closed list do not name. Since 0.1.9, `python3 tools/focus_check.py <focus folder>` checks the form of these lines in five checks, K1 to
+K5 (form, pairing, new files, agent records, hand-back). It reads the folder and changes nothing. Exit 0 is a pass, 1 is one
+or more failures, one line each, and 2 is a folder it cannot read. It proves form, not truth: `new files:` is the lead's or
+the agent's own statement, and that a line was written before its action cannot be seen in files.
 
 <p align="center">
-  <img src="docs/images/intent-line.svg" alt="The intent line in four steps: write the Intent line in log.md, with a copy in next.md and an empty stamp file; check that the folder's git head and path are the expected ones; run the action; write the Result and name as undeclared any file changed since the stamp that the Intent, an Intent open after its stamp and the closed list do not name. An example Intent line and Result line follow. In 0.1.8 no program checks the intent line." width="100%">
+  <img src="docs/images/intent-line.svg" alt="The intent line in four steps: write the Intent line in log.md, with a copy in next.md and an empty stamp file; check that the folder's git head and path are the expected ones; run the action; write the Result and name as undeclared any file changed since the stamp that the Intent, an Intent open after its stamp and the closed list do not name. An example Intent line and Result line follow. Since 0.1.9 tools/focus_check.py checks the form of the intent lines." width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/images/focus-check.svg" alt="focus_check.py takes a focus folder and changes nothing. It reads log.md, next.md, charter.md, the intents folder and the HANDED-BACK markers. K1, form: every Intent has a unit and four parts, and a git merge is in one accepted form. K2, pairing: each intent reference names an earlier Intent, with one running entry and one Result at most. K3, new files: every Result has new files, and undeclared fails until a later entry says Handled. K4, records: a writing agent's Intent lists its record, which has well formed I and R lines. K5, hand-back: the last line of each HANDED-BACK marker closes the Intent that wrote it. Exit 0 is a pass, exit 1 is one or more failures, exit 2 is a folder it cannot read. Open Intents are printed and do not fail. K3 and K4 prove form, not truth." width="100%">
 </p>
 
 The hand-back stop (`handover.md`): a lead that hands back writes `HANDED-BACK`, which lists each agent still running
-and the file it will answer in, and then stops. The main session stops the old lead's task only after every listed task
-has ended, because stopping a lead's task also stops the agents it started. If the old lead writes or sends anything,
+and the file it will answer in, and each background process (its pid, its command and the file it writes), and then stops. The main session stops the old lead's task only after every listed task
+and process has ended, because stopping a lead's task also stops the agents it started. If the old lead writes or sends anything,
 or a listed task's state cannot be read, it stops the old lead at once. The next lead reads the stop line in
 `inbox.md`, resumes, by id, an agent the stop cut off before its final answer, and then scans the folder. A CLI wrapper
 is never resumed: after the scan, one that ended with no result runs again under a fresh tag or run number.
 
 <p align="center">
-  <img src="docs/images/hand-back.svg" alt="Hand-back in four steps: the old lead writes next.md and the HANDED-BACK marker with each running agent and its answer file, then stops writing; the main session starts the next lead and sends the old lead nothing; the main session waits until every listed task has ended, or not at all if the old lead writes or sends anything or a task's state cannot be read, then stops the old lead's task and writes a stop line in inbox.md; the next lead reads the marker and the latest stop line. After old lead stopped, the next lead resumes cut-off agents by id and scans the folder; a CLI wrapper is never resumed, and one that ended with no result runs again; then it goes on. With no line or after stop failed, it asks the main session and starts nothing." width="100%">
+  <img src="docs/images/hand-back.svg" alt="Hand-back in four steps: the old lead writes next.md and the HANDED-BACK marker with each running agent and its answer file, and each background process, then stops writing; the main session starts the next lead and sends the old lead nothing; the main session waits until every listed task has ended, or not at all if the old lead writes or sends anything or a task's state cannot be read, then stops the old lead's task and writes a stop line in inbox.md; the next lead reads the marker and the latest stop line. After old lead stopped, the next lead resumes cut-off agents by id and scans the folder; a CLI wrapper is never resumed, and one that ended with no result runs again; then it goes on. With no line or after stop failed, it asks the main session and starts nothing." width="100%">
+</p>
+
+## Kit version
+
+A lead writes one `Kit:` line: the version of the kit it loaded, read from `version` in that kit's `plugin.json` (the rules are
+in `harnesses/<name>/kit-location.md`). On Claude Code it compares the loaded folder with the plugin registry. The line goes in
+the charter, in the first log entry of each lead generation, in each brief and in each `HANDED-BACK` marker.
+
+| Case | What the lead writes | What it does |
+|---|---|---|
+| current: the loaded folder is an installed one | `Kit: <version>` | goes on; if the charter names another version, logs `Kit changed` and asks the main session to change the charter |
+| stale: the loaded folder is not an installed one | `Kit: <loaded> (installed <new>)` | starts no new chain and tells the user to restart; an open chain that began on the loaded version may finish on it, with a `Kit kept:` line in the log |
+| copy: an `install.py` copy in the project | `Kit: copy (checkout <version>)` | never called stale; the registry is not read |
+| unknown: the folder or the version cannot be found or read | `Kit: unknown (<reason>)` | never a guess; asks the user where the kit is; a new lead generation stops |
+
+Then `python3 <kit>/tools/kit_version_check.py --harness <name> --focus <focus folder>` warns, with exit 1, when the charter, a brief or
+the log names an older kit. It prints a `Kit kept:` line as a note and never judges it. Exit 2 is a read failure.
+
+<p align="center">
+  <img src="docs/images/kit-version.svg" alt="Kit version: the lead reads the version in the manifest of the kit it loaded and compares the loaded folder with the plugin registry. Current: the loaded folder is an installed one; it writes Kit with the version and goes on, or logs Kit changed and asks the main session to change the charter. Stale: the loaded folder is not an installed one; it writes the loaded and the installed version, starts no new chain and tells the user to restart; an open chain that began on the loaded version may finish on it, with a Kit kept line. Copy: an install.py copy; the registry is not read; it is never stale. Unknown: the folder or version cannot be read; it writes the reason, never a guess, and a new lead generation stops. Then kit_version_check.py warns, with exit 1, about an older kit and never judges a Kit kept line." width="100%">
 </p>
 
 ## Agora
@@ -204,8 +231,11 @@ kumite was written from scratch from the author's earlier private tooling.
 - `oversee` was not run live. A trial on data-olympus 0.13.0rc12 tried posts, decisions, inbox reads, session start and a
   hand-over's accept, progress and done; the other Agora calls were read from its source. A dead lead was replaced from
   its folder once, without Agora. Whether `install.py` installs `tools/` is not checked.
-- The intent line has no machine check in 0.1.8, and the `-cnewer` file compare was tested on BSD `find` and `bfs`, not
-  on Linux `find`. The hand-back stop of the old lead, the wait before it and the resume of cut-off agents were not run
+- `focus_check.py` and `kit_version_check.py` have not run in a live release. `focus_check.py` reads files only: it cannot
+  see that an Intent was written before its action or that a path in `new files:` is true, and it accepts one stated form of
+  `git merge` (it does not see an alias, a script, `eval`, `git pull`, or `git` written with quotes or held in a variable).
+  `kit_version_check.py` never judges a `Kit kept:` line and does not read `units.md`. The `-cnewer` file compare was tested
+  on BSD `find` and `bfs`, not on Linux `find`. The hand-back stop of the old lead, the wait before it and the resume of cut-off agents were not run
   live as one flow. A stop of a lead's task was seen once to stop its running agents.
 
 ## Licence
