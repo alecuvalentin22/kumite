@@ -25,7 +25,6 @@ has one line with the reason. The text of the file is never printed.
 import argparse
 import json
 import os
-import re
 import stat
 import sys
 from collections import Counter
@@ -36,7 +35,6 @@ COLUMNS = ("input", "cache_read", "cache_write_5m", "cache_write_1h", "cache_wri
 NOT_SHOWN = "not_shown"
 SYNTHETIC = "<synthetic>"
 CODEX_REQUEST_MAX = 272000                 # a longer turn may be several requests
-NAME = re.compile(r"[!-~]+")               # an id or a model: it cannot break an output line
 
 
 class Usage(Exception):
@@ -120,8 +118,9 @@ def figure(holder, key, line):
 
 
 def name_of(holder, key, line):
+    """An id or a model: printable and with no space, so it cannot break an output line."""
     value = holder.get(key)
-    if not isinstance(value, str) or not NAME.fullmatch(value):
+    if not isinstance(value, str) or not value or " " in value or not value.isprintable():
         raise Untrusted("an answer has no usable %s" % key, line)
     return value
 
@@ -149,7 +148,8 @@ def largest(old, new):
 
 
 def read_iterations(usage, line):
-    """[(type, model or None, figures)] of a usage."""
+    """[(type, model or None, figures)] of a usage. A message entry has no model of its own:
+    the answer names it. An entry of an unknown type is left out when it has no tokens."""
     entries = usage.get("iterations")
     if entries is None:
         return []
@@ -158,14 +158,19 @@ def read_iterations(usage, line):
     found = []
     for entry in entries:
         kind = entry.get("type") if isinstance(entry, dict) else None
-        if not isinstance(kind, str) or not (kind == "message" or kind.startswith("advisor")):
+        if not isinstance(kind, str):
             raise Untrusted("an iterations entry has an unknown type", line)
-        model = None if entry.get("model") is None else name_of(entry, "model", line)
-        found.append((kind, model, read_figures(entry, line)))
+        figures = read_figures(entry, line)
+        if kind != "message" and not kind.startswith("advisor"):
+            if sum(columns(figures, line)):
+                raise Untrusted("an iterations entry has an unknown type", line)
+            continue
+        model = None if kind == "message" or entry.get("model") is None else name_of(entry, "model", line)
+        found.append((kind, model, figures))
     return found
 
 
-def verify(model, top, entries, line):
+def verify(top, entries, line):
     """One reading of an answer: the cache parts fit every total, and the top-level figures
     are the sum of the message entries."""
     for figures in [top] + [entry[2] for entry in entries]:
@@ -173,8 +178,6 @@ def verify(model, top, entries, line):
     own = [entry for entry in entries if entry[0] == "message"]
     if not own:
         return
-    if any(name not in (None, model) for _, name, _ in own):
-        raise Untrusted("a message entry has another model than its answer", line)
     for key in TOKENS:
         if sum(figures[key] for _, _, figures in own) != top[key]:
             raise Untrusted("%s is not the sum of the message entries" % key, line)
@@ -198,7 +201,8 @@ class Answer:
         self.top = None
         self.entries = []
         self.blocks = Counter()            # id -> advisor blocks with it: the most on one line
-        self.most = 0                      # advisor blocks, with or without an id: the most on one line
+        self.most = Counter()              # input -> advisor blocks with it, id or not: the most on one line
+        self.owners = {}                   # input -> the ids of the advisor blocks with it
 
     def add(self, message, line):
         if name_of(message, "model", line) != self.model:
@@ -208,7 +212,7 @@ class Answer:
             raise Untrusted("an answer has no usage", line)
         top = read_figures(usage, line)
         entries = read_iterations(usage, line)
-        verify(self.model, top, entries, line)     # each line alone: a merge can hide a bad one
+        verify(top, entries, line)     # each line alone: a merge can hide a bad one
         self.top = top if self.top is None else largest(self.top, top)
         for index, (kind, model, figures) in enumerate(entries):
             if index == len(self.entries):
@@ -221,24 +225,28 @@ class Answer:
         content = message.get("content")
         if not isinstance(content, list) or not all(isinstance(block, dict) for block in content):
             raise Untrusted("the content of an answer is not a list of blocks", line)
-        named, unnamed = Counter(), 0
+        named, alike = Counter(), Counter()
         for block in content:
             if block.get("type") == "server_tool_use" and block.get("name") == "advisor":
+                text = json.dumps(block.get("input") or {}, sort_keys=True)
+                alike[text] += 1
+                owners = self.owners.setdefault(text, set())
                 if isinstance(block.get("id"), str):
                     named[block["id"]] += 1
-                else:
-                    unnamed += 1
+                    owners.add(block["id"])
         self.blocks |= named               # an id joins blocks of different lines, never of one
-        # a block with no id may repeat a block of another line: only those of one line add up
-        self.most = max(self.most, sum(named.values()) + unnamed)
+        # a block with no id may repeat one with the same input on another line: those of one line add up
+        self.most |= alike
 
     def advisor_calls(self):
         seen = sum(1 for kind, _, _ in self.entries if kind != "message")
-        return max(sum(self.blocks.values()), self.most, seen)
+        unnamed = sum(max(0, most - sum(self.blocks[ident] for ident in self.owners[text]))
+                      for text, most in self.most.items())
+        return max(sum(self.blocks.values()) + unnamed, seen)
 
     def check(self):
         """The merged figures must hold as each line did."""
-        verify(self.model, self.top, self.entries, self.line)
+        verify(self.top, self.entries, self.line)
 
     def requests(self):
         rows = [] if any(kind == "message" for kind, _, _ in self.entries) else [
@@ -302,6 +310,8 @@ def read_codex(records, since):
     rows, started = [], None
     for line, item in records:
         kind = item.get("type")
+        if kind == "assistant":            # one with a message makes the file both kinds: see work()
+            raise Untrusted("an answer has no message", line)
         if kind in ("turn.failed", "error"):
             raise Untrusted("the run has a failed turn or an error", line)
         if kind == "turn.started":
@@ -414,7 +424,7 @@ def main(argv=None):
     except Exception as err:               # fail closed: no traceback, no partial figures
         reason = "%s: internal: %s" % (path, type(err).__name__)
     else:
-        return 0 if put(sys.stdout, "\n".join(lines)) else 2
+        return 0 if put(sys.stdout, "\n".join(map(plain, lines))) else 2
     put(sys.stdout, "unknown")
     put(sys.stderr, "run_usage: " + plain(reason))
     return 2

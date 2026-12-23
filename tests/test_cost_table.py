@@ -459,7 +459,8 @@ class AskedTests(unittest.TestCase):
         self.assertIsNone(self.mark("A", "A"))
         self.assertEqual(self.mark("A", "unknown"), "UNKNOWN")
         self.assertEqual(self.mark("A", "B"), "MISMATCH")
-        self.assertEqual(self.mark("A", "A+B"), "MISMATCH")
+        for asked in ("A", "B"):           # the wrong model may stand first or last
+            self.assertEqual(self.mark(asked, "A+B"), "MISMATCH")
         self.assertIsNone(self.mark("opus", "claude-opus-1+claude-opus-2"))
 
     def test_a4_a_pending_record_has_no_mark(self):
@@ -518,6 +519,18 @@ class AskedTests(unittest.TestCase):
         self.assertEqual(head(self, charter(), records, "U1", kind="fix")[0], 0)
         self.assertEqual(head(self, charter(), records, "U1", kind="implement")[0], 1)
 
+    def test_a6_every_kind_has_the_gate(self):
+        for kind in cost_table.KINDS:
+            with self.subTest(kind=kind):
+                code, out, err = head(self, charter(), [rec(kind=kind, asked="A", model="B")], "U1", kind=kind)
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("run r1: MISMATCH", err)
+
+    def test_a7_an_acknowledged_record_still_counts_in_the_headroom(self):
+        code, out, _ = head(self, charter(total_tokens="15"), [rec(asked="A", model="B", ack="4")], "U1")
+        self.assertEqual(code, 3)
+        self.assertIn("held 10 + expected 10, cap 15", out)
+
     @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "root, or no user ids on this system")
     def test_a6_a_cost_folder_that_cannot_be_listed_is_never_no_records(self):
         f = Focus(self, charter(), [rec(asked="A", model="B")])
@@ -555,10 +568,14 @@ class AskedTests(unittest.TestCase):
             done = call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")
         self.assertEqual(done[:2], (2, ""))
 
-    def test_a6_a_cost_name_that_is_no_folder_exits_two(self):
-        f = Focus(self, charter())
+    def test_a9_with_a_charter_a_cost_name_that_is_no_folder_is_no_record_yet(self):
+        f, empty = Focus(self, charter()), Focus(self, charter())
         (f.root / "cost").write_text(rec() + "\n", encoding="utf-8")
-        self.assertEqual(call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")[:2], (2, ""))
+        for argv in (("--headroom", "--unit", "U1", "--kind", "fix"), (), ("--short",)):
+            with self.subTest(argv=argv):
+                done = call(*argv, "--focus", str(f.root))
+                self.assertEqual((done[0], done[2]), (0, ""))
+                self.assertEqual(done, call(*argv, "--focus", str(empty.root)))
 
     def test_a6_an_error_of_the_first_type_check_is_not_hidden(self):
         f = Focus(self, None, [rec()])

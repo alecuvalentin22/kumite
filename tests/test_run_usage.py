@@ -86,6 +86,10 @@ class KindTests(Case):
         self.refused([THREAD, answer()], "records of both kinds")
         self.refused([answer(), turn()], "records of both kinds")
 
+    def test_b8_an_answer_with_no_message_is_refused_in_codex_output_too(self):
+        self.refused([{"type": "assistant"}, turn()], "an answer has no message", 1)
+        self.refused([THREAD, turn(), {"type": "assistant", "message": "m"}], "an answer has no message", 3)
+
 
 class ClaudeTests(Case):
     def test_b2_three_turns_give_the_sum_not_the_last(self):
@@ -178,7 +182,6 @@ class ClaudeTests(Case):
                             (usage(iterations=[1]), "unknown type"),
                             (usage(iterations=[usage()]), "unknown type"),
                             (usage(iterations=[message, dict(usage(), type="other")]), "unknown type"),
-                            (usage(iterations=[dict(message, model="model-b")]), "another model"),
                             (usage(cache_creation=3), "cache_creation is not an object")):
             with self.subTest(reason=reason):
                 self.refused([answer(use=use)], reason, 1)
@@ -187,6 +190,34 @@ class ClaudeTests(Case):
                      "different iterations", 2)
         self.refused([answer(), answer(model="model-b")], "two models", 2)
         self.refused([answer(content=["text"])], "content", 1)
+
+    def test_b2_an_unknown_entry_with_no_tokens_is_left_out(self):
+        zero = dict(usage(0, out=0), type="other")
+        message = dict(usage(), type="message")
+        plain = self.lines([answer()])
+        for entries in ([zero], [zero, message], [message, zero]):
+            with self.subTest(entries=[entry["type"] for entry in entries]):
+                self.assertEqual(self.lines([answer(use=usage(iterations=entries))]), plain)
+        for key in ("i", "read", "write", "out"):
+            with self.subTest(key=key):
+                entry = dict(usage(**dict({"i": 0, "out": 0}, **{key: 1})), type="other")
+                self.refused([answer(use=usage(iterations=[entry]))], "unknown type", 1)
+
+    def test_b3_the_model_of_a_message_entry_is_not_used(self):
+        def record(model):
+            return answer(use=usage(iterations=[dict(usage(), type="message", model=model)]))
+        self.assertEqual(self.lines([record("model-b")]), self.lines([answer()]))
+        self.assertEqual(self.lines([record("model-b"), record("model-c")]), self.lines([answer()]))
+
+    def test_b3_a_printable_name_is_shown_in_ascii(self):
+        for model, shown in (("mod\u00e8le", "mod\\xe8le"), ("\u6a21-1", "\\u6a21-1"), ("a" * 201, "a" * 201)):
+            with self.subTest(shown=shown[:12]):
+                out = self.lines([answer(model=model)])
+                self.assertIn("request id=m1 model=%s role=main " % shown, out[0])
+                self.assertTrue(out[1].startswith("model=%s role=main " % shown), out[1])
+        for model in ("a\u00a0b", "a\u2028b", "a\u200bb", "a\ud800b"):
+            with self.subTest(model=ascii(model)):
+                self.refused([answer(model=model)], "no usable model", 1)
 
     def test_b3_a_setting_is_not_a_model_and_not_a_call(self):
         text = {"type": "text", "text": "model-z advisor"}
@@ -234,6 +265,12 @@ class ClaudeTests(Case):
         self.assertEqual(calls(answer(content=[no_id])), "advisor_calls=1")
         self.assertEqual(calls(answer(content=[no_id]), answer(content=[no_id])), "advisor_calls=1")
         self.assertEqual(calls(answer(content=[no_id, no_id])), "advisor_calls=2")
+        # with no id, another input is another call
+        asks = [dict(no_id, input={"q": n}) for n in (1, 2)]
+        self.assertEqual(calls(answer(content=asks[:1]), answer(content=asks[1:])), "advisor_calls=2")
+        self.assertEqual(calls(answer(content=asks), answer(content=asks[1:])), "advisor_calls=2")
+        self.assertEqual(calls(answer(content=asks[:1]), answer(content=[dict(asks[1], id="tool-2")]),
+                               answer(content=asks[1:])), "advisor_calls=2")
         # a block that has its id on only one of two lines is one call; two blocks on one line are two
         one = usage(iterations=[entry])
         self.assertEqual(calls(answer(content=[no_id], use=one), answer(content=two[:1], use=one)), "advisor_calls=1")
@@ -253,6 +290,12 @@ class ClaudeTests(Case):
         out = self.lines([answer(use=usage(3, iterations=[entry]))], "--summary")
         self.assertIn("model=model-a role=main requests=1 input=3 ", out[0])
         self.assertIn("model=model-z role=advisor requests=1 input=9 ", out[1])
+
+    def test_b6_one_model_in_two_roles_has_two_lines(self):
+        entry = dict(usage(9), type="advisor_message", model="model-a")
+        out = self.lines([answer(use=usage(3, iterations=[entry]))], "--summary")
+        self.assertEqual([line.split(" cache_read=")[0] for line in out[:2]], [
+            "model=model-a role=main requests=1 input=3", "model=model-a role=advisor requests=1 input=9"])
 
     def test_b6_cache_writes_of_unknown_lifetime(self):
         for parts, shown in ((None, "cache_write_5m=0 cache_write_1h=0 cache_write_unknown=9 "),
@@ -318,6 +361,10 @@ class CodexTests(Case):
         out = self.lines([turn(5), turn(272001)])
         self.assertTrue(out[1].endswith(" length=not_shown"))
         self.assertTrue(out[2].endswith(" max_length=not_shown"))
+        # the limit is on all input tokens, the cached ones included
+        out = self.lines([turn(272001, 1)])
+        self.assertTrue(out[0].endswith(" length=not_shown"))
+        self.assertTrue(out[1].endswith(" max_length=not_shown"))
 
     def test_b5_turns_that_cannot_be_trusted(self):
         self.refused([THREAD, turn(10, 11)], "more than input_tokens", 2)
@@ -481,6 +528,16 @@ class CommandTests(Case):
             self.assertEqual(self.command(self.file([answer()]), stdout=write).returncode, 2)
         finally:
             os.close(write)
+
+    def test_b9_every_error_of_the_output_stream_is_exit_two(self):
+        path = self.file([answer()])
+        for name in ("write", "flush"):
+            for error in (OSError, ValueError, AttributeError):
+                with self.subTest(name=name, error=error.__name__):
+                    out, err = io.StringIO(), io.StringIO()
+                    with mock.patch.object(sys, "stdout", mock.Mock(wraps=out, **{name + ".side_effect": error})), \
+                            contextlib.redirect_stderr(err):
+                        self.assertEqual(run_usage.main([str(path)]), 2)
 
     def test_b9_help_is_under_60_lines(self):
         done = self.command("--help")
