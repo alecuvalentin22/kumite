@@ -550,6 +550,30 @@ class KitVersionTests(unittest.TestCase):
             self.assertEqual(len(read_kit("kit/skills/%s.md" % name).splitlines()), count, name)
 
 
+class KitUpdateDuringSessionTests(unittest.TestCase):
+    """A plugin update while a session runs: the lead works the `Kit:` value out again."""
+
+    WORK_OUT = ["Work out the `Kit:` value", "now and again before each new unit",
+                "as the kit can be updated while the session runs",
+                "if it is stale, say so and start no new chain"]
+    TREAT_AS_LOADED = ["until then treat the skills and the agents this session registered as the loaded version"]
+
+    def test_kumite_step_2_says_to_work_the_value_out_again(self):
+        self.assertEqual(missing_phrases(read_kit("kit/skills/kumite.md"), self.WORK_OUT), [])
+
+    def test_kit_location_says_to_treat_registered_skills_and_agents_as_loaded(self):
+        self.assertEqual(missing_phrases(read_kit(KIT_LOCATIONS[0]), self.TREAT_AS_LOADED), [])
+
+    def test_composed_claude_code_skills_hold_both_sentences(self):
+        base = "harnesses/claude-code/composed/skills/%s/SKILL.md"
+        self.assertEqual(missing_phrases(read_kit(base % "kumite"), self.WORK_OUT), [])
+        self.assertEqual(missing_phrases(read_kit(base % "quick-lane"), self.TREAT_AS_LOADED), [])
+
+    def test_composed_copilot_kumite_holds_the_first_sentence(self):
+        self.assertEqual(missing_phrases(read_kit("harnesses/copilot/composed/.github/skills/kumite/SKILL.md"),
+                                         self.WORK_OUT), [])
+
+
 class KitCheckTextTests(unittest.TestCase):
     def test_handover_runs_the_version_check_with_the_plugin_root_when_needed(self):
         gen = section(read_kit("kit/skills/handover.md"), "### Each new generation")

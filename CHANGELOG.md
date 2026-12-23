@@ -17,11 +17,13 @@ All notable changes are listed here, in the keep-a-changelog style.
 - A temporary `HOME` is never exported in the shell that starts spar sides (`spar.md`, `split.md`): set it for one command (`HOME=<dir> <command>`) or in a subshell.
 - Skill count: `docs/harnesses.md` said eight skills; it now says 11 and names them.
 - Tests: key phrases of the new kit text are checked by computation (`tests/test_skill_text.py`, `tests/test_compose.py`, `tests/test_parts_sync.py`), with tests for `tools/focus_check.py` (`tests/test_focus_check.py`) and `tools/kit_version_check.py` (`tests/test_kit_version_check.py`). Both tools have a row in `docs/parts.md`.
+- A kit update during a running session (`kumite.md` step 2, `kit-location.md` rule 1): the lead works the `Kit:` value out again before each new unit and says so when it is stale, and until the user restarts it treats the skills and the agents the session registered as the loaded version. Part of #2.
 - README: two new diagrams, the kit version failsafe and `focus_check.py` (`docs/images/`); the intent line, hand-back and focus folder diagrams now say what 0.1.9 changed; a Kit version section.
 
 ### Known limits
 
 - The walkthrough is not in 0.1.9. It moves to a later release.
+- A session that loaded 0.1.8 or an older kit has no rule to work the `Kit:` value out again. No version stands in a skill header or in `kumite_models show`. Copilot and Codex have no registry to compare with. The rule holds by instruction and has not run live.
 - The process list at a hand-back, the wait for those processes and the `ps -p` check were not run live. `ps -p` cannot tell a pid that another process took.
 - Neither `tools/focus_check.py` nor `tools/kit_version_check.py` has run in a live release yet. Both were tested only by their unit tests and by hand.
 - `focus_check.py` reads files, so it cannot see that an Intent was written before its action, that no action is missing, or that a path in `new files:` is the right one: K3 and K4 prove form, not truth. K1 accepts one stated form of `git merge` and fails the rest of a run it cannot analyse; it does not see an alias, a script, `eval`, `git pull`, `git.exe`, or `git` written with quotes or held in a variable. A text that mentions `git merge`, such as `git grep 'git merge'`, fails.

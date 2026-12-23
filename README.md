@@ -140,7 +140,7 @@ is never resumed: after the scan, one that ended with no result runs again under
 
 A lead writes one `Kit:` line: the version of the kit it loaded, read from `version` in that kit's `plugin.json` (the rules are
 in `harnesses/<name>/kit-location.md`). A kit loaded from the Claude Code plugin folder is compared with
-the plugin registry; no other load is. The line goes in
+the plugin registry; no other load is. A lead works the value out again before each new unit, because the kit can be updated while the session runs. The line goes in
 the charter, in the first log entry of each lead generation, in each brief and in each `HANDED-BACK` marker.
 
 | Case | What the lead writes | What it does |
