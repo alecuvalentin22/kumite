@@ -566,8 +566,9 @@ class ReadMarker(Base):
                 ("Running: `a1`: x\n- `a2`, y\n- a3; z\n- a4.\n- a5.: z", ["a1", "a2", "a3", "a4", "a5"], "unreadable"),
                 ("Running: `a1`\n- a4.", ["a1", "a4"], "older"),
                 ("Running:\n- \n- a1 x\n- time: y\n- log.md 9 lines", ["a1", "time", "log.md"], "unreadable"),
-                ("Running: a1\n-\n- a2", ["a1"], "older"), ("Running: a1\n- \n- a2", ["a1", "a2"], "unreadable"),
-                ("Running: a1\n\n- a2 y", ["a1"], "older"), ("Running: a1\nmore text\n- a2 y", ["a1"], "older")):
+                ("Running: a1\n-\n- a2", ["a1"], "unreadable"), ("Running: a1\n- \n- a2", ["a1", "a2"], "unreadable"),
+                ("Running: a1\n\n- a2 y", ["a1"], "unreadable"),
+                ("Running: a1\nmore text\n- a2 y", ["a1"], "unreadable"), ("Running: a1\nmore text", ["a1"], "older")):
             with self.subTest(text=text):
                 marker = lead_handover.Marker("HANDED-BACK", self.mark_text(agents=[text]))
                 self.assertEqual(marker.agents, [(i, "") for i in ids])
@@ -836,7 +837,7 @@ class StopTheOldLead(Base):
                         processes=["processes:", "- pid 7: c | gate.log"])
         for name in ("inbox.md", "HALT", "HANDED-BACK.3", "stop/12.before", "stop/x/y", "out/a1.txt", "out/a1.txt.exit",
                      "a2.txt", "a2.txt.exit", "gate.log"):
-            self.write(name, "x")
+            self.write(name, "0" if name.endswith(".exit") else "x")
         self.write("log.md", LOG)
         self.write("log.md", LOG)
         self.write("before.md", "x", -60)
@@ -1021,9 +1022,14 @@ class ADoubtNeverStopsALead(Base):
                            ("process: 7, a", None), ("- pid seven, a", None), ("- pid 7 a", None), ("- pids 7, 8", None),
                            ("- pid7, a", None), ("process: pid 7, pid 8, a", None), ("- pid 7, a; pid 8, b", None),
                            ("- pid 7: 8, a", None), ("- pid 7, and 8: a", None), ("- pid 7, a; pid: 8", None),
-                           ("- pid 7, a\tb", None), ("- pid 7: a | ../b", None)):
+                           ("- pid 7, a\tb", None), ("- pid 7: a | ../b", "a | ../b"), ("- pid 7: a | b", "a | b"),
+                           ("- pid 7: pid 8, a | b", None), ("- `pid 7`, a", None), ("process: `pid 7`, a", None)):
             for lists in ({"processes": [line]}, {"processes": ["processes:", line]},
                           {"processes": [], "agents": ["Running: a1", line, "- a2"]}):
+                if "processes:" in lists["processes"] and " | " in line and line.startswith("- pid 7: "):
+                    continue        # the form of `mark`, in its place
+                if "agents" in lists and line.startswith("- `"):
+                    continue        # there it is an agent that cannot be read
                 with self.subTest(line=line, lists=lists):
                     marker = self.read(self.mark_text(**lists))
                     self.assertEqual(marker.state["processes"], "older" if want else "unreadable")
@@ -1054,6 +1060,80 @@ class ADoubtNeverStopsALead(Base):
                     self.assertEqual(marker.brackets, [("a1", note)] if note else [])
         self.put_marker(agents=["Running: a1, a2"])
         self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [field("agents", "unreadable")]))
+
+    def test_rule_5_an_older_process_line_gives_no_output_and_shows_its_text(self):
+        for line in ("- pid 7: producer | consumer", "- pid 7: a.py; 8, b.py", "- pid 7, a.py and 8, b.py"):
+            with self.subTest(line=line):
+                self.put_marker(agents=["Running: a1", line], processes=[])
+                note = "note: marker: pid 7: the text behind it, not read: " + line[9:]
+                self.assertIn(note, self.check("--task", "a1=ended")[2].splitlines())
+        self.pids = {"7": ("running", "x")}
+        self.write("late.md", "x")
+        self.put_marker(agents=["Running: a1", "- pid 7: producer | consumer"], processes=[])
+        self.assertEqual(self.stop("--task", "a1=ended"),
+                         ("WAIT", ["pid 7 runs: x | in the marker: producer | consumer", self.LATE]))
+
+    def test_rule_5_a_second_pid_in_the_form_of_mark_is_unreadable(self):
+        for command, state in (("wait for pid 8", "unreadable"), ("pid 8, helper", "unreadable"), ("tail --pid 8", "ok"),
+                               ("tail --pid=8", "ok"), ("cat run.pid", "ok")):
+            with self.subTest(command=command):
+                self.put_marker(processes=["processes:", "- pid 7: %s | out.txt" % command])
+                self.assertEqual(self.read(self.marker.read_text()).state["processes"], state)
+                self.assertEqual(self.stop()[0], "YES" if state == "ok" else "WAIT")
+
+    def test_rule_5_an_item_apart_from_its_older_list_waits(self):
+        for lists in (["Running: a1", "", "- a2, no file"], ["Running: a1", "free words", "- a2"], ["Running: a1", "Running: b2"],
+                      ["Running: a1", "Running:", "- b2"], ["Running: a1", "Kit: 0.1.9", "- a2"], ["Running: a1", "- a1"],
+                      ["Running: `a1"], ["Running: a1`"]):
+            with self.subTest(lists=lists):
+                self.put_marker(agents=lists)
+                task = ["--task"] + [i + "=ended" for i in self.read(self.marker.read_text()).ids()]
+                self.assertEqual(self.stop(*task), ("WAIT", [field("agents", "unreadable")]))
+        self.put_marker(self.mark_text(["Running: a1"]) + "- a2, no file\n")       # below `processes: none` and the Result
+        self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [field("agents", "unreadable")]))
+        self.put_marker(agents=["Running: `a1`", "", "free words", "- log.md: %d lines" % COUNT, "- Kit: 0.1.9"])
+        self.assertEqual(self.stop("--task", "a1=ended"), ("YES", []))
+
+    def test_rule_5_a_line_that_names_what_runs_in_no_known_form_waits(self):
+        for name, line in (("processes", "pid 7, a.py"), ("processes", "`process: pid 7, a.py`"), ("processes", "* pid 7: a.py"),
+                           ("processes", "still there: pid 7"), ("processes", "Background process: a.py"),
+                           ("processes", "Background processes: none\n- a.py runs"),
+                           ("processes", "Log: entry 12, %d lines, sha256 %s; pid 7 writes" % (COUNT, sha(LOG))),
+                           ("agents", "Still running: a2"), ("agents", "Running a2"), ("agents", "- Running: a2"),
+                           ("agents", "Agents still running (1): a2")):
+            with self.subTest(line=line):
+                self.put_marker(self.mark_text() + line + "\n")
+                self.assertEqual(self.stop(), ("WAIT", [field(name, "unreadable")]))
+
+    def test_rule_4_the_count_of_a_log_line_stands_before_lines_and_before_the_hash(self):
+        good = "Log: entry 12, %d lines, sha256 " % COUNT
+        for line, count in ((good + "unavailable (copied from 99 lines)", COUNT), ("- " + good + "unavailable, 99 lines", COUNT),
+                            (good.replace("sha256", "of %d lines, sha256" % COUNT) + "x", COUNT),
+                            (good.replace("lines,", "lines, 99 lines,") + "x", None), ("Log: entry 12 lines, sha256 x", None),
+                            ("Log: entry 12, sha256 x, 99 lines", None), ("Log: entry 12, about %d lines" % COUNT, COUNT),
+                            ("Log: entry 12, %d lines or 1,700 lines" % COUNT, None)):
+            with self.subTest(line=line):
+                self.assertEqual(self.read(self.mark_text().replace(self.mark_text().splitlines()[2], line)).count, count)
+        self.put_marker(self.mark_text(["agents:", "- agent a1: no file"]).replace(sha(LOG), "gone (copied from 99 lines)"))
+        self.write("log.md", LOG)
+        self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs"]))
+
+    def test_rule_6_an_exit_with_no_exit_code_shows_no_end(self):
+        self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
+        self.write("a1.txt", "answer")
+        for text, ended in (("error", False), ("-1", False), ("exit 0", False), ("\n", False), ("0", True), (" 0\r\n", True),
+                            ("words\n0\n", True)):
+            with self.subTest(text=text):
+                self.write("a1.txt.exit", text)
+                self.assertEqual(self.stop(), ("YES", []) if ended else ("WAIT", [ask("a1", NO_EXIT)]))
+                self.assertEqual(self.stop("--task", "a1=ended"), ("YES", []))
+
+    def test_rule_6_an_unreadable_state_has_no_recover_line_without_a_no_result_exit(self):
+        self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
+        self.write("a1.txt", "")
+        self.write("a1.txt.exit", "0")
+        self.assertEqual(self.stop("--task", "a1=unreadable"), ("WAIT", [ask("a1", NO_STATE)]))
+        self.assertEqual(self.stop(), ("YES", ["recover: a1 ended with no valid answer"]))
 
     def test_rule_6_a_state_that_is_not_known_waits(self):
         for answer, text in (("no file", "`no file` and no state given"), ("a1.txt", NO_EXIT)):
@@ -1645,6 +1725,10 @@ class ExitTwo(Base):
             self.assertEqual(done.returncode, 0)
             self.assertIn(" ".join(["lead_handover.py"] + part), text)
             total += len(text.splitlines())
+            if not part:
+                for words in (text, lead_handover.__doc__):
+                    self.assertIn("A field that names something that may run and cannot be read gives WAIT, never STOP NOW; "
+                                  "its line says what ends the wait.", " ".join(words.split()))
         self.assertLess(total, 60)
 
     def test_as_a_command_the_exit_code_and_nothing_written(self):

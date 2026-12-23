@@ -21,8 +21,8 @@ lead_handover.py brief --focus <folder> --saved <count>:<sha256> --harness <name
 It stops, starts and messages nothing, and writes only what `stopline` says.
 
 The first answer of check is STOP NOW only with no marker, late log lines (a newer log, if the marker has no
-line count) or newer files that nothing listed can have written. What names something that may run and cannot
-be read is WAIT; its line says what ends the wait.
+line count) or newer files that nothing listed can have written. A field that names something that may run and
+cannot be read gives WAIT, never STOP NOW; its line says what ends the wait.
 
 Exit 2: a usage error, or something could not be read, listed, run or written.
 mark: 0 printed, 1 refused. check: 0 when the answers are YES or DONE, then YES; else 1.
@@ -82,6 +82,8 @@ AGENT_PART = re.compile(r"(%s) (%s)" % (ID_WORD, STATE_WORDS))
 # The lines of a marker: the exact form that `mark` prints, then the older ones.
 LOG_NOW = re.compile(r"Log: entry ([0-9]+), ([0-9]+) lines, sha256 ([0-9a-f]{64})")
 LOG_ENTRY = re.compile(r"^(?:- )?log:?\s+entry:?\s+([0-9]+)(?=[;,.]?(?:\s|$))", re.I)
+LOG_WORD = re.compile(r"(?:- )?log:", re.I)
+LOG_COUNT = re.compile(r"([\w.,-]*[0-9])\s+lines?\b", re.I)
 LINE_COUNTS = (re.compile(r"(?<![\w.,-])([0-9]+)\s+lines?\b", re.I),
                re.compile(r"\blines:?\s+([0-9]+)(?=[;,.]?(?:\s|$))", re.I))
 SHA_WORD = re.compile(r"sha256", re.I)
@@ -104,11 +106,17 @@ OLDER_PROCESSES = re.compile(r"background\s+processes", re.I)
 AGENT_NOW = re.compile(r"- agent ([^:]+): (.+)")
 PID_NOW = re.compile(r"- pid ([0-9]+): (.*) \| (.+)")
 # One id, then a text in brackets, `, no file` or both; a bracket that closes early would hide a second id.
-AGENT_OLDER = re.compile(r"`?[A-Za-z0-9_.@-]+`?(?: \(((?:[^()]|\([^()]*\))*)\))?(?:, no file)?\.?", re.I)
+AGENT_OLDER = re.compile(r"(?:`[A-Za-z0-9_.@-]+`|[A-Za-z0-9_.@-]+)(?: \(((?:[^()]|\([^()]*\))*)\))?(?:, no file)?\.?", re.I)
 PROCESS_LINE = re.compile(r"(?:- +)?process:|- +pid", re.I)
 PID_OLDER = re.compile(r"(?:process: pid ([0-9]+),|- pid ([0-9]+)[,:]) (\S.*)", re.I)
+ANY_PID = re.compile(r"\bpids?\W*[0-9]", re.I)
 # In the text behind a pid: a second one, `pid 8` anywhere or a number at the start.
-SECOND_PID = re.compile(r"\bpids?\W*[0-9]|^\W*(?:and\s+)?[0-9]+(?![\w.-])", re.I)
+SECOND_PID = re.compile(ANY_PID.pattern + r"|^\W*(?:and\s+)?[0-9]+(?![\w.-])", re.I)
+# The same in the form of `mark`, where the text is a command: an option such as `--pid 8` is none.
+SECOND_PID_NOW = re.compile(r"(?<![\w-])pid +[0-9]", re.I)
+# The start of a line that names agents or processes in no form that is read.
+NAMES = (("agents", re.compile(r"\W*(?:still\s+)?(?:running|agents?)\b", re.I)),
+         ("processes", re.compile(r"\W*(?:background\s+)?process(?:es)?\b", re.I)))
 NONE = re.compile(r"none\.?", re.I)
 
 ESCAPED = re.compile(r"\\x([0-9a-f]{2})|\\u([0-9a-f]{4})|\\U([0-9a-f]{8})")
@@ -128,6 +136,8 @@ LATE_RANGE = re.compile(r"- Late lines: ([0-9]{1,18})-([0-9]{1,18})")
 SETTLE = re.compile(r"- (?:Settling: resume (?P<resume>%s)|Settled: (?:(?:not )?resumed (?P<state>%s): \S(?:.*\S)?"
                     r"|run stopped at hand-back, no result: (?P<none>%s))) \(stop line (?P<k>[1-9][0-9]*)\)"
                     % (ID_WORD, ID_WORD, ID_WORD))
+# An exit code in the text of an `.exit` file: with none there the run is not shown as ended.
+EXIT_CODE = re.compile(r"^[ \t]*[0-9]+[ \t\r]*$", re.M)
 # The text of an `.exit` file of a run with no result: 124 or a number above 128.
 NO_RESULT_EXIT = re.compile(r"0*(124|129|1[3-9][0-9]|[2-9][0-9]{2}|[1-9][0-9]{3,})")
 STOP_AND_TELL = "stop and tell the main session"
@@ -312,6 +322,7 @@ class Marker:
 
     def read(self, lines):
         block, run = None, False    # run: in the `- ` lines right below an older line of agents
+        above = set()               # the lists of which an older line stands above
         for raw in lines:
             # white space at the ends never hides a line; `- ` alone is still an item, `-` is none
             text = ODD.sub(" ", raw).lstrip()
@@ -324,16 +335,20 @@ class Marker:
             older = OLDER_AGENTS.match(line)
             run = bool(older or (run and bullet))
             if older:
+                above.add("agents")
                 self.older["agents"].append([line[older.end():].strip()] if line[older.end():].strip() else [])
             elif run:
                 self.older["agents"][-1].append(line[1:].strip())
             elif OLDER_PROCESSES.match(line):
+                above.add("processes")
                 self.older["processes"].append(line.partition(":")[2].strip())
             if run or OLDER_PROCESSES.match(line):
                 if self.odd:
                     self.bad.add("agents" if run else "processes")
                 block = None
                 continue
+            if ANY_PID.search(line) and not NEW_FORM.fullmatch(line) and not AGENT_NOW.fullmatch(line):
+                self.bad.add("processes")
             new = NEW_LINE.match(line)
             if new and (self.odd or not NEW_FORM.fullmatch(line)):
                 fields = STANDS_FOR[new.group(1).lower()]
@@ -365,7 +380,13 @@ class Marker:
                 self.inline(block, heading[2])
             elif bullet and block and not LOG_BULLET.match(line):
                 self.item(block, line)
+                if block[3][-1] is None:
+                    self.bad.update(above)
             else:
+                if not LOG_BULLET.match(line):
+                    self.bad.update(name for name, pattern in NAMES if pattern.match(line))
+                    if bullet:      # an item that stands apart from its list
+                        self.bad.update(above)
                 self.numbers(line)
         self.odd = False    # what is added from here on is of no single line
 
@@ -423,14 +444,28 @@ class Marker:
             self.bad.add("entry number")
         for value in entries + LOG_ENTRY.findall(line):
             self.add("entry number", int(value), False)
-        for pattern in LINE_COUNTS:
-            for value in pattern.findall(line):
-                self.add("line count", int(value), False)
+        if LOG_WORD.match(line):
+            self.log_count(line)
+        else:
+            for pattern in LINE_COUNTS:
+                for value in pattern.findall(line):
+                    self.add("line count", int(value), False)
         shas = SHA.findall(line)
         if len(shas) != len(SHA_WORD.findall(line)):
             self.bad.add("sha256")
         for value in shas:
             self.add("sha256", value.lower(), False)
+
+    def log_count(self, line):
+        """The line count of a `Log:` line: the number before `lines`, between the entry number and `sha256`."""
+        head = LOG_ENTRY.match(line)
+        part = SHA_WORD.split(line[head.end() if head else 0:])[0]
+        counts = LOG_COUNT.findall(part)
+        first = head and re.match(r", [0-9]+ lines,", part)
+        if counts and len(set(counts)) == 1 and re.fullmatch("[0-9]+", counts[0]) and (len(counts) == 1 or first):
+            self.add("line count", int(counts[0]), False)
+        elif counts:
+            self.bad.add("line count")
 
     def inline(self, block, text):
         """The entries on the line of the heading itself."""
@@ -449,8 +484,9 @@ class Marker:
             if found and ID.fullmatch(found.group(1)) and not bad_path(found.group(2)):
                 parsed = Agent(found.group(1), None if found.group(2) == "no file" else found.group(2))
         else:
-            found = PID_NOW.fullmatch(line)
-            if found and not bad_path(found.group(3)):
+            # below no `processes:` a line is in an older form, whatever it looks like
+            found = PID_NOW.fullmatch(line) if block is not self.loose else None
+            if found and not bad_path(found.group(3)) and not SECOND_PID_NOW.search(line, found.end(1)):
                 parsed = Process(str(int(found.group(1))), found.group(2), found.group(3))
             older = PID_OLDER.fullmatch(line)
             # `- pid <n>: ` with a ` | ` is the form of `mark`, so an output file that it cannot name stays a fault
@@ -481,7 +517,8 @@ class Marker:
             # the first word of a line that cannot be read is still waited for
             named = [t.split()[0].rstrip("`:,;.").lstrip("`") for t in texts if t]
             good = [i for i in dict.fromkeys(named) if ID.fullmatch(i)]
-            if not all(groups) or not all(forms) or any(not ID.fullmatch(i) for i in named) \
+            again = any(not NONE.fullmatch(t) for group in groups[1:] for t in group)
+            if not all(groups) or not all(forms) or len(good) != len(named) or again \
                     or (self.found["agents"] and (named or self.agents)):
                 self.bad.add("agents")
             self.brackets = [(t.split()[0].strip("`"), form.group(1)) for t, form in zip(texts, forms) if form and form.group(1)]
@@ -512,6 +549,8 @@ class Marker:
                    for a in self.agents if a.answer == ""]
                 + ["note: marker: %s: in brackets, not read: %s" % found for found in self.brackets]
                 + ["note: marker: pid %s: output file not read from an older form" % p.pid
+                   for p in self.processes if not p.output]
+                + ["note: marker: pid %s: the text behind it, not read: %s" % (p.pid, p.command)
                    for p in self.processes if not p.output])
 
 
@@ -692,11 +731,14 @@ class View:
             raise Unreadable(path, "not a regular file")
         return next((i.st_mtime_ns for i in infos if i.st_size), None)
 
-    def no_result(self, agent):
-        """The exit code of an agent whose `.exit` file shows a run with no result, else None."""
+    def exit_text(self, agent):
         # an empty one is read too: one that cannot be opened is never passed over
         texts = [read_text(p) for p in spellings(self.folder, agent.answer + ".exit") if look(p) is not None]
-        found = NO_RESULT_EXIT.fullmatch(next(filter(None, texts), "").strip())
+        return next(filter(None, texts), "")
+
+    def no_result(self, agent):
+        """The exit code of an agent whose `.exit` file shows a run with no result, else None."""
+        found = NO_RESULT_EXIT.fullmatch(self.exit_text(agent).strip())
         return found.group(1) if found else None
 
     def cancelled(self, name):
@@ -790,7 +832,8 @@ class View:
         for agent in marker.agents:
             state = self.tasks.get(agent.id)
             code = self.no_result(agent) if agent.answer else None      # with a code the run has ended
-            closed = bool(agent.answer) and self.filled(agent.answer + ".exit") is not None
+            closed = (bool(agent.answer) and self.filled(agent.answer + ".exit") is not None
+                      and EXIT_CODE.search(self.exit_text(agent)) is not None)
             if state == "running":
                 wait.append(Reason("running", "agent %s runs" % agent.id, agent.id))
             elif state == "unreadable" and not code:
@@ -805,7 +848,8 @@ class View:
                 unseen = unseen or state != "ended"
                 continue
             kind = self.left(marker, agent)
-            if kind != "saved" and state != "running" and (state == "ended" or closed or kind == "recover"):
+            ended = state == "ended" or (state is None and (closed or kind == "recover")) or (state == "unreadable" and code)
+            if kind != "saved" and ended:
                 what = "no result (exit %s)" % code if code else "no valid answer"
                 recover.append(Reason(kind, "recover: %s ended with %s" % (agent.id, what), agent.id,
                                       write=self.recover_lines(marker, kind, agent.id)))
