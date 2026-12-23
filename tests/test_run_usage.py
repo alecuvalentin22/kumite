@@ -202,6 +202,10 @@ class ClaudeTests(Case):
             with self.subTest(key=key):
                 entry = dict(usage(**dict({"i": 0, "out": 0}, **{key: 1})), type="other")
                 self.refused([answer(use=usage(iterations=[entry]))], "unknown type", 1)
+        for parts in ((1, 0), (0, 1)):
+            with self.subTest(parts=parts):
+                entry = dict(usage(0, out=0, parts=parts), type="other")
+                self.refused([answer(use=usage(iterations=[entry]))], "more than its total", 1)
 
     def test_b3_the_model_of_a_message_entry_is_not_used(self):
         def record(model):
@@ -258,32 +262,23 @@ class ClaudeTests(Case):
         self.assertEqual(calls(answer(content=two)), "advisor_calls=2")
         self.assertEqual(calls(answer(content=two, use=usage(iterations=[entry]))), "advisor_calls=2")
         self.assertEqual(calls(answer(content=two), answer("m2", use=usage(iterations=[entry]))), "advisor_calls=3")
-        # one answer in two lines: a block per line, then the same block again
-        self.assertEqual(calls(answer(content=two[:1]), answer(content=two[1:])), "advisor_calls=2")
+        # one id is one call, on one line or on two; the lines of one answer are read together
+        self.assertEqual(calls(answer(content=two[:1] * 2)), "advisor_calls=1")
         self.assertEqual(calls(answer(content=two[:1]), answer(content=two[:1])), "advisor_calls=1")
-        no_id = {"type": "server_tool_use", "name": "advisor"}
-        self.assertEqual(calls(answer(content=[no_id])), "advisor_calls=1")
-        self.assertEqual(calls(answer(content=[no_id]), answer(content=[no_id])), "advisor_calls=1")
-        self.assertEqual(calls(answer(content=[no_id, no_id])), "advisor_calls=2")
-        # with no id, another input is another call
-        asks = [dict(no_id, input={"q": n}) for n in (1, 2)]
-        self.assertEqual(calls(answer(content=asks[:1]), answer(content=asks[1:])), "advisor_calls=2")
-        self.assertEqual(calls(answer(content=asks), answer(content=asks[1:])), "advisor_calls=2")
-        self.assertEqual(calls(answer(content=asks[:1]), answer(content=[dict(asks[1], id="tool-2")]),
-                               answer(content=asks[1:])), "advisor_calls=2")
-        # a block that has its id on only one of two lines is one call; two blocks on one line are two
-        one = usage(iterations=[entry])
-        self.assertEqual(calls(answer(content=[no_id], use=one), answer(content=two[:1], use=one)), "advisor_calls=1")
-        self.assertEqual(calls(answer(content=two[:1]), answer(content=[no_id])), "advisor_calls=1")
-        self.assertEqual(calls(answer(content=[two[0], no_id])), "advisor_calls=2")
-        # one id twice on one line is two calls; the id joins only the blocks of different lines
-        same = [two[0], two[0]]
-        self.assertEqual(calls(answer(content=same)), "advisor_calls=2")
-        self.assertEqual(calls(answer(content=same + [no_id])), "advisor_calls=3")
-        self.assertEqual(calls(answer(content=same), answer(content=two[:1])), "advisor_calls=2")
-        self.assertEqual(calls(answer(content=same), answer(content=two[1:])), "advisor_calls=3")
+        self.assertEqual(calls(answer(content=two[:1] * 2), answer(content=two)), "advisor_calls=2")
+        self.assertEqual(calls(answer(content=two[:1]), answer(content=two[1:])), "advisor_calls=2")
+        # the input of a block plays no part
+        self.assertEqual(calls(answer(content=[two[0], dict(two[0], input={"q": 1})])), "advisor_calls=1")
+        # more entries than ids
+        self.assertEqual(calls(answer(content=two[:1] * 2, use=usage(iterations=[entry] * 3))), "advisor_calls=3")
         for other in (dict(ADVISOR_BLOCK, name="web_search"), dict(ADVISOR_BLOCK, type="tool_use")):
             self.assertEqual(calls(answer(content=[other])), "advisor_calls=0")
+
+    def test_b4_an_advisor_block_with_no_usable_id_is_refused(self):
+        no_id = {key: value for key, value in ADVISOR_BLOCK.items() if key != "id"}
+        for name, block in [("missing", no_id)] + [(repr(v), dict(no_id, id=v)) for v in ("", None, 5, ["tool-1"])]:
+            with self.subTest(id=name):
+                self.refused([answer(), answer("m2", content=[ADVISOR_BLOCK, block])], "no usable id", 2)
 
     def test_b4_an_answer_with_only_advisor_entries_keeps_its_own_request(self):
         entry = dict(usage(9), type="advisor_message", model="model-z")

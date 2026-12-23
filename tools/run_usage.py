@@ -27,7 +27,6 @@ import json
 import os
 import stat
 import sys
-from collections import Counter
 
 TOKENS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
 PARTS = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
@@ -200,9 +199,7 @@ class Answer:
         self.line = line                   # its first line
         self.top = None
         self.entries = []
-        self.blocks = Counter()            # id -> advisor blocks with it: the most on one line
-        self.most = Counter()              # input -> advisor blocks with it, id or not: the most on one line
-        self.owners = {}                   # input -> the ids of the advisor blocks with it
+        self.advisor_ids = set()           # the ids of its advisor blocks
 
     def add(self, message, line):
         if name_of(message, "model", line) != self.model:
@@ -225,24 +222,16 @@ class Answer:
         content = message.get("content")
         if not isinstance(content, list) or not all(isinstance(block, dict) for block in content):
             raise Untrusted("the content of an answer is not a list of blocks", line)
-        named, alike = Counter(), Counter()
         for block in content:
             if block.get("type") == "server_tool_use" and block.get("name") == "advisor":
-                text = json.dumps(block.get("input") or {}, sort_keys=True)
-                alike[text] += 1
-                owners = self.owners.setdefault(text, set())
-                if isinstance(block.get("id"), str):
-                    named[block["id"]] += 1
-                    owners.add(block["id"])
-        self.blocks |= named               # an id joins blocks of different lines, never of one
-        # a block with no id may repeat one with the same input on another line: those of one line add up
-        self.most |= alike
+                ident = block.get("id")
+                if not isinstance(ident, str) or not ident:
+                    raise Untrusted("an advisor block has no usable id", line)
+                self.advisor_ids.add(ident)
 
     def advisor_calls(self):
-        seen = sum(1 for kind, _, _ in self.entries if kind != "message")
-        unnamed = sum(max(0, most - sum(self.blocks[ident] for ident in self.owners[text]))
-                      for text, most in self.most.items())
-        return max(sum(self.blocks.values()) + unnamed, seen)
+        """One id is one call, however often it appears; a call may show only as an entry."""
+        return max(len(self.advisor_ids), sum(1 for kind, _, _ in self.entries if kind != "message"))
 
     def check(self):
         """The merged figures must hold as each line did."""
@@ -396,10 +385,10 @@ def parse(argv):
     return parser.parse_args(argv)
 
 
-def put(stream, text):
-    """Write one text; False if the stream refuses it (a closed or missing stream)."""
+def put(stream, *lines):
+    """Write the lines in ASCII, at once; False if the stream refuses them (a closed or missing stream)."""
     try:
-        stream.write(text + "\n")
+        stream.write("".join(plain(line) + "\n" for line in lines))
         stream.flush()
     except (OSError, ValueError, AttributeError):
         return False
@@ -424,9 +413,9 @@ def main(argv=None):
     except Exception as err:               # fail closed: no traceback, no partial figures
         reason = "%s: internal: %s" % (path, type(err).__name__)
     else:
-        return 0 if put(sys.stdout, "\n".join(map(plain, lines))) else 2
+        return 0 if put(sys.stdout, *lines) else 2
     put(sys.stdout, "unknown")
-    put(sys.stderr, "run_usage: " + plain(reason))
+    put(sys.stderr, "run_usage: " + reason)
     return 2
 
 

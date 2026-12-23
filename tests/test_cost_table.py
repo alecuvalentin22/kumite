@@ -577,6 +577,21 @@ class AskedTests(unittest.TestCase):
                 self.assertEqual((done[0], done[2]), (0, ""))
                 self.assertEqual(done, call(*argv, "--focus", str(empty.root)))
 
+    def test_a9_with_a_charter_a_cost_name_whose_type_cannot_be_read_exits_two(self):
+        f, real = Focus(self, charter(), [rec()]), os.stat
+        for error in (FileNotFoundError(errno.ENOENT, "gone"), PermissionError(errno.EACCES, "refused")):
+            def stat_fails(path, *args, **more):
+                if Path(path) == f.root / "cost":
+                    raise error
+                return real(path, *args, **more)
+
+            for argv in (("--headroom", "--unit", "U1", "--kind", "fix"), (), ("--short",)):
+                with self.subTest(error=type(error).__name__, argv=argv), \
+                        mock.patch.object(cost_table.os, "stat", stat_fails):
+                    code, out, err = call(*argv, "--focus", str(f.root))
+                    self.assertEqual((code, out), (2, ""))
+                    self.assertIn("cannot read %s: " % (f.root / "cost"), err)
+
     def test_a6_an_error_of_the_first_type_check_is_not_hidden(self):
         f = Focus(self, None, [rec()])
         real, failed = os.stat, []
