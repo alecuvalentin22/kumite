@@ -1547,11 +1547,16 @@ class CleanUpAndLimitsTests(unittest.TestCase):
 
     def test_the_restart_ruling_is_asked_for_only_before_the_removal_of_the_worktree(self):
         step = self.clean_up()
-        ruling = "the worktree was not reused after a `restart` ruling, or the owner ruled its removal (`oversee.md`)"
+        ruling = "and, if a `restart` ruling reused it, the owner has also ruled its removal (`oversee.md`)"
+        other = "its head is merged and only the unit's own records are untracked, changed or ignored, "
         # the ruling does not ask it of the unit's temp folders, which the other checks cover
         self.assertEqual(step.count("`restart` ruling"), 1)
-        self.assertEqual(step.count(ruling.replace("the worktree", "it")), 1)
+        # one more condition behind the two other checks, never an alternative to them
+        self.assertEqual(step.count(other + ruling), 1)
         self.assertGreater(step.index("`restart` ruling"), step.index("for a worktree,"))
+        after = step[step.index("`restart` ruling"):step.index("For each run of the unit")]
+        self.assertNotIn(" or ", after)
+        self.assertNotIn("was not reused", step)
 
     def test_clean_up_removes_a_record_only_when_its_masked_text_matches_the_archive(self):
         self.assertEqual(missing_phrases(self.clean_up(), [
