@@ -397,17 +397,21 @@ class R019TextTests(unittest.TestCase):
         phrases = ["each OS process", "other than a listed agent's wrapper", "processes: none",
                    "a listed process has exited", "runs it from its own shell",
                    "waits for each of its runners to end", "any stop line for that marker does not show",
-                   "is no result"]
+                   "is no result",
+                   "and `ps -p <pid>` for each listed process, just before the stop"]
         self.assertEqual(missing_phrases(hand_back, phrases), [])
         running = section(read_kit("kit/skills/conduct.md"), WHILE_RUNNING)
         self.assertEqual(missing_phrases(running, ["each OS process", "not an agent's wrapper", "those processes have exited"]), [])
+        self.assertIn("resumes by its id each agent that a stop line shows cut off", running)
+        self.assertNotIn("reads the state of each one", running)
         self.assertNotIn("comes before the `blocked` rule", hand_back)
 
     def test_report_cites_the_commit(self):
         body = section(read_kit("kit/skills/conduct.md"), "## Questions for the owner")
         phrases = ["Before you report a unit as merged or as not started", "the target and the default branch",
                    "cite both tip shas", "for every sha", "not only the newest", "not only its subject",
-                   "`log.md` has for the unit", "git log --name-only", "git show --stat", "as `unknown`"]
+                   "`log.md` has for the unit", "git log --name-only", "git show --stat", "as `unknown`",
+                   "means the unit is not unstarted, even with no commit"]
         self.assertEqual(missing_phrases(body, phrases), [])
         self.assertNotIn("git show <sha>", body)
 
