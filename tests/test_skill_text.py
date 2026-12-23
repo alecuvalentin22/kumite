@@ -838,6 +838,13 @@ class RoundRuleTests(unittest.TestCase):
             "A passing or skipped confirm and an owner decision never waive the replacement spar of `spar.md` step 8."]), [])
         self.assertTrue(step.endswith("step 8."))
 
+    def test_batch_takes_no_unit_that_owes_a_replacement_spar(self):
+        step = [l for l in read_kit("kit/skills/integrate.md").splitlines() if l.startswith("1. **Start only when ready.**")][0]
+        self.assertEqual(missing_phrases(step, [
+            "A unit that needed two model families owes no replacement spar (`spar.md` step 8) and has, on that sha, "
+            "either the spar's `merge: yes` or an arbiter confirm `VERDICT: PASS`",
+            "one side's PASS is not enough."]), [])
+
     def test_caps_stay_and_ask_the_owner(self):
         self.assertIn("the unit stops with its findings open and the owner is asked", self.rounds())
         self.assertIn("token, dollar and time caps", self.rounds())
