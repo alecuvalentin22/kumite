@@ -189,6 +189,16 @@ class AnswerFileTests(Case):
         self.assertEqual(self.run_tool(answer), want)
         self.assertEqual(self.run_tool(answer.replace("\n", "\r\n")), want)
 
+    def test_a_line_ends_only_at_lf_and_a_field_loses_only_spaces_and_tabs(self):
+        self.serve(page())
+        want = (0, "Q1.1 pass: undated\nQ1 pass\n", "")
+        start = "Q1: a\n- claim: A.\n  label: fetched\n  version: undated\n  quote: %s\n  url: \t %s" % (QUOTE, URL)
+        for end in ("", "\n", "\r", "\r\n", " \t\r\n", "#part\t \r"):
+            self.assertEqual(self.run_tool(start + end), want, repr(end))
+        for mark in "\r\x0b\x0c\x1c\x85\u2028\u2029":
+            self.assertEqual(self.ask(self.claim(claim="A.%sQ2: b" % mark)), want, repr(mark))
+        self.assertEqual(self.ask(self.claim(claim="\u00a0")), want)
+
     def test_question_numbers_count_from_1_with_no_gap_and_no_repeat(self):
         end = "not verified: why\n"
         self.refuse("Q2: a\n" + end, 1)
@@ -205,7 +215,7 @@ class AnswerFileTests(Case):
 
     def test_line_of_no_known_form(self):
         for line in ("free text", "- label: fetched", "label: fetched", "  note: x", "  url:x", "- claim:x",
-                     "  kind", "not verified:", "Q2:", "Q2:x", "q2: x", " Q2: x"):
+                     "  kind", "not verified:", "Q2:", "Q2:x", "q2: x", " Q2: x", "\u00a0", "\r\r"):
             self.refuse("Q1: a\n" + self.claim() + line + "\n", 7, "a line of no known form")
 
     def test_repeated_field(self):
@@ -246,7 +256,8 @@ class ClaimFieldTests(Case):
 
     def test_bad_values_read_no_page(self):
         for name, value in (("label", "Fetched"), ("label", "seen"), ("version", "latest"), ("version", "Undated"),
-                            ("kind", "present"), ("kind", "")):
+                            ("kind", "present"), ("kind", ""), ("label", "fetched\u00a0"), ("version", "undated\x0c"),
+                            ("kind", "absent\u00a0"), ("kind", "absent\r\r")):
             self.expect("not verified: missing or bad field " + name, 1, **{name: value})
         self.assertEqual(self.lookups, [])
 
@@ -295,7 +306,8 @@ class AddressTests(Case):
 
     def test_each_claim_has_its_whole_url_checked(self):
         self.serve(page())
-        for end in ("#a b", "#\u00e9", "#\u00a0", "\u00a0", "#\u3000"):
+        for end in ("#a b", "#\u00e9", "#\u00a0", "\u00a0", "#\u3000", "\r\r", "#\r\r", "\r ", "\x0b", "#\x0c", "\x85",
+                    "#\u2028"):
             self.assertEqual(self.ask(self.claim(), self.claim(url=URL + end)), (
                 2, "Q1.1 pass: undated\nQ1.2 not checked: url not allowed\nQ1 not checked\n", ""))
 
@@ -609,41 +621,76 @@ class LimitTests(Case):
         for kind in ("text/html", "application/xhtml+xml", "text/plain", "text/markdown", "text/x-markdown", "application/json",
                      "Text/HTML ; charset=UTF-8"):
             self.expect_page("pass: undated", page(), kind=kind)
-        for kind in ("application/pdf", "image/png", "text/css", "", None):
+        for kind in ("application/pdf", "image/png", "text/css", "text/html\u00a0", "", None):
             self.expect_page("not checked: content type not allowed", page(), kind=kind)
         self.expect_page("not checked: content type not allowed", page(), headers=["Content-Type: image/png"])
+        self.serve(page(), url="https://docs.example.org/b")
+        self.expect_page("not checked: content type not allowed", "", status="302 Found",
+                         headers=["Location: /b", "Content-Type: text/html"])
 
-    def test_charset_from_header_then_meta_then_utf8(self):
-        quote = "caf\u00e9 is a place to sit"
-        metas = ('<meta charset="latin-1">',
-                 '<meta http-equiv="Content-Type" content="text/html; charset=latin-1">',
-                 '<meta http-equiv="Content-Type" content=\'text/html; charset="latin-1"\'>')
-        bad = "not checked: text does not decode with its charset"
+    def check_charset(self, line, encoding, kind, head="", quote="caf\u00e9 \u20ac 5 for a seat"):
+        self.serve(response(page(quote, head=head).encode(encoding), kind=kind))
+        self.expect(line, 0 if line.startswith("pass") else 2, quote=quote)
 
-        def check(line, code, encoding, kind, head=""):
-            self.serve(response(page(quote, head=head).encode(encoding), kind=kind))
-            self.expect(line, code, quote=quote)
-        check("pass: undated", 0, "latin-1", "text/html; charset=latin-1")
-        check("pass: undated", 0, "latin-1", "text/html; charset*=us-ascii'en'latin-1")
-        check("pass: undated", 0, "utf-8", "text/html; charset=utf-8", metas[0])
-        for meta in metas:
-            check("pass: undated", 0, "latin-1", "text/html", meta)
-        check("pass: undated", 0, "latin-1", "text/html", metas[0] + '<meta charset="utf-8">')
-        check("pass: undated", 0, "utf-8", "text/html")
-        check(bad, 2, "latin-1", "text/html")
-        check(bad, 2, "latin-1", "text/html", "<!-- %s -->" % metas[0])
-        check(bad, 2, "utf-8", "text/html; charset=no-such-set")
-        check(bad, 2, "latin-1", "text/plain")
-        for declared in ("; charset=", "; charset", "; charset=\u00e9", "; charset*=no-such-set'en'utf-8"):
-            check(bad, 2, "utf-8", "text/plain" + declared)
-            check(bad, 2, "utf-8", "text/html" + declared)
-            check(bad, 2, "utf-8", "text/html" + declared, '<meta charset="utf-8">')
-        for meta in ('<meta charset="">', '<meta http-equiv="Content-Type" content="text/html; charset=">',
-                     '<meta charset="no-such-set">', '<meta charset="utf-8 invalid">',
-                     '<meta http-equiv="Content-Type" content=\'text/html; charset="utf-8 invalid"\'>',
-                     '<meta http-equiv="Content-Type" content="text/html; charset=\'utf-8">'):
-            check(bad, 2, "utf-8", "text/html", meta)
-            check(bad, 2, "utf-8", "text/html", meta + '<meta charset="utf-8">')
+    def content_meta(self, text):
+        return '<meta http-equiv="Content-Type" content="text/html;%s">' % text.replace('"', "&quot;")
+
+    def test_each_charset_name_of_the_list(self):
+        names = {"utf-8": "utf-8", "utf8": "utf-8", "iso-8859-1": "cp1252", "latin-1": "cp1252", "latin1": "cp1252",
+                 "windows-1252": "cp1252", "cp1252": "cp1252", "iso-8859-15": "iso-8859-15"}
+        for name, encoding in names.items():
+            for form in ("charset=%s", 'charset="%s"', "charset='%s'", " \tx; CharSet =\t%s\t;a=b", "charset; charset=%s"):
+                for text in (form % name, form % name.upper()):
+                    self.check_charset("pass: undated", encoding, "text/html;" + text)
+                    self.check_charset("pass: undated", encoding, "text/plain;" + text)
+                    self.check_charset("pass: undated", encoding, "text/html", self.content_meta(text))
+            for value in (name, name.upper(), "\t'%s' " % name):
+                self.check_charset("pass: undated", encoding, "text/html", '<meta charset="%s">' % value)
+        for name in ("us-ascii", "ascii"):
+            for kind, head in (("text/html; charset=" + name, ""), ("text/plain; charset=" + name, ""),
+                               ("text/html", '<meta charset="%s">' % name)):
+                self.check_charset("pass: undated", "ascii", kind, head, quote=QUOTE)
+                self.check_charset("not checked: text does not decode with its charset", "utf-8", kind, head)
+
+    def test_no_charset_declaration_is_utf8(self):
+        latin = '<meta charset="latin-1">'
+        for head in ("", self.content_meta(""), "<!-- %s -->" % latin, "<script>'%s'</script>" % latin,
+                     "<style>%s</style>" % latin):
+            self.check_charset("pass: undated", "utf-8", "text/html", head)
+            self.check_charset("not checked: text does not decode with its charset", "cp1252", "text/html", head)
+        self.check_charset("pass: undated", "utf-8", "text/plain", latin)
+        self.check_charset("not checked: text does not decode with its charset", "cp1252", "text/plain", latin)
+
+    def test_charset_declaration_that_is_not_in_the_list_or_not_single(self):
+        refused, good = "not checked: bad charset declaration", '<meta charset="utf-8">'
+        for text in ("charset=", "charset", "CHARSET", "charset=no-such-set", "charset=utf-16", "charset=utf_8",
+                     "charset=utf-8:", "charset=:utf-8", "charset=utf-8 x", "charset=utf-8\u00a0", "charset=\u00e9",
+                     'charset="utf-8', "charset='utf-8\"", "charset=\"'utf-8'\"", 'charset=" utf-8"',
+                     "charset=utf-8; charset=utf-8", "charset=utf-8; CHARSET=latin-1", "charset*=utf-8''utf-8",
+                     "xcharset=utf-8", "x=charset", "charset\u00a0=utf-8"):
+            for kind in ("text/plain;", "text/html;", "application/xhtml+xml;"):
+                self.check_charset(refused, "utf-8", kind + text)
+            self.check_charset(refused, "utf-8", "text/html;" + text, good)
+            self.check_charset(refused, "utf-8", "text/html", self.content_meta(text))
+            self.check_charset(refused, "utf-8", "text/html", self.content_meta(text) + good)
+            self.check_charset(refused, "utf-8", "text/html", good + self.content_meta(text))
+        for value in ("", "no-such-set", "utf-8:", "utf-8 invalid", "utf-8;", "&#10;utf-8", "utf-8&nbsp;"):
+            self.check_charset(refused, "utf-8", "text/html", '<meta charset="%s">' % value)
+            self.check_charset(refused, "utf-8", "text/html; charset=utf-8", '<meta charset="%s">' % value)
+
+    def test_every_charset_declaration_names_the_same_codec(self):
+        refused = "not checked: bad charset declaration"
+        utf8, latin = '<meta charset="utf-8">', '<meta charset="latin-1">'
+        both = '<meta charset="utf-8" http-equiv="Content-Type" content="text/html; charset=%s">'
+        for kind in ("text/html", "application/xhtml+xml"):
+            self.check_charset("pass: undated", "utf-8", kind + "; charset=utf-8", utf8 + both % "utf8")
+            self.check_charset("pass: undated", "cp1252", kind + "; charset=windows-1252", latin)
+            self.check_charset(refused, "utf-8", kind + "; charset=utf-8", latin)
+            self.check_charset(refused, "utf-8", kind + "; charset=utf-8", utf8 + latin)
+            self.check_charset(refused, "utf-8", kind, utf8 + latin)
+            self.check_charset(refused, "cp1252", kind, latin + utf8)
+            self.check_charset(refused, "utf-8", kind, both % "latin-1")
+            self.check_charset(refused, "iso-8859-15", kind + "; charset=iso-8859-15", latin)
 
     def test_one_url_is_read_once(self):
         self.serve(page())
@@ -932,18 +979,40 @@ class OutputTests(Case):
             self.assertEqual(self.ask(self.claim(), self.claim(url=other)), (
                 2, "Q1.1 not checked: read failed: KeyError\nQ1.2 pass: undated\nQ1 not checked\n", ""))
 
-    def test_read_thread_that_cannot_start_leaves_the_other_claims_judged(self):
+    def test_error_around_the_read_thread_leaves_the_other_claims_judged(self):
         other = "https://docs.example.org/b"
+        self.serve(page())
         self.serve(page(), url=other)
-        real_start, failures = threading.Thread.start, [RuntimeError("secret")]
+        for owner, name in ((threading.Thread, "__init__"), (threading.Thread, "start"), (threading.Thread, "join"),
+                            (research_check, "allowed")):
+            real, failures = getattr(owner, name), [RuntimeError("secret")]
 
-        def start(thread):
-            if failures:
-                raise failures.pop()
-            real_start(thread)
-        with mock.patch.object(threading.Thread, "start", start):
-            self.assertEqual(self.ask(self.claim(), self.claim(url=other)), (
-                2, "Q1.1 not checked: read failed: RuntimeError\nQ1.2 pass: undated\nQ1 not checked\n", ""))
+            def failing(*args, **kwargs):
+                # The real join comes before its error, so that no thread outlives the test.
+                done = real(*args, **kwargs) if name == "join" or not failures else None
+                if failures:
+                    raise failures.pop()
+                return done
+            with mock.patch.object(owner, name, failing):
+                self.assertEqual(self.ask(self.claim(), self.claim(url=other)), (
+                    2, "Q1.1 not checked: read failed: RuntimeError\nQ1.2 pass: undated\nQ1 not checked\n", ""), name)
+
+    def test_error_while_a_late_read_is_ended_is_not_checked(self):
+        self.patch(research_check, "SECONDS", 0.3)
+        self.serve(page())
+        self.slow = True
+
+        def failing(sock):
+            sock.shutdown(socket.SHUT_RDWR)
+            raise KeyError("secret")
+        with mock.patch.object(research_check, "hang_up", failing):
+            self.expect("not checked: read failed: KeyError", 2)
+
+    def test_keyboard_interrupt_and_system_exit_in_a_read_end_the_run(self):
+        for error in (KeyboardInterrupt, SystemExit):
+            with mock.patch.object(research_check, "lookup", side_effect=error()):
+                with self.assertRaises(error):
+                    self.ask(self.claim())
 
     def test_line_that_cannot_be_written_is_exit_2(self):
         self.serve(page())

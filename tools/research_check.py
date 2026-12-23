@@ -76,7 +76,10 @@ REFUSED_V6 = [ipaddress.ip_network(net) for net in
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 TEXT_TYPES = ("text/plain", "text/markdown", "text/x-markdown", "application/json")
 
-CHARSET = re.compile(r"[A-Za-z0-9._:+-]+")      # Python's own lookup skips other characters around a name
+# Each charset name that a declaration may use, and the codec that reads it.
+CODECS = {"utf-8": "utf-8", "utf8": "utf-8", "us-ascii": "ascii", "ascii": "ascii", "iso-8859-15": "iso-8859-15",
+          "iso-8859-1": "cp1252", "latin-1": "cp1252", "latin1": "cp1252", "windows-1252": "cp1252", "cp1252": "cp1252"}
+BAD_CHARSET = "bad charset declaration"
 
 # Judging a page
 MIN_VISIBLE = 200
@@ -180,8 +183,10 @@ def parse_answer(text):
             bad(questions[-1].line, "a question with no claim and no `not verified:`")
 
     for number, line in enumerate(text.split("\n"), 1):
-        line = line.rstrip(" \t\r")      # other white space stays: in a URL it is refused
-        if not line.strip():
+        if line.endswith("\r"):
+            line = line[:-1]
+        line = line.rstrip(" \t")      # other white space stays: in a URL it is refused
+        if not line:
             continue
         found = QUESTION.fullmatch(line)
         if found:
@@ -198,7 +203,7 @@ def parse_answer(text):
         if found:
             if question.open_end:
                 bad(number, "a claim beside `not verified:`")
-            claim = {"claim": (found.group(1) or "").strip()}
+            claim = {"claim": (found.group(1) or "").strip(" \t")}
             question.claims.append(claim)
             continue
         if OPEN_END.fullmatch(line):
@@ -214,7 +219,7 @@ def parse_answer(text):
             bad(number, "a field outside a claim")
         if name in claim:
             bad(number, "repeated field %s" % name)
-        claim[name] = (found.group(2) or "").strip(" \t\r" if name == "url" else None)
+        claim[name] = (found.group(2) or "").strip(" \t")
     if not questions:
         bad(1, "no question")
     close()
@@ -362,20 +367,19 @@ def load(url, deadline, socks):
             transfer = response.headers.get_all("Transfer-Encoding", [])
             if response.headers.defects or any(value.lower() != "chunked" for value in transfer):
                 raise Unchecked("bad header")
+            types = response.headers.get_all("Content-Type", [])
+            if len(types) > 1:
+                raise Unchecked("content type not allowed")
             location = response.headers.get("Location")
             if response.status in (301, 302, 303, 307, 308) and location:
                 url = redirect_url(url, host, location)
                 continue
             if response.status != 200:
                 raise Unchecked("status %d" % response.status)
-            kinds = [value.split(";")[0].strip().lower() for value in response.headers.get_all("Content-Type", [])]
-            if len(kinds) != 1 or kinds[0] not in HTML_TYPES + TEXT_TYPES:
+            kind = types[0].split(";")[0].strip(" \t").lower() if types else ""
+            if kind not in HTML_TYPES + TEXT_TYPES:
                 raise Unchecked("content type not allowed")
-            body = read_body(response)
-            charset = response.headers.get_param("charset")      # None only if the header names no charset
-            if isinstance(charset, tuple):      # an extended value: (its own charset, language, value)
-                charset = decode(charset[2].encode("latin-1"), charset[0] or "ascii")
-            return judge_page(body, kinds[0], charset, path)
+            return judge_page(read_body(response), kind, declared_codec(types[0]), path)
         finally:
             if response is not None:
                 response.close()
@@ -389,7 +393,7 @@ def read_url(url):
     The read runs in its own thread: no socket timeout covers a name lookup, or a server
     that sends one byte at a time.
     """
-    result, socks = [], []
+    result, socks, ended = [], [], []
     deadline = time.monotonic() + SECONDS
 
     def run():
@@ -401,17 +405,21 @@ def read_url(url):
             result.append((None, str(over_time())))
         except Exception as err:
             result.append((None, "read failed: %s" % type(err).__name__))
+        except BaseException as err:      # KeyboardInterrupt or SystemExit: it ends the run, not only this read
+            ended.append(err)
 
-    thread = threading.Thread(target=run, daemon=True)
     try:
+        thread = threading.Thread(target=run, daemon=True)
         thread.start()
+        thread.join(max(0, deadline - time.monotonic()))
+        if ended:
+            raise ended[0]
+        if not result or time.monotonic() >= deadline:      # a result taken only after the deadline does not count
+            for sock in list(socks):
+                hang_up(sock)
+            return None, str(over_time())
     except Exception as err:
         return None, "read failed: %s" % type(err).__name__
-    thread.join(max(0, deadline - time.monotonic()))
-    if not result or time.monotonic() >= deadline:      # a result that is taken only after the deadline does not count
-        for sock in list(socks):
-            hang_up(sock)
-        return None, str(over_time())
     return result[0]
 
 
@@ -438,7 +446,7 @@ class Document:
         self.headings = {}      # True: the first h1, False: the first h2 to h6; an empty one counts
         self.open_heading = None
         self.in_h1 = False
-        self.charset = None
+        self.codecs = []      # one for each charset declaration in a `<meta>`
         self.password = False
         self.templates = 0
         self.in_noscript = False
@@ -530,8 +538,8 @@ class Document:
         return text + self.source[at:stop]
 
     def start(self, name, attributes):
-        if name == "meta" and self.charset is None:
-            self.charset = meta_charset(attributes)
+        if name == "meta":
+            self.codecs += meta_codecs(attributes)
         if name == "input" and attributes.get("type", "").strip().lower() == "password":
             self.password = True
         if name == "template":
@@ -582,41 +590,69 @@ class Document:
                 self.open_heading.append(text)
 
 
-def meta_charset(attributes):
+def listed_codec(value):
+    """The codec of a declared charset value, one pair of quotes around it taken off."""
+    value = value.strip(" \t")
+    if len(value) > 1 and value[0] in "\"'" and value[0] == value[-1]:
+        value = value[1:-1]
+    if value.lower() not in CODECS:
+        raise Unchecked(BAD_CHARSET)
+    return CODECS[value.lower()]
+
+
+def declared_codec(content_type):
+    """The codec that a content type names; None if the letters `charset` do not stand in it."""
+    if "charset" not in content_type.lower():
+        return None
+    values = []
+    for part in content_type.split(";")[1:]:
+        name, equals, value = part.partition("=")
+        if equals and name.strip(" \t").lower() == "charset":
+            values.append(value)
+    if len(values) != 1:
+        raise Unchecked(BAD_CHARSET)
+    return listed_codec(values[0])
+
+
+def meta_codecs(attributes):
+    """The codec of each charset declaration in one `<meta>`."""
+    codecs = []
     if "charset" in attributes:
-        return attributes["charset"].strip(WS)
+        codecs.append(listed_codec(attributes["charset"]))
     if attributes.get("http-equiv", "").strip().lower() == "content-type":
-        found = re.search(r"charset\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s;]*))", attributes.get("content", ""),
-                          re.IGNORECASE)
-        return found.group(found.lastindex).strip(WS) if found else None
-    return None
+        codec = declared_codec(attributes.get("content", ""))
+        if codec:
+            codecs.append(codec)
+    return codecs
 
 
-def decode(body, charset):
-    """The text in its declared charset; None, no declaration, is UTF-8."""
-    if charset is None:
-        charset = "utf-8"
+def decode(body, codec):
+    """The text; None, no declaration, is UTF-8."""
     try:
-        if not CHARSET.fullmatch(charset):
-            raise LookupError(charset)
-        return body.decode(charset)
-    except (LookupError, ValueError):
+        return body.decode(codec or "utf-8")
+    except ValueError:
         raise Unchecked("text does not decode with its charset")
 
 
-def judge_page(body, kind, charset, path):
-    """The page, or Unchecked for one that shows too little or is a login or consent page."""
+def judge_page(body, kind, codec, path):
+    """The page, or Unchecked for one that shows too little or is a login or consent page.
+
+    `codec` is the one that the header declares, or None.
+    """
     title = heading = noscript = ""
     password = False
     if kind in HTML_TYPES:
         xhtml = kind != "text/html"
-        if charset is None:
-            charset = Document(body.decode("latin-1"), xhtml).charset
-        document = Document(decode(body, charset), xhtml)
+        # Every codec of the list reads ASCII bytes alike, so the declarations can be found before the codec is known.
+        for declared in Document(body.decode("latin-1"), xhtml).codecs:
+            if codec and declared != codec:
+                raise Unchecked(BAD_CHARSET)
+            codec = declared
+        document = Document(decode(body, codec), xhtml)
         text, visible, noscript = document.text, document.visible, document.noscript
         title, heading, password = document.title, document.heading, document.password
     else:
-        text = visible = squeeze(decode(body, charset))
+        text = visible = squeeze(decode(body, codec))
     parts = path.lower().split("/")
     if password or LOGIN.match(title) or LOGIN.match(heading) or any(part in LOGIN_PARTS for part in parts):
         raise Unchecked("login page")
@@ -665,6 +701,8 @@ def judge_claim(claim, pages):
         allowed(claim["url"])      # the whole URL of each claim, also when its page was read before
     except Unchecked as err:
         return NOT_CHECKED, str(err)
+    except Exception as err:
+        return NOT_CHECKED, "read failed: %s" % type(err).__name__
     url = claim["url"].split("#")[0]
     if url not in pages:
         pages[url] = read_url(url)
