@@ -625,8 +625,9 @@ class LimitTests(Case):
             self.expect_page("not checked: content type not allowed", page(), kind=kind)
         self.expect_page("not checked: content type not allowed", page(), headers=["Content-Type: image/png"])
         self.serve(page(), url="https://docs.example.org/b")
-        self.expect_page("not checked: content type not allowed", "", status="302 Found",
-                         headers=["Location: /b", "Content-Type: text/html"])
+        for header in ("Content-Type: text/html", "Transfer-Encoding: identity"):      # not judged on a redirect
+            self.serve("", status="302 Found", headers=["Location: /b", header])
+            self.expect("pass: undated", 0)
 
     def check_charset(self, line, encoding, kind, head="", quote="caf\u00e9 \u20ac 5 for a seat"):
         self.serve(response(page(quote, head=head).encode(encoding), kind=kind))
@@ -660,6 +661,20 @@ class LimitTests(Case):
             self.check_charset("not checked: text does not decode with its charset", "cp1252", "text/html", head)
         self.check_charset("pass: undated", "utf-8", "text/plain", latin)
         self.check_charset("not checked: text does not decode with its charset", "cp1252", "text/plain", latin)
+
+    def test_meta_text_in_other_xhtml_markup_is_no_charset_declaration(self):
+        text, latin = "caf\u00e9 5 for a seat", '<meta charset="latin-1"/>'
+        garbled = text.encode("utf-8").decode("cp1252")
+        whole = page("<p>%s</p>" % text)
+        for hidden in ("<?x a > %s ?>", "<!--> %s -->", "<!---> %s -->", "<!DOCTYPE html SYSTEM 'a>%s'>"):
+            self.serve(hidden % latin + whole, kind="application/xhtml+xml")
+            self.expect("pass: undated", 0, quote=text)
+            self.expect("not verified: quote not on the page", 1, quote=garbled)
+        for source in (whole.replace("<p>", "<p><![CDATA[ <b> %s ]]>" % latin, 1),
+                       "<!DOCTYPE html [<!ENTITY a '<b/>%s'>]>" % latin + whole):
+            self.serve(source, kind="application/xhtml+xml")
+            for quote in (text, garbled):
+                self.expect("not checked: XHTML markup that is not read", 2, quote=quote)
 
     def test_charset_declaration_that_is_not_in_the_list_or_not_single(self):
         refused, good = "not checked: bad charset declaration", '<meta charset="utf-8">'

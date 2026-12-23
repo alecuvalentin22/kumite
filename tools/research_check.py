@@ -104,6 +104,8 @@ OPEN_QUOTE = re.compile("[%s]*=" % WS)
 COMMENT_END = re.compile(r"--!?>")
 # In XHTML an end tag in a CDATA section, a comment or a processing instruction is none.
 XML_HIDDEN = r"<!\[CDATA\[.*?(?:\]\]>|\Z)|<!--.*?(?:-->|\Z)|<\?.*?(?:\?>|\Z)|"
+# An XHTML doctype with no subset; a `>` in a quoted part does not end it.
+XML_DOCTYPE = re.compile(r"<!DOCTYPE[^\"'\[>]*(?:(?:\"[^\"]*\"|'[^']*')[^\"'\[>]*)*>")
 RAW_TAGS = ("script", "style")
 RAW_TEXT_TAGS = ("title", "textarea")      # character references count in these, tags do not
 HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
@@ -363,17 +365,19 @@ def load(url, deadline, socks):
             connection.sock = sock      # the checked connection; http.client opens none of its own
             connection.request("GET", target, headers=dict(HEADERS, Host=host))
             response = connection.getresponse()
-            # Not stripped: http.client takes only the exact word for a chunked body.
-            transfer = response.headers.get_all("Transfer-Encoding", [])
-            if response.headers.defects or any(value.lower() != "chunked" for value in transfer):
+            if response.headers.defects:
                 raise Unchecked("bad header")
-            types = response.headers.get_all("Content-Type", [])
-            if len(types) > 1:
-                raise Unchecked("content type not allowed")
             location = response.headers.get("Location")
             if response.status in (301, 302, 303, 307, 308) and location:
                 url = redirect_url(url, host, location)
                 continue
+            # Not stripped: http.client takes only the exact word for a chunked body.
+            transfer = response.headers.get_all("Transfer-Encoding", [])
+            if any(value.lower() != "chunked" for value in transfer):
+                raise Unchecked("bad header")
+            types = response.headers.get_all("Content-Type", [])
+            if len(types) > 1:
+                raise Unchecked("content type not allowed")
             if response.status != 200:
                 raise Unchecked("status %d" % response.status)
             kind = types[0].split(";")[0].strip(" \t").lower() if types else ""
@@ -467,6 +471,13 @@ class Document:
             at = start
             if source.startswith("<!--", at):
                 at = self.comment_end(at)
+            elif self.xhtml and source.startswith("<?", at):
+                at = self.after("?>", at + 2)
+            elif self.xhtml and source.startswith("<!", at):
+                doctype = XML_DOCTYPE.match(source, at)
+                if not doctype:      # a CDATA section or a doctype subset: a tag in it is none
+                    raise Unchecked("XHTML markup that is not read")
+                at = doctype.end()
             elif source.startswith(("<!", "<?"), at):
                 at = self.after(">", at)
             elif source.startswith("</", at):
@@ -489,6 +500,8 @@ class Document:
         return len(self.source) if found < 0 else found + len(mark)
 
     def comment_end(self, at):
+        if self.xhtml:
+            return self.after("-->", at + 4)
         for short in ("<!-->", "<!--->"):
             if self.source.startswith(short, at):
                 return at + len(short)
