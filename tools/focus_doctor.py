@@ -75,7 +75,8 @@ PID = re.compile(r"\bpid ([0-9]+)\b")
 SCRATCH = re.compile(r"\s*(?:-\s+)?Scratch:\s*(\S.*)")
 SHA = re.compile(r"(?<![\w-])(?:[0-9a-f]{64}|[0-9a-f]{7,40})(?![\w-])")
 BRANCH = re.compile(r"\bbranch:?\s+`([^`\s]+)`", re.I)
-WORKTREE_ADD = re.compile(r"\bworktree add\s+([^;&|]*)")
+# The options before `worktree add`; the last `-C` stands in the first group.
+WORKTREE_ADD = re.compile(r"\bgit\s+(?:(?:-C\s+(\"[^\"]+\"|'[^']+'|\S+)|-c\s+\S+|-\S+)\s+)*worktree\s+add\s+([^;&|]*)")
 # A path that starts at the root or the home: a word, or all that stands between two backquotes.
 PATH_WORD = re.compile(r"(?<![\w.~/:@-])~?/[^\s`'\"|,;()<>]+")
 PATH_QUOTED = re.compile(r"`(~?/[^`]+)`")
@@ -86,7 +87,7 @@ TIME = re.compile(r"[\s*_`(\[]*([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([0-9]{2}:[0-9]{2
                   r"| [+-][0-9]{4}(?!\w))?")
 TREE_KEYS = ("worktree", "HEAD", "branch", "detached", "bare", "locked", "prunable")
 # The heading of the facts that next.md was written against.
-FACTS = re.compile(r"[\s#*_-]*(?:Written against|Facts)\b", re.I)
+FACTS = re.compile(r"(?:#+\s+)?[*_]*(?:Written against|Facts)\b", re.I)
 NO_REPO = re.compile(r"fatal: not a git repository \(or any")
 
 
@@ -161,9 +162,9 @@ def in_use(path):
 # -- paths -----------------------------------------------------------------------
 
 def real(path):
-    """The path with its links followed; an error on the way is unreadable, where `realpath` would pass over it."""
-    look(path)
-    return os.path.realpath(path)
+    """The path with its links followed; as it is written if it is not there. An error on the way is unreadable.
+    `realpath` alone would pass over both."""
+    return path if look(path) is None else os.path.realpath(path)
 
 
 def link_in(path):
@@ -380,15 +381,18 @@ class Doctor:
         return self.once("the units", lambda: read_units(text))
 
     def markers(self, cancelled=False):
-        """The markers of the folder; one that the log cancels only on request."""
+        """The markers of the folder; one that the log cancels only on request, and only if it can be read."""
         for name in self.once("the folder", lambda: list_folder(self.focus)):
             if not MARKER_FILE.fullmatch(name):
                 continue
             try:
-                marker = self.once(name, lambda: lead_handover.open_marker(self.focus, name))
-                if cancelled or not self.is_cancelled(name):
-                    yield marker
+                if not self.is_cancelled(name):
+                    yield self.once(name, lambda: lead_handover.open_marker(self.focus, name))
+                elif cancelled:
+                    yield lead_handover.open_marker(self.focus, name)
             except Skip:
+                continue
+            except Unreadable:      # only from a cancelled one: it gives nothing
                 continue
 
     def is_cancelled(self, name):
@@ -414,8 +418,10 @@ class Doctor:
         return state
 
     def target(self):
-        """The branch of the worktree that holds the focus folder."""
+        """The branch of the worktree that holds the focus folder, None if a link leads to it: it is not entered."""
         def read():
+            if link_in(self.focus):
+                return None
             name = git(self.focus, "symbolic-ref", "HEAD")[1].strip()
             if not name.startswith("refs/heads/"):
                 raise Unreadable(self.focus, "git symbolic-ref has another form")
@@ -550,7 +556,8 @@ class Doctor:
         units, named = self.units(), {}
         for e in self.log().entries:
             for value in e.fields.get("Intent"):
-                for name in intent_unit(value).split("+") if WORKTREE_ADD.search(value) else ():
+                unit, adds = worktree_adds(value)
+                for name in unit.split("+") if adds else ():
                     name = name.strip("` ")
                     if name and name != "lead" and not any(name in (u.id, u.name) for u in units):
                         named.setdefault(name, e.number)
@@ -563,7 +570,7 @@ class Doctor:
         for unit in units:
             if NOT_STARTED.match(unit.state):
                 try:
-                    self.judge_unit(unit, units)
+                    self.judge_unit(unit)
                 except Unreadable as exc:
                     self.unreadable(exc)
                 except Skip:
@@ -573,27 +580,28 @@ class Doctor:
         self.report("cannot tell for %s" % unit, why, "read the target and the default branch, as `conduct.md` says",
                     key or "units.md:" + unit, kind="warning")
 
-    def judge_unit(self, unit, units):
-        branches, trees, bases, places = self.names_branch(unit.line)
-        if unit.cells.get("branch"):
-            branches.append(unit.cells["branch"])
-        logged = [self.names_branch(text) for text in self.lines_on(unit, units)]
-        branches = (branches or trees or [name for names in logged for name in names[0]]
-                    or [name for names in logged for name in names[1]])
-        bases = SHA.findall(unit.cells.get("base sha", "")) or [sha for names in logged for sha in names[2]]
-        places += [place for names in reversed(logged) for place in names[3]]
-        if not branches:
+    def judge_unit(self, unit):
+        branches, home = self.named_in(unit)
+        adds = [add for e in reversed(self.log().entries) for value in reversed(e.fields.get("Intent"))
+                for name, found in [worktree_adds(value)] if name in (unit.id, unit.name) for add in reversed(found)]
+        if branches:        # the Intent that made this branch counts before each other one
+            adds = [add for add in adds if set(add[0]) & set(branches)] or adds
+        elif not adds:
             return self.cannot_tell(unit.id, "no branch named in units.md or log.md")
         name = None
-        for place in dict.fromkeys(places + [self.focus]):      # the first repository that has the branch
-            known = self.once("heads of " + place, lambda: heads(place))
-            if any(b in known for b in branches):
+        for names, start, where in adds or [((), [], None)]:       # the latest whose repository has the branch
+            place = self.place_of(where) if where else home or self.own_place()
+            if place is None:
+                return self.cannot_tell(unit.id, "the repository that is named is not there, or a link leads to it")
+            known, names = self.once("heads of " + place, lambda: heads(place)), branches or names
+            if any(b in known for b in names):
                 tips = self.landing(place)
-                name = next((b for b in reversed(branches) if b in known and b not in [tip for tip, _ in tips]), None)
+                name = next((b for b in reversed(names) if b in known and b not in [tip for tip, _ in tips]), None)
                 if name is not None:
                     break
         if name is None:
             return self.cannot_tell(unit.id, "the branch that is named is not there")
+        bases = SHA.findall(unit.cells.get("base sha", "")) or start
         if not bases:
             return self.cannot_tell(unit.id, "branch %s: no base sha named" % name)
         head = known[name]
@@ -611,42 +619,38 @@ class Doctor:
                            % (NOT_STARTED.match(unit.state).group(), name, count),
                            "it is merged: %s is in %s" % (head, branch), "units.md:" + unit.id)
 
-    def lines_on(self, unit, units):
-        """The lines of the log on this unit: its Intents, and each other line that names no second unit."""
-        words = {u.id: re.compile(r"(?<![\w-])%s(?![\w-])" % re.escape(u.id)) for u in units}
-        for e in self.log().entries:
-            for line in e.lines:
-                field = focus_check.FIELD.match(line)
-                if field and field.group(1) == "Intent":
-                    if intent_unit(field.group(2)).strip("` ") in (unit.id, unit.name):
-                        yield line
-                elif [i for i, word in words.items() if word.search(line)] == [unit.id]:
-                    yield line
+    def named_in(self, unit):
+        """(branches, main worktree or None) that the row names: ``branch `<name>` ``, its column `branch`, the path of
+        a worktree. A path that is no worktree, and each one of the column `wait`, names no repository."""
+        branches, found = BRANCH.findall(unit.line), []
+        if unit.cells.get("branch"):
+            branches.append(unit.cells["branch"])
+        for path in paths_in(" | ".join(text for column, text in unit.cells.items() if column != "wait")):
+            whole = real(path)
+            for trees in (self.repository(path) or [], self.own_trees() or []):
+                found += [(trees[0]["worktree"], tree) for tree in trees if tree["worktree"] == whole]
+        named = [tree["branch"][len("refs/heads/"):] for _, tree in found if "branch" in tree]
+        return branches or named, found[0][0] if found else None
 
-    def names_branch(self, text):
-        """(branches, branches of worktrees, base shas, repositories) that a text names: ``branch `<name>` `` or a
-        `git worktree add`; the path of a worktree; the start point of an add; any path."""
-        branches, bases = BRANCH.findall(text), []
-        for found in WORKTREE_ADD.finditer(text):
-            words, new, rest = found.group(1).replace("`", "").split(), None, []
-            while words:
-                word = words.pop(0)
-                if word in ("-b", "-B") and words:
-                    new = words.pop(0)
-                elif not word.startswith("-"):
-                    rest.append(word)
-            if new:
-                bases += [word for word in rest[1:2] if SHA.fullmatch(word)]
-            branches += [new] if new else rest[1:2] or [os.path.basename(path.rstrip("/")) for path in rest[:1]]
-        paths = paths_in(text)
-        found = [trees for trees in map(self.repository, paths) if trees]
-        places = [trees[0]["worktree"] for trees in found]
-        ends = {real(path) for path in paths}
-        if paths:
-            found.append(self.trees(self.focus) or [])
-        named = [tree["branch"][len("refs/heads/"):] for trees in found for tree in trees
-                 if tree["worktree"] in ends and "branch" in tree]
-        return branches, named, bases, places
+    def place_of(self, where):
+        """The main worktree of the repository that an Intent names by a path, None if the path is not there, has a
+        link in it or is in no repository. A relative path starts at the checkout of the focus folder, or in it."""
+        folder = os.path.realpath(self.focus)
+        above = (Path(folder), *Path(folder).parents)
+        tops = [tree["worktree"] for tree in self.own_trees() or [] if Path(tree["worktree"]) in above]
+        for base in [max(tops, key=len)] * bool(tops) + [folder]:
+            path = os.path.join(base, where)
+            if link_in(path) is None and look(path) is not None:
+                trees = self.repository(path)
+                return trees[0]["worktree"] if trees else None
+        return None
+
+    def own_trees(self):
+        """The worktrees of the repository of the focus folder, None if there is none or a link leads to it."""
+        return None if link_in(self.focus) else self.trees(self.focus)
+
+    def own_place(self):
+        return None if link_in(self.focus) else self.focus
 
     def row8(self):
         for marker in self.markers():
@@ -777,13 +781,19 @@ class Doctor:
                 paths.append(None)      # the files of a unit are paths of this repository
         except Skip:
             pass
-        found = {}
+        found, inside = {}, None
+        if link_in(self.focus):     # one line for the folder and all that is named in it
+            inside = Path(os.getcwd(), self.focus)
+            self.report("a path not looked at for worktrees", "%s: link, not read" % self.focus,
+                        "look where the link leads; " + CLEAN_UP, self.focus, kind="warning")
         for path in dict.fromkeys(paths):
             try:
                 if path is None:
-                    trees = self.trees(self.focus)
+                    trees = self.own_trees()
                 else:
                     whole = os.path.join(self.focus, path)
+                    if inside and inside in (Path(whole), *Path(whole).parents):
+                        continue
                     trees = self.repository(whole)
                     if not trees and path not in folders and link_in(whole):
                         self.report("a path not looked at for worktrees", "%s: link, not read" % whole,
@@ -798,11 +808,14 @@ class Doctor:
         return found
 
     def row13(self):
+        folder = Path(os.path.realpath(self.focus))
+        above = (folder, *folder.parents)
         for trees in self.repositories().values():
             for tree in trees[1:]:
                 path = tree["worktree"]
                 try:
-                    if tree.get("branch") == "refs/heads/" + self.target():
+                    target = self.target()
+                    if Path(path) in above if target is None else tree.get("branch") == "refs/heads/" + target:
                         continue
                 except Skip:
                     pass
@@ -847,7 +860,8 @@ class Doctor:
             facts.append(("--saved",) + self.args.saved)
         for marker in self.markers(cancelled=True):
             if marker.count is None or marker.sha is None:
-                self.unjudged.add(self.row)     # row 8 names the field
+                if not self.is_cancelled(marker.name):
+                    self.unjudged.add(self.row)     # row 8 names the field
             else:
                 facts.append((marker.name, marker.count, marker.sha))
         try:
@@ -917,7 +931,7 @@ class Doctor:
     def fix(self):
         """The line that says what --fix did."""
         self.row = 11
-        nothing = "--fix: nothing repaired: "
+        nothing, failed = "--fix: nothing repaired: ", "--fix: failed"
         if self.unread:
             return nothing + "something is unreadable"
         cost, record = self.path("cost"), self.path("doctor.log")
@@ -940,13 +954,20 @@ class Doctor:
                 if not there:
                     os.unlink(record)
                 raise
-            lead_handover.append_line(record, clock().strftime("%Y-%m-%d %H:%M") + " made cost/ (doctor:11:cost)")
+            try:
+                lead_handover.append_line(record, clock().strftime("%Y-%m-%d %H:%M") + " made cost/ (doctor:11:cost)")
+            except Exception:
+                os.rmdir(cost)
+                failed = nothing + "doctor.log could not be written"
+                if not there:
+                    os.unlink(record)
+                raise
         except (Unreadable, cost_table.Usage, lead_handover.Failed, OSError) as exc:
             self.unreadable("--fix: %s" % exc)
-            return "--fix: failed"
+            return failed
         except Exception as exc:
             self.unreadable("row 11: %s" % type(exc).__name__)
-            return "--fix: failed"
+            return failed
         self.judge(11)
         return "--fix: made cost/, one line in doctor.log"
 
@@ -964,25 +985,42 @@ def clock():
     return datetime.now()
 
 
-def intent_unit(value):
-    """The unit of an Intent, "" for one that `split_intent` cannot split: its text is no unit."""
+def worktree_adds(value):
+    """(unit, [(branches, base shas, path of the repository or None)]) of an Intent, one item for each `git worktree add`
+    of its `run:` part. The path is that of `git -C`, else that of `at:`; `@none` is outside git and names none. An
+    Intent that `split_intent` cannot split names no unit: its text is not one."""
     unit, values, _ = focus_check.split_intent(value)
-    return unit if len(values) == len(focus_check.PARTS) else ""
+    if len(values) != len(focus_check.PARTS):
+        return "", []
+    at, _, pin = values["at"].replace("`", "").rpartition("@")
+    adds = []
+    for found in WORKTREE_ADD.finditer(values["run"].replace("`", "")):
+        words, new, rest = found.group(2).split(), None, []
+        while words:
+            word = words.pop(0)
+            if word in ("-b", "-B") and words:
+                new = words.pop(0)
+            elif not word.startswith("-"):
+                rest.append(word)
+        branches = [new] if new else rest[1:2] or [os.path.basename(path.rstrip("/")) for path in rest[:1]]
+        where = (found.group(1) or "").strip("\"'") or (at if pin != "none" else "")
+        adds.append((branches, [word for word in rest[1:2] if new and SHA.fullmatch(word)],
+                     os.path.expanduser(where) or None))
+    return unit.strip("` "), adds
 
 
 def log_facts(text):
     """(line count, sha256) that the facts of next.md give for log.md, None if they do not give one of each. The facts
-    are the list below `Written against:` or `Facts`; with no such heading, the lines that start with log.md."""
+    are the list below `Written against:` or `Facts`; with no such heading there are none."""
     lines = text.replace("`", "").splitlines()
     start = next((k for k, line in enumerate(lines) if FACTS.match(line)), None)
     if start is None:
-        facts = [line for line in lines if re.match(r"[\s*-]*log\.md\b", line)]
-    else:
-        facts = [lines[start]]
-        for line in lines[start + 1:]:
-            if line.strip() and not line.startswith(("- ", "* ", " ", "\t")):
-                break
-            facts.append(line)
+        return None
+    facts = [lines[start]]
+    for line in lines[start + 1:]:
+        if line.strip() and not line.startswith(("- ", "* ", " ", "\t")):
+            break
+        facts.append(line)
     own = [re.sub(r"charter\.md.*?(?=log\.md|$)", "", line) for line in facts if "log.md" in line]
     counts = {int(n) for line in own for pattern in lead_handover.LINE_COUNTS for n in pattern.findall(line)}
     shas = {sha.lower() for line in own for sha in lead_handover.SHA.findall(line)}
