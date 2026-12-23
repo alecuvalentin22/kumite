@@ -183,7 +183,7 @@ class Entry:
         self.fields = parsed
         self.first = first
         self.last = last
-        self.lines = [line.rstrip("\n").strip(" ") for line in lines[first:last]]      # less the head
+        self.lines = [line.strip(" ") for line in lines]      # as `focus_check` splits them, less the head
         self.settling = [found for found in map(SETTLE.fullmatch, self.lines) if found]
 
     def resumes(self, ids):
@@ -205,7 +205,6 @@ class Log:
         self.data = text.encode("utf-8")
         self.feeds = self.data.count(b"\n")
         self.raw = [part for part in re.split(b"(?<=\n)", self.data) if part]
-        self.lines = [plain(part.decode("utf-8")) for part in self.raw]
         self.total = len(self.raw)
         # `focus_check` counts the lines of str.splitlines(); a marker counts line feeds
         at, number = [], 1
@@ -214,8 +213,9 @@ class Log:
             number += part.count("\n")
         parsed = focus_check.read_log(text)[0]
         heads = [at[e.line - 1] for e in parsed]
-        self.entries = [Entry(e, head, max(head, after - 1), self.lines)
-                        for e, head, after in zip(parsed, heads, heads[1:] + [self.total + 1])]
+        rows, ends = text.splitlines(), [e.line - 1 for e in parsed[1:]] + [None]
+        self.entries = [Entry(e, head, max(head, after - 1), rows[e.line:end])
+                        for e, head, after, end in zip(parsed, heads, heads[1:] + [self.total + 1], ends)]
 
     def sha(self, count):
         """The sha256 of the first `count` lines, None if there are fewer."""
@@ -224,7 +224,7 @@ class Log:
         return hashlib.sha256(b"".join(self.raw[:count])).hexdigest()
 
     def blank(self, number):
-        return not self.lines[number - 1].strip(" \t\n")
+        return not self.raw[number - 1].strip(b" \t\r\n")
 
     def spans(self, numbers):
         """`31-33, 40-40` for a sorted list of line numbers; blank lines between two of them split nothing."""
@@ -246,8 +246,10 @@ class Log:
 
     def foreign(self, count, resume):
         """The lines after `count` that are not blank and not of an entry for which `resume` is true."""
-        own = {n for e in self.after(count) if resume(e) for n in range(e.first, e.last + 1)}
-        return [n for n in range(count + 1, self.total + 1) if n not in own and not self.blank(n)]
+        own, other = set(), set()       # a line can be of two entries: `focus_check` also splits at a lone carriage return
+        for e in self.after(count):
+            (own if resume(e) else other).update(range(e.first, e.last + 1))
+        return [n for n in range(count + 1, self.total + 1) if n not in own - other and not self.blank(n)]
 
 
 # -- the marker --------------------------------------------------------------
@@ -1039,11 +1041,11 @@ def brief(args, out, err):
         if view.unread:
             raise Failed("pid %s: ps cannot be read" % ", ".join(view.unread))
         against = view.next_works()
-        if all(m is marker and r.kind == "no stop line" for m, r in against):
-            out += lines
-            return 0
         reasons = [("", marker, r) for r in ([] if answer == "DONE" else stop) + recover]
         reasons += [(m.name + ": ", m, r) for m, r in against]
+        if all(m is marker and r.kind == "no stop line" for m, r in against):
+            out += lines + to_write([(m, r) for _, m, r in reasons])
+            return 0
     if any(r.kind == "hash" for _, _, r in reasons):
         reasons = [found for found in reasons if found[2].kind == "hash"]
     out += ["RECOVERY: start nothing else"] + lines

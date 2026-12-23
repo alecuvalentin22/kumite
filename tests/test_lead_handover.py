@@ -1199,6 +1199,66 @@ class NextLead(Base):
         self.assertEqual(self.reasons(out, "stop") + self.reasons(out, "next"), ["no marker"] * 2)
 
 
+class LinesOfTheSharedReader(Base):
+    """An entry is judged by the lines and the fields that `focus_check` sees in the log."""
+    NOT_RESUMED = "- Settled: not resumed a1: it ended (stop line 1)"
+
+    def cut_off(self):
+        self.put_marker(agents=["agents:", "- agent a1: no file"])
+        self.stop_line("a1 interrupted")
+
+    def test_a_correction_with_other_line_ends(self):
+        self.put_marker()
+        self.stop_line()
+        text = entry(13, "- Done: x") + fix(14, late(COUNT + 1, COUNT + 3), "- Late file: late.md")
+        self.write("late.md", "x")
+        for name, new in (("CRLF", text.replace("\n", "\r\n")),
+                          ("CR", text.replace("not known\n", "not known\r"))):
+            with self.subTest(name=name):
+                self.write("log.md", LOG + new)
+                self.assertEqual(self.check()[:2], (0, ("DONE", "YES")))
+
+    def test_a_blank_line_with_a_carriage_return_is_no_late_line(self):
+        self.put_marker()
+        self.stop_line()
+        self.append("\r\n \t\r\n")
+        self.assertEqual(self.check()[:2], (0, ("DONE", "YES")))
+
+    def test_the_other_line_ends_settle_an_agent_and_cancel_a_marker(self):
+        self.cut_off()
+        self.put_marker(name="HANDED-BACK.12")
+        self.append((entry(13, self.NOT_RESUMED) + fix(14, "- Cancelled: HANDED-BACK.12")).replace("\n", "\r\n"))
+        self.assertEqual(self.check()[:2], (0, ("DONE", "YES")))
+
+    def test_an_entry_after_a_lone_carriage_return_is_not_of_the_resume_entry(self):
+        self.cut_off()
+        self.append((entry(13, self.NOT_RESUMED) + entry(14, "- Done: x")).replace("\n", "\r") + "\n")
+        self.assertEqual(self.next(), ("NO", [
+            "HANDED-BACK: log.md: lines %d-%d after the marker's count, and no correction entry" % (COUNT + 1, COUNT + 1)]))
+
+    def test_a_field_after_other_white_space_makes_an_entry_no_resume_entry(self):
+        self.cut_off()
+        for field in ("-\u00a0Done: x", "- \u2003Done: x", "- Done: x"):
+            with self.subTest(field=ascii(field)):
+                self.write("log.md", LOG + entry(13, self.NOT_RESUMED, field))
+                self.assertEqual(self.next(), ("NO", [
+                    "HANDED-BACK: log.md: lines %d-%d after the marker's count, and no correction entry"
+                    % (COUNT + 1, COUNT + 4)]))
+        self.write("log.md", LOG + entry(13, self.NOT_RESUMED, "-\u00a0Result: x"))
+        self.assertEqual(self.next(), ("YES", []))
+
+    def test_a_late_file_is_named_only_as_it_is_printed(self):
+        self.put_marker()
+        self.stop_line()
+        self.write("caf\u00e9.md", "x")
+        self.append(fix(13, "- Late file: caf\u00e9.md"))
+        code, answers, out, _ = self.check()
+        self.assertEqual((code, answers), (1, ("DONE", "NO")))
+        self.assertIn("- Late file: caf\\xe9.md", self.to_write(out))
+        self.write("log.md", LOG + fix(13, "- Late file: caf\\xe9.md"))
+        self.assertEqual(self.check()[:2], (0, ("DONE", "YES")))
+
+
 class ExitTwo(Base):
     def test_what_cannot_be_read(self):
         self.put_marker()
@@ -1639,6 +1699,27 @@ class Brief(Base):
         self.assertEqual(self.check()[:2], (0, ("DONE", "YES")))
         code, lines, _ = self.brief()
         self.assertEqual((code, self.to_write("\n".join(lines))), (0, []))
+
+    def test_the_normal_brief_prints_the_lines_of_check_too(self):
+        self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
+        self.assertEqual(self.brief("--task", "a1=ended")[:2], (0, self.facts()))     # nothing to log before the stop
+        self.stop_line("a1 finished before the stop")
+        want = "- Settled: run stopped at hand-back, no result: a1 (stop line 1)"
+        code, lines, _ = self.brief()
+        self.assertEqual((code, lines[:-2], self.to_write("\n".join(lines))), (0, self.facts(), [want]))
+        checked, answers, out, _ = self.check()
+        self.assertEqual((checked, answers, self.to_write(out)), (0, ("DONE", "YES"), [want]))
+        self.append(entry(13, want))
+        code, lines, _ = self.brief()
+        self.assertEqual((code, lines[2:]), (0, self.facts()[2:]))
+
+    def test_the_normal_brief_of_an_archived_marker_prints_the_line_for_a_late_file(self):
+        self.put_marker(name="HANDED-BACK.12")
+        self.write("late.md", "x")
+        code, lines, _ = self.brief("--marker", "HANDED-BACK.12")
+        want = ["- Correction: written after hand-back 12, writer not known", "- Late file: late.md"]
+        self.assertEqual((code, self.to_write("\n".join(lines))), (0, want))
+        self.assertEqual(self.to_write(self.check("--marker", "HANDED-BACK.12")[2]), want)
 
     def test_an_agent_of_an_older_form_is_never_resumed(self):
         self.put_marker(agents=["Running: a1 (writer): no file"])
