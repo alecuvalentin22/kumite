@@ -532,10 +532,16 @@ class K1Form(Base):
                 self.assertIn("cannot be analysed", failures[0])
         failures = self.merge_log("git -C /a/b~old merge abcdef1")
         self.assertOnly(failures, "K1")
-        self.assertEqual(self.merge_log("git merge abcdef1 && printf %s build+~/stamp"), [])
-        failures = self.merge_log("git merge abcdef1 && x >~/log")
-        self.assertOnly(failures, "K1")
-        self.assertIn("cannot be analysed", failures[0])
+        # turned round (ILb fix 6): a `~` anywhere outside an accepted `-m` text fails
+        for run in ("git merge abcdef1 && printf %s build+~/stamp", "git merge abcdef1 && x >~/log",
+                    "git merge abcdef1 && ROOT=~/work", "git merge abcdef1 && PATH=/bin:~/bin",
+                    "git merge abcdef1 && git show HEAD~1"):
+            with self.subTest(run=run):
+                failures = self.merge_log(run)
+                self.assertOnly(failures, "K1")
+                self.assertIn("`~` would be expanded", failures[0])
+        self.assertEqual(self.merge_log("git merge abcdef1 -m 'about ~ 5'"), [])
+        self.assertEqual(self.merge_log("git commit -m 'fix ~ and HEAD~1' && ls ~/x"), [])
 
     def test_a_chain_needs_a_command_after_the_and(self):
         for run in ("git merge abcdef1 &&", "git merge abcdef1 && "):

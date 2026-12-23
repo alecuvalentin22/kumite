@@ -67,7 +67,7 @@ Rules of the reading (every error a checker meets counts as unsafe):
     fails. A merge inside an accepted `-m` text fails.
   - A run that holds a merge fails K1 as "cannot be analysed" if, outside an
     accepted `-m` text, it has a backquote, a `$` (quoted or not), `<(`, `>(`,
-    `{`, `*`, `?`, `[`, or `~` at the start of a word.
+    `{`, `*`, `?`, `[`, or `~` anywhere (not only at the start of a word).
   - Not seen: an alias, a script, `eval`, `git pull`, `git.exe`, and the word
     `git` written with quotes or escapes or held in a variable. A mention such
     as `git grep 'git merge'` fails.
@@ -301,7 +301,7 @@ WORD = re.compile(r"\s*([a-z0-9][a-z0-9-]*(?=[\s;)]|$)|--(?:version|help)(?=[\s;
 FORM = re.compile(r"git(?:\s+-C\s+%s)?\s+merge(?:\s+--(?:abort|quit)"
                   r"|(?:\s+(?:--ff-only|--no-ff|--no-edit|--quiet|-q))*\s+(?:[0-9a-fA-F]{64}|[0-9a-fA-F]{7,40})"
                   r"(?:\s+-m\s+(?P<text>'[^']*'|\"[^\"$`\\]*\"))?)(?=\s*$|\s+&&\s+\S|\s*;)" % PATH)
-EXPANDS = re.compile(r"[`$*?\[{]|<\(|>\(|(?:^|[\s;&|()<>])~")
+EXPANDS = re.compile(r"[`$*?\[{~]|<\(|>\(")
 UNCLEAR = "a `git merge` run cannot be analysed: %s"
 NO_SHA = ("a `git merge` run names no sha in the one form allowed: `git [-C <path>] merge "
           "[--ff-only | --no-ff | --no-edit | --quiet | -q] <sha> [-m '<text>']`, then the end, ` && ` or `;`")
