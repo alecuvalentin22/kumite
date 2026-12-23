@@ -68,7 +68,7 @@ Print the table at each state change in `units.md`, each hand-back and the final
 `python3 <kit>/tools/cost_table.py --focus <focus>`
 
 - Paste it as printed. Under a state-change table write: this lead session is not yet counted.
-- The total line is always printed. A sum of known figures shows as it is, and 0 is a real figure. A figure with none known shows `unknown`. With no records at all, the line shows zeros.
+- The total line is always printed. A sum of known figures shows as it is, and 0 is a real figure. A figure with none known shows `unknown`. With no records it shows `unknown (no records)`.
 - Copy the total line into the log entry as its budget line. It names the run ids with no token figure and with no dollar figure, each marked `pending` or `unknown`.
 
 ## Not verified

@@ -1413,7 +1413,7 @@ class AcceptedResidualTests(unittest.TestCase):
 
 
 BASE_KIT_LINES, BASE_KIT_WORDS = 844, 22457     # kit/skills and kit/agents at 1a68f82, before the researcher
-KIT_WORD_LIMIT = 22198                          # kit/skills and kit/agents with the `Loaded kit:` rules and the tried Agora calls; 22125 before them
+KIT_WORD_LIMIT = 22199                          # kit/skills and kit/agents with the `Loaded kit:` rules, the tried Agora calls and the focus doctor at a lead's start; 22125 before them
 
 
 def flat(rel):
@@ -1921,6 +1921,21 @@ class FinishedReviewRuleTests(unittest.TestCase):
             "When every one is false and each gap in an agent's record (K4) is accounted for, "
             "a later entry explains each and holds `- Handled: intent <n>`."]), [])
         self.assertNotIn("Close a false one with a later entry", line)
+
+    def test_a_new_lead_runs_the_doctor_before_it_compares_the_repository(self):
+        # Wrong version: step 4 compares first and runs the doctor after it.
+        step = self.one("kit/skills/handover.md", "4. Run `python3 <kit>/tools/focus_doctor.py")
+        self.assertIn(step, section(read_kit("kit/skills/handover.md"), "### Each new generation").splitlines())
+        self.assertTrue(step.startswith("4. Run `python3 <kit>/tools/focus_doctor.py <focus folder>` and deal with each line it prints. "
+                                        "Compare the repository with the last log entry:"), step)
+
+    def test_budget_names_the_answer_of_the_cost_table_with_no_record(self):
+        # Wrong version: "With no records at all, the line shows zeros."
+        source = (ROOT / "tools" / "cost_table.py").read_text(encoding="utf-8")
+        answer = re.search(r'^NO_RECORDS = "(.+)"$', source, re.M).group(1)
+        line = self.one("kit/skills/budget.md", "- The total line is always printed.")
+        self.assertIn("With no records it shows `%s`." % answer, line)
+        self.assertNotIn("zeros", line)
 
     def test_handover_not_verified_says_what_ran_live_and_what_did_not(self):
         body = section(read_kit("kit/skills/handover.md"), NOT_VERIFIED)

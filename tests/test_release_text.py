@@ -165,7 +165,7 @@ class VersionTests(unittest.TestCase):
 class FocusDoctorTests(unittest.TestCase):
     def test_every_text_says_that_the_doctor_changes_nothing(self):
         # Wrong version: a text that lets the reader think the doctor repairs a state.
-        for name, text in (("README", readme_section("Intent line and hand-back").split("Run `python3 tools/focus_doctor.py <focus folder>`", 1)[-1].split("<p align", 1)[0]),
+        for name, text in (("README", readme_section("Intent line and hand-back").split("A new lead runs `python3 tools/focus_doctor.py <focus folder>` at its start", 1)[-1].split("<p align", 1)[0]),
                            ("CHANGELOG", unreleased()), ("alt", alt_of("focus-doctor.svg")),
                            ("picture", visible("docs/images/focus-doctor.svg")), ("description", described("docs/images/focus-doctor.svg"))):
             with self.subTest(place=name):
