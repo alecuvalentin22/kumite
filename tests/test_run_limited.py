@@ -539,7 +539,8 @@ class UsageTests(Case):
 class CleanupTests(Case):
     def test_a_malformed_group_line_does_not_stop_the_cleanup(self):
         patch = "import os\nrun_limited.put = lambda text: os.write(2, b'process group unknown\\n')"
-        tool = self.tool(self.args(1), self.cmd(SLEEPER), patch=patch)
+        # The limit of a second also ends the children when the cleanup under test is broken and raises.
+        tool = self.tool(self.args(SECOND), self.cmd(SLEEPER), patch=patch)
         self.wait_file("pid-a")
         self.assertEqual(tool.first_line(), "process group unknown")
         self.reap(0.2)

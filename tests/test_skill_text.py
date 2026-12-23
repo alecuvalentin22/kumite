@@ -1051,9 +1051,9 @@ class TestAndLaunchTextTests(unittest.TestCase):
 
 CLI_SIDE = re.compile(r"codex\s+exec|claude\s+-p")
 FILE_ARGUMENT = re.compile(r"\s-o\s+\S|--output-last-message|\.exit\b|>")      # an output file, an exit file or a redirect
-# The whole start: the tool, its own options only, `--`, and then the side itself.
-LIMITED_START = re.compile(r"python3\s+\S*run_limited\.py((?:\s+--(?:minutes|files|stdin|exit-file)\s+[^\s;&|]+)+)\s+--\s+"
-                           r"(?:codex\s+exec|claude\s+-p)(?=\s)")
+# The one form that the texts use; the scan parses no shell, so any other form fails, a correct one too.
+LIMITED_START = re.compile(r"python3\s+\S*run_limited\.py\s+--minutes\s+[0-9.]+\s+--stdin\s+[^\s;&|-][^\s;&|]*"
+                           r"(?:\s+--exit-file\s+[^\s;&|-][^\s;&|]*)?\s+--\s+(?:codex\s+exec|claude\s+-p)(?=\s)")
 
 
 def code_pieces(text):
@@ -1077,11 +1077,9 @@ def full_starts(text):
 
 
 def is_limited(piece):
-    """True when run_limited.py, with --minutes and --stdin, starts the one side that the piece holds."""
+    """True when the piece starts one side, in the one form of LIMITED_START; two sides are written as two pieces."""
     blank = re.sub(r"<[^<>\s]*>", "X", piece).strip()
-    start = LIMITED_START.match(blank)
-    return bool(start) and all(re.search(r"\s--%s\s" % name, start.group(1)) for name in ("minutes", "stdin")) \
-        and len(CLI_SIDE.findall(blank)) == 1
+    return bool(LIMITED_START.match(blank)) and len(CLI_SIDE.findall(blank)) == 1
 
 
 def unlimited_starts(text):
@@ -1140,6 +1138,9 @@ class StartCommandTests(unittest.TestCase):
                      tool + "codex exec -o one - && codex  exec -o two -",
                      tool + "codex exec -o one - && claude\t-p > two",
                      "codex  exec -o answer -",
+                     tool.replace("--stdin brief", "--exit-file --stdin --files 64") + "codex exec -o answer -",
+                     tool.replace("--stdin brief", "--stdin --exit-file x") + "codex exec -o answer -",
+                     tool + "codex exec -o one - && " + tool + "codex exec -o two -",
                      "echo run_limited.py --minutes --stdin; codex exec -o answer -"):
             self.assertEqual(unlimited_starts("```\n" + line + "\n```"), [line])
         for line in (tool + "codex exec -o answer -", tool.replace(" ", "  ") + "codex  exec -o answer -"):
