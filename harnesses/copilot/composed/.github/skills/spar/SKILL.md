@@ -51,7 +51,7 @@ Put these lines in the round 2 brief, as written. Each answer is one finding lin
 
 ## Reading answers
 
-- An answer that breaks the reviewer's answer format, or has no verdict line, does not count; a missing reach is the exception and does not void it. Run that side again within the caps, or record "no valid review". A side whose answer is partial (no finding to number, but not complete) is run again with what was missing; that is a rerun, not round 2. A rerun may get a brief with the same change and a clearer form, and no new facts about the change except what that side said it could not check.
+- An answer that breaks the reviewer's answer format, or has no verdict line, does not count; a missing reach is the exception and does not void it. Run that side again within the caps, or record "no valid review". A side whose answer is partial (no finding to number, but not complete) is run again with what was missing; that is a rerun, not round 2. A rerun may get a brief with the same change and a clearer form, and no new facts about the change except what its review left undone.
 - Two different answers to one number from one side count as no answer.
 - A new blocker or important finding in round 2 that passes the scope rule of step 3 gets the next number, status open, and "not asked" as the other side's answer; one that fails it is a nit or a candidate unit, with no number. It is new even if it repeats a round 1 nit. It cannot be cross-checked, so it goes to the arbiter route (`arbiter.md`); it is not the other side's silence. An agree does not make a new finding; it keeps the original number.
 

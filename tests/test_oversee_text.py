@@ -296,7 +296,7 @@ class ReplaceTests(Base):
         units = bullets[0]
         self.has(units,
                  "With no pid, only an `ended <unit> <run>` ruling marks it lost. The new lead closes the open Intent of a lost run with a Result that begins `interrupted:`.",
-                 "For each background step of the dead lead (no wrapper) with an open Intent, it waits until `ps -p <pid>` shows no process, "
+                 "For each background step of the dead lead (no wrapper) with an open Intent, it waits until `ps -p <pid>` shows no process (no pid: for an `ended` ruling), "
                  "takes no result from its output, closes the Intent the same way and starts the step again under a new one, unless a ruling says otherwise.")
 
     def test_ended_ruling_carries_a_run(self):

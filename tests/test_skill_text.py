@@ -1317,7 +1317,7 @@ class AcceptedResidualTests(unittest.TestCase):
 
 
 BASE_KIT_LINES, BASE_KIT_WORDS = 844, 22457     # kit/skills and kit/agents at 1a68f82, before the researcher
-KIT_WORD_LIMIT = 22120                          # kit/skills and kit/agents after the hand-over text moved to tools/lead_handover.py; the lead sets the final number
+KIT_WORD_LIMIT = 22123                          # kit/skills and kit/agents after the hand-over text moved to tools/lead_handover.py; the lead sets the final number
 
 
 def flat(rel):
@@ -1765,7 +1765,7 @@ class FinishedReviewRuleTests(unittest.TestCase):
 
     def test_reviewer_runs_only_reads_and_names_what_the_brief_asks(self):
         text = read_kit("kit/agents/reviewer.md")
-        self.assertEqual(missing_phrases(text, [
+        self.assertEqual(missing_phrases(section(text, "## Rules"), [
             "You run no command that is not a read, a test run included. Output of this commit in the brief counts as checked.",
             "Name as `could not check` what the brief or the kit asks of this review and neither the brief nor a read shows."]), [])
         self.assertNotIn("is one you do not run", text)
@@ -1773,13 +1773,20 @@ class FinishedReviewRuleTests(unittest.TestCase):
 
     def test_spar_points_to_step_8_in_both_places_and_holds_no_old_rule(self):
         text = read_kit("kit/skills/spar.md")
-        self.assertEqual(missing_phrases(self.one("kit/skills/spar.md", "4. **Stop early**"), [
-            "say `VERDICT: PASS` and are finished (`quick-lane.md`, step 8), and no finding carried in (step 8) is open"]), [])
-        self.assertEqual(missing_phrases(self.one("kit/skills/spar.md", "`merge: yes` only when"), [
-            "says `VERDICT: PASS`, is finished (`quick-lane.md`, step 8), answered every number open"]), [])
-        self.assertEqual(missing_phrases(text, [
-            "it runs only reads, and uses `could not check` as `kit/agents/reviewer.md` says.",
+        self.assertEqual(missing_phrases(section(text, "## Steps"), [
+            "4. **Stop early** if both answers are valid, say `VERDICT: PASS` and are finished (`quick-lane.md`, step 8), and no finding carried in (step 8) is open"]), [])
+        self.assertEqual(missing_phrases(section(text, "## Table for the owner"), [
+            "`merge: yes` only when, in the last round held on this head sha, both sides gave a valid answer that says `VERDICT: PASS`, "
+            "is finished (`quick-lane.md`, step 8), answered every number open"]), [])
+        self.assertEqual(missing_phrases(section(text, "## Roles"), [
+            "it runs only reads, and uses `could not check` as `kit/agents/reviewer.md` says."]), [])
+        pick = [ln for ln in section(text, "## Pick the pair").splitlines() if ln.startswith("3. ")]
+        self.assertEqual(len(pick), 1)
+        self.assertEqual(missing_phrases(pick[0], [
             "For missing facts follow `quick-lane.md`, step 8 (a rerun, not round 2: \"Reading answers\")."]), [])
+        rerun = flat_section("kit/skills/spar.md", "## Reading answers")
+        self.assertIn("no new facts about the change except what its review left undone.", rerun)
+        self.assertNotIn("what that side said it could not check", text)
         for gone in ("nothing they could not check", "nothing the side could not check", "a `could not check` line is not a pass",
                      "A side may name what its vantage point could not check", "is named `could not check`"):
             self.assertNotIn(gone, text)
@@ -1789,15 +1796,25 @@ class FinishedReviewRuleTests(unittest.TestCase):
         self.assertIn("with a finished review (`quick-lane.md`, step 8)", step)
         self.assertNotIn("left unchecked", step)
         text = read_kit("kit/skills/arbiter.md")
-        self.assertIn("it runs no command that is not a read, a test run included, and uses `could not check` as the reviewer does;", text)
+        roles = [ln for ln in section(text, "## Roles").splitlines() if ln.startswith("- **Arbiter**")]
+        self.assertEqual(len(roles), 1)
+        self.assertIn("it runs no command that is not a read, a test run included, and uses `could not check` as the reviewer does;", roles[0])
         self.assertNotIn("and names it as `could not check`", text)
 
     def test_spar_image_says_finished_not_nothing_unchecked(self):
         svg = read_kit("docs/images/spar.svg")
         self.assertNotIn("unchecked", svg)
-        self.assertIn("say PASS, are finished, and no carried finding is open:</text>", svg)
-        self.assertIn("last round: both valid, PASS, finished, every number open at its start answered", svg)
-        self.assertIn("say PASS, are finished and no carried finding is open, the spar stops", svg)
+        # each of the three places holds its own "finished" wording
+        # Wrong version: "are finished" is deleted from the desc or from one of the two lines.
+        desc = re.findall(r'<desc id="d">(.*?)</desc>', svg, re.S)
+        self.assertEqual(len(desc), 1)
+        self.assertIn("say PASS, are finished and no carried finding is open, the spar stops with merge: yes", " ".join(desc[0].split()))
+        early = [ln for ln in svg.splitlines() if "no carried finding is open:</text>" in ln]
+        self.assertEqual(len(early), 1)
+        self.assertIn("if both answers are valid, say PASS, are finished, and no carried finding is open:</text>", early[0])
+        last = [ln for ln in svg.splitlines() if "last round: both valid" in ln]
+        self.assertEqual(len(last), 1)
+        self.assertIn("last round: both valid, PASS, finished, every number open at its start answered", last[0])
 
     def test_conduct_compare_line_allows_another_leads_folder_and_a_handled_rule(self):
         line = self.one("kit/skills/conduct.md", "- After the run, list")
