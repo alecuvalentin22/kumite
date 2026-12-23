@@ -274,15 +274,15 @@ class K1Form(Base):
 
     def test_merge_sha_must_be_an_argument_of_the_merge_command(self):
         for run in ("git merge feature & echo " + FULL, "git merge -m 'fix " + FULL + "' feature",
-                    "git merge -m " + FULL[:7] + " feature", "git merge 'feature " + FULL):
+                    "git merge -m " + FULL[:7] + " feature", "git merge 'feature " + FULL,
+                    "git merge -m 'release; approved' " + FULL):
             with self.subTest(run=run):
                 failures = self.check(log=sub(LOG, 7, "git merge " + FULL, run))
                 self.assertOnly(failures, "K1")
                 self.assertIn("names no sha", failures[0])
-        for run in ("git merge -m 'release; approved' " + FULL, "git merge --no-ff " + FULL + " && git push"):
+        for run in ("git merge " + FULL + " -m 'release; approved'", "git merge --no-ff " + FULL + " && git push"):
             with self.subTest(run=run):
                 self.assertEqual(self.check(log=sub(LOG, 7, "git merge " + FULL, run)), [])
-
     def test_option_value_skip_does_not_cross_an_operator(self):
         for op in ("&&", "||", ";", "|", "&"):
             with self.subTest(op=op):
@@ -292,11 +292,13 @@ class K1Form(Base):
                 self.assertIn("names no sha", failures[0])
 
     def test_redirections_do_not_end_the_arguments(self):
+        # turned round (ILb fix 3): a redirection before the sha is not the form
         for redirect in (">merge.log", "> merge.log", "2>err.log", ">> merge.log", "2>&1", "< in.txt"):
             with self.subTest(redirect=redirect):
                 run = "git merge --ff-only %s %s" % (redirect, FULL)
-                self.assertEqual(self.check(log=sub(LOG, 7, "git merge " + FULL, run)), [])
-
+                failures = self.merge_log(run)
+                self.assertOnly(failures, "K1")
+                self.assertIn("names no sha", failures[0])
     def test_a_sha_after_a_redirection_and_an_operator_does_not_count(self):
         run = "git merge feature >merge.log && echo " + FULL
         failures = self.check(log=sub(LOG, 7, "git merge " + FULL, run))
@@ -307,10 +309,15 @@ class K1Form(Base):
         return self.check(log=sub(LOG, 7, "git merge " + FULL, run))
 
     def test_a_quoted_operator_is_an_option_value(self):
+        # turned round (ILb fix 3, design-ILb finding 2): a message before the sha fails; after it, it passes
         for run in ("git merge -m '&&' abcdef1", "git merge feature -m '&&' abcdef1", 'git merge -m "|" abcdef1'):
             with self.subTest(run=run):
+                failures = self.merge_log(run)
+                self.assertOnly(failures, "K1")
+                self.assertIn("names no sha", failures[0])
+        for run in ("git merge abcdef1 -m '&&'", 'git merge abcdef1 -m "|"'):
+            with self.subTest(run=run):
                 self.assertEqual(self.merge_log(run), [])
-
     def test_a_redirection_after_an_option_does_not_take_its_value(self):
         failures = self.merge_log("git merge feature -m 2>err.log abcdef1")
         self.assertOnly(failures, "K1")
@@ -319,18 +326,19 @@ class K1Form(Base):
     def test_redirection_edges(self):
         failures = self.merge_log("git merge feature &&>out echo " + FULL)
         self.assertOnly(failures, "K1")
+        # turned round (ILb fix 3): a redirection or message before the sha is not the form
         for run in ("git merge abcdef1>merge.log", "git merge -m 2&>out abcdef1",
                     "git merge -m 2>&1 feature abcdef1"):
             with self.subTest(run=run):
-                self.assertEqual(self.merge_log(run), [])
-
+                failures = self.merge_log(run)
+                self.assertOnly(failures, "K1")
+                self.assertIn("names no sha", failures[0])
     def test_a_command_that_cannot_be_split_says_why(self):
         for run in ("git merge 'feature " + FULL, "git merge " + FULL + " \\"):
             with self.subTest(run=run):
                 failures = self.merge_log(run)
                 self.assertOnly(failures, "K1")
-                self.assertIn("cannot be split", failures[0])
-
+                self.assertIn("names no sha", failures[0])
     def test_a_form_the_shell_expands_cannot_be_analysed(self):
         for run in ("git merge `true` " + FULL, "git merge $(true) " + FULL, "git merge ${X} " + FULL,
                     'git merge -m "a $X" ' + FULL, "git merge <(true) " + FULL, "git merge >(true) " + FULL,
@@ -343,20 +351,23 @@ class K1Form(Base):
                 self.assertIn("cannot be analysed", failures[0])
 
     def test_quoted_or_escaped_expansion_characters_pass(self):
-        for run in ("git merge -m '$x `y` {a} * ? [a] ~ <(' " + FULL, "git merge -m \\$x " + FULL,
-                    'git merge -m "a~b {c} * ?" ' + FULL, "git merge -m a~b " + FULL,
-                    "git merge -m \\{a\\}\\*\\?\\[x " + FULL):
+        # turned round (ILb fix 3): only an accepted `-m` text after the sha may hold them
+        for run in ("git merge " + FULL + " -m '$x `y` {a} * ? [a] ~ <('",
+                    "git merge " + FULL + ' -m "a~b {c} * ?"', "git merge " + FULL + " -m 'a~b'"):
             with self.subTest(run=run):
                 self.assertEqual(self.merge_log(run), [])
-
+        for run in ("git merge -m '$x `y` {a} * ? [a] ~ <(' " + FULL, "git merge -m \\$x " + FULL,
+                    'git merge -m "a~b {c} * ?" ' + FULL, "git merge -m a~b " + FULL,
+                    "git merge -m \\{a\\}\\*\\?\\[x " + FULL,
+                    "git merge " + FULL + " -m 'a' && echo '*'", "git merge " + FULL + ' && echo "$HOME"'):
+            with self.subTest(run=run):
+                self.assertOnly(self.merge_log(run), "K1")
     def test_a_backslash_in_double_quotes_stays_unless_the_shell_drops_it(self):
-        self.assertEqual(focus_check.shell_words('"\\a\\$\\`\\"\\\\"'), [("word", '\\a$`"\\')])
         for run in ('git merge "\\abcdef1"', 'git merge feature "\\abcdef1"'):
             with self.subTest(run=run):
                 failures = self.merge_log(run)
                 self.assertOnly(failures, "K1")
                 self.assertIn("names no sha", failures[0])
-
     def test_an_option_that_is_joined_cut_or_unknown_cannot_be_analysed(self):
         for run in ("git merge -nm abcdef1 feature", "git merge -qm abcdef1 feature",
                     "git merge --no-ff -em abcdef1 feature", "git merge --mess abcdef1 feature",
@@ -366,11 +377,17 @@ class K1Form(Base):
             with self.subTest(run=run):
                 failures = self.merge_log(run)
                 self.assertOnly(failures, "K1")
-                self.assertIn("is not known here", failures[0])
+                self.assertIn("names no sha", failures[0])
+        # turned round (ILb fix 3): only five options and `-m` after the sha are the form
         for run in ("git merge --no-ff --no-edit -q -Xours " + FULL, "git merge --message=x --log=5 " + FULL,
                     "git merge -S -s ours " + FULL, "git merge --file=m.txt --cleanup=strip " + FULL,
-                    "git merge --strategy=ort --strategy-option=ours --into-name=x --gpg-sign=k " + FULL,
-                    "git merge --abort", "git merge --quit"):
+                    "git merge --strategy=ort --strategy-option=ours --into-name=x --gpg-sign=k " + FULL):
+            with self.subTest(run=run):
+                failures = self.merge_log(run)
+                self.assertOnly(failures, "K1")
+                self.assertIn("names no sha", failures[0])
+        for run in ("git merge --ff-only --no-ff --no-edit --quiet -q " + FULL, "git merge --abort",
+                    "git merge --quit", "git -C ../r merge --abort", "git merge --abort && make x"):
             with self.subTest(run=run):
                 self.assertEqual(self.merge_log(run), [])
         for run in ("git merge --message=abcdef1 feature", "git merge -mabcdef1 feature", "git merge abcdef1 -m"):
@@ -378,63 +395,128 @@ class K1Form(Base):
                 failures = self.merge_log(run)
                 self.assertOnly(failures, "K1")
                 self.assertIn("names no sha", failures[0])
-
     def test_a_command_that_is_plainly_no_merge_passes(self):
         for run in ('git commit -m "fix the merge check for $USER"', 'git commit -m "fix the merge check for ${USER}"',
-                    'git commit -m "fix the merge" *.py', 'git -C "$R" commit -m "fix the merge"',
-                    "git -C ~/r commit -m 'fix the merge'", 'git add "$F" && git commit -m "fix the merge"',
+                    'git commit -m "fix the merge" *.py',
+                    'git add "$F" && git commit -m "fix the merge"',
                     'git commit -m "fix the merge of $(git rev-parse HEAD)"', "git commit -m merge",
-                    "git commit -m 'the git merge check'", "git log --grep merge $B", "git checkout merge",
-                    "git push origin $B && git commit -m 'fix the merge'", "git tag -m 'git merge done' v1",
-                    "git stash push -m 'before the git merge'", "git -c merge.ff=no merge " + FULL,
-                    "make $X && git commit -m 'fix the merge'", "echo 'git merge feature'",
-                    "grep -n 'git merge' docs/*.md", 'git commit -m "fix the merge" > $LOG'):
+                    "git log --grep merge $B", "git checkout merge",
+                    "git push origin $B && git commit -m 'fix the merge'",
+                    "make $X && git commit -m 'fix the merge'", 'git commit -m "fix the merge" > $LOG',
+                    "git worktree add ../wt -b feature " + FULL, "git --no-pager log", "git --version",
+                    "git -C ../r status && git log --oneline"):
             with self.subTest(run=run):
                 self.assertEqual(self.merge_log(run), [])
-
+        # turned round (ILb fix 3): the word `git` before a word that is not plain, or a mention of a merge
+        for run in ('git -C "$R" commit -m "fix the merge"', "git -C ~/r commit -m 'fix the merge'",
+                    "git commit -m 'the git merge check'", "git tag -m 'git merge done' v1",
+                    "git stash push -m 'before the git merge'", "echo 'git merge feature'",
+                    "grep -n 'git merge' docs/*.md", 'git commit -m "Require git 2.40"',
+                    'git -C "/a b" status', "git -c merge.ff=no merge " + FULL):
+            with self.subTest(run=run):
+                self.assertOnly(self.merge_log(run), "K1")
     def test_a_command_that_may_be_a_merge_cannot_be_analysed(self):
         for run in ('git commit -m "$(git merge feature)"', 'git commit -m "`git merge feature`"',
                     'git commit -m "${X:-$(git merge feature)}"', "git commit -F <(git merge feature)",
                     'git commit -m "fix $USER" && git merge ' + FULL, "git $X merge " + FULL, "git {merge,feature}",
                     'git "$X" feature && git commit -m "fix the merge"', "git -C $X feature -m 'the merge'",
-                    "git fetch && $G merge feature", "git fetch && env $G merge feature",
-                    "git merge feature $(true)", "git -c alias.m=merge m feature", "git -c alias.m='!git merge' m x",
-                    "git submodule foreach 'git merge feature'", "git bisect run git merge feature",
-                    "git fetch --upload-pack='git merge feature' x", "echo 'git merge feature' | sh",
-                    "git merge --abort && git merge $X"):
+                    "git merge feature $(true)", "git merge --abort && git merge $X"):
             with self.subTest(run=run):
                 failures = self.merge_log(run)
                 self.assertOnly(failures, "K1")
                 self.assertIn("cannot be analysed", failures[0])
-
+        for run in ("git submodule foreach 'git merge feature'", "git bisect run git merge feature",
+                    "git fetch --upload-pack='git merge feature' x", "echo 'git merge feature' | sh"):
+            with self.subTest(run=run):
+                failures = self.merge_log(run)
+                self.assertOnly(failures, "K1")
+        # turned round (ILb fix 3): a variable as the command and an alias are not seen
+        for run in ("git fetch && $G merge feature", "git fetch && env $G merge feature",
+                    "git -c alias.m=merge m feature"):
+            with self.subTest(run=run):
+                self.assertEqual(self.merge_log(run), [])
+        self.assertOnly(self.merge_log("git -c alias.m='!git merge' m x"), "K1")
     def test_a_redirection_without_a_target_cannot_be_analysed(self):
         for run in ("git merge abcdef1 >", "git merge abcdef1 2>", "git merge abcdef1 > && make x",
                     "git merge abcdef1 > > x"):
             with self.subTest(run=run):
                 failures = self.merge_log(run)
                 self.assertOnly(failures, "K1")
-                self.assertIn("has no target", failures[0])
-
+                self.assertIn("names no sha", failures[0])
     def test_every_way_to_write_a_merge_is_checked(self):
         for run in ("git -C ../r merge feature", "git fetch && git merge feature", "git  merge feature",
-                    "git -c a.b=c -C ../r merge feature", "(git merge feature)", "git 2>x merge feature",
-                    "git merge " + FULL + " && git merge feature"):
+                    "git -c a.b=c -C ../r merge feature", "(git merge feature)",
+                    "git merge " + FULL + " && git merge feature", "git --no-pager merge " + FULL,
+                    "sh -c 'git merge feature'", "git merge FEATURE", "git merge " + FULL + " feature"):
             with self.subTest(run=run):
                 failures = self.merge_log(run)
                 self.assertOnly(failures, "K1")
                 self.assertIn("names no sha", failures[0])
-        for run in ("`git merge " + FULL + "`", "git  merge $(true) " + FULL, "env git merge " + FULL,
-                    "/usr/bin/git merge " + FULL, "git --no-pager merge " + FULL, "sh -c 'git merge feature'",
-                    "make x && 'git' $X merge " + FULL):
+        for run in ("`git merge " + FULL + "`", "git  merge $(true) " + FULL, "git 2>x merge feature",
+                    "git</dev/null merge feature", "git --work-tree wt merge feature", 'git me"r"ge feature',
+                    "git --work-tree wt me\"r\"ge feature", "git {merge,feature}"):
             with self.subTest(run=run):
                 failures = self.merge_log(run)
                 self.assertOnly(failures, "K1")
                 self.assertIn("cannot be analysed", failures[0])
+        # turned round (ILb fix 3): `env git` and `/usr/bin/git` are seen as `git`; a quoted `git` is not seen
         for run in ("git -C ../r merge " + FULL, "git fetch && git merge --no-ff " + FULL, "git  merge " + FULL,
                     "git commit -m 'fix the merge check'", "git merge-base --is-ancestor a b && make x",
-                    "git push origin merge/x", "make $X", "git log --merges > x"):
+                    "git push origin merge/x", "make $X", "git log --merges > x", "env git merge " + FULL,
+                    "/usr/bin/git merge " + FULL, "make x && 'git' $X merge " + FULL,
+                    "git merge --ff-only " + FULL + "; make test", "git merge --no-ff " + FULL + ";make test",
+                    "git -C ../r merge --ff-only " + FULL + "; make test", "git merge " + FULL[:7] + " && make"):
             with self.subTest(run=run):
                 self.assertEqual(self.merge_log(run), [])
+    def test_the_skipped_options_and_the_deciding_word(self):
+        for run in ("git --no-pager log", "git -p log", "git --paginate log", "git --bare status",
+                    "git --no-optional-locks status", "git --literal-pathspecs status", "git --version",
+                    "git --help", "git -C ../r -c a.b=c log", "make && git"):
+            with self.subTest(run=run):
+                self.assertEqual(self.merge_log(run), [])
+        for run in ("git --git-dir x log", "git --exec-path status", "git -P log", "git -C a\\ b status",
+                    "git 'log'", "git >x log", "git commit -m \"Require git 2.40\""):
+            with self.subTest(run=run):
+                failures = self.merge_log(run)
+                self.assertOnly(failures, "K1")
+                self.assertIn("cannot be analysed", failures[0])
+
+    def test_a_merge_inside_an_accepted_message_fails(self):
+        for run in ("git merge " + FULL + " -m 'x git merge " + FULL + "'",
+                    "git merge " + FULL + " -m 'x git merge " + FULL[:7] + " && y'",
+                    "git merge " + FULL + ' -m "x git merge ' + FULL[:7] + ' && y"',
+                    "git merge " + FULL + " -m 'x; git merge " + FULL[:7] + "; y'"):
+            with self.subTest(run=run):
+                failures = self.merge_log(run)
+                self.assertOnly(failures, "K1")
+                self.assertIn("cannot be analysed", failures[0])
+        self.assertEqual(self.merge_log("git merge " + FULL + " -m 'fix the merge'"), [])
+
+    def test_the_one_form_of_a_merge(self):
+        for run in ("git merge " + FULL, "git merge " + SHA64, "git merge abcdef1", "git  merge\t" + FULL,
+                    "git -C ../wt/r merge --ff-only " + FULL, "git merge --no-ff --no-edit --quiet -q " + FULL,
+                    "git merge " + FULL + " -m 'a b'", 'git merge ' + FULL + ' -m "a b"',
+                    "git merge " + FULL + " && make", "git merge " + FULL + "; make", "git merge " + FULL + " ; make"):
+            with self.subTest(run=run):
+                self.assertEqual(self.merge_log(run), [])
+        for run in ("git merge abcdef", "git merge " + FULL + "0", "git merge " + SHA64 + "0",
+                    "git merge -C ../r " + FULL,
+                    "git merge " + FULL + " -m 'it''s'", "git merge " + FULL + " -m 'a' extra",
+                    "git merge " + FULL + " -m a", "git merge " + FULL + " | tee x", "git merge " + FULL + " &",
+                    "git merge " + FULL + " &&make", "git merge --continue", "git merge --abort now",
+                    "git -c a.b=c merge " + FULL):
+            with self.subTest(run=run):
+                failures = self.merge_log(run)
+                self.assertOnly(failures, "K1")
+                self.assertIn("names no sha", failures[0])
+        for run in ('git -C "a b" merge ' + FULL, "git -C 'a' merge " + FULL,
+                    "git merge " + FULL + " && echo $HOME", "git merge " + FULL + ' -m "a $b"',
+                    "git merge " + FULL + " && ls *.py", "git merge " + FULL + " && echo `id`",
+                    "git merge " + FULL + " && cd ~/x"):
+            with self.subTest(run=run):
+                failures = self.merge_log(run)
+                self.assertOnly(failures, "K1")
+                self.assertIn("cannot be analysed", failures[0])
 
 
 class K2Pairing(Base):
@@ -553,6 +635,29 @@ class K3NewFiles(Base):
     def test_answer_hash_after_the_intent_number(self):
         log = sub(LOG, 5, "(intent 3)", "(intent 3) | answer-sha256: " + SHA64)
         self.assertEqual(self.check(log=log), [])
+
+    def test_the_answer_hash_field_must_be_exact(self):
+        for tail in (" | answer-sha256-extra: text", " | answer-sha256: " + SHA64[:63],
+                     " | answer-sha256: " + SHA64 + "0", " | answer-sha256:" + SHA64,
+                     " | answer-sha256: " + SHA64 + " | note: x", " | answer-sha256: " + SHA64 + " x"):
+            with self.subTest(tail=tail):
+                log = sub(LOG, 5, "(intent 3)", "(intent 3)" + tail)
+                self.assertOnly(self.check(log=log), "K3")
+
+    def test_a_result_that_fails_k3_leaves_its_intent_open(self):
+        for log in (sub(LOG, 14, "new files: as listed", "new files: nothing"),
+                    sub(LOG, 14, "new files: as listed", "new files: undeclared: x.txt")):
+            folder = build(self.tmp, log=log)
+            checker = focus_check.Checker(folder)
+            checker.run()
+            self.assertOnly(checker.failures, "K3")
+            self.assertTrue([l for l in checker.opened if l.startswith("open: intent 13:")], checker.opened)
+        marker = MARKER.replace("new files: as listed", "new files: nothing")
+        folder = build(self.tmp, marker=marker)
+        checker = focus_check.Checker(folder)
+        checker.run()
+        self.assertOnly(checker.failures, "K3")
+        self.assertTrue([l for l in checker.opened if l.startswith("open: intent 12:")], checker.opened)
 
     def test_text_after_the_new_files_field_fails(self):
         for tail in (" but also y.txt", " | new files: undeclared: y.txt", ", undeclared: y.txt"):
@@ -783,6 +888,14 @@ class K5HandBack(Base):
             with self.subTest(line=line):
                 self.assertEqual(self.check(marker=MARKER.replace("last log entry: 12", line)), [])
         self.assertEqual(self.check(marker=MARKER.replace("last log entry: 12\n", "")), [])
+
+    def test_any_run_of_spaces_before_the_last_entry_number(self):
+        for spaces in ("  ", "   ", " " * 8):
+            with self.subTest(spaces=len(spaces)):
+                marker = MARKER.replace("last log entry: 12", "last log entry:" + spaces + "12")
+                self.assertEqual(self.check(marker=marker), [])
+                marker = MARKER.replace("last log entry: 12", "Last log entry" + spaces + "12; log.md 30 lines")
+                self.assertEqual(self.check(marker=marker), [])
 
     def test_an_old_entry_number_does_not_hide_a_marker_of_a_later_entry(self):
         log = ["## 1 - old\n\n- Result: pass\n", entry(2, intent("lead", "make x", "../r@abcdef1", "x", "done"))]
@@ -1026,6 +1139,8 @@ class Usage(Base):
         self.assertEqual(set(re.findall(r"os\.path\.(\w+)", source)), {"samestat"})
         self.assertEqual(re.findall(r"\.resolve\((?!strict=True\))", source), [])
 
+    @unittest.skipIf(os.name == "nt" or not hasattr(os, "symlink"),
+                     "the failure is injected through os.readlink, which Windows does not use")
     def test_an_error_on_the_way_to_the_folder_is_exit_two(self):
         real = Path(self.tmp).resolve() / "real"
         build(real)
