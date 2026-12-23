@@ -1218,6 +1218,13 @@ class AcceptedResidualTests(unittest.TestCase):
             "the review or spar must be finished.",
             "An incomplete review, or one with open findings not accepted, is not a pass: fix and review again."]), [])
 
+    def test_integrate_lands_an_accepted_residual_only_on_the_owners_word(self):
+        step11 = self.with_start("kit/skills/integrate.md", "11. **Hand over**")
+        self.assertEqual(missing_phrases(step11, [
+            "by the merge rule in `conduct.md` (it says when approval is needed); "
+            "an accepted residual on that sha lands only on the owner's recorded word asking for the merge, "
+            "own branch too (`quick-lane.md`, \"Rounds\")."]), [])
+
     def test_spar_keeps_an_accepted_finding_open(self):
         rules = section(read_kit("kit/skills/spar.md"), "## Rules")
         self.assertIn("An owner decision that leaves a blocker or important finding unfixed is an accepted residual "
