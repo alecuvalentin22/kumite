@@ -1,4 +1,9 @@
-"""Tests for tools/run_limited.py, with real child processes and limits of a second or less.
+"""Tests for tools/run_limited.py, with real child processes.
+
+A test that does not wait for the limit gives the tool 20 seconds (ROOM), so that a slow start on a
+loaded machine does not reach it. A test that waits for the limit gives it 2.1 seconds (UP) when it
+needs a child that is up before the limit, and 0.06 seconds when it needs no child up. The time
+bounds of those tests are computed from the limit.
 
 Every process a test starts is ended in a cleanup, also when the test fails, and every
 temp folder is removed. The ten-second wait between TERM and KILL is cut to one second
@@ -23,7 +28,13 @@ sys.path.insert(0, str(ROOT / "tools"))
 import run_limited  # noqa: E402
 
 FAST_GRACE = 1.0
-SECOND = 1 / 60            # --minutes for a limit of one second
+# --minutes for a test that does not wait for the limit: 20 seconds, so that a slow start on a loaded
+# machine does not reach it.
+ROOM = 1 / 3
+# --minutes for a test that waits for the limit and needs a child that is up before it (a pid file is
+# read, or the child must have set its signal handler): 2.1 seconds, a decimal number of minutes.
+UP = 0.035
+UP_SECONDS = UP * 60
 # The tool with a short GRACE and a patch (Python code, may be empty) run before main.
 WRAPPER = ("import sys; sys.path.insert(0, %r); import run_limited; run_limited.GRACE = float(sys.argv[1]); "
            "exec(sys.argv[2]); sys.exit(run_limited.main(sys.argv[3:]))" % str(ROOT / "tools"))
@@ -255,7 +266,7 @@ HELD = ("import time\nreal = run_limited.finish\ndef held(*args):\n    code = re
 class StdinAndOutputTests(Case):
     def test_stdin_of_the_caller_is_not_the_commands(self):
         # The caller's stdin stays open and never ends; a command that reads it must still end at once.
-        tool = self.run_tool(self.args(SECOND), self.cmd("import sys; print(len(sys.stdin.read()))"), timeout=10,
+        tool = self.run_tool(self.args(ROOM), self.cmd("import sys; print(len(sys.stdin.read()))"), timeout=10,
                              hold_stdin=True)
         self.assertEqual((tool.code, tool.stdout.strip()), (0, "0"))
         self.assertLess(tool.seconds, 10)
@@ -263,17 +274,17 @@ class StdinAndOutputTests(Case):
     def test_stdin_is_the_file_named(self):
         brief = self.dir / "brief.txt"
         brief.write_text("the brief\nline two\n")
-        tool = self.run_tool(self.args(SECOND, "--stdin", brief), self.cmd("import sys; sys.stdout.write(sys.stdin.read())"),
+        tool = self.run_tool(self.args(ROOM, "--stdin", brief), self.cmd("import sys; sys.stdout.write(sys.stdin.read())"),
                              hold_stdin=True)
         self.assertEqual((tool.code, tool.stdout), (0, "the brief\nline two\n"))
 
     def test_stdout_and_stderr_are_the_callers(self):
-        tool = self.run_tool(self.args(SECOND), self.cmd("import sys; print('to out'); print('to err', file=sys.stderr)"))
+        tool = self.run_tool(self.args(ROOM), self.cmd("import sys; print('to out'); print('to err', file=sys.stderr)"))
         self.assertEqual(tool.stdout, "to out\n")
         self.assertIn("to err\n", tool.stderr)
 
     def test_the_process_group_line_comes_first_and_names_the_commands_group(self):
-        tool = self.run_tool(self.args(SECOND), self.cmd("import os; print(os.getpgrp(), os.getsid(0))"))
+        tool = self.run_tool(self.args(ROOM), self.cmd("import os; print(os.getpgrp(), os.getsid(0))"))
         lines = tool.stderr.splitlines()
         self.assertRegex(lines[0], r"^process group \d+$")
         self.assertEqual(len([l for l in lines if l.startswith("process group")]), 1)
@@ -286,7 +297,7 @@ class ExitCodeTests(Case):
     def test_the_commands_own_code_is_the_exit_code_and_goes_to_the_exit_file(self):
         for code in (0, 5):
             with self.subTest(code=code):
-                tool = self.run_tool(self.args(SECOND), self.cmd("import sys; sys.exit(%d)" % code))
+                tool = self.run_tool(self.args(ROOM), self.cmd("import sys; sys.exit(%d)" % code))
                 self.assertEqual(tool.code, code)
                 self.assertEqual(self.exit_text(), "%d\n" % code)
                 self.exit_file.unlink()
@@ -294,18 +305,18 @@ class ExitCodeTests(Case):
     def test_a_command_ended_by_a_signal_gives_128_plus_the_number(self):
         for sig in (signal.SIGKILL, signal.SIGUSR1):
             with self.subTest(sig=sig.name):
-                tool = self.run_tool(self.args(SECOND), self.cmd("import os, signal; os.kill(os.getpid(), %d)" % sig))
+                tool = self.run_tool(self.args(ROOM), self.cmd("import os, signal; os.kill(os.getpid(), %d)" % sig))
                 self.assertEqual(tool.code, 128 + int(sig))
                 self.assertEqual(self.exit_text(), "%d\n" % (128 + int(sig)))
                 self.exit_file.unlink()
 
     def test_the_commands_code_is_kept_when_the_caller_ignores_sigchld(self):
-        tool = self.run_tool(self.args(SECOND), self.cmd("import sys; sys.exit(5)"),
+        tool = self.run_tool(self.args(ROOM), self.cmd("import sys; sys.exit(5)"),
                              before=lambda: signal.signal(signal.SIGCHLD, signal.SIG_IGN))
         self.assertEqual((tool.code, self.exit_text()), (5, "5\n"))
 
     def test_no_exit_file_is_written_without_the_option(self):
-        self.run_tool(self.args(SECOND, exit_file=False), self.cmd("pass"))
+        self.run_tool(self.args(ROOM, exit_file=False), self.cmd("pass"))
         self.assertEqual(os.listdir(self.out), [])
 
     def test_a_command_that_cannot_be_started_gives_127_and_an_exit_file(self):
@@ -314,7 +325,7 @@ class ExitCodeTests(Case):
         plain.chmod(stat.S_IRUSR | stat.S_IWUSR)
         for name, command in (("missing", [str(self.dir / "nope")]), ("not executable", [str(plain)])):
             with self.subTest(name):
-                tool = self.run_tool(self.args(SECOND), command)
+                tool = self.run_tool(self.args(ROOM), command)
                 self.assertEqual(tool.code, 127)
                 self.assertEqual(self.exit_text(), "127\n")
                 self.assertEqual(len(tool.stderr.splitlines()), 1, tool.stderr)
@@ -324,35 +335,35 @@ class ExitCodeTests(Case):
 
 class LimitTests(Case):
     def test_at_the_limit_the_exit_code_is_124(self):
-        tool = self.run_tool(self.args(0.01), self.cmd(SLEEPER), timeout=15)
+        tool = self.run_tool(self.args(UP), self.cmd(SLEEPER), timeout=15)
         self.assertEqual(tool.code, 124)
-        self.assertGreaterEqual(tool.seconds, 0.5)                        # a decimal number of minutes, not rounded
-        self.assertLess(tool.seconds, 8)
+        self.assertGreaterEqual(tool.seconds, UP_SECONDS - 0.1)           # a decimal number of minutes, not rounded
+        self.assertLess(tool.seconds, UP_SECONDS + 7)
         self.assertEqual(self.exit_text(), "124\n")
         self.assert_gone("pid-a")
 
     def test_124_stays_when_the_command_answers_the_term_with_a_clean_exit(self):
         code = HEAD + "signal.signal(signal.SIGTERM, lambda *a: sys.exit(0)); mark('pid-a'); time.sleep(60)"
-        tool = self.run_tool(self.args(0.01), self.cmd(code), timeout=15)
+        tool = self.run_tool(self.args(UP), self.cmd(code), timeout=15)
         self.assertEqual((tool.code, self.exit_text()), (124, "124\n"))
 
     def test_a_command_that_ignores_term_is_killed_after_the_wait(self):
-        tool = self.run_tool(self.args(0.01), self.cmd(STUBBORN), fast=True, timeout=15)
+        tool = self.run_tool(self.args(UP), self.cmd(STUBBORN), fast=True, timeout=15)
         self.assertEqual(tool.code, 124)
-        self.assertGreaterEqual(tool.seconds, 0.6 + FAST_GRACE - 0.1)     # the whole wait was given before KILL
-        self.assertLess(tool.seconds, 0.6 + FAST_GRACE + 5)
+        self.assertGreaterEqual(tool.seconds, UP_SECONDS + FAST_GRACE - 0.1)     # the whole wait was given before KILL
+        self.assertLess(tool.seconds, UP_SECONDS + FAST_GRACE + 5)
         self.assert_gone("pid-a")
         self.assertEqual(self.exit_text(), "124\n")
 
     def test_a_closed_stderr_does_not_take_the_limit_away(self):
-        tool = self.tool(self.args(0.01), self.cmd(SLEEPER), before=lambda: os.close(2))
+        tool = self.tool(self.args(UP), self.cmd(SLEEPER), before=lambda: os.close(2))
         self.wait_file("pid-a")
         tool.wait(15)
         self.assertEqual((tool.code, self.exit_text()), (124, "124\n"))
         self.assert_gone("pid-a")
 
     def test_a_full_stderr_does_not_take_the_limit_away(self):
-        tool = self.tool(self.args(0.01), self.cmd(SLEEPER), before=fill_stderr)
+        tool = self.tool(self.args(UP), self.cmd(SLEEPER), before=fill_stderr)
         end = time.monotonic() + 15
         while tool.proc.poll() is None and time.monotonic() < end:      # nobody reads the pipe
             time.sleep(0.02)
@@ -372,42 +383,42 @@ class LimitTests(Case):
         self.assertEqual(run_limited.GRACE, 10)
 
     def test_a_child_in_the_group_is_ended_at_the_limit(self):
-        tool = self.run_tool(self.args(0.01), self.cmd(with_kid(KID, "time.sleep(60)")), timeout=15)
+        tool = self.run_tool(self.args(UP), self.cmd(with_kid(KID, "time.sleep(60)")), timeout=15)
         self.assertEqual(tool.code, 124)
         self.assert_gone("pid-kid")
 
 
 class GroupTests(Case):
     def test_a_child_that_outlives_its_parent_is_ended_after_a_normal_end(self):
-        tool = self.run_tool(self.args(SECOND), self.cmd(with_kid(KID, "sys.exit(3)")), timeout=15)
+        tool = self.run_tool(self.args(ROOM), self.cmd(with_kid(KID, "sys.exit(3)")), timeout=15)
         self.assertEqual(tool.code, 3)                                    # the command's code, not 124
         self.assertLess(tool.seconds, 8)
         self.assert_gone("pid-kid")
         self.assertEqual(self.exit_text(), "3\n")
 
     def test_kill_goes_to_what_is_left_when_the_first_process_has_ended(self):
-        tool = self.run_tool(self.args(SECOND), self.cmd(with_kid(STUBBORN_KID, "sys.exit(0)")), fast=True, timeout=15)
+        tool = self.run_tool(self.args(ROOM), self.cmd(with_kid(STUBBORN_KID, "sys.exit(0)")), fast=True, timeout=15)
         self.assertEqual(tool.code, 0)
         self.assertGreaterEqual(tool.seconds, FAST_GRACE - 0.1)
         self.assert_gone("pid-kid")
         self.assertEqual(self.exit_text(), "0\n")
 
     def test_the_exit_file_appears_only_when_no_process_of_the_group_is_left(self):
-        tool = self.tool(self.args(SECOND), self.cmd(with_kid(SLOW_KID, "sys.exit(0)")), patch=HELD)
+        tool = self.tool(self.args(ROOM), self.cmd(with_kid(SLOW_KID, "sys.exit(0)")), patch=HELD)
         self.watch(tool)
         tool.wait()
         self.assertEqual((tool.code, self.exit_text()), (0, "0\n"))
         self.assertEqual(os.listdir(self.out), ["side.exit"])             # no temp file left beside it
 
     def test_the_exit_file_waits_for_the_group_also_at_the_limit(self):
-        tool = self.tool(self.args(0.01), self.cmd(with_kid(SLOW_KID, "time.sleep(60)")), patch=HELD)
+        tool = self.tool(self.args(UP), self.cmd(with_kid(SLOW_KID, "time.sleep(60)")), patch=HELD)
         self.watch(tool)
         tool.wait()
         self.assertEqual((tool.code, self.exit_text()), (124, "124\n"))
 
     def test_a_group_that_outlives_kill_gives_exit_2_and_no_exit_file(self):
         patch = "run_limited.AFTER_KILL = 0.2\nrun_limited.send = lambda pgid, number_: None"
-        tool = self.run_tool(self.args(SECOND), self.cmd(with_kid(KID, "sys.exit(0)")), patch=patch)
+        tool = self.run_tool(self.args(ROOM), self.cmd(with_kid(KID, "sys.exit(0)")), patch=patch)
         self.assertEqual(tool.code, 2, tool.stderr)
         self.assertEqual(os.listdir(self.out), [])
         problems = [l for l in tool.stderr.splitlines() if not l.startswith("process group")]
@@ -417,7 +428,7 @@ class GroupTests(Case):
     def test_an_error_in_the_tool_after_the_start_ends_the_group(self):
         patch = ("import os\ndef broken(text):\n    os.write(2, (text + '\\n').encode())\n"
                  "    raise RuntimeError('broken')\nrun_limited.put = broken")
-        tool = self.run_tool(self.args(SECOND), self.cmd(SLEEPER), patch=patch)
+        tool = self.run_tool(self.args(ROOM), self.cmd(SLEEPER), patch=patch)
         self.assertEqual(tool.code, 1, tool.stderr)
         self.assertIsNotNone(tool.group())
         with self.assertRaises(ProcessLookupError):
@@ -427,10 +438,10 @@ class GroupTests(Case):
     def test_signals_to_the_tool_end_the_group_and_give_128_plus_the_number(self):
         for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
             with self.subTest(sig=sig.name):
-                for name in ("pid-kid", "pid-a"):
-                    if (self.dir / name).exists():
-                        (self.dir / name).unlink()
-                tool = self.tool(self.args(SECOND), self.cmd(with_kid(KID, "mark('pid-a'); time.sleep(60)")))
+                for path in (self.dir / "pid-kid", self.dir / "pid-a", self.exit_file):     # one failure stays one
+                    if path.exists():
+                        path.unlink()
+                tool = self.tool(self.args(ROOM), self.cmd(with_kid(KID, "mark('pid-a'); time.sleep(60)")))
                 self.assertRegex(tool.first_line(), r"^process group \d+$")
                 self.wait_file("pid-a")
                 os.kill(tool.proc.pid, sig)
@@ -442,14 +453,14 @@ class GroupTests(Case):
                 self.exit_file.unlink()
 
     def test_a_signal_during_the_cleanup_after_a_normal_end_still_counts(self):
-        tool = self.tool(self.args(SECOND), self.cmd(with_kid(SLOW_KID, "sys.exit(0)")))
+        tool = self.tool(self.args(ROOM), self.cmd(with_kid(SLOW_KID, "sys.exit(0)")))
         self.wait_file("term")                   # the command has ended, and the tool is ending its child
         os.kill(tool.proc.pid, signal.SIGTERM)
         tool.wait(15)
         self.assertEqual((tool.code, self.exit_text()), (143, "143\n"))
 
     def test_a_signal_to_the_tool_also_kills_a_command_that_ignores_term(self):
-        tool = self.tool(self.args(SECOND), self.cmd(STUBBORN), fast=True)
+        tool = self.tool(self.args(ROOM), self.cmd(STUBBORN), fast=True)
         tool.first_line()
         self.wait_file("pid-a")
         os.kill(tool.proc.pid, signal.SIGTERM)
@@ -486,7 +497,7 @@ class UsageTests(Case):
         for name, path in (("missing", self.dir / "nope"), ("a folder", self.dir), ("an empty name", ""),
                            ("a FIFO", fifo), ("a device", os.devnull)):
             with self.subTest(name):
-                self.assert_usage_error(self.run_tool(self.args(SECOND, "--stdin", path), self.cmd(RAN)))
+                self.assert_usage_error(self.run_tool(self.args(ROOM, "--stdin", path), self.cmd(RAN)))
 
     def test_a_stdin_file_that_fails_after_it_was_opened_gives_exit_2_and_starts_nothing(self):
         brief = self.dir / "brief.txt"
@@ -494,29 +505,29 @@ class UsageTests(Case):
         for name in ("fstat", "set_blocking"):
             with self.subTest(name):
                 patch = "import os\ndef broken(*args):\n    raise OSError(5, 'broken')\nos.%s = broken" % name
-                self.assert_usage_error(self.run_tool(self.args(SECOND, "--stdin", brief), self.cmd(RAN), patch=patch))
+                self.assert_usage_error(self.run_tool(self.args(ROOM, "--stdin", brief), self.cmd(RAN), patch=patch))
 
     def test_an_exit_file_that_exists_is_a_usage_error_and_stays_as_it_was(self):
         self.exit_file.write_text("old\n")
-        tool = self.run_tool(self.args(SECOND), self.cmd(RAN))
+        tool = self.run_tool(self.args(ROOM), self.cmd(RAN))
         self.assertEqual((tool.code, len(tool.stderr.splitlines())), (2, 1))
         self.assertFalse((self.dir / "ran").exists())
         self.assertEqual(self.exit_file.read_text(), "old\n")
 
     def test_an_exit_file_in_a_folder_that_does_not_exist_is_refused_before_the_start(self):
         self.exit_file = self.dir / "no-such-folder" / "side.exit"
-        self.assert_usage_error(self.run_tool(self.args(SECOND), self.cmd(RAN)))
+        self.assert_usage_error(self.run_tool(self.args(ROOM), self.cmd(RAN)))
 
     def test_an_exit_file_name_that_is_empty_or_cannot_be_checked_is_refused_before_the_start(self):
         for name, path in (("empty", ""), ("too long", str(self.out / ("x" * 300)))):
             with self.subTest(name):
-                tool = self.run_tool(["--minutes", str(SECOND), "--exit-file", path], self.cmd(RAN))
+                tool = self.run_tool(["--minutes", str(ROOM), "--exit-file", path], self.cmd(RAN))
                 self.assertEqual((tool.code, len(tool.stderr.splitlines())), (2, 1), tool.stderr)
                 self.assertFalse((self.dir / "ran").exists())
 
     def test_an_exit_file_that_cannot_be_written_at_the_end_gives_exit_2(self):
         code = HEAD + "import shutil; mark('ran'); shutil.rmtree(sys.argv[2])"
-        tool = self.run_tool(self.args(SECOND), self.cmd(code, self.out))
+        tool = self.run_tool(self.args(ROOM), self.cmd(code, self.out))
         self.assertEqual(tool.code, 2)
         self.assertTrue((self.dir / "ran").exists())
         problems = [l for l in tool.stderr.splitlines() if not l.startswith("process group")]
@@ -524,16 +535,16 @@ class UsageTests(Case):
 
     def test_an_exit_file_that_another_run_made_in_the_meantime_is_not_replaced(self):
         code = HEAD + "open(sys.argv[2], 'w').write('other\\n')"           # made after the check at the start
-        tool = self.run_tool(self.args(SECOND), self.cmd(code, self.exit_file))
+        tool = self.run_tool(self.args(ROOM), self.cmd(code, self.exit_file))
         self.assertEqual(tool.code, 2, tool.stderr)
         self.assertEqual(self.exit_file.read_text(), "other\n")
         self.assertEqual(os.listdir(self.out), ["side.exit"])
 
     def test_files_sets_the_soft_and_the_hard_limit_of_the_command_only(self):
         show = "import signal; signal.alarm(60); import resource; print(*resource.getrlimit(resource.RLIMIT_NOFILE))"
-        tool = self.run_tool(self.args(SECOND, "--files", 64), [sys.executable, "-c", show])
+        tool = self.run_tool(self.args(ROOM, "--files", 64), [sys.executable, "-c", show])
         self.assertEqual(tool.stdout.split(), ["64", "64"])
-        same = self.run_tool(self.args(SECOND, exit_file=False), [sys.executable, "-c", show])
+        same = self.run_tool(self.args(ROOM, exit_file=False), [sys.executable, "-c", show])
         import resource
         self.assertEqual(same.stdout.split(), [str(v) for v in resource.getrlimit(resource.RLIMIT_NOFILE)])
 
@@ -542,14 +553,15 @@ class UsageTests(Case):
         hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
         if hard == resource.RLIM_INFINITY:
             self.skipTest("no hard limit of open files here")
-        self.assert_usage_error(self.run_tool(self.args(SECOND, "--files", hard + 1), self.cmd(RAN)))
+        self.assert_usage_error(self.run_tool(self.args(ROOM, "--files", hard + 1), self.cmd(RAN)))
 
 
 class CleanupTests(Case):
     def test_a_malformed_group_line_does_not_stop_the_cleanup(self):
         patch = "import os\nrun_limited.put = lambda text: os.write(2, b'process group unknown\\n')"
-        # The limit of a second also ends the children when the cleanup under test is broken and raises.
-        tool = self.tool(self.args(SECOND), self.cmd(SLEEPER), patch=patch)
+        # The limit (20 seconds) does not end the children when the cleanup under test is broken and raises;
+        # the last stop is the alarm of 60 seconds in each child.
+        tool = self.tool(self.args(ROOM), self.cmd(SLEEPER), patch=patch)
         self.wait_file("pid-a")
         self.assertEqual(tool.first_line(), "process group unknown")
         self.reap(0.2)
