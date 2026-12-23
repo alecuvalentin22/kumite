@@ -61,7 +61,7 @@ Answer every `Pn` of a spar brief as it says; one left out is no answer.
 
 ## Answer format
 
-List the findings, one line each, starting with its label and naming the file and the place it concerns, for example `- important: src/app.py:12 the check never runs.`:
+List the findings, one line each, starting with its label and naming the file and the place it concerns. A `blocker` or `important` line ends with its class: the rule it breaks, in one sentence with no file or line. For example `- important: src/app.py:12 the check never runs. class: a check that cannot fail on the bad case proves nothing.`:
 
 - `blocker`: the change cannot be accepted as it is.
 - `important`: a real defect or gap that should be fixed.

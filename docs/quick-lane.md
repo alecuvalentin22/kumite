@@ -31,7 +31,7 @@ Pass the printed value when you start that role. See `docs/models.md` for how th
 3. The implementer edits only the listed files, runs the one check and reports its exact result.
 4. The lead asks for the reviewer's model and starts the reviewer with the change and the brief.
 5. The reviewer answers with findings and one last line, `VERDICT: PASS` or `VERDICT: ISSUES`.
-6. If there are blocker or important findings, the implementer gets one fix pass, then one recheck.
+6. If there are blocker or important findings, the implementer gets a fix pass, then a recheck by a reviewer.
 7. The target is set by the merge rule in `kit/skills/conduct.md`; under kumite, by step 6 of `kit/skills/kumite.md`.
 
 ## Labels
@@ -45,10 +45,13 @@ Every finding is labelled:
 `PASS` is allowed only with no blocker and no important finding. The recheck covers only the blocker and
 important fixes.
 
-## The two-round rule
+## Rounds
 
-At most 2 rounds per piece of work. A piece that is not done after 2 rounds is reported as blocked with
-the reason, not retried.
+While a real blocker or important finding is open and can be fixed, the lead adds a round with one log line
+and no owner question. A nit never adds one. A piece is blocked, with the reason, only for no progress, a finding
+that cannot be fixed inside the brief, or a check that fails for a reason outside the unit. When a token, dollar or
+time cap of the charter is reached, it stops with its findings open and the owner is asked. A class of finding that
+comes back a second time gets a design question, not another case fix. One spar still has at most 2 rounds.
 
 ## Not verified
 

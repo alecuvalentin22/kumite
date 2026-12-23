@@ -6,7 +6,7 @@ When a spar ends `merge: no`, one fresh agent sorts every open finding into four
 
 - A spar (`spar.md`) ended `merge: no` because a blocker or important finding is open.
 
-The lead takes this route at once. It does not stop to ask the owner first. The owner is asked only for a design choice (kind c) or after the confirm cap below.
+The lead takes this route at once. It does not stop to ask the owner first. The owner is asked only for a design choice (kind c) or when a cap of the charter is reached.
 
 ## Roles
 
@@ -56,8 +56,7 @@ One arbiter may cover several sibling units of one chain at once. It then says w
 
 ## Rules
 
-- **Confirm cap.** If the confirm fails, the arbiter route runs once more on the new open findings, unless the chain has had its 8 reviews (`split.md`, chain budget). A second failed confirm on the same delta stops the unit. The same delta means the unit's arbiter fixes taken together: a confirm on the rerun's new commit counts, and so does a quote-only confirm with no new commit. The lead goes to the owner in 5 lines or fewer.
-- **Rounds and the merge rule.** The arbiter route, its applied fix commits and its confirms are not rounds under `split.md` or the "Rounds" section of `quick-lane.md`: the spar that ended `merge: no` is the round, and the cap above is this route's own limit. A confirm answer must end with one `VERDICT:` line. A confirm that ends `VERDICT: PASS` on the new head is that head's review for the merge rule in `quick-lane.md`. They still count toward the chain's 8 reviews (`split.md`, chain budget).
+- **Confirms.** If a confirm fails and a real blocker or important finding is open and can be fixed, the arbiter route runs again on the new open findings: one log line, no owner question (`quick-lane.md`, "Rounds"). A confirm answer must end with one `VERDICT:` line. A confirm that ends `VERDICT: PASS` on the new head is that head's review for the merge rule in `quick-lane.md`. Each confirm, a quote-only one too, counts in the chain's count of reviews (`split.md`, "Chain count").
 - A finding that comes back each round with moving numbers, such as a hand-counted sum, is not fixed with new arithmetic. Replace it with a computed check or a test.
 - The arbiter never overrules the owner and never starts a spar.
 - Silence on a number is "no answer", never agreement.
