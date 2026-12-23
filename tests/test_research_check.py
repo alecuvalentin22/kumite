@@ -663,10 +663,11 @@ class LimitTests(Case):
         self.check_charset("not checked: text does not decode with its charset", "cp1252", "text/plain", latin)
 
     def test_meta_text_in_other_xhtml_markup_is_no_charset_declaration(self):
-        text, latin = "caf\u00e9 5 for a seat", '<meta charset="latin-1"/>'
+        text, latin = "caf\u00e9 5 for a seat", "<meta charset=latin-1 />"      # no quotes: it stands in quoted text
         garbled = text.encode("utf-8").decode("cp1252")
         whole = page("<p>%s</p>" % text)
-        for hidden in ("<?x a > %s ?>", "<!--> %s -->", "<!---> %s -->", "<!DOCTYPE html SYSTEM 'a>%s'>"):
+        for hidden in ("<?x a > %s ?>", "<!--> %s -->", "<!---> %s -->", "<!DOCTYPE html SYSTEM 'a>%s'>",
+                       '<!DOCTYPE html SYSTEM "a>%s">'):
             self.serve(hidden % latin + whole, kind="application/xhtml+xml")
             self.expect("pass: undated", 0, quote=text)
             self.expect("not verified: quote not on the page", 1, quote=garbled)
