@@ -188,8 +188,8 @@ class ReadSetTests(Base):
 
     def test_read_set_prints_intent_per_running_feature(self):
         self.has(self.reads, "The latest intent is the `Intent:` line of `next.md`, never a log line",
-                 "names it for every `running` feature", "`gates.md` is appended by the lead: one line per gate run with command, result and sha",
-                 "This is a known limit")
+                 "names it for every `running` feature", "`gates.md` is appended by the lead: one line per gate run with command, result and sha")
+        self.assertNotIn("This is a known limit", self.reads)
 
     def test_read_set_lists_what_is_read(self):
         self.has(self.reads, "the hand-over, that scope's threads, the state column of `units.md`, `gates.md`, `next.md` and its own `charter.md`")

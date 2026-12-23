@@ -1316,7 +1316,7 @@ class AcceptedResidualTests(unittest.TestCase):
 
 
 BASE_KIT_LINES, BASE_KIT_WORDS = 844, 22457     # kit/skills and kit/agents at 1a68f82, before the researcher
-KIT_WORD_LIMIT = 22117                          # kit/skills and kit/agents after the hand-over text moved to tools/lead_handover.py; the lead sets the final number
+KIT_WORD_LIMIT = 22121                          # kit/skills and kit/agents after the hand-over text moved to tools/lead_handover.py; the lead sets the final number
 
 
 def flat(rel):
@@ -1670,8 +1670,9 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         # Wrong versions: a step that ignores DONE or RECOVERY, a stop line with old states, a false stop left as a success.
         wanted = {
             1: ["`<tool> check --saved <count>:<sha256>` with the pair from its own notes",
-                "On `DONE` the old lead is stopped: skip step 3 and the stop in step 4."],
-            2: ["`<tool> brief`: its output is the next lead's brief", "unless it already runs",
+                "On `DONE` the old lead is stopped: skip step 3, and step 4 unless the old lead writes again."],
+            2: ["With a `HALT` file start no lead. `<tool> brief`: its output is the next lead's brief "
+                "(exit 2: none, start no lead)", "unless it already runs",
                 "On `RECOVERY` (exit 1) it starts nothing else before what the lines name is settled",
                 "where one says `stop and tell the main session`, start no lead."],
             3: ["While the first answer is `WAIT`, wait with no time limit", "the stop of a lead also interrupts its agents",
@@ -1684,6 +1685,15 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         for number, phrases in wanted.items():
             self.assertEqual(missing_phrases(self.replace_step(number), phrases), [], number)
         self.assertIn("Outcome `handed back`: a new lead as soon as the tool allows, in the order above.", body)
+        # Wrong version: steps 3 and 4 trade places with their numbers.
+        lines = body.splitlines()
+        at = [next(i for i, ln in enumerate(lines) if ln.startswith("  %d. " % n)) for n in (1, 2, 3, 4)]
+        self.assertEqual(at, sorted(at))
+        first = [wanted[n][0] for n in (1, 2, 3, 4)]
+        places = [body.index(p) for p in first]
+        self.assertEqual(places, sorted(places))
+        for n, line_at in zip((1, 2, 3, 4), at):
+            self.assertIn(wanted[n][0], lines[line_at], n)
 
     def test_every_rule_that_must_stand_is_held_in_its_step(self):
         # Wrong version for each line: the phrase is deleted, or moved to another step.
@@ -1707,13 +1717,14 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
                        "and so does a `no-file` agent not of these that ended before its final answer"],
             (new, 4): ["`- Correction: written after hand-back <n>, writer not known`",
                        "then each `- Late lines:` and `- Late file:` line that `check` prints",
-                       "exit code 124 or above 128", "or a run of step 6, else open (no `.exit`)",
+                       "exit code 124 or above 128", "or a run of step 6, else open (no `.exit`, or an empty one)",
                        "holds the Intent of the rename to `HANDED-BACK.<n>`",
                        "if none is needed, an entry of its own holds that Intent",
                        "Late lines and files are never edited or removed."],
             (new, 5): ["a state read (step 3, before each new start, or when the session resumes)",
                        "it is saved only after step 4", "it does not poll"],
-            (new, 6): ["is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`",
+            (new, 6): ["and that has no filled `.exit` older than that line's time",
+                       "is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`",
                        "starts again by the usual rules (`spar.md`, step 2, forbids that only for a side that runs)",
                        "under a fresh tag", "the 8th too, recorded as \"no result\"", "the spar's 6 sessions",
                        "the start takes a new charge", "no ladder step, no failed confirm"],
