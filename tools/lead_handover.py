@@ -466,8 +466,9 @@ class StopLine:
         """What the marker lists and a line that is otherwise a success does not show."""
         if not self.success or self.lead_state != "stopped":
             return []
-        return ([i for i in marker.ids() if i not in [k for k, _ in self.agents]]
+        left = ([i for i in marker.ids() if i not in [k for k, _ in self.agents]]
                 + ["pid " + p.pid for p in marker.processes if p.pid not in [k for k, _ in self.pids]])
+        return list(dict.fromkeys(left))    # an unreadable field may list one twice
 
 
 def cut(state):

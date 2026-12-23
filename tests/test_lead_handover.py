@@ -1323,7 +1323,7 @@ class Brief(Base):
             "agent a1: answer file not known and no state given -> " + lead_handover.ACTIONS["unlisted"]])
         self.assertNotRegex(lead_handover.ACTIONS["unlisted"], "stop line|log|entry")
 
-    def test_no_stop_line_for_an_agent_of_an_older_form_that_it_leaves_out(self):
+    def test_no_stop_line_for_an_agent_of_unknown_kind_that_it_leaves_out(self):
         ask, tell = lead_handover.ACTIONS["stop failed"], lead_handover.ACTIONS["unlisted"]
         whole = "HANDED-BACK: the stop of the old lead is not shown whole -> " + ask
         def left(*ids):
@@ -1334,6 +1334,12 @@ class Brief(Base):
                 (["Running: a1", "- b2"], ["processes: none"], [whole] + left("a1", "b2")),
                 (["Running: b2 x", "agents:", "- agent a1: a1.txt"], ["processes: none"], [whole] + left("a1", "b2")),
                 (["Running: a1"], pid, ["HANDED-BACK: stop line 1 leaves out pid 7 -> " + ask] + left("a1")),
+                # only new-form lines, but the field is unreadable
+                (["agents:", "- agent a1: no file", "- agent a1: a1.txt"], ["processes: none"], [whole] + left("a1")),
+                (["agents:", "- agent a1: no file", "- agent a1: a1.txt"], pid,
+                 ["HANDED-BACK: stop line 1 leaves out pid 7 -> " + ask] + left("a1")),
+                (["Agents:", "- agent a1: no file"], ["processes: none"], [whole] + left("a1")),
+                (["agents: none"], pid + ["- pid 7: d | o"], ["HANDED-BACK: stop line 1 leaves out pid 7 -> " + ask]),
                 (["agents:", "- agent a1: no file"], pid,
                  ["HANDED-BACK: stop line 1 leaves out a1, pid 7 -> " + ask])):
             with self.subTest(agents=agents, processes=processes):
