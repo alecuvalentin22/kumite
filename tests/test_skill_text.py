@@ -981,7 +981,7 @@ class TestAndLaunchTextTests(unittest.TestCase):
         self.assertIn(sentence, self.line("split", "8. **Merge in dependency order.**"))
 
     def test_conduct_ruling_for_unit_agents_goes_into_each_bound_units_brief(self):
-        launch = section(read_kit("kit/skills/conduct.md"), "## Before each launch")
+        launch = self.line("conduct", "5. With an `Agora:` line")
         self.assertIn("A ruling that binds unit agents goes into each bound unit's `briefs/<unit>.md`, "
                       "not only the log.", launch)
         self.assertNotIn("shared brief", launch)
