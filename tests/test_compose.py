@@ -209,6 +209,11 @@ def build(kit, *args):
                           cwd=str(kit), capture_output=True, text=True)
 
 
+def snapshot(kit):
+    """{path: (content, modification time)} of every file."""
+    return {rel: ((Path(kit) / rel).read_bytes(), (Path(kit) / rel).stat().st_mtime_ns) for rel in files(kit)}
+
+
 def composed(kit):
     """(path, kind, name) of every composed skill and agent."""
     claude, copilot_dir = Path(kit) / "harnesses/claude-code/composed", Path(kit) / "harnesses/copilot/composed/.github"
@@ -251,11 +256,12 @@ class LoadedKitLineTests(unittest.TestCase):
         self.assertEqual(build(kit).returncode, 0)
         self.assertEqual(build(kit, "--check").returncode, 0)
         set_version(kit, "3.2.2")
+        before = snapshot(kit)
         r = build(kit, "--check")
+        self.assertEqual(snapshot(kit), before)            # the check writes nothing
         self.assertEqual((r.returncode, r.stderr), (1, ""))
         self.assertEqual(sorted(r.stdout.splitlines()),
                          sorted("differs or missing: " + p.relative_to(kit).as_posix() for p, _, _ in composed(kit)))
-        self.check_lines(kit, "3.2.1")                     # the check writes nothing
         self.assertEqual(build(kit).returncode, 0)
         self.check_lines(kit, "3.2.2")
 
@@ -270,9 +276,7 @@ class LoadedKitLineTests(unittest.TestCase):
     def test_a_manifest_with_no_usable_version_is_exit_2_with_one_line_and_nothing_is_written(self):
         kit = copy_kit(self.tmp / "kit", "3.2.1")
         manifest = kit / ".claude-plugin" / "plugin.json"
-        for harness in ("claude-code", "copilot"):
-            shutil.rmtree(str(kit / "harnesses" / harness / "composed"))
-        before = files(kit)
+        self.assertEqual(build(kit).returncode, 0)         # an already built tree: a refusal must not touch it
         cases = [("bad JSON", b"{not json"), ("not UTF-8", b"\xff\xfe\x80{"), ("a list", b'["3.2.1"]'), ("no version", b"{}")]
         cases += [(repr(v), json.dumps({"version": v}).encode()) for v in (None, 3, "", "3.2", "v3.2.1", "3.2.1" + ".4", "3.2.1\n", "3.2.1-")]
         for name, content in cases + [("missing", None)]:
@@ -282,12 +286,12 @@ class LoadedKitLineTests(unittest.TestCase):
                         manifest.write_bytes(content)
                     elif manifest.exists():
                         manifest.unlink()
-                        before.remove(".claude-plugin/plugin.json")
+                    before = snapshot(kit)
                     r = build(kit, *args)
                     self.assertEqual((r.returncode, r.stdout), (2, ""), r.stderr)
                     self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)
                     self.assertTrue(r.stderr.startswith(".claude-plugin/plugin.json: "), r.stderr)
-                    self.assertEqual(files(kit), before)
+                    self.assertEqual(snapshot(kit), before)
 
     def test_a_session_folder_keeps_its_version_beside_a_newer_installed_kit(self):
         # The case of the issue, on generic copies: the session registered 0.1.3, the installed kit is 0.1.8.

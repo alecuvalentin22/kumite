@@ -580,20 +580,21 @@ class LoadedKitRuleTests(unittest.TestCase):
 
     def test_the_lead_compares_the_lines_of_its_skills_and_a_difference_is_stale(self):
         self.assertEqual(missing_phrases(self.lead_rule(), [
-            "Before a dispatch and before each new unit, compare the `Loaded kit:` lines of the skills you loaded yourself in "
-            "this session with each other, and with the manifest in the loaded root where that root is known.",
-            "Any difference means that the kit was updated in place under a running session: it is stale, `Kit:` becomes "
+            "Before any use of the version (`Kit changed:` too), before a dispatch and before each new unit, compare the "
+            "`Loaded kit:` lines of the skills you loaded yourself in this session with each other, and with the manifest in "
+            "the loaded root, if known.",
+            "Any difference means the kit was updated in place under a running session: it is stale, `Kit:` becomes "
             "`<oldest line> (installed <manifest>)`, no new chain starts, and the user restarts."]), [])
 
     def test_the_lead_logs_each_line_and_compares_only_its_own_generation(self):
         self.assertEqual(missing_phrases(self.lead_rule(), [
-            "When you first read a skill, log its line with your generation (`start.md` until the log exists); from then on "
-            "compare only the logged lines of your own generation.",
+            "When you first read a skill, log its line with your generation (`start.md` until the log exists, then its first "
+            "entry); from then on compare only the logged lines of your own generation.",
             "A restarted or replacing lead takes a new generation first."]), [])
 
     def test_copy_and_unknown_compare_nothing_and_a_direct_reader_has_only_the_command(self):
         self.assertEqual(missing_phrases(self.lead_rule(), [
-            "With `copy` or `unknown` as the value compare nothing and say so.",
+            "With `copy` or `unknown` compare nothing and say so.",
             "A harness that reads `kit/` directly gets a version only from `kumite_models show`."]), [])
 
     def test_conduct_reads_the_line_of_an_answer_and_takes_it_off(self):
@@ -617,6 +618,28 @@ class LoadedKitRuleTests(unittest.TestCase):
     def test_spar_answer_form_lets_the_line_stand_first(self):
         step = self.one_line("kit/skills/spar.md", "## Steps", "3. **Round 1, blind.**")
         self.assertIn("the answer must start, after any `Loaded kit:` line, with the first finding line or `No findings.`", step)
+        self.assertNotIn("must start with", step)          # the old rule beside the new one
+
+    def test_the_researcher_answer_may_hold_the_line_and_the_lead_takes_it_off_before_the_check(self):
+        self.assertIn("any other line voids all, except the Loaded kit: line.", flat("kit/agents/researcher.md"))
+        self.assertNotIn("voids all.", flat("kit/agents/researcher.md"))
+        step = self.one_line("kit/skills/kumite.md", "## Steps", "6. **Run**")
+        self.assertIn("takes its answer's `Loaded kit:` line off (`conduct.md`), writes its answer to a file and runs "
+                      "`python3 <kit>/tools/research_check.py", step)
+
+    def test_copilot_compares_the_lines_of_the_loaded_skills(self):
+        for rel in (KIT_LOCATIONS[1], "harnesses/copilot/composed/.github/skills/quick-lane/SKILL.md"):
+            text = flat(rel)
+            self.assertIn("the `Loaded kit:` lines of its loaded skills are compared (`quick-lane.md`, \"Roles\")", text, rel)
+            self.assertNotIn("not compared with anything", text, rel)
+
+    def test_no_base_rule_went_out_to_make_room(self):
+        self.assertIn("A table written at planning shows every unit `planned`.",
+                      self.one_line("kit/skills/conduct.md", "## Launch", "2. "))
+        self.assertIn("No model is named in this file.",
+                      self.one_line("kit/skills/quick-lane.md", "## Roles", "The lead passes the printed model"))
+        # The headless rule stands once, in quick-lane.md; kumite.md points there.
+        self.assertIn('See `quick-lane.md`, "Roles".', section(read_kit("kit/skills/kumite.md"), "## Headless lead"))
 
     def test_docs_say_what_the_two_lines_mean(self):
         self.assertEqual(missing_phrases(flat("docs/harnesses.md"), [
@@ -1381,7 +1404,7 @@ class AcceptedResidualTests(unittest.TestCase):
 
 
 BASE_KIT_LINES, BASE_KIT_WORDS = 844, 22457     # kit/skills and kit/agents at 1a68f82, before the researcher
-KIT_WORD_LIMIT = 22197                          # kit/skills and kit/agents with the `Loaded kit:` rules; 22123 before them
+KIT_WORD_LIMIT = 22198                          # kit/skills and kit/agents with the `Loaded kit:` rules; 22123 before them
 
 
 def flat(rel):
