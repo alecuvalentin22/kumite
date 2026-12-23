@@ -658,7 +658,8 @@ class PatternQuestionTests(unittest.TestCase):
         self.assertNotIn("answer all four", body)
 
     def test_reviewer_pattern_question_text(self):
-        body = section(read_kit(self.REVIEWER), "## Four questions")
+        section_text = section(read_kit(self.REVIEWER), "## Four questions")
+        body = next(ln for ln in section_text.splitlines() if ln.startswith("4. The repo's pattern"))
         phrases = [
             "how does this repo already do the same thing? Name the nearest example (file and line), "
             "reading beyond the diff as far as needed and permitted.",
