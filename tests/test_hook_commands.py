@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -16,6 +17,9 @@ install = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(install)
 
 END = " || exit 0"
+# The one form of a hook command: python3, plain or double-quoted words, then END. No comment, open quote, second
+# command, exec or exit can stand before END; a command of another form fails until its form is added here.
+COMMAND = re.compile(r'python3(?: (?:"(?:\$\{\w+\}|[\w./ -])+"|[\w./{}-]+))+' + re.escape(END))
 HOOK_FILES = {
     "claude-code": "harnesses/claude-code/hooks.json",
     "codex": "harnesses/codex/hooks.json",
@@ -52,28 +56,35 @@ def cases(kit, only=None):
     return out
 
 
-def hook_files():
-    """Every json file of the repository with a ``hooks`` table, whatever its name or place."""
-    for folder, dirs, names in os.walk(ROOT):
+def refuse(error):
+    """For os.walk, which else leaves out a folder that it cannot list."""
+    raise error
+
+
+def hook_files(root=ROOT):
+    """Every json file under the root with a ``hooks`` table, whatever its name or place.
+
+    A folder that cannot be listed or a json file that cannot be read or parsed is an error, never left out."""
+    for folder, dirs, names in os.walk(root, onerror=refuse):
         dirs[:] = [d for d in dirs if d not in (".git", ".kumite", "__pycache__")]
         for name in names:
             path = Path(folder) / name
             if name.endswith(".json"):
-                try:
-                    data = json.loads(path.read_text(encoding="utf-8"))
-                except ValueError:
-                    continue
+                data = json.loads(path.read_text(encoding="utf-8"))
                 if isinstance(data, dict) and isinstance(data.get("hooks"), dict):
                     yield path, data["hooks"]
 
 
+NOT_COMMANDS = ("type", "matcher", "statusMessage")
+
+
 def command_texts(node):
-    """Every string under a ``command`` or ``bash`` key, at any depth."""
-    if isinstance(node, dict):
+    """Every string at any depth, except under a key of NOT_COMMANDS: a key not known here counts as a command."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
         for key, value in node.items():
-            if key in ("command", "bash") and isinstance(value, str):
-                yield value
-            else:
+            if not (key in NOT_COMMANDS and isinstance(value, str)):
                 yield from command_texts(value)
     elif isinstance(node, list):
         for item in node:
@@ -157,6 +168,12 @@ class HookCommands(unittest.TestCase):
             with self.subTest("missing " + case[0]):
                 self.assertEqual(self.execute(case, path).returncode, 0)
 
+    def test_a_string_under_any_other_key_counts_as_a_command(self):
+        handler = {"type": "command", "matcher": "*", "timeout": 10, "statusMessage": "s",
+                   "command": "a", "bash": "b", "powershell": "c", "windows": "d", "args": ["e"]}
+        self.assertEqual(list(command_texts({"NewEvent": [{"matcher": "*", "hooks": [handler]}]})),
+                         ["a", "b", "c", "d", "e"])
+
     def test_a_real_block_still_blocks_through_the_command(self):
         path = self.path_with_python()
         for name, transcript in (
@@ -178,6 +195,18 @@ class HookCommands(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(json.loads(r.stdout)["decision"], "block")
 
+    def test_a_json_file_that_cannot_be_parsed_is_an_error(self):
+        for body in (b'{"hooks": {', b'{"hooks": {"\xff": []}}'):
+            with self.subTest(body=body):
+                root = self.tmp()
+                (root / "new.json").write_bytes(body)
+                with self.assertRaises(ValueError):
+                    list(hook_files(root))
+
+    def test_a_folder_that_cannot_be_listed_is_an_error(self):
+        with self.assertRaises(FileNotFoundError):
+            list(hook_files(self.tmp() / "gone"))
+
     def test_every_hook_command_of_every_hook_file_ends_with_0(self):
         found = {path.relative_to(ROOT).as_posix(): hooks for path, hooks in hook_files()}
         self.assertTrue(set(HOOK_FILES.values()) <= set(found), sorted(found))
@@ -186,7 +215,15 @@ class HookCommands(unittest.TestCase):
             self.assertTrue(texts, rel)
             for text in texts:
                 with self.subTest(rel, command=text):
-                    self.assertTrue(text.endswith(END), text)
+                    self.assertTrue(COMMAND.fullmatch(text), text)
+
+    def test_an_end_that_the_shell_does_not_reach_is_not_accepted(self):
+        self.assertTrue(COMMAND.fullmatch('python3 "${ROOT}/a b.py" --harness x || exit 0'))
+        for text in ("python3 a.py", "python3 a.py # || exit 0", "python3 'a.py || exit 0", 'python3 "a.py || exit 0',
+                     "python3 a.py; exit 2 || exit 0", "exec python3 a.py || exit 0", "exit 2 || exit 0",
+                     'python3 "${ROOT:?}/a.py" || exit 0', "python3 a.py || exit 0\n"):
+            with self.subTest(command=text):
+                self.assertIsNone(COMMAND.fullmatch(text))
 
 
 if __name__ == "__main__":
