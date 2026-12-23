@@ -70,22 +70,33 @@ START = re.compile(r"running\s*-\s*start\b", re.I)
 PARTIAL = re.compile(r"\bPARTIAL\b")
 PID = re.compile(r"\bpid ([0-9]+)\b")
 SCRATCH = re.compile(r"\s*(?:-\s+)?Scratch:\s*(\S.*)")
-SCRATCH_REPO = re.compile(r"(.+?)(?:, [^,]*)?\)[\s.]*")
+# The form is `<path> (<repository>, <branch>)`; each of the three may stand between backticks.
+SCRATCH_FORM = re.compile(r"(`?)(?P<folder>[^`]+)\1 \((`?)(?P<repo>(?:(?!, )[^`])+)\3, (`?)[^\s`]+\5\)\s*")
+SCRATCH_UNTOLD = re.compile(r"""["'\\$*]""")
 SHA = re.compile(r"(?<![\w-])(?:[0-9a-f]{64}|[0-9a-f]{7,40})(?![\w-])")
 # What ends a word in a cell of units.md, and the columns whose words name no branch of the row.
 WORD_END = re.compile(r"[\s`,;()\[\]{}<>]+")
 OTHER_UNITS = ("depends on", "check", "wait")
-# A path that starts at the root or the home: all that stands between two quotes, or a word (`\ ` is a blank in it).
-# With more text right behind it (no `end`) it is only a part of what is written there, and is not looked up.
-PATH = re.compile(r"""(?:([`'"])(?P<quoted>~?/(?:(?!\1).)+)\1|(?<![\w.~/:@-])(?P<word>~?/(?:\\.|[^\s\\`'"|,;()<>])+))"""
-                  r"""(?P<end>[`'",;()<>.:*]*(?:[\s|]|$))?""")
+# A path in units.md starts at the root or the home: all that stands between backticks, or a word.
+ROOTED = re.compile(r"~?/|~$")
+WORD = re.compile(r"[^\s,;]+")
+TICKED = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+# What may stand right before and right behind the backticks; with other text there, they hold only a part of a word.
+BEFORE = re.compile(r"""(?:^|[\s,;])[(\[{<"'*_]*$""")
+BEHIND = re.compile(r"""[.:!?)\]}>"'*_]*(?:[\s,;]|$)""")
+# With one of these in it, a path cannot be told; and a word that does not start with a path, but may hold one.
+UNTOLD = re.compile(r"""["'`\u2018\u2019\u201c\u201d\\$*()\[\]{}<>]""")
+MAY_HOLD = re.compile(r"\$[A-Za-z_({]|(?:[^\w.~/@*-]|^[*_]+)~?/(?!/)|(?<![\w./-])~[A-Za-z_]")
 # The time of an entry stands right after its number.
 TIME = re.compile(r"[\s*_`(\[]*([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([0-9]{2}:[0-9]{2})(?::[0-9]{2})?"
                   r"(Z|(?:(?<=T[0-9]{2}:[0-9]{2})|(?<=T[0-9]{2}:[0-9]{2}:[0-9]{2}))[+-][0-9]{2}:[0-9]{2}"
                   r"| [+-][0-9]{4}(?!\w))?")
 TREE_KEYS = ("worktree", "HEAD", "branch", "detached", "bare", "locked", "prunable")
 # The heading of the facts that next.md was written against: the word alone, or the line of the example.
-FACTS = re.compile(r"#+\s+Facts\s*$|Written against:", re.I)
+FACTS = re.compile(r" {0,3}#+\s+Facts\s*$|Written against:", re.I)
+# What `lsof` on Linux says of a file system that it may not look at. A name with an escaped character is not compared.
+NO_STAT = re.compile(r"lsof: WARNING: can't stat\(\) .+? file system (/[^\\^]*)")
+NO_STAT_END = "Output information may be incomplete."
 NO_REPO = re.compile(r"fatal: not a git repository \(or any")
 
 
@@ -152,9 +163,23 @@ def in_use(path):
     done = call(["lsof", "+D", path], 60)
     if done.stdout.strip():
         return True
-    if done.returncode == 1 and not done.stdout and not done.stderr:
+    if done.returncode == 1 and not done.stdout and not lsof_errors(os.fsdecode(done.stderr), path):
         return False
     raise Unreadable(path, "lsof failed (exit %d)" % done.returncode)
+
+
+def lsof_errors(text, path):
+    """The lines of an error text of `lsof`, less each pair on a file system that is not the folder, above or below it."""
+    lines, left = text.splitlines(), []
+    while lines:
+        line = lines.pop(0)
+        found = NO_STAT.fullmatch(line)
+        if (found and lines and lines[0].strip() == NO_STAT_END
+                and os.path.commonpath([found.group(1), path]) not in map(os.path.normpath, (found.group(1), path))):
+            lines.pop(0)
+        else:
+            left.append(line)
+    return left
 
 
 # -- paths -----------------------------------------------------------------------
@@ -182,32 +207,51 @@ def link_in(path):
     return None
 
 
+def cells_of(line):
+    """The cells of a line of a table, else the line. `split_row` takes the backticks off a cell that starts and ends
+    with one: they are put back, as they tell where a path ends."""
+    if not line.strip().startswith("|"):
+        return [line]
+    whole = line.replace("\\|", "|")
+    return ["`%s`" % cell if cell and re.search(r"`\s*%s\s*`" % re.escape(cell), whole) else cell
+            for cell in split_row(line)]
+
+
 def paths_in(text):
-    """[(path, line number, sure)] of the paths of a text that start at the root or at the home, each as it is written;
-    None for one that is only a part of what is written. One with a blank is not sure: it may be a command."""
+    """[(path, line number, sure)] of the paths of units.md that start at the root or at the home, each whole and as it
+    is written; None for one that cannot be told. One with a blank, comma or semicolon is not sure: it may be a
+    command or a list."""
     found = []
     for number, line in enumerate(text.splitlines(), 1):
-        for match in PATH.finditer(line):
-            quoted, word = match.group("quoted", "word")
-            path = quoted or re.sub(r"\\(.)", r"\1", word)
-            found.append((None if match.group("end") is None else os.path.expanduser(path), number,
-                          not (quoted and " " in quoted)))
+        for cell in cells_of(line):
+            parts, rest, end = [], "", 0
+            for match in TICKED.finditer(cell):
+                if BEFORE.search(cell[:match.start()]) and BEHIND.match(cell, match.end()):
+                    inner = match.group(2).strip()
+                    parts += [inner] if ROOTED.match(inner) else WORD.findall(inner)
+                    rest, end = rest + cell[end:match.start()] + " ", match.end()
+            for part in parts + WORD.findall(rest + cell[end:]):
+                if ROOTED.match(part) and not UNTOLD.search(part):
+                    found.append((os.path.expanduser(part), number, WORD.fullmatch(part) is not None))
+                elif ROOTED.match(part) or MAY_HOLD.search(part):
+                    found.append((None, number, False))
     return found
 
 
 def scratch_lines(text):
-    """[(folder, repository, line number, sure)] of the `Scratch: <path> (<repo path>, <branch>)` lines, None for each
-    that is no absolute path. Only the repository may start at the home, as a path of units.md may. A folder is not
-    sure if the bracket behind it does not have this form: it may be a part of the name."""
+    """[(line number, (folder, repository))] of the `Scratch:` lines, None in place of the pair for a line of another
+    form, and in place of a path that is not absolute. Only the repository may start at the home."""
     found = []
     for number, line in enumerate(text.splitlines(), 1):
         match = SCRATCH.fullmatch(line)
         if match:
-            path, *rest = re.split(r" \((?=~?/)", match.group(1).replace("`", ""), maxsplit=1)
-            repo = SCRATCH_REPO.fullmatch(rest[0]) if rest else None
-            pair = (path.strip(), os.path.expanduser(repo.group(1).strip()) if repo else "")
-            found.append(tuple(p if os.path.isabs(p) else None for p in pair)
-                         + (number, repo is not None or not rest and " (" not in path))
+            form = SCRATCH_FORM.fullmatch(match.group(1)) if match.group(1).count(" (") == 1 else None
+            pair = form and form.group("folder", "repo")
+            if not form or SCRATCH_UNTOLD.search("".join(pair)) or re.match("~[^/]", pair[1]):
+                found.append((number, None))
+            else:
+                paths = pair[0], os.path.expanduser(pair[1])
+                found.append((number, tuple(p if os.path.isabs(p) else None for p in paths)))
     return found
 
 
@@ -698,28 +742,26 @@ class Doctor:
         return self.trees(path if entered and link is None else os.path.dirname((link or path).rstrip("/")) or "/")
 
     def scratch(self):
-        """{(folder, repository, sure): place} of the `Scratch:` lines of next.md and of the log, as far as the two can
-        be read."""
-        found = {}
+        """[(place, (folder, repository) or None)] of the `Scratch:` lines of next.md and of the log, as far as the two
+        can be read."""
+        found = []
         for name, read in (("next.md", lambda: self.text("next.md")), ("log.md", self.log_text)):
             try:
-                for folder, repo, number, sure in scratch_lines(read()):
-                    found.setdefault((folder, repo, sure), "%s line %d" % (name, number))
+                found += [("%s line %d" % (name, number), pair) for number, pair in scratch_lines(read())]
             except Skip:
                 pass
         return found
 
-    def not_told(self, what, place):
-        """The warning for a path that is not there as it is written, and may be a part of the text around it."""
-        self.report(what, "%s: a path that cannot be told from the text around it: not read" % place,
-                    "look at that line; " + CLEAN_UP, place.replace(" line ", ":"), kind="warning")
+    def not_told(self, place):
+        """The warning for a line with a path that cannot be told from the text around it."""
+        self.report("path not read", place, "look at that line; " + CLEAN_UP, place.replace(" line ", ":"), kind="warning")
 
     def repositories(self):
         """The worktrees of the repository of the focus folder and of each that units.md or a `Scratch:` line names."""
         asked = {(self.focus, True): None}      # (path, entered) -> its place, if it may be another text
         untold = {}                             # the places of what was not looked up, in order
-        for folder, repo, _ in self.scratch():
-            # A scratch folder is not entered; row 16 has the line for a link in its path or a name that is not sure.
+        for folder, repo in (pair for _, pair in self.scratch() if pair):
+            # A scratch folder is not entered; row 16 has the line for a link in its path or a line of another form.
             asked.update({(path, entered): None for path, entered in ((folder, False), (repo, True)) if path})
         try:
             for path, number, sure in paths_in(self.text("units.md")):
@@ -746,7 +788,7 @@ class Doctor:
             except Skip:
                 pass
         for place in untold:
-            self.not_told("a path not looked at for worktrees", place)
+            self.not_told(place)
         return list(found.values())
 
     def row13(self):
@@ -815,24 +857,24 @@ class Doctor:
                             % (name, count, log.total), lead_handover.STOP_AND_TELL, name)
 
     def row16(self):
-        folders = {}        # path -> its place, if it may be a part of a text
-        for (path, _, sure), place in self.scratch().items():
-            if path:
-                folders.setdefault(path, None if sure else place)
+        folders = {}        # in order
+        for place, pair in self.scratch():
+            if pair is None:
+                self.not_told(place)
+            elif pair[0]:
+                folders[pair[0]] = None
         try:
             units = self.units()
         except Skip:
             units = []
         closed = bool(units) and all(u.closed for u in units)
-        for path, place in folders.items():
+        for path in folders:
             try:
                 if link_in(path):
                     self.report("a scratch folder left behind", "%s: link, not read" % path,
                                 "look where the link leads; " + CLEAN_UP, path, kind="warning")
                     continue
                 if look(path) is None:
-                    if place:
-                        self.not_told("a scratch folder not looked for", place)
                     continue
             except Unreadable as exc:
                 self.unreadable(exc)
@@ -892,11 +934,10 @@ def log_facts(text):
     start = next((k for k, line in enumerate(lines) if FACTS.match(line)), None)
     if start is None:
         return None
-    facts, level = [lines[start]], len(lines[start]) - len(lines[start].lstrip("#"))
+    facts, level = [lines[start]], len(re.match(" *(#*)", lines[start]).group(1))
     for line in lines[start + 1:]:
-        if level:
-            end = re.match(r"#{1,%d}\s" % level, line)
-        else:
+        end = re.match(r" {0,3}#{1,%d}(?:\s|$)" % (level or 6), line)
+        if not end and not level:
             end = line.strip() and not line.startswith(("- ", "* ", " ", "\t", "log.md"))
         if end:
             break

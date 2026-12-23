@@ -685,6 +685,16 @@ class TheLog(Base):
                 self.put("next.md", "# Next\n" + text)
                 self.assertIn("no hash to compare", self.one(15))
 
+    def test_a_heading_may_stand_behind_three_blanks(self):
+        good = "- log.md: %d lines, sha256 %s\n" % (COUNT, sha(LOG))
+        intent = "\nIntent: 12 " + INTENT[len("- Intent: "):] + "\n"
+        for start in ("## Facts\n", "Written against:\n"):
+            for later in (" ## Later\n", "   # Later\n", "##\n"):
+                with self.subTest(start=start, later=later):
+                    self.put("next.md", start + "- x\n" + later + good + intent)
+                    self.assertIn("no hash to compare", self.one(15))
+        self.put("next.md", "   ## Facts\n\n    # no heading\n   ### The log\n" + good + " ## Later\n" + intent)
+        self.clean()
 
     def test_a_line_of_the_facts_needs_no_dash(self):
         good, bad = ("log.md: %d lines, sha256 %s\n" % (COUNT, digest) for digest in (sha(LOG), "0" * 64))
@@ -1104,6 +1114,27 @@ class Left(Base):
                 self.stand_in("lsof", body)
                 self.only(path, "in use")
 
+    def test_a_file_system_that_lsof_may_not_look_at(self):
+        self.name_repo()
+        path = self.tree("w", merge=self.lead)
+        pair = "lsof: WARNING: can't stat() %s file system %s\n      Output information may be incomplete.\n"
+        far, near = pair % ("fuse.portal", "/run/user/1/doc"), pair % ("tracefs", str(path) + "-2")
+        first, second = far.splitlines(True)
+        for text, kind in ((far, "merged and clean"), (far + near, "merged and clean"),
+                           (pair % ("x", "/"), "unreadable"), (pair % ("x", self.home), "unreadable"),
+                           (pair % ("x", path), "unreadable"), (pair % ("x", path / "in"), "unreadable"),
+                           (far + pair % ("x", path / "in"), "unreadable"), (far + "x\n", "unreadable"),
+                           ("x\n" + far, "unreadable"), (first, "unreadable"), (second, "unreadable"),
+                           (first + "x\n" + second, "unreadable"), (pair % ("x", "/a\\xc3"), "unreadable")):
+            with self.subTest(text=text):
+                self.write(self.tmp / "errors", text)
+                self.stand_in("lsof", 'cat "%s" >&2; exit 1' % (self.tmp / "errors"))
+                self.only(path, kind)
+        self.write(self.tmp / "errors", far)
+        for end, kind in (("exit 0", "unreadable"), ("echo x; exit 1", "in use")):
+            self.stand_in("lsof", 'cat "%s" >&2; %s' % (self.tmp / "errors", end))
+            self.only(path, kind)
+
     def test_a_folder_that_git_cannot_open_is_unreadable(self):
         self.name_repo()
         path = self.tree("w", merge=self.lead)
@@ -1172,7 +1203,7 @@ class Left(Base):
         self.only(path, "merged and clean")
         self.put("units.md", "")
         (repo / "s").mkdir()
-        self.next("Scratch: %s/s" % repo)       # the repository that holds a scratch folder
+        self.next("Scratch: %s/s (/none, main)" % repo)       # the repository that holds a scratch folder
         self.only(path, "merged and clean")
 
     def test_the_repository_of_the_focus_folder_is_always_judged(self):
@@ -1187,22 +1218,47 @@ class Left(Base):
         repo, path = self.other("Team A/other")
         self.git("init", "-q", at=self.home)            # a cut path would lead to this one
         (self.home / "Team").mkdir()
-        for text in ('`until [ -f "%s/a.txt" ]; do sleep 30; done`', "`test -f '%s/a.txt'`", "`%s/a.txt`.", '("%s"),'):
-            with self.subTest(text=text):
-                self.put("units.md", UNITS + unit("U1", "running", wait=text % repo))
-                self.only(path, "merged and clean")
-        self.put("units.md", UNITS + unit("U1", "running", wait="`test -f %s/a.txt`" % str(repo).replace(" ", "\\ ")))
+        for text in ("`%s/a.txt`", "(`%s/a.txt`).", "`x` and `%s/a.txt`", "`%s/a.txt`, `x`", "``%s/a.txt``"):
+            for form in (UNITS + unit("U1", "running", wait="%s"), "see %s\n"):
+                with self.subTest(text=text, form=form):
+                    self.put("units.md", form % (text % repo))
+                    self.only(path, "merged and clean")
+
+    def test_a_word_is_a_path(self):
+        repo, path = self.other("o|r")
+        for text in ("%s/a.txt", "`test -f %s/a.txt`", "x, %s; y", "`cat x; ls %s`"):
+            for form, pipe in ((UNITS + unit("U1", "running", wait="%s"), "\\|"), ("see %s\n", "|")):
+                with self.subTest(text=text, form=form):
+                    self.put("units.md", form % (text % str(repo).replace("|", pipe)))
+                    self.only(path, "merged and clean")
+        self.put("units.md", "`~/o|r/a.txt`\n")
         self.only(path, "merged and clean")
+
+    def test_an_escaped_pipe_in_a_cell_is_a_pipe(self):
+        repo, path = self.other("a|b")
+        for text in ("`test -f %s/a.txt`", "`%s/a.txt`", "%s"):
+            with self.subTest(text=text):
+                self.put("units.md", UNITS + unit("U1", "running", wait=text % str(repo).replace("|", "\\|")))
+                self.only(path, "merged and clean")
 
     def test_a_path_that_cannot_be_told_is_named_and_not_cut(self):
         repo, _ = self.other("Team")
-        for text in ("`%s A/x.md`", "`%s/a.txt --quiet`", "%s(old)/x.md", 'x %s/"a b"/x.md'):
-            with self.subTest(text=text):
-                self.put("units.md", "\n" + text % repo + "\n")
-                line = self.one(13, front="warning row ")
-                self.assertIn("units.md line 2: a path that cannot be told from the text around it: not read", line)
-                self.assertEqual(self.key(line), "doctor:13:units.md:2")
-                self.assertNotIn(str(repo), line)
+        for text in ("`%s A/x.md`", "`%s/a.txt --quiet`", "`%s,/x`", "%s(old)/x.md", 'x %s/"a b"/x.md', '`test -f %s"."`',
+                     "`test -f '%s/a.txt'`", '`until [ -f "%s/a.txt" ]; do x; done`', "`%s`/x", "`%s`.bak", "x`%s`", "%s`x`",
+                     "%s\\ A/x.md", "%s/*", "%s/$X", "(%s)", "--at=%s", "`%s (old)/x`", "**%s**", "\u201c%s\u201d",
+                     "$X/a %.0s", '"$X" %.0s', "~name/x %.0s", "`git -C ~name status` %.0s"):
+            for form in ("\n%s\n", "\n| %s | %s |\n"):
+                with self.subTest(text=text, form=form):
+                    self.put("units.md", form.replace("%s", text % repo))
+                    line = [l for l in self.doctor()[1] if re.match(r"(?:warning )?row 13: ", l)]
+                    self.assertEqual(len(line), 1, line)
+                    self.assertIn("warning row 13: path not read | units.md line 2 | ", line[0])
+                    self.assertEqual(self.key(line[0]), "doctor:13:units.md:2")
+                    self.assertNotIn(str(repo), line[0])
+
+    def test_a_word_that_holds_no_path_from_the_root_gives_no_line(self):
+        self.put("units.md", "it isn't `src/*.py`, (a/b), \"a/b.md\", <br>, https://x.y/z (https://x.y/z), $5, ~10, `a` / `b`\n")
+        self.clean()
 
     def test_a_path_that_is_not_there_is_not_shortened(self):
         repo, path = self.other()
@@ -1211,7 +1267,7 @@ class Left(Base):
                 self.put("units.md", text % repo + "\n")
                 self.clean()
         self.put("units.md", "")
-        for scratch in ("%s/gone", "/none (%s/gone, main)", "/none (%s., main)"):
+        for scratch in ("%s/gone (/none, main)", "/none (%s/gone, main)", "/none (%s., main)"):
             with self.subTest(scratch=scratch):
                 self.next("Scratch: " + scratch % repo)
                 self.clean()
@@ -1246,23 +1302,28 @@ class Left(Base):
         shutil.rmtree(str(folder))
         self.clean()
 
-    def test_a_scratch_folder_with_a_bracket_in_its_path(self):
-        repo, path = self.other("Team (new)/other")
-        folder = self.home / "Team (old)" / "checkout"
+    def test_a_scratch_line_of_the_form(self):
+        repo, path = self.other("Team A/other")
+        folder = self.home / "Team(old)" / "check, out"
         folder.mkdir(parents=True)
-        (self.home / "Team").mkdir()
-        for text in ("%s", "`%s`", "%s (/none, main)", "%s (/none)."):
+        for text in ("%s (%s, main)", "`%s` (`%s`, `main`)", "%s (%s, a,b) "):
             with self.subTest(text=text):
-                self.next("Scratch: " + text % folder)
-                self.assertIn(" | %s: it is there | " % folder, self.one(16, front="warning row "))
-        for text in ("%s/gone (%s, main)", "%s/gone (%s)"):
-            self.next("Scratch: " + text % (folder, repo))
-            self.only(path, "merged and clean")
-            self.assertEqual(self.row(16), [])
-        self.next("Scratch: %s (%s)" % (self.home / "Team", SECRET))        # a name, or a note behind one
-        line = self.one(16, front="warning row ")
-        self.assertIn("next.md line 6: a path that cannot be told from the text around it: not read", line)
-        self.assertEqual(self.key(line), "doctor:16:next.md:6")
+                self.next("Scratch: " + text % (folder, repo))
+                self.assertIn(" | %s: it is there | " % folder, self.row(16)[0])
+                self.only(path, "merged and clean")
+
+    def test_a_scratch_line_of_another_form_is_named_and_not_cut(self):
+        repo = self.other()[0]
+        team = self.home / "Team"
+        team.mkdir()
+        for text in ("{t} (/scratch ({r}, main)", "{t} (old)/x ({r}, main)", "{t}", "`{t}`", "{t} ({r})", "{t} ({r}, main) (x)",
+                     "{t} ({r}, main, x)", "{t} ({r}, main).", "{t} (%s)" % SECRET, '"{t}" ({r}, main)', "$X/s ({r}, main)",
+                     "{t}\\ A ({r}, main)", '{t} ("{r}", main)', "/none (~name/x, main)"):
+            with self.subTest(text=text):
+                self.next("Scratch: " + text.format(t=team, r=repo))
+                line = self.one(16, front="warning row ")
+                self.assertIn("path not read | next.md line 6 | ", line)
+                self.assertEqual(self.key(line), "doctor:16:next.md:6")
 
     def test_a_scratch_path_that_is_not_absolute_is_not_taken(self):
         repo, _ = self.other()
@@ -1301,7 +1362,7 @@ class Left(Base):
             return real(argv, **more)
 
         with mock.patch.object(focus_doctor.subprocess, "run", run):
-            self.next("Scratch: %s" % (self.home / "link"))
+            self.next("Scratch: %s (/none, main)" % (self.home / "link"))
             self.assertIn("link, not read", self.one(16, front="warning row "))
             self.next()
             self.put("units.md", "see `%s/a.txt`\n" % (self.home / "link"))
