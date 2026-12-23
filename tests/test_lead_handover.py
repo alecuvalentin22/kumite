@@ -202,6 +202,11 @@ class Mark(Base):
         for line in ("- agent a1: out/Review, final.txt", "- pid 5: x | out/gate, 1.log",
                      "Result: handed back | new files: undeclared: a,b, c (intent 12)"):
             self.assertIn(line, out.splitlines())
+        # a comma with no space after it separates nothing
+        code, out, err = self.mark("--undeclared", "out/Review,..,final.txt", "out/a,,b")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Result: handed back | new files: undeclared: out/Review,..,final.txt, out/a,,b (intent 12)",
+                      out.splitlines())
 
     def test_a_value_that_would_not_be_read_back_is_refused(self):
         for argv in (["--agent", "a=no file"], ["--undeclared", "x (intent 3)"],
@@ -348,6 +353,13 @@ class ReadMarker(Base):
                             ("Result", good.replace("(intent 12)", "(intent 12) (intent 12)")),
                             ("Result", good + "Result: handed back | new files: undeclared: x (intent 12)\n"),
                             ("Result", good.replace("as listed", "undeclared: x, .., y")),
+                            ("Result", good.replace("as listed", "undeclared: x, , y")),
+                            ("Result", good.replace("as listed", "undeclared: , x")),
+                            ("Result", good.replace("as listed", "undeclared: x, ")),
+                            ("Result", good.replace("as listed", "undeclared: x,  y")),
+                            ("agents", good.replace("agents: none", "agents:\n- agent a1:  no file")),
+                            ("agents", good.replace("agents: none", "agents:\n- agent a1: x | y")),
+                            ("processes", good.replace("processes: none", "processes:\n- pid 7: c |  o")),
                             ("agents", good.replace("agents: none", "agents:")),
                             ("agents", good.replace("agents: none", "agents: a1 no file")),
                             ("agents", good.replace("agents: none", "agents: none\n- agent a1: x")),

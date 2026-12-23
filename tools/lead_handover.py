@@ -83,6 +83,8 @@ LINE_COUNTS = (re.compile(r"(?<![\w.,-])([0-9]+)\s+lines?\b", re.I),
 SHA_WORD = re.compile(r"sha256", re.I)
 SHA = re.compile(r"sha256:?\s+([0-9a-f]{64})(?!\w)", re.I)
 RESULT_NOW = re.compile(r"Result: handed back \| new files: (?:as listed|undeclared: \S.*) \(intent [0-9]+\)")
+# The undeclared paths of a Result, less the one space on each side: any more white space belongs to an item.
+UNDECLARED = re.compile(r"\|\s*new files:\s*undeclared:\s?(.*?)\s?(?:\(intent\s+[0-9]+\)|$)")
 TIME_NOW = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
 TIME_OLDER = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([0-9]{2}:[0-9]{2})(?::[0-9]{2})?"
                         r"(?:\s*(?:[+-][0-9:]{4,5}|[A-Z]{1,5}))?")
@@ -343,7 +345,8 @@ class Marker:
             if not re.match(r"handed back\b", value, re.I) or len(refs) != 1 or focus_check.new_files_problem(value):
                 self.bad.add(field)
             files = focus_check.NEW_FILES.search(value)
-            if files and any(climbs(p.strip()) for p in files.group(1).partition(":")[2].split(", ")):
+            paths = UNDECLARED.search(value)
+            if paths and any(bad_path(p) for p in paths.group(1).split(", ")):
                 self.bad.add(field)
             self.add(field, (int(refs[0]) if refs else None, files.group(1) if files else None),
                      RESULT_NOW.fullmatch(line) is not None)
@@ -383,11 +386,11 @@ class Marker:
         parsed = None
         if block[0] == "agents":
             found = AGENT_NOW.fullmatch(line)
-            if found and ID.fullmatch(found.group(1)) and not climbs(found.group(2)):
+            if found and ID.fullmatch(found.group(1)) and not bad_path(found.group(2)):
                 parsed = Agent(found.group(1), None if found.group(2) == "no file" else found.group(2))
         else:
             found = PID_NOW.fullmatch(line)
-            if found and not climbs(found.group(3)):
+            if found and not bad_path(found.group(3)):
                 parsed = Process(str(int(found.group(1))), found.group(2), found.group(3))
         block[3].append(parsed)
 
@@ -806,6 +809,7 @@ BAD_PATH = "holds a line break, ` | ` or a `..` part, or starts or ends with whi
 
 
 def bad_path(path):
+    """True for a path that `mark` refuses and that no item of a marker may hold; an empty one is `broken`."""
     return broken(path) or " | " in path or climbs(path) or path != path.strip()
 
 
