@@ -105,18 +105,24 @@ ESCAPED = re.compile(r"\\x([0-9a-f]{2})|\\u([0-9a-f]{4})|\\U([0-9a-f]{8})")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 # White space other than a plain space, and control characters: a line of a marker holds none.
 ODD = re.compile(r"[^\S ]|[\x00-\x1f\x7f-\x9f]")
-STOP_CITED = re.compile(r"(?<!\w)stop line ([0-9]+)(?!\w)")
-# Numbers of a correction entry that are no marker number: dates, times, stop lines, Intents.
-OTHER_NUMBERS = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?"
-                           r"|stop line [0-9]+|\(intent\s+[0-9]+\)")
-NO_RESULT = "run stopped at hand-back, no result"
-CORRECTION = "written after hand-back"
+# The lines by which an entry of the log settles something: each alone on its line, nothing else counts.
+CORRECTION = "- Correction: written after hand-back %d, writer not known"
+LATE_LINES = "- Late lines: %d-%d"
+LATE_FILE = "- Late file: %s"
+RESUME = "- Settling: resume %s (stop line %d)"
+RESUMED = "- Settled: resumed %s: %s (stop line %d)"
+NOT_RESUMED = "- Settled: not resumed %s: %s (stop line %d)"
+NO_RESULT = "- Settled: run stopped at hand-back, no result: %s (stop line %d)"
+CANCELLED = "- Cancelled: %s"
+LATE_RANGE = re.compile(r"- Late lines: ([0-9]{1,18})-([0-9]{1,18})")
+SETTLE = re.compile(r"- (?:Settling: resume (?P<resume>%s)|Settled: (?:(?:not )?resumed (?P<state>%s): \S(?:.*\S)?"
+                    r"|run stopped at hand-back, no result: (?P<none>%s))) \(stop line (?P<k>[1-9][0-9]*)\)"
+                    % (ID_WORD, ID_WORD, ID_WORD))
 STOP_AND_TELL = "stop and tell the main session"
 WAIT_ACTION = "it keeps its row in next.md and its wait; start nothing in its place"
-CORRECT_ACTION = ("log it in one correction entry `written after hand-back, writer not known` with the marker's "
-                  "number and the lines or paths named here, `, ` before and after each path; never edit or remove it")
+CORRECT_ACTION = "log it in one correction entry by its lines below, if there are any; never edit or remove it"
 ASK_ACTION = "write and start nothing, ask the main session and end the turn"
-NOT_RESUMED = "log `not resumed <id>:` and why; cite the stop line"
+LOG_LINE = "log it by its line below, if there is one"
 # The kind of a reason -> what `handover.md` says to do.
 ACTIONS = {
     "hash": STOP_AND_TELL,
@@ -127,27 +133,32 @@ ACTIONS = {
     "no state": "read its state from the harness or the end of its transcript; if it cannot be read, tell the main session",
     "running": WAIT_ACTION,
     # an agent with an answer file is a CLI wrapper: it is never resumed
-    "recover": "unless the log shows it done already: log `%s` with its id, cite the stop line if one shows it, then "
-               "start it again under a fresh tag or the next run number, by the usual start rules and session limits"
-               % NO_RESULT,
-    "no review": "log it as `no valid review`, the usual fail; if a stop line shows it, log it as "
-                 "`not resumed <id>: no valid review` and cite that line",
-    "saved": "its answer counts; " + NOT_RESUMED,
-    "wrapper runs": WAIT_ACTION + "; " + NOT_RESUMED,
-    "wrapper unknown": WAIT_ACTION + "; tell the main session; " + NOT_RESUMED,
+    "recover": "unless the log shows it done already: " + LOG_LINE + ", then start it again under a fresh tag or the next "
+               "run number, by the usual start rules and session limits",
+    "no review": "it is `no valid review`, the usual fail; " + LOG_LINE,
+    "saved": "its answer counts; " + LOG_LINE,
+    "wrapper runs": WAIT_ACTION + "; " + LOG_LINE,
+    "wrapper unknown": WAIT_ACTION + "; tell the main session; " + LOG_LINE,
     # for each agent that `Marker.names` does not know, whatever the kind of the reason
     "unlisted": "tell the main session: the marker does not show for sure what kind of agent it is",
-    "unsettled": "read its state; if it still runs, log `resumed <id>: running` and send it nothing; if it ended before "
+    "unsettled": "read its state; if it still runs, log its `resumed` line below and send it nothing; if it ended before "
                  "its final answer, by no ordinary failure, and the log does not show it started again under a fresh tag "
-                 "or run number, log `resume <id>`, resume it by its id and log `resumed <id>:`; else log "
-                 "`not resumed <id>:` and why; cite the stop line",
+                 "or run number, log its `resume` line, resume it by its id and log its `resumed` line with the state it "
+                 "then shows; else log its `not resumed` line with the reason that holds",
     "after": CORRECT_ACTION,
 }
+# The free text of the `not resumed` line for an agent with an answer file.
+WHY = {"no review": "no valid review", "saved": "its answer counts", "wrapper runs": "it runs and keeps its wait",
+       "wrapper unknown": "its state is not known, it keeps its wait"}
+# When the lines that `check` and `brief` print are written.
+IN_CORRECTION = "in one correction entry (after any other new entry run check again: the range changes)"
+IN_RESUME = "in an entry with no other field than Intent and Result"
+IF_CANCELLED = "only if the main session says that this marker is cancelled"
 
 Agent = namedtuple("Agent", "id answer")            # answer None: `no file`; "": not known, from an older form
 Process = namedtuple("Process", "pid command output")
-# agent: the id it is about; left: what the stop line it is about leaves out
-Reason = namedtuple("Reason", "kind text agent left", defaults=(None, ()))
+# agent: the id it is about; left: what the stop line it is about leaves out; write: [(when, line to write in the log)]
+Reason = namedtuple("Reason", "kind text agent left write", defaults=(None, (), ()))
 
 
 class Failed(Exception):
@@ -159,28 +170,9 @@ def one_line(text):
     return CONTROL.sub(lambda m: "\\x%02x" % ord(m.group()), plain(text))
 
 
-# What stands before and after an id or a path that is no part of a longer one.
-BEFORE = r"(?<![^\s\"'`(\[<|])"
-AFTER = r"(?=[,;:.]*(?:[\s\"'`)\]>|]|$))"
-
-
-def whole(text):
-    return BEFORE + re.escape(text) + AFTER
-
-
-def without(text, part, files):
-    """The text with each longer file name that holds `part` blanked: `part` in it names nothing."""
-    for name in sorted((n for n in files if part in n and n != part), key=len, reverse=True):
-        text = re.sub(whole(name), "\0", text)
-    return text
-
-
-# How a path stands in an entry when it can be read in one way only: in quotes, or between the separators
-# of a list. A line that only goes on with the one before it is joined to it: a path can hold a space.
-QUOTED = re.compile(r"(?<![^\s(\[,;:|])([\"'`])(?!\s)(.+?)(?<!\s)\1(?=[,;:.)\]|]*(?:\s|$))", re.M)
-GOES_ON = re.compile(r"(?<![,;:\s])[ \t]*\n[ \t]*(?=\S)(?![-*+] )")
-PATH_START = r"(?:^[ \t]*(?:[-*+][ \t]+)?|(?:[,;:]|[ \t]\|)[ \t]+)"
-PATH_END = r"(?=[,;](?:\s|$)|[ \t]\|[ \t]|[ \t]\(intent[ \t]+[0-9]+\)|\.?[ \t]*$)"
+def shown(path):
+    """A path as it is printed: a space at its end is escaped, since the end of a line of the log does not count."""
+    return re.sub(r" +\Z", lambda m: "\\x20" * len(m.group()), one_line(path))
 
 
 # -- the log ---------------------------------------------------------------
@@ -191,23 +183,21 @@ class Entry:
         self.fields = parsed
         self.first = first
         self.last = last
-        self.head = lines[first - 1].rstrip("\n")
-        self.text = "".join(lines[first - 1:last])
+        self.lines = [line.rstrip("\n").strip(" ") for line in lines[first:last]]      # less the head
+        self.settling = [found for found in map(SETTLE.fullmatch, self.lines) if found]
 
     def resumes(self, ids):
-        """True for a `resume <id>`, `resumed <id>:` or `not resumed <id>:` entry of these ids."""
-        return any(re.search(r"(?<!\w)(?:resume %s%s|resumed %s:)" % (re.escape(i), AFTER, re.escape(i)), self.head)
-                   for i in ids)
+        """True for an entry with a line on one of these ids and no other fields than Intent and Result."""
+        others = [focus_check.FIELD.match(line.strip()) for line in self.lines if not SETTLE.fullmatch(line)]
+        return (any((found["resume"] or found["state"] or found["none"]) in ids for found in self.settling)
+                and all(found.group(1) in ("Intent", "Result") for found in others if found))
 
-    def corrects(self, number, files):
-        """True for a correction entry of the marker with this number; one inside a file name does not count."""
-        if CORRECTION not in self.text:
-            return False
-        body = without(focus_check.ENTRY.sub("", self.text, count=1), str(number),
-                       [f for f in files if not MARKER_FILE.fullmatch(f)])
-        body = OTHER_NUMBERS.sub(" ", body)
-        return re.search(r"(?:(?<!\S)|(?<=[(\[#`\"'])|(?<=(?<![\w./-])HANDED-BACK\.))%d(?!\w|[-.:,/]\w)"
-                         % number, body) is not None
+    def settles(self, agent, k):
+        """True if a line settles what the k-th stop line shows of this agent."""
+        return any((found["state"] or found["none"]) == agent and found["k"] == str(k) for found in self.settling)
+
+    def ranges(self):
+        return [tuple(map(int, found.groups())) for found in map(LATE_RANGE.fullmatch, self.lines) if found]
 
 
 class Log:
@@ -503,7 +493,11 @@ class StopLine:
         if self.lead_state != "stopped":
             return "does not show the lead as stopped"
         left = self.left_out(marker)
-        return "leaves out " + ", ".join(left) if left else None
+        if left:
+            return "leaves out " + ", ".join(left)
+        # what an unreadable field lists is not known, so no line is known to show it all
+        lists = marker.unreadable_lists()
+        return "is no success: field %s of the marker unreadable" % " and ".join(lists) if lists else None
 
     def left_out(self, marker):
         """What the marker lists and a line that is otherwise a success does not show."""
@@ -633,7 +627,6 @@ class View:
         for path in named_files(self.marker):
             self.look(path)
         scanned = scan_folder(self.folder)
-        self.files = [one_line(path) for path, _ in scanned]
         self.newer = newer_files(self.folder, self.marker, scanned)
         self.others = [open_marker(self.folder, name) for name in list_folder(self.folder)
                        if MARKER_FILE.fullmatch(name) and name not in ("HANDED-BACK", self.marker.name)
@@ -651,8 +644,7 @@ class View:
         return next((i.st_mtime_ns for i in infos if i.st_size), None)
 
     def cancelled(self, name):
-        pattern = r"(?<![\w./-])%s cancelled(?!\w)" % re.escape(name)
-        return any(re.search(pattern, e.text) for e in self.log.entries)
+        return any(CANCELLED % name in e.lines for e in self.log.entries)
 
     def saved_reasons(self):
         count, sha = self.saved
@@ -664,12 +656,58 @@ class View:
         return stop_lines(self.inbox, marker.number) if marker.number is not None else []
 
     def late(self, marker):
-        """The lines after the marker's count, less the resume entries and the entries that
-        settle an agent which only a stop line names."""
-        others = [(agent, k) for k, line in enumerate(self.stops(marker), 1) for agent, state in line.agents
-                  if cut(state) and agent not in marker.ids()]
-        return self.log.foreign(marker.count, lambda e: e.resumes(marker.ids())
-                                or any(settles(e, agent, k, self.files) for agent, k in others))
+        """The lines after the marker's count, less the resume entries for an agent of the marker or its stop lines."""
+        ids = marker.ids() + [agent for line in self.stops(marker) for agent, _ in line.agents]
+        return self.log.foreign(marker.count, lambda e: e.resumes(ids))
+
+    def corrections(self, marker):
+        if marker.number is None or marker.count is None:
+            return []
+        return [e for e in self.log.after(marker.count) if CORRECTION % marker.number in e.lines]
+
+    def correct_lines(self, marker):
+        """What to write for the late lines, () if a correction entry covers them."""
+        lines = self.late(marker)
+        if marker.number is None or not lines or any(self.covers(e, lines) for e in self.corrections(marker)):
+            return ()
+        return ((IN_CORRECTION, CORRECTION % marker.number), (IN_CORRECTION, LATE_LINES % (lines[0], self.log.total)))
+
+    def correct_file(self, marker, path):
+        """What to write for a late file, () if a correction entry names it."""
+        line = LATE_FILE % shown(path)
+        if marker.number is None or any(line in e.lines for e in self.corrections(marker)):
+            return ()
+        return ((IN_CORRECTION, CORRECTION % marker.number), (IN_CORRECTION, line))
+
+    def settled(self, marker, agent, k):
+        return marker.count is not None and any(e.settles(agent, k) for e in self.log.after(marker.count))
+
+    def settle_lines(self, marker, kind, agent, k):
+        """What to write for an agent that the k-th stop line shows; () for one that only the main session can judge."""
+        if not marker.names(agent):
+            return ()
+        if kind == "recover":
+            return ((IN_RESUME, NO_RESULT % (agent, k)),)
+        if kind != "unsettled":
+            return ((IN_RESUME, NOT_RESUMED % (agent, WHY[kind], k)),)
+        runs = ("if agent %s runs, also after a resume" % agent, RESUMED % (agent, "running", k))
+        state = self.tasks.get(agent)
+        if state == "running":
+            return (runs,)
+        if state == "unreadable":
+            return (("if the state of agent %s cannot be read" % agent,
+                     NOT_RESUMED % (agent, "its state cannot be read", k)),)
+        return (("before a resume of agent %s" % agent, RESUME % (agent, k)), runs,
+                ("if agent %s ended with its final answer; for another reason not to resume it, that reason" % agent,
+                 NOT_RESUMED % (agent, "it ended with its final answer", k)))
+
+    def recover_lines(self, marker, kind, agent):
+        """What to write for an agent with no valid answer: () before a stop line shows it ended, or once it is logged."""
+        shows = [k for k, line in enumerate(self.stops(marker), 1)
+                 if any(i == agent and state in ENDED for i, state in line.agents)]
+        if not shows or any(self.settled(marker, agent, k) for k in shows):
+            return ()
+        return self.settle_lines(marker, kind, agent, shows[0])
 
     def left(self, marker, agent):
         """The kind of what is left of an agent with an answer file. Once a stop line shows it
@@ -705,10 +743,10 @@ class View:
                 wait.append(Reason("running", "agent %s: no state given and no .exit file" % agent.id, agent.id))
             kind = self.left(marker, agent)
             if kind != "saved" and (state == "ended" or closed or kind == "recover"):
-                recover.append(Reason(kind, "recover: %s ended with no valid answer" % agent.id, agent.id))
+                recover.append(Reason(kind, "recover: %s ended with no valid answer" % agent.id, agent.id,
+                                      write=self.recover_lines(marker, kind, agent.id)))
         stops = self.stops(marker)
-        # what an unreadable field lists is not known, so no stop line is known to show it all
-        if stops and stops[-1].problem(marker) is None and not marker.unreadable_lists():
+        if stops and stops[-1].problem(marker) is None:
             done = "stop line %d of marker %d is a success" % (len(stops), marker.number)
             return "DONE", [Reason("done", done)], recover, notes
         for process in marker.processes:
@@ -724,8 +762,9 @@ class View:
             lines = self.late(marker)
             if lines:
                 stop.append(Reason("after", "log.md: %d lines after the marker's count: lines %s"
-                                   % (len(lines), self.log.spans(lines))))
-        stop += [Reason("after", "newer than the marker: " + path) for path in self.newer]
+                                   % (len(lines), self.log.spans(lines)), write=self.correct_lines(marker)))
+        stop += [Reason("after", "newer than the marker: " + shown(path), write=self.correct_file(marker, path))
+                 for path in self.newer]
         for reason, field in ((r, r.text.split("field ")[1].rsplit(" ", 1)[0]) for r in marker.field_reasons()):
             missing = marker.state[field] == "missing"
             if missing and (field in ("Kit", "Time", "sha256", "Result")
@@ -739,8 +778,14 @@ class View:
     def next_works(self):
         """The reasons against `next lead can work`, each with its marker."""
         found = [(self.marker, r) for r in self.saved_reasons()]
+        # an entry that only cancels is itself a late line, so the first one is a correction entry too
+        first = self.marker.number is not None and not self.corrections(self.marker)
+        first = ((IF_CANCELLED, CORRECTION % self.marker.number),) if first else ()
         for marker in [self.marker] + self.others:
-            found += [(marker, r) for r in self.judge(marker)]
+            for r in self.judge(marker):
+                if marker is not self.marker and r.kind in ("marker", "no stop line", "stop failed"):
+                    r = r._replace(write=first + ((IF_CANCELLED, CANCELLED % marker.name),))
+                found.append((marker, r))
         return found
 
     def judge(self, marker):
@@ -769,30 +814,32 @@ class View:
         if number is None or count is None:
             return reasons
         # 4: what each stop cut off is settled
-        later = log.after(count)
         for k, line in enumerate(stops, 1):
             for agent, state in line.agents:
-                if cut(state) and not any(settles(e, agent, k, self.files) for e in later):
+                if cut(state) and not self.settled(marker, agent, k):
                     listed = next((a for a in marker.agents if a.id == agent), None)
                     kind = self.left(marker, listed) if listed and listed.answer else "unsettled"
                     reasons.append(Reason(kind, "agent %s: `%s` in stop line %d, not settled in log.md%s"
-                                          % (agent, state, k, "" if listed else ", not listed in the marker"), agent))
+                                          % (agent, state, k, "" if listed else ", not listed in the marker"), agent,
+                                          write=self.settle_lines(marker, kind, agent, k)))
         # 5: the lines after the marker
-        corrections = [e for e in later if e.corrects(number, self.files)]
-        lines = self.late(marker)
-        if lines and not any(self.covers(e, lines) for e in corrections):
+        corrections = self.corrections(marker)
+        write = self.correct_lines(marker)
+        if write:
+            lines = self.late(marker)
             if corrections:
                 before = [n for n in lines if n < corrections[0].first]
-                text = ("log.md: the correction entry does not hold `lines %d-%d`"
-                        % (before[0], corrections[0].first - 1))
+                text = "log.md: the correction entry does not name lines %d-%d" % (before[0], corrections[0].first - 1)
             else:
                 text = "log.md: lines %s after the marker's count, and no correction entry" % log.spans(lines)
-            reasons.append(Reason("after", text))
+            reasons.append(Reason("after", text, write=write))
         # 6: the files after the marker
         if marker.name == "HANDED-BACK":
             for path in self.newer:
-                if not any(names_path(e.text, path, self.files) for e in corrections):
-                    reasons.append(Reason("after", "newer than the marker, in no correction entry: " + path))
+                write = self.correct_file(marker, path)
+                if write:
+                    reasons.append(Reason("after", "newer than the marker, in no correction entry: " + shown(path),
+                                          write=write))
         return reasons
 
     def covers(self, entry, lines):
@@ -800,31 +847,23 @@ class View:
         first, last = lines[0], entry.first - 1
         if first > last:
             return True
-        for a, b in re.findall(r"(?<!\w)lines ([0-9]+)-([0-9]+)(?!\w|[-.,]\w)", entry.text):
-            a, b = int(a), int(b)
+        for a, b in entry.ranges():
             if 0 < a <= first and b <= last \
                     and all(self.log.blank(n) for n in list(range(a, first)) + list(range(b + 1, last + 1))):
                 return True
         return False
 
 
-def settles(entry, agent, k, files):
-    cited = [int(n) for n in STOP_CITED.findall(entry.text)]
-    if k not in (cited or [1]):
-        return False
-    if re.search(r"(?<!\w)resumed %s:" % re.escape(agent), entry.text):    # `not resumed <id>:` too
-        return True
-    return NO_RESULT in entry.text and re.search(whole(agent), without(entry.text, agent, files)) is not None
-
-
-def names_path(text, path, files):
-    """True if `path` stands in the text as a whole; what can also be read as a longer path does not count."""
-    path = one_line(path)
-    text = GOES_ON.sub(" ", without(text, path, files))
-    if any(found.group(2) == path for found in QUOTED.finditer(text)):
-        return True
-    text = QUOTED.sub(lambda m: m.group() if m.group() in path else "\0", text)
-    return re.search(PATH_START + re.escape(path) + PATH_END, text, re.M) is not None
+def to_write(found):
+    """The exact lines to write in the log for these (marker, reason); none for a log that does not match a hash."""
+    if any(r.kind == "hash" for _, r in found):
+        return []
+    groups = {}
+    for marker, reason in found:
+        for when, line in reason.write:
+            groups.setdefault((marker.name, when), {})[line] = None
+    return [text for (name, when), lines in groups.items()
+            for text in ["write in log.md for %s, %s:" % (name, when)] + ["  " + line for line in lines]]
 
 
 def pick_marker(args):
@@ -925,6 +964,7 @@ def check(args, out, err):
     out += ["  " + r.text for r in reasons + recover]
     out.append("next lead can work: " + ("NO" if against else "YES"))
     out += ["  %s: %s" % (marker.name, r.text) for marker, r in against]
+    out += to_write([(view.marker, r) for r in reasons + recover] + against)
     out += notes + view.marker.older_notes()
     out += ["%s (%s)" % (note, other.name) for other in view.others for note in other.older_notes()]
     if view.unread:
@@ -1008,6 +1048,7 @@ def brief(args, out, err):
         reasons = [found for found in reasons if found[2].kind == "hash"]
     out += ["RECOVERY: start nothing else"] + lines
     out += [name + line for name, m, r in reasons for line in advice(m, r)]
+    out += to_write([(m, r) for _, m, r in reasons])
     return 1
 
 
