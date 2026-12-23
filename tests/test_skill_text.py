@@ -4,6 +4,7 @@ Each rule is a pure function: it takes the text and returns a list of problems.
 An empty list means the text passes. Files are found by glob at run time, so a
 new skill is covered without editing this file.
 """
+import re
 import unittest
 from pathlib import Path
 
@@ -433,3 +434,172 @@ class R019TextTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+KIT_LOCATIONS = ("harnesses/claude-code/kit-location.md", "harnesses/copilot/kit-location.md")
+KIT_TEXT_FILES = ("kit/skills/quick-lane.md", "kit/skills/handover.md", "kit/skills/conduct.md",
+                  "kit/skills/kumite.md", "kit/skills/budget.md", "kit/skills/oversee.md") + KIT_LOCATIONS
+
+
+class KitVersionTests(unittest.TestCase):
+    def test_quick_lane_has_the_resolve_rule(self):
+        roles = section(read_kit("kit/skills/quick-lane.md"), "## Roles")
+        phrases = ["the one the harness text at the end of this skill names", "is never used",
+                   "`Kit: unknown (<reason>)`", "never a guess", "`version` in the manifest"]
+        self.assertEqual(missing_phrases(roles, phrases), [])
+
+    def test_claude_kit_location_compares_loaded_root_with_install_path(self):
+        text = read_kit(KIT_LOCATIONS[0])
+        phrases = ["installed_plugins.json", "starts with `kumite@`", "`installPath`", "stale",
+                   "start no new chain", "restart the session", ".claude-plugin/plugin.json",
+                   "`Kit: <loaded> (installed <new>)`", "`several`"]
+        self.assertEqual(missing_phrases(text, phrases), [])
+
+    def test_claude_kit_location_says_several_matches_are_not_stale_and_asks_which(self):
+        text = read_kit(KIT_LOCATIONS[0])
+        phrases = ["Several matches are normal and never mean stale", "ask the user which one",
+                   "`Kit: unknown (loaded folder not known; installed <version>)`"]
+        self.assertEqual(missing_phrases(text, phrases), [])
+
+    def test_claude_kit_location_covers_a_plugin_dir_load(self):
+        text = read_kit(KIT_LOCATIONS[0])
+        phrases = ["`--plugin-dir`", "not below the user's plugin folder", "not a project copy",
+                   "counts as the installed kit"]
+        self.assertEqual(missing_phrases(text, phrases), [])
+        self.assertLess(text.index("Loaded from the project's own skills folder"), text.index("counts as the installed kit"))
+
+    def test_kit_locations_have_the_copy_rule(self):
+        for rel in KIT_LOCATIONS:
+            text = read_kit(rel)
+            self.assertEqual(missing_phrases(text, ["`Kit: copy (checkout <version>)`", "never called stale"]), [], rel)
+
+    def test_copilot_kit_location_names_its_manifest(self):
+        text = read_kit(KIT_LOCATIONS[1])
+        self.assertEqual(missing_phrases(text, [".github/plugin/plugin.json", "ask the user which one"]), [])
+
+    def test_handover_charter_holds_a_kit_field_line(self):
+        text = read_kit("kit/skills/handover.md")
+        phrases = ["one line `Kit: <value>` at line start", "with no kit path",
+                   "a `## Changes` line alone is not the field"]
+        self.assertEqual(missing_phrases(text, phrases), [])
+
+    def test_handover_log_first_entry_has_kit(self):
+        text = read_kit("kit/skills/handover.md")
+        self.assertEqual(missing_phrases(text, ["holds `- Kit: <value>`", "the last `Kit:` field counts"]), [])
+        kumite = read_kit("kit/skills/kumite.md")
+        self.assertIn("Entry 1 also holds `- Kit: <value>`", kumite)
+
+    def test_handover_generation_continues_only_on_a_safe_equal_kit(self):
+        gen = section(read_kit("kit/skills/handover.md"), "### Each new generation")
+        phrases = ["not stale, not `unknown`, and equals the charter's `Kit:` value: continue",
+                   "`Kit changed: <old> -> <new>`", "In every other case stop"]
+        self.assertEqual(missing_phrases(gen, phrases), [])
+        self.assertLess(gen.index("value: continue"), gen.index("Kit changed:"))
+        self.assertLess(gen.index("Kit changed:"), gen.index("Kit kept:"))
+        self.assertLess(gen.index("Kit kept:"), gen.index("In every other case stop"))
+
+    def test_handover_kept_needs_the_chain_start_version(self):
+        gen = section(read_kit("kit/skills/handover.md"), "### Each new generation")
+        phrases = ["started on the version this lead loaded", "the last `Kit:` or `Kit changed:` log entry",
+                   "above the chain's first start entry"]
+        self.assertEqual(missing_phrases(gen, phrases), [])
+
+    def test_handover_kept_is_one_cumulative_line_for_every_chain(self):
+        gen = section(read_kit("kit/skills/handover.md"), "### Each new generation")
+        phrases = ["`Kit kept: <old> (installed <new>) until <unit>[, <unit>...]`", "every open unit of every chain",
+                   "or an arbiter (b) unit or a new delta comes off it", "also names the children", "`Kit kept end: <units>` only when none remain"]
+        self.assertEqual(missing_phrases(gen, phrases), [])
+
+    def test_handover_gives_the_start_entry_form(self):
+        text = section(read_kit("kit/skills/handover.md"), "## Focus folder")
+        phrases = ["`- Result: running - start <unit> (intent <n>)` and, on the next line, `- Id: <id>`",
+                   "only the id the harness returned"]
+        self.assertEqual(missing_phrases(text, phrases), [])
+
+    def test_handover_hand_back_has_kit_in_marker_and_brief(self):
+        hand_back = section(read_kit("kit/skills/handover.md"), HAND_BACK)
+        self.assertEqual(missing_phrases(hand_back, ["`HANDED-BACK` in the focus folder: first the line `Kit: <value>`, on its own line at line start, then",
+                                                     "the line `Kit: <value>` into each brief"]), [])
+
+    def test_lane_log_and_kumite_report_name_the_kit(self):
+        lane = read_kit("kit/skills/quick-lane.md")
+        self.assertIn("its first entry holds `- Kit: <value>`", lane)
+        self.assertIn("the kit version (`Kit: <value>`)", read_kit("kit/skills/kumite.md"))
+
+    def test_quick_lane_brief_and_example_have_the_kit_line(self):
+        steps = section(read_kit("kit/skills/quick-lane.md"), "## Steps")
+        self.assertIn("the line `Kit: <value>`", steps)
+        self.assertIn("\nKit: ", read_kit("examples/lane-brief.md"))
+
+    def test_conduct_brief_carries_the_kit_line_and_launch_points_to_the_compare(self):
+        conduct = read_kit("kit/skills/conduct.md")
+        before = section(conduct, "## Before each launch")
+        self.assertIn("the kit as `handover.md`, \"Each new generation\", step 3, says", before)
+        self.assertIn("with the line `Kit: <value>`", section(conduct, "## Launch"))
+
+    def test_no_kit_text_names_a_versioned_kit_path(self):
+        for rel in KIT_TEXT_FILES:
+            self.assertIsNone(re.search(r"kumite/\d+\.\d+\.\d+", read_kit(rel)), rel)
+
+    def test_example_charter_has_the_kit_line(self):
+        self.assertIn("\nKit: ", read_kit("examples/focus/charter.md"))
+
+    def test_edited_skills_keep_their_line_counts(self):
+        counts = {"handover": 89, "conduct": 78, "kumite": 57, "quick-lane": 72, "budget": 75, "oversee": 82}
+        for name, count in counts.items():
+            self.assertEqual(len(read_kit("kit/skills/%s.md" % name).splitlines()), count, name)
+
+
+class KitCheckTextTests(unittest.TestCase):
+    def test_handover_runs_the_version_check_with_the_plugin_root_when_needed(self):
+        gen = section(read_kit("kit/skills/handover.md"), "### Each new generation")
+        phrases = ["`python3 <kit>/tools/kit_version_check.py --harness <name> --focus <focus folder>`",
+                   "`--kit-root <kit>`", "a project copy", "a `--plugin-dir` load", "Codex", "Copilot",
+                   "exit 1 or 2 goes to the main session"]
+        self.assertEqual(missing_phrases(gen, phrases), [])
+
+    def test_not_verified_lines_name_the_check_and_say_it_ran_in_tests_only(self):
+        for rel in ("kit/skills/handover.md", "kit/skills/quick-lane.md"):
+            text = section(read_kit(rel), NOT_VERIFIED)
+            self.assertIn("`tools/kit_version_check.py`", text, rel)
+            self.assertIn("only in its tests", text, rel)
+            self.assertNotIn("nothing checks them", text, rel)
+
+    def test_handover_says_the_check_does_not_judge_a_kept_line(self):
+        text = section(read_kit("kit/skills/handover.md"), NOT_VERIFIED)
+        phrases = ["does not judge a `Kit kept:` line", "prints each as a `note:` line", "exit 1 at each run",
+                   "A charter or brief with no `Kit:` line warns too", "The main session decides from the notes"]
+        self.assertEqual(missing_phrases(text, phrases), [])
+        self.assertNotIn("(chain <first>)", read_kit("kit/skills/handover.md"))
+        self.assertNotIn("units.md", section(read_kit("kit/skills/handover.md"), "### Each new generation"))
+
+    def test_harness_doc_names_the_version_check(self):
+        self.assertIn("`tools/kit_version_check.py`", read_kit("docs/harnesses.md"))
+
+
+class KitPathTests(unittest.TestCase):
+    def test_every_kit_tools_path_in_a_skill_exists(self):
+        found = 0
+        for path in sorted((ROOT / "kit" / "skills").glob("*.md")):
+            for name in re.findall(r"tools/([\w.\-]+\.(?:py|sh))", path.read_text(encoding="utf-8")):
+                found += 1
+                self.assertTrue((ROOT / "tools" / name).is_file(), "%s names tools/%s" % (path.name, name))
+        self.assertGreater(found, 0)
+
+    def test_budget_holds_the_kit_definition_and_no_other_skill_defines_it(self):
+        budget = read_kit("kit/skills/budget.md")
+        phrases = ["`<kit>` is the kit root", "holds `tools/` beside `kit/`", "`install.py` copy",
+                   "which has no `tools/`", "kit checkout", "It is never the `kit/` folder"]
+        self.assertEqual(missing_phrases(budget, phrases), [])
+        self.assertNotIn("the kit folder the harness names", budget)
+        for path in sorted((ROOT / "kit" / "skills").glob("*.md")):
+            if path.name != "budget.md":
+                self.assertNotIn("never the `kit/` folder", path.read_text(encoding="utf-8").lower(), path.name)
+
+    def test_oversee_and_docs_point_to_the_definition(self):
+        for rel in ("kit/skills/oversee.md", "docs/oversee.md"):
+            self.assertIn("`<kit>` is the kit root, see ", read_kit(rel), rel)
+
+    def test_kit_location_names_tools(self):
+        for rel in KIT_LOCATIONS:
+            self.assertIn("`kumite_models/` and `tools/`", read_kit(rel), rel)

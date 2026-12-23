@@ -2,6 +2,8 @@
 
 Only the main session changes this file. Every change gets a line under Changes.
 
+Kit: <the kit version the main session started on>
+
 ## Goal
 
 <what the feature is for, in a few lines>

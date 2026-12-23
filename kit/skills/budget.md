@@ -40,7 +40,7 @@ A start is any launch of agent runs: implement, fix, review, spar session, arbit
 
 `python3 <kit>/tools/cost_table.py --headroom --focus <focus> --unit <U> --kind <K> --runs <N>`
 
-`<kit>` is the kit folder the harness names. `<N>` is the number of runs this start launches now: a spar round checks both sides together with `--runs 2`, and a later round is checked when it is launched. `--unit -` checks the total caps only. Check several starts one at a time, and write each pending line before the next check.
+`<kit>` is the kit root: the root folder of the installed plugin, which holds `tools/` beside `kit/`; for an `install.py` copy, which has no `tools/`, it is the root of the kit checkout that was installed from. It is never the `kit/` folder. `<N>` is the number of runs this start launches now: a spar round checks both sides together with `--runs 2`, and a later round is checked when it is launched. `--unit -` checks the total caps only. Check several starts one at a time, and write each pending line before the next check.
 
 - Exit 0 (`headroom ok` or `headroom unknown`): start. Copy the expected tokens and dollars into the pending line.
 - Exit 3 (`headroom short`): refuse the start. See States.

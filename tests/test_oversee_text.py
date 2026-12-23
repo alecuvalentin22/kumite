@@ -336,7 +336,7 @@ class DocsAndTemplateTests(Base):
         lines = [l for l in text.splitlines() if l.startswith("- Agora:")]
         self.assertEqual(len(lines), 1)
         self.has(lines[0], "base URL", "project", "main-session participant", "owner", "approved <date> <endpoint>")
-        self.assertEqual(len(text.splitlines()), 42)
+        self.assertEqual(len(text.splitlines()), 44)
         self.assertLess(text.index("- Agora:"), text.index("## Scope"))
 
     def test_use_page_names_the_observer_gap(self):

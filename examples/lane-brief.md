@@ -13,6 +13,7 @@ Change only these files:
 - `tests/test_cli_version.py`
 
 Base sha: `<the sha the worktree starts from>`.
+Kit: <kit version, as the lead's kit-location text gives it>
 Intent record: `<worktree>/.kumite/intents-<unit>-<run>.md` (one new file per run, never staged).
 
 Do not edit any other file.

@@ -21,6 +21,11 @@ class PartsSync(unittest.TestCase):
         self.assertTrue(files)
         self.assertEqual(missing_entries(files, text), [])
 
+    def test_parts_names_the_kit_version_check(self):
+        text = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")
+        self.assertEqual(missing_entries(["tools/kit_version_check.py"], text), [])
+        self.assertTrue((ROOT / "tools" / "kit_version_check.py").is_file())
+
     def test_missing_entry_is_found(self):
         text = "`kit/skills/a.md` and `kit/agents/b.md`"
         paths = ["kit/skills/a.md", "kit/skills/c.md", "kit/agents/b.md"]

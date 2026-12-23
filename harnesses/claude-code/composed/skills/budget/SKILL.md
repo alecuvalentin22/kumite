@@ -45,7 +45,7 @@ A start is any launch of agent runs: implement, fix, review, spar session, arbit
 
 `python3 <kit>/tools/cost_table.py --headroom --focus <focus> --unit <U> --kind <K> --runs <N>`
 
-`<kit>` is the kit folder the harness names. `<N>` is the number of runs this start launches now: a spar round checks both sides together with `--runs 2`, and a later round is checked when it is launched. `--unit -` checks the total caps only. Check several starts one at a time, and write each pending line before the next check.
+`<kit>` is the kit root: the root folder of the installed plugin, which holds `tools/` beside `kit/`; for an `install.py` copy, which has no `tools/`, it is the root of the kit checkout that was installed from. It is never the `kit/` folder. `<N>` is the number of runs this start launches now: a spar round checks both sides together with `--runs 2`, and a later round is checked when it is launched. `--unit -` checks the total caps only. Check several starts one at a time, and write each pending line before the next check.
 
 - Exit 0 (`headroom ok` or `headroom unknown`): start. Copy the expected tokens and dollars into the pending line.
 - Exit 3 (`headroom short`): refuse the start. See States.
@@ -79,12 +79,16 @@ Print the table at each state change in `units.md`, each hand-back and the final
 
 No lead was run against these rules. The harness figures above are copied from earlier text and not checked here. Nothing checks that a lead writes its own line, picks the models correctly or subtracts a resumed total right.
 
-Kit location. The models command needs the kit root, the folder that holds `kumite_models/`. After a plugin install,
-the kit root is five folders above this skill's folder, and the command runs from any folder:
+Kit location. The kit root is the folder that holds `kumite_models/` and `tools/`; `<kit>` in a skill means this folder.
+After a plugin install, the kit root is five folders above this skill's folder (the loaded root), and the command runs from any folder:
 
 `PYTHONPATH="${CLAUDE_SKILL_DIR}/../../../../.." python3 -m kumite_models show --harness claude-code --role <role> --project-dir <project folder>`
 
-If `${CLAUDE_SKILL_DIR}` was not filled in, or that folder has no `kumite_models/`, find the kit root with a search for
-`**/kumite_models/__main__.py` below the user's plugin folder, and use the folder two levels above that file as
-`PYTHONPATH`. For a project install made with `install.py`, the kit root is the kit checkout that was installed from.
-If it cannot be found, ask the user where the kit is.
+Kit version. The `Kit:` value is the version of the kit this session loaded: `version` in `.claude-plugin/plugin.json` in the loaded root. Never write a version whose rules you are not running. Take the first rule that fits:
+
+1. The loaded root is below the user's plugin folder: read `installed_plugins.json` there and take every object in every list under a `plugins` key that starts with `kumite@`. Loaded root equal to one object's `installPath`: current, write `Kit: <version>`. Equal to none: stale, write `Kit: <loaded> (installed <new>)`, where `<new>` is the one version all objects give (`several` if they differ; then also ask the user); start no new chain and tell the user to restart the session (an open chain: `handover.md`, "Each new generation"). No object, an empty list or an unreadable registry: say so and ask the user.
+2. Loaded from the project's own skills folder (an `install.py` copy): the registry is not read. Write `Kit: copy (checkout <version>)`; the kit root for commands is the kit checkout that was installed from. A copy is never called stale, and the checkout's version is never written as the `Kit:` value.
+3. The loaded root is not below the user's plugin folder, is not a project copy (for example a `--plugin-dir` load from a checkout) and holds `.claude-plugin/plugin.json`: it counts as the installed kit; write `Kit: <version>`.
+4. `${CLAUDE_SKILL_DIR}` was not filled in, or that folder has no `kumite_models/`: find the kit root with a search for `**/kumite_models/__main__.py` below the user's plugin folder, and use the folder two levels above that file as `PYTHONPATH`. Several matches are normal and never mean stale: use the one match that equals a registry `installPath`; if none or more than one does, ask the user which one. Write `Kit: unknown (loaded folder not known; installed <version>)`.
+
+If the kit cannot be found or its version cannot be read, write `Kit: unknown (<reason>)`, never a guess, and ask the user where the kit is.
