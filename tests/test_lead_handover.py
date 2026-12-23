@@ -710,12 +710,18 @@ class StopTheOldLead(Base):
         self.assertEqual((code, out), (2, ""))
         self.assertIn("a1.txt.exit", err)
 
-    @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "root, or no user ids on this system")
     def test_an_empty_exit_that_cannot_be_opened_is_exit_2(self):
         self.agent()
         self.write("out/a1.txt", "answer")
-        self.write("out/a1.txt.exit", "").chmod(0)
-        code, _, out, err = self.check("--task", "a1=ended")
+        self.write("out/a1.txt.exit", "")
+        real = os.open
+
+        def fail(path, *args, **kw):
+            if str(path).endswith("a1.txt.exit"):
+                raise PermissionError(13, "no")
+            return real(path, *args, **kw)
+        with mock.patch.object(os, "open", fail):
+            code, _, out, err = self.check("--task", "a1=ended")
         self.assertEqual((code, out), (2, ""))
         self.assertIn("a1.txt.exit", err)
 

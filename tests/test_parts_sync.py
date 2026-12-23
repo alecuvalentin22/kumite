@@ -1,4 +1,5 @@
 import unittest
+from itertools import takewhile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,8 +44,11 @@ class PartsSync(unittest.TestCase):
 
     def test_parts_names_the_lead_handover_tool(self):
         text = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")
-        rows = [line.split("|") for line in text.splitlines() if line.startswith("|") and "`tools/lead_handover.py`" in line]
-        self.assertEqual([(len(row), row[3].strip()) for row in rows], [(6, "`tools/lead_handover.py`")])
+        lines = text.splitlines()
+        start = lines.index("| Part | What it is | Read first | Works alone |")
+        rows = [line.split("|") for line in takewhile(lambda line: line.startswith("|"), lines[start:])]
+        named = [(len(row), row[3].strip()) for row in rows if len(row) > 3 and "tools/lead_handover.py" in row[3]]
+        self.assertEqual(named, [(6, "`tools/lead_handover.py`")])
         self.assertTrue((ROOT / "tools" / "lead_handover.py").is_file())
 
     def test_missing_entry_is_found(self):
