@@ -302,7 +302,7 @@ class Agents(Base):
 
     def test_each_answer_that_is_no_result(self):
         for answer, code, why in ((None, None, "no answer and no .exit"), ("x", None, "no .exit"), (None, "0", "no answer"),
-                                  ("x", "124", "exit 124"), ("x", "129", "exit 129"), ("x", "", "no .exit")):
+                                  ("", "0", "no answer"), ("x", "124", "exit 124"), ("x", "129", "exit 129"), ("x", "", "no .exit")):
             with self.subTest(answer=answer, code=code):
                 for name, text in (("r/a1.txt", answer), ("r/a1.txt.exit", code)):
                     if (self.focus / name).exists():
@@ -321,6 +321,22 @@ class Agents(Base):
             self.put("r/%s.txt" % name, "x")
             self.put("r/%s.txt.exit" % name, code)
         self.clean()
+
+    def test_an_exit_file_later_than_the_stop_that_shows_the_end_is_no_result(self):
+        """As `check` says it: only an `.exit` older than that stop line lets the answer count."""
+        self.marker("- agent a1: r/a1.txt", name="HANDED-BACK.12")
+        self.stop("a1 interrupted")
+        self.put("r/a1.txt", "x")
+        path = self.put("r/a1.txt.exit", "0")
+        for clock, late in (("10:19", False), ("10:21", True)):
+            with self.subTest(clock=clock):
+                stamp = datetime.strptime("2026-12-22 " + clock, "%Y-%m-%d %H:%M").timestamp()
+                os.utime(str(path), (stamp, stamp))
+                if late:
+                    self.assertIn("a stop line shows its end before the .exit, not settled", self.one(1))
+                else:
+                    self.clean()
+        self.assertEqual(self.settle("- Settled: run stopped at hand-back, no result: a1 (stop line 1)"), [])
 
     def test_no_file_names_when_it_may_be_resumed(self):
         self.marker("- agent a1: no file")
@@ -602,6 +618,9 @@ class TheLog(Base):
         self.marker(name="HANDED-BACK.12", digest="0" * 64)
         self.append(entry(13, "- Cancelled: HANDED-BACK.12"))
         self.assertEqual(self.key(self.one(15)), "doctor:15:HANDED-BACK.12")
+        path = self.focus / "HANDED-BACK.12"
+        path.write_text(path.read_text(encoding="utf-8").replace("Time: 2026-12-22", "Time: 2026-13-45"), encoding="utf-8")
+        self.clean()        # a field that cannot be read, though its count and hash can
 
     def test_the_files_are_listed_by_the_reader_of_lead_handover(self):
         self.marker()
@@ -646,9 +665,10 @@ class TheLog(Base):
 
     def test_only_the_facts_of_next_hold_its_hash(self):
         good, bad = ("- log.md: %d lines, sha256 %s\n" % (COUNT, digest) for digest in (sha(LOG), "0" * 64))
-        rest = "\nIntent: 12 " + INTENT[len("- Intent: "):] + "\n\nRunning agents:\n"
+        plain = "\nIntent: 12 " + INTENT[len("- Intent: "):] + "\n\nRunning agents:\n"
         for heading in ("Written against:\n- Last log entry: 12 - commit none\n", "## Facts\n\n", "# Facts\n",
                         "Written against: the log\n"):
+            rest = "\n# Now\n" + plain if heading.startswith("#") else plain      # a section ends at a heading
             with self.subTest(heading=heading):
                 self.put("next.md", "# Next\n\n" + heading + good + rest + bad)
                 self.clean()
@@ -656,6 +676,7 @@ class TheLog(Base):
                 self.assertIn("next.md: the first %d lines" % COUNT, self.one(15))
                 self.put("next.md", "# Next\n\n" + heading + rest + good)
                 self.assertIn("no hash to compare", self.one(15))
+        rest = plain
         for text in (rest + good, good + rest, rest + "- Facts: x\n" + good,       # no heading: no facts
                      "## Facts about the check\n\n" + good + rest, "Written against the wind:\n" + good + rest,
                      "## Facts: about the check\n\n" + good + rest, "## Facts:\n\n" + good + rest,
@@ -663,6 +684,17 @@ class TheLog(Base):
             with self.subTest(text=text):
                 self.put("next.md", "# Next\n" + text)
                 self.assertIn("no hash to compare", self.one(15))
+
+
+    def test_a_line_of_the_facts_needs_no_dash(self):
+        good, bad = ("log.md: %d lines, sha256 %s\n" % (COUNT, digest) for digest in (sha(LOG), "0" * 64))
+        rest = "\nIntent: 12 " + INTENT[len("- Intent: "):] + "\n"
+        for heading in ("## Facts\n\n", "## Facts\n\nWhat it was written against:\n\n### The log\n", "Written against:\n"):
+            with self.subTest(heading=heading):
+                self.put("next.md", heading + good + rest)
+                self.clean()
+                self.put("next.md", heading + bad + rest)
+                self.assertIn("next.md: the first %d lines" % COUNT, self.one(15))
 
 
 class Files(Base):
@@ -743,7 +775,7 @@ class Files(Base):
     def test_a_folder_a_bad_byte_and_no_right_to_read_are_each_unreadable(self):
         self.marker("- agent a1: r/a1.txt")
         self.put("r/a1.txt", "x")
-        self.put("r/a1.txt.exit", "0")
+        self.put("r/a1.txt.exit", "0", datetime(2026, 12, 22, 10, 0).timestamp() - time.time())    # before the stop
         self.put("units.md", UNITS)
         self.stop("a1 finished before the stop")
         self.put("briefs/x.md", "Kit: 0.1.9\n")
@@ -863,6 +895,11 @@ class Units(Base):
                 self.put("units.md", UNITS + unit("U1", "planned", "", files))
                 self.one(7) if named else self.cannot("no branch of it")
 
+    def test_a_pipe_behind_a_backslash_is_in_its_cell(self):
+        self.merged("b-U1")
+        self.put("units.md", UNITS + "| U1 | `b-U1` | none | | `x \\| y` | d | planned | |\n")
+        self.one(7)
+
     def test_three_columns_name_no_branch(self):
         self.merged("b-U1")
         for cells in ("| b-U1 | | t | d | planned | |", "| none | | b-U1 | d | planned | |", "| none | | t | d | planned | b-U1 |"):
@@ -964,7 +1001,6 @@ class Units(Base):
                 (self.bin / "git").unlink()
 
 
-@unittest.skipUnless(HAS_LSOF, "needs lsof")
 class Left(Base):
     """Rows 13 and 16."""
 
@@ -974,7 +1010,20 @@ class Left(Base):
         self.stand_in("lsof", "exit 1")
 
     def real_lsof(self):
+        if not HAS_LSOF:
+            self.skipTest("needs lsof")
         (self.bin / "lsof").unlink()
+
+    def other(self, name="other"):
+        """A second repository, with one worktree that is merged and clean."""
+        repo = self.home / name
+        repo.mkdir(parents=True)
+        self.git("init", "-q", at=repo)
+        self.git("symbolic-ref", "HEAD", "refs/heads/main", at=repo)
+        self.commit(repo)
+        tree = self.home / "left"
+        self.git("worktree", "add", "-q", "-b", "b-left", str(tree), at=repo)
+        return repo, tree
 
     def name_repo(self, state="running"):
         self.put("units.md", UNITS + unit("U1", state, self.base, "`src/a.py`"))
@@ -1110,17 +1159,62 @@ class Left(Base):
         self.assertIn("merged and clean, locked", self.only(path, "merged and clean"))
 
     def test_each_place_that_names_a_repository(self):
-        path = self.tree("w", merge=self.lead)
+        repo, path = self.other()
         self.clean()        # nothing names it
-        scratch = "Scratch: %s (%s, lead)" % (self.home / "gone", self.repo)
+        scratch = "Scratch: %s (%s, lead)" % (self.home / "gone", repo)
         self.next(scratch)
         self.only(path, "merged and clean")
         self.next()
         self.append(entry(13, "- " + scratch))
         self.only(path, "merged and clean")
         self.put("log.md", LOG)
-        self.put("units.md", "wait: `test -f %s/not/there.md`\n" % self.repo)
+        self.put("units.md", "wait: `test -f %s/a.txt`\n" % repo)
         self.only(path, "merged and clean")
+        self.put("units.md", "")
+        (repo / "s").mkdir()
+        self.next("Scratch: %s/s" % repo)       # the repository that holds a scratch folder
+        self.only(path, "merged and clean")
+
+    def test_the_repository_of_the_focus_folder_is_always_judged(self):
+        path = self.tree("w", merge=self.lead)
+        for text in (None, "", UNITS + unit("U1", "running"), "| unit |\n"):
+            with self.subTest(text=text):
+                if text is not None:
+                    self.put("units.md", text)
+                self.only(path, "merged and clean")
+
+    def test_a_path_with_a_blank_is_read_whole(self):
+        repo, path = self.other("Team A/other")
+        self.git("init", "-q", at=self.home)            # a cut path would lead to this one
+        (self.home / "Team").mkdir()
+        for text in ('`until [ -f "%s/a.txt" ]; do sleep 30; done`', "`test -f '%s/a.txt'`", "`%s/a.txt`.", '("%s"),'):
+            with self.subTest(text=text):
+                self.put("units.md", UNITS + unit("U1", "running", wait=text % repo))
+                self.only(path, "merged and clean")
+        self.put("units.md", UNITS + unit("U1", "running", wait="`test -f %s/a.txt`" % str(repo).replace(" ", "\\ ")))
+        self.only(path, "merged and clean")
+
+    def test_a_path_that_cannot_be_told_is_named_and_not_cut(self):
+        repo, _ = self.other("Team")
+        for text in ("`%s A/x.md`", "`%s/a.txt --quiet`", "%s(old)/x.md", 'x %s/"a b"/x.md'):
+            with self.subTest(text=text):
+                self.put("units.md", "\n" + text % repo + "\n")
+                line = self.one(13, front="warning row ")
+                self.assertIn("units.md line 2: a path that cannot be told from the text around it: not read", line)
+                self.assertEqual(self.key(line), "doctor:13:units.md:2")
+                self.assertNotIn(str(repo), line)
+
+    def test_a_path_that_is_not_there_is_not_shortened(self):
+        repo, path = self.other()
+        for text in ("`%s/gone/x.md`", "see %s.", "`%s.`", "%s/a.txt/x", "%s/gone:"):
+            with self.subTest(text=text):
+                self.put("units.md", text % repo + "\n")
+                self.clean()
+        self.put("units.md", "")
+        for scratch in ("%s/gone", "/none (%s/gone, main)", "/none (%s., main)"):
+            with self.subTest(scratch=scratch):
+                self.next("Scratch: " + scratch % repo)
+                self.clean()
 
     def test_git_writes_no_index(self):
         self.name_repo()
@@ -1152,10 +1246,28 @@ class Left(Base):
         shutil.rmtree(str(folder))
         self.clean()
 
+    def test_a_scratch_folder_with_a_bracket_in_its_path(self):
+        repo, path = self.other("Team (new)/other")
+        folder = self.home / "Team (old)" / "checkout"
+        folder.mkdir(parents=True)
+        (self.home / "Team").mkdir()
+        for text in ("%s", "`%s`", "%s (/none, main)", "%s (/none)."):
+            with self.subTest(text=text):
+                self.next("Scratch: " + text % folder)
+                self.assertIn(" | %s: it is there | " % folder, self.one(16, front="warning row "))
+        for text in ("%s/gone (%s, main)", "%s/gone (%s)"):
+            self.next("Scratch: " + text % (folder, repo))
+            self.only(path, "merged and clean")
+            self.assertEqual(self.row(16), [])
+        self.next("Scratch: %s (%s)" % (self.home / "Team", SECRET))        # a name, or a note behind one
+        line = self.one(16, front="warning row ")
+        self.assertIn("next.md line 6: a path that cannot be told from the text around it: not read", line)
+        self.assertEqual(self.key(line), "doctor:16:next.md:6")
+
     def test_a_scratch_path_that_is_not_absolute_is_not_taken(self):
+        repo, _ = self.other()
         (self.focus / "s").mkdir()
-        self.next("Scratch: s (../../.., lead)")
-        self.tree("w", merge=self.lead)
+        self.next("Scratch: s (%s, lead)" % os.path.relpath(str(repo)))
         self.clean()
 
     def test_a_scratch_path_that_starts_at_the_home_is_not_taken(self):
@@ -1164,8 +1276,8 @@ class Left(Base):
             with self.subTest(path=path):
                 self.next("Scratch: %s (%s, lead)" % (path, self.repo))
                 self.clean()
-        path = self.tree("w", merge=self.lead)      # the repository is still found, for row 13
-        self.next("Scratch: ~/scratch (~/repo, lead)")
+        path = self.other()[1]      # the repository is still found, for row 13
+        self.next("Scratch: ~/scratch (~/other, lead)")
         self.only(path, "merged and clean")
 
     def test_a_link_in_the_path_of_a_scratch_folder_is_not_read(self):
@@ -1180,8 +1292,8 @@ class Left(Base):
                 self.assertIn("%s: link, not read |" % (self.home / path), self.one(16, front="warning row "))
 
     def test_no_link_is_entered_by_git(self):
-        path = self.tree("w", merge=self.lead)
-        (self.home / "link").symlink_to(self.repo)
+        repo, path = self.other()
+        (self.home / "link").symlink_to(repo)
         real, seen = subprocess.run, []
 
         def run(argv, **more):
@@ -1197,8 +1309,8 @@ class Left(Base):
         self.assertIn("a path not looked at for worktrees | %s/link/a.txt: link, not read |" % self.home, line)
         self.assertFalse([argv for argv in seen if str(self.home / "link") in " ".join(argv)])
         self.put("units.md", "")
-        (self.repo / "inner").symlink_to("a.txt")       # the repository above a link is still found
-        self.put("units.md", "see `%s/inner`\n" % self.repo)
+        (repo / "inner").symlink_to("a.txt")        # the repository above a link is still found
+        self.put("units.md", "see `%s/inner`\n" % repo)
         self.only(path, "merged and clean")
 
     def test_a_worktree_behind_a_link_is_not_entered(self):

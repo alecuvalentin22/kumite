@@ -70,13 +70,15 @@ START = re.compile(r"running\s*-\s*start\b", re.I)
 PARTIAL = re.compile(r"\bPARTIAL\b")
 PID = re.compile(r"\bpid ([0-9]+)\b")
 SCRATCH = re.compile(r"\s*(?:-\s+)?Scratch:\s*(\S.*)")
+SCRATCH_REPO = re.compile(r"(.+?)(?:, [^,]*)?\)[\s.]*")
 SHA = re.compile(r"(?<![\w-])(?:[0-9a-f]{64}|[0-9a-f]{7,40})(?![\w-])")
 # What ends a word in a cell of units.md, and the columns whose words name no branch of the row.
 WORD_END = re.compile(r"[\s`,;()\[\]{}<>]+")
 OTHER_UNITS = ("depends on", "check", "wait")
-# A path that starts at the root or the home: a word, or all that stands between two backquotes.
-PATH_WORD = re.compile(r"(?<![\w.~/:@-])~?/[^\s`'\"|,;()<>]+")
-PATH_QUOTED = re.compile(r"`(~?/[^`]+)`")
+# A path that starts at the root or the home: all that stands between two quotes, or a word (`\ ` is a blank in it).
+# With more text right behind it (no `end`) it is only a part of what is written there, and is not looked up.
+PATH = re.compile(r"""(?:([`'"])(?P<quoted>~?/(?:(?!\1).)+)\1|(?<![\w.~/:@-])(?P<word>~?/(?:\\.|[^\s\\`'"|,;()<>])+))"""
+                  r"""(?P<end>[`'",;()<>.:*]*(?:[\s|]|$))?""")
 # The time of an entry stands right after its number.
 TIME = re.compile(r"[\s*_`(\[]*([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([0-9]{2}:[0-9]{2})(?::[0-9]{2})?"
                   r"(Z|(?:(?<=T[0-9]{2}:[0-9]{2})|(?<=T[0-9]{2}:[0-9]{2}:[0-9]{2}))[+-][0-9]{2}:[0-9]{2}"
@@ -181,31 +183,31 @@ def link_in(path):
 
 
 def paths_in(text):
-    """The paths of a text that start at the root or at the home."""
-    found = PATH_QUOTED.findall(text) + [word.rstrip(".:") for word in PATH_WORD.findall(text)]
-    return [os.path.expanduser(path) for path in dict.fromkeys(found)]
-
-
-def standing(path):
-    """The folder of `path` that is there: itself or the nearest one above it, None if that is only the root."""
-    while True:
-        info = look(path)
-        if info is not None and stat.S_ISDIR(info.st_mode):
-            return None if path == "/" else path
-        path = os.path.dirname(path.rstrip("/")) or "/"
+    """[(path, line number, sure)] of the paths of a text that start at the root or at the home, each as it is written;
+    None for one that is only a part of what is written. One with a blank is not sure: it may be a command."""
+    found = []
+    for number, line in enumerate(text.splitlines(), 1):
+        for match in PATH.finditer(line):
+            quoted, word = match.group("quoted", "word")
+            path = quoted or re.sub(r"\\(.)", r"\1", word)
+            found.append((None if match.group("end") is None else os.path.expanduser(path), number,
+                          not (quoted and " " in quoted)))
+    return found
 
 
 def scratch_lines(text):
-    """[folder, repository] of the `Scratch: <path> (<repo path>, <branch>)` lines, None for each that is no absolute
-    path. Only the repository may start at the home, as a path of units.md may."""
+    """[(folder, repository, line number, sure)] of the `Scratch: <path> (<repo path>, <branch>)` lines, None for each
+    that is no absolute path. Only the repository may start at the home, as a path of units.md may. A folder is not
+    sure if the bracket behind it does not have this form: it may be a part of the name."""
     found = []
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), 1):
         match = SCRATCH.fullmatch(line)
         if match:
-            path, _, rest = match.group(1).replace("`", "").partition(" (")
-            repo = rest.rpartition(", ")[0] or rest.rstrip(") ")
-            pair = (path.strip(), os.path.expanduser(repo.strip()))
-            found.append(tuple(p if os.path.isabs(p) else None for p in pair))
+            path, *rest = re.split(r" \((?=~?/)", match.group(1).replace("`", ""), maxsplit=1)
+            repo = SCRATCH_REPO.fullmatch(rest[0]) if rest else None
+            pair = (path.strip(), os.path.expanduser(repo.group(1).strip()) if repo else "")
+            found.append(tuple(p if os.path.isabs(p) else None for p in pair)
+                         + (number, repo is not None or not rest and " (" not in path))
     return found
 
 
@@ -271,6 +273,8 @@ class Seen(lead_handover.View):
             return "exit %s" % code
         lacking = [what for what, path in (("no answer", agent.answer), ("no .exit", agent.answer + ".exit"))
                    if self.filled(path) is None]
+        if not lacking and self.left(self.marker, agent) != "saved":
+            return "a stop line shows its end before the .exit"
         return " and ".join(lacking) or None
 
     def stopped(self):
@@ -359,7 +363,7 @@ class Doctor:
         return self.once("the units", lambda: read_units(text))
 
     def markers(self, cancelled=False):
-        """The markers of the folder; one that the log cancels only on request, and only if it can be read."""
+        """The markers of the folder; one that the log cancels only on request, and only if its fields can be read."""
         for name in self.once("the folder", lambda: list_folder(self.focus)):
             if not MARKER_FILE.fullmatch(name):
                 continue
@@ -367,7 +371,9 @@ class Doctor:
                 if not self.is_cancelled(name):
                     yield self.once(name, lambda: lead_handover.open_marker(self.focus, name))
                 elif cancelled:
-                    yield lead_handover.open_marker(self.focus, name)
+                    marker = lead_handover.open_marker(self.focus, name)
+                    if not marker.field_reasons():
+                        yield marker
             except Skip:
                 continue
             except Unreadable:      # only from a cancelled one: it gives nothing
@@ -680,48 +686,67 @@ class Doctor:
     def trees(self, folder):
         return self.once("worktrees of " + folder, lambda: list_trees(folder))
 
-    def repository(self, path):
-        """The worktrees of the repository that holds a path, None if none does. No link is entered: it is looked up
-        from the folder above the first one."""
+    def repository(self, path, entered=True):
+        """The worktrees of the repository that holds a path, None if none does or the path is not there. No link is
+        entered: it is looked up from the folder above the first one, as is a path that is not to be entered."""
         link = link_in(path)
-        folder = standing(os.path.dirname(link) if link else path)
-        return self.trees(folder) if folder else None
+        if link is None:
+            info = look(path)
+            if info is None:
+                return None
+            entered = entered and stat.S_ISDIR(info.st_mode)
+        return self.trees(path if entered and link is None else os.path.dirname((link or path).rstrip("/")) or "/")
 
     def scratch(self):
-        """The `Scratch:` lines of next.md and of the log, as far as the two can be read."""
-        found = []
-        for read in (lambda: self.text("next.md"), self.log_text):
+        """{(folder, repository, sure): place} of the `Scratch:` lines of next.md and of the log, as far as the two can
+        be read."""
+        found = {}
+        for name, read in (("next.md", lambda: self.text("next.md")), ("log.md", self.log_text)):
             try:
-                found += scratch_lines(read())
+                for folder, repo, number, sure in scratch_lines(read()):
+                    found.setdefault((folder, repo, sure), "%s line %d" % (name, number))
             except Skip:
                 pass
-        return dict.fromkeys(found)
+        return found
+
+    def not_told(self, what, place):
+        """The warning for a path that is not there as it is written, and may be a part of the text around it."""
+        self.report(what, "%s: a path that cannot be told from the text around it: not read" % place,
+                    "look at that line; " + CLEAN_UP, place.replace(" line ", ":"), kind="warning")
 
     def repositories(self):
-        """The worktrees of each repository that units.md or a `Scratch:` line names."""
-        scratch = self.scratch()
-        # A scratch folder is not entered: the one above it is asked. Row 16 lists a link in its path.
-        folders = [os.path.dirname(path.rstrip("/")) or "/" for path, _ in scratch if path]
-        paths = folders + [repo for _, repo in scratch if repo]
+        """The worktrees of the repository of the focus folder and of each that units.md or a `Scratch:` line names."""
+        asked = {(self.focus, True): None}      # (path, entered) -> its place, if it may be another text
+        untold = {}                             # the places of what was not looked up, in order
+        for folder, repo, _ in self.scratch():
+            # A scratch folder is not entered; row 16 has the line for a link in its path or a name that is not sure.
+            asked.update({(path, entered): None for path, entered in ((folder, False), (repo, True)) if path})
         try:
-            paths += paths_in(self.text("units.md"))
-            if self.units():
-                paths.append(self.focus)        # the files of a unit are paths of this repository
+            for path, number, sure in paths_in(self.text("units.md")):
+                place = "units.md line %d" % number
+                if path is None:
+                    untold[place] = None
+                else:
+                    asked.setdefault((path, True), None if sure else place)
         except Skip:
             pass
         found = {}
-        for path in dict.fromkeys(paths):
+        for (path, entered), place in asked.items():
             try:
-                trees = self.repository(path)
+                trees = self.repository(path, entered)
                 if trees:
                     found.setdefault(identity(trees[0]["worktree"]) or path, trees)
-                elif path not in folders and link_in(path):
+                elif entered and link_in(path):
                     self.report("a path not looked at for worktrees", "%s: link, not read" % path,
                                 "look where the link leads; " + CLEAN_UP, path, kind="warning")
+                elif place and look(path) is None:
+                    untold[place] = None
             except Unreadable as exc:
                 self.unreadable(exc)
             except Skip:
                 pass
+        for place in untold:
+            self.not_told("a path not looked at for worktrees", place)
         return list(found.values())
 
     def row13(self):
@@ -771,8 +796,7 @@ class Doctor:
             facts.append(("--saved",) + self.args.saved)
         for marker in self.markers(cancelled=True):
             if marker.count is None or marker.sha is None:
-                if not self.is_cancelled(marker.name):
-                    self.unjudged.add(self.row)     # row 8 names the field
+                self.unjudged.add(self.row)     # row 8 names the field
             else:
                 facts.append((marker.name, marker.count, marker.sha))
         try:
@@ -791,19 +815,24 @@ class Doctor:
                             % (name, count, log.total), lead_handover.STOP_AND_TELL, name)
 
     def row16(self):
-        folders = dict.fromkeys(path for path, _ in self.scratch() if path)
+        folders = {}        # path -> its place, if it may be a part of a text
+        for (path, _, sure), place in self.scratch().items():
+            if path:
+                folders.setdefault(path, None if sure else place)
         try:
             units = self.units()
         except Skip:
             units = []
         closed = bool(units) and all(u.closed for u in units)
-        for path in folders:
+        for path, place in folders.items():
             try:
                 if link_in(path):
                     self.report("a scratch folder left behind", "%s: link, not read" % path,
                                 "look where the link leads; " + CLEAN_UP, path, kind="warning")
                     continue
                 if look(path) is None:
+                    if place:
+                        self.not_told("a scratch folder not looked for", place)
                     continue
             except Unreadable as exc:
                 self.unreadable(exc)
@@ -857,14 +886,19 @@ def clock():
 
 def log_facts(text):
     """(line count, sha256) that the facts of next.md give for log.md, None if they do not give one of each. The facts
-    are the list below `Written against:` or `Facts`; with no such heading there are none."""
+    are the section `Facts`, to the next heading of its level, or the list below `Written against:`; else there are
+    none."""
     lines = text.replace("`", "").splitlines()
     start = next((k for k, line in enumerate(lines) if FACTS.match(line)), None)
     if start is None:
         return None
-    facts = [lines[start]]
+    facts, level = [lines[start]], len(lines[start]) - len(lines[start].lstrip("#"))
     for line in lines[start + 1:]:
-        if line.strip() and not line.startswith(("- ", "* ", " ", "\t")):
+        if level:
+            end = re.match(r"#{1,%d}\s" % level, line)
+        else:
+            end = line.strip() and not line.startswith(("- ", "* ", " ", "\t", "log.md"))
+        if end:
             break
         facts.append(line)
     own = [re.sub(r"charter\.md.*?(?=log\.md|$)", "", line) for line in facts if "log.md" in line]

@@ -1664,6 +1664,28 @@ class NextLead(Base):
         self.assertEqual(self.reasons(out, "stop") + self.reasons(out, "next"), ["no marker"] * 2)
 
 
+class ScanFolder(Base):
+    def test_skip_leaves_out_what_it_names_and_nothing_else(self):
+        for name in ("a/x", "a/b/x", "b/x", "ab", "x"):
+            self.write(name, "x")
+
+        def names(*skip):
+            return [path for path, _ in lead_handover.scan_folder(str(self.focus), *skip)]
+
+        every = ["a/b/x", "a/x", "ab", "b/x", "log.md", "x"]
+        for skip, left_out in (((), ()), (([],), ()), ((["a"],), ("a/b/x", "a/x")), ((["x"],), ("x",)),
+                               ((["a/b", "ab"],), ("a/b/x", "ab")), ((["none"],), ())):
+            with self.subTest(skip=skip):
+                self.assertEqual(names(*skip), [name for name in every if name not in left_out])
+        (self.focus / "b").chmod(0)
+        try:
+            self.assertEqual(names(["b"]), [name for name in every if name != "b/x"])       # it is not opened
+            with self.assertRaises(lead_handover.Unreadable):
+                names()
+        finally:
+            (self.focus / "b").chmod(0o700)
+
+
 class LinesOfTheSharedReader(Base):
     """An entry is judged by the lines and the fields that `focus_check` sees in the log."""
     NOT_RESUMED = "- Settled: not resumed a1: it ended (stop line 1)"
