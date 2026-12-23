@@ -6,6 +6,7 @@ new skill is covered without editing this file.
 """
 import re
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -636,7 +637,8 @@ class PatternQuestionTests(unittest.TestCase):
 
     def test_reviewer_judges_against_the_brief_and_the_repos_pattern(self):
         text = read_kit(self.REVIEWER)
-        self.assertIn("Judge the change against the brief and the repo's own pattern, not against your own taste.", text)
+        self.assertIn("- Judge the change against the brief and the repo's own pattern, not against your own taste.",
+                      section(text, "## Rules"))
         self.assertNotIn("against the brief, not against your own taste", text)
 
     def test_reviewer_has_four_questions_always_answered(self):
@@ -649,7 +651,8 @@ class PatternQuestionTests(unittest.TestCase):
         phrases = ["1. Inputs: which values can arrive here?",
                    "2. Callers: find every user of a changed name.",
                    "3. Behaviour: what does it do now, and before? Compare with the brief.",
-                   "question 4 is always answered",
+                   "Work through all four, one at a time; question 4 is always answered. "
+                   "Questions 1 to 3 are a search aid; finding nothing is a fine result. "
                    "For these, write only finding lines and the pattern line."]
         self.assertEqual(missing_phrases(body, phrases), [])
         self.assertNotIn("answer all four", body)
@@ -664,9 +667,9 @@ class PatternQuestionTests(unittest.TestCase):
             "then it is no finding.",
             "Differences of taste or polish alone are not departures.",
             "A brief that only orders the departure is not a decision.",
-            "`- nit: pattern: follows <file>:<line>`",
-            "`- nit: pattern: approved departure from <file>:<line>`",
-            "`- nit: pattern: no example; looked in <where>`",
+            "With no departure write `- nit: pattern: follows <file>:<line>`, "
+            "with an approved one `- nit: pattern: approved departure from <file>:<line>`, "
+            "with no example `- nit: pattern: no example; looked in <where>`; "
             "these are notes and replace `No findings.`",
         ]
         self.assertEqual(missing_phrases(body, phrases), [])
@@ -677,14 +680,16 @@ class PatternQuestionTests(unittest.TestCase):
         phrase = ("The pattern question is answered from the whole repo; a departure is a finding on the "
                   "change's own lines and gets a number.")
         self.assertIn(phrase, step)
-        self.assertGreater(step.index(phrase), step.index("Give the scope in the brief too"))
+        for scope in ("Give the scope in the brief too", "A finding outside them gets a number only if"):
+            self.assertGreater(step.index(phrase), step.index(scope), scope)
 
     def test_arbiter_confirmer_may_read_examples_beyond_the_delta(self):
         text = read_kit("kit/skills/arbiter.md")
         step = next(ln for ln in text.splitlines() if ln.startswith("4. **Confirm.**"))
         phrases = ["For the pattern question alone the confirmer may read examples beyond the delta; "
                    "its findings stay on the delta's lines.",
-                   "it answers the (d) quotes only, not the four questions;"]
+                   "With no (a), it answers the (d) quotes only, not the four questions; "
+                   "with no (a) and no (d), skip this step."]
         self.assertEqual(missing_phrases(step, phrases), [])
 
     def test_arbiter_kind_c_takes_departures(self):
@@ -709,15 +714,19 @@ class PatternQuestionTests(unittest.TestCase):
     def test_readme_docs_and_picture_say_four_questions_not_three(self):
         readme = read_kit("README.md")
         svg = read_kit("docs/images/reviewer.svg")
+        named = ("The read-only reviewer asks four questions: inputs, callers, behaviour and "
+                 "the repo's own pattern.")
         self.assertEqual(missing_phrases(readme, ["asks four questions (inputs, callers, behaviour, the repo's own pattern)",
-                                                  "The read-only reviewer asks four questions"]), [])
-        for tag in ("title", "desc"):
-            found = re.search(r"<%s\b[^>]*>(.*?)</%s>" % (tag, tag), svg)
-            self.assertIsNotNone(found, tag)
-            self.assertIn("four questions", found.group(1), tag)
-        self.assertIn("asks four questions", "\n".join(re.findall(r"<text\b[^>]*>(.*?)</text>", svg)))
+                                                  named]), [])
+        texts = {}   # local element name -> its texts; the XML parser drops comments
+        for el in ET.fromstring(svg).iter():
+            texts.setdefault(el.tag.split("}")[-1], []).append("".join(el.itertext()))
+        for tag, phrase in (("title", "four questions"), ("desc", named)):
+            self.assertEqual(len(texts.get(tag, [])), 1, tag)
+            self.assertIn(phrase, texts[tag][0], tag)
+        self.assertIn("asks four questions", "\n".join(texts.get("text", [])))
         for label in ("1. Inputs", "2. Callers", "3. Behaviour", "4. Repo pattern"):
-            self.assertIn(label, svg)
+            self.assertIn(label, texts.get("text", []))
         files = {"README.md": readme, "docs/images/reviewer.svg": svg}
         for path in sorted((ROOT / "docs").glob("*.md")):
             files["docs/" + path.name] = path.read_text(encoding="utf-8")
