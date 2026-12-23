@@ -553,7 +553,7 @@ class KitVersionTests(unittest.TestCase):
         self.assertIn("\nKit: ", read_kit("examples/focus/charter.md"))
 
     def test_edited_skills_keep_their_line_counts(self):
-        counts = {"handover": 89, "conduct": 78, "kumite": 57, "quick-lane": 72, "budget": 75, "oversee": 82}
+        counts = {"handover": 89, "conduct": 78, "kumite": 57, "quick-lane": 67, "budget": 75, "oversee": 82}
         for name, count in counts.items():
             self.assertEqual(len(read_kit("kit/skills/%s.md" % name).splitlines()), count, name)
 
@@ -591,7 +591,7 @@ class KitCheckTextTests(unittest.TestCase):
         self.assertEqual(missing_phrases(gen, phrases), [])
 
     def test_not_verified_lines_name_the_check_and_say_it_ran_in_tests_only(self):
-        for rel in ("kit/skills/handover.md", "kit/skills/quick-lane.md"):
+        for rel in ("kit/skills/handover.md",):          # quick-lane.md leaves these limits to handover.md
             text = section(read_kit(rel), NOT_VERIFIED)
             self.assertIn("`tools/kit_version_check.py`", text, rel)
             self.assertIn("only in its tests", text, rel)
@@ -1174,3 +1174,134 @@ class StartCommandTests(unittest.TestCase):
                 scan_starts([broken])
             with self.assertRaises(FileNotFoundError):
                 scan_starts([Path(folder) / "missing.md"])
+
+
+class AcceptedResidualTests(unittest.TestCase):
+    """Accepted residual, reach of a finding and apply paths (quick-lane.md, spar.md, arbiter.md, integrate.md, split.md, reviewer.md)."""
+
+    def lines(self, rel):
+        return read_kit(rel).splitlines()
+
+    def with_start(self, rel, start):
+        found = [ln for ln in self.lines(rel) if ln.startswith(start)]
+        self.assertEqual(len(found), 1, rel + ": " + start)
+        return found[0]
+
+    def test_rounds_end_with_the_accepted_residual_rule(self):
+        rounds = section(read_kit("kit/skills/quick-lane.md"), "## Rounds")
+        last = [ln for ln in rounds.splitlines() if ln.strip()][-1]
+        self.assertEqual(missing_phrases(last, [
+            "**Accepted residual.** Only the owner's recorded word (who, when, which finding numbers, which sha) sets `accepted-residual`, never a lead or a reviewer.",
+            "The question to the owner names a blocker that lets something unsafe pass as exactly that.",
+            "The check must pass.",
+            "The verdict stays `ISSUES` and a spar stays `merge: no`; the merge is the owner's, and the lead runs it only if that word asks for it.",
+            "It covers only the named findings on that sha; a new commit, an integration commit too, needs a new word.",
+            "The word is quoted in a log entry.",
+            "The accepted findings stay in the unit's row and in the final report.",
+            "The lead asks for the word at a cap, at a block or under the `synthetic` rule",
+            "an unfinished review or spar cannot be accepted"]), [])
+
+    def test_merge_and_batch_steps_name_the_one_exception(self):
+        step8 = self.with_start("kit/skills/quick-lane.md", "8. **Merge.**")
+        self.assertEqual(missing_phrases(step8, ["`accepted-residual`", "finished review"]), [])
+        step1 = self.with_start("kit/skills/integrate.md", "1. **Start only when ready.**")
+        self.assertEqual(missing_phrases(step1, ["The one exception is an `accepted-residual`", "`merge: yes`",
+                                                 "a finished review is still needed"]), [])
+        step9 = self.with_start("kit/skills/integrate.md", "9. **Review the result.**")
+        self.assertEqual(missing_phrases(step9, ["the same exception on that sha"]), [])
+
+    def test_spar_keeps_an_accepted_finding_open(self):
+        rules = section(read_kit("kit/skills/spar.md"), "## Rules")
+        self.assertIn("An owner decision that leaves a blocker or important finding unfixed is an accepted residual "
+                      "(`quick-lane.md`, \"Rounds\"): it takes that form, and the finding stays open.", rules)
+
+    def test_no_spar_line_says_an_owner_decision_closes_a_finding_without_the_exception(self):
+        text = read_kit("kit/skills/spar.md")
+        said = [ln for ln in text.splitlines() if re.search(r"owner (decid|decision)", ln)]
+        self.assertGreaterEqual(len(said), 4)                      # rules, step 8, the table, its last paragraph
+        for ln in said:
+            self.assertRegex(ln, r"accepted residual|wrong", ln[:60])
+        self.assertIn("is wrong or no longer applies", self.with_start("kit/skills/spar.md", "8. **After the spar.**"))
+        self.assertIn("accepted residual", self.with_start("kit/skills/spar.md", "| P1 "))
+
+    def test_arbiter_points_to_the_rule_and_sets_nothing(self):
+        text = read_kit("kit/skills/arbiter.md")
+        self.assertIn("No arbiter answer and no lead decision sets `accepted-residual`", text)
+        self.assertIn("accepted residual", self.with_start("kit/skills/arbiter.md", "6. **Merge rule.**"))
+        for ln in text.splitlines():
+            if re.search(r"owner (has already decided|decision)|owner's decision", ln) and "(c)" not in ln[:20] and "Merge rule" not in ln:
+                self.assertIn("accepted residual", ln, ln[:60])
+        self.assertEqual(text.count("`quick-lane.md`, \"Rounds\""), 4)
+
+    def test_split_states_hold_the_merged_with_residual_state(self):
+        states = self.with_start("kit/skills/split.md", "States:")
+        self.assertEqual(missing_phrases(states, ["`merged (accepted-residual: <numbers>)`",
+                                                  "counts as merged for units that depend on it"]), [])
+
+    def test_reviewer_gives_each_blocker_and_important_line_a_reach(self):
+        text = read_kit("kit/agents/reviewer.md")
+        self.assertEqual(missing_phrases(text, [
+            "Before its class, a `blocker` or `important` line has its reach: `observed` (seen with the real tool or data), "
+            "`reachable` (real inputs can cause it, not reproduced) or `synthetic` (only a made-up input does).",
+            "In a checker, guard or gate, an input that an attacker can craft is `reachable`, never `synthetic`.",
+            "Reach never changes the label; if unsure, write `reachable`."]), [])
+        self.assertRegex(text, r"- important: \S+ .* reach: (observed|reachable|synthetic)\. class: ")
+
+    def test_lead_stops_rounds_on_synthetic_findings_and_a_missing_reach_is_reachable(self):
+        rounds = section(read_kit("kit/skills/quick-lane.md"), "## Rounds")
+        self.assertEqual(missing_phrases(rounds, [
+            "When every open blocker or important finding is `synthetic`, the lead may stop adding rounds and list them; "
+            "they stay open, so it asks the owner for `accepted-residual`.",
+            "A missing reach counts as `reachable` and does not void the answer; "
+            "the strongest reach that any review gave a finding counts",
+            "`observed`, `reachable`, `synthetic`"]), [])
+
+    def test_spar_does_not_void_an_answer_for_a_missing_reach(self):
+        line = self.with_start("kit/skills/spar.md", "- An answer that breaks the reviewer's answer format")
+        self.assertIn("a missing reach is the exception and does not void it", line)
+
+    def test_reviewer_asks_about_every_apply_path(self):
+        text = read_kit("kit/agents/reviewer.md")
+        heading = "## Changes that are applied, and commands run after the merge"
+        self.assertEqual([ln for ln in text.splitlines() if ln.startswith("## ") and "merge" in ln], [heading])
+        body = section(text, heading).strip().splitlines()
+        self.assertEqual(missing_phrases(body[0], [
+            "Ask this of every change that is applied or deployed, also when the brief lists no command. "
+            "Which paths apply to the same target (local, CI jobs, schedules), from which branch, an older revision too, "
+            "and what happens if one runs before or after another?",
+            "Read the CI and deploy files that the brief names; a brief that names none, and does not say there are none "
+            "with the search that showed it, is an `important` finding.",
+            "A path left out is a finding on the change."]), [])
+        for rel in sorted((ROOT / "kit").rglob("*.md")):
+            self.assertNotIn("Commands run after the merge", rel.read_text(encoding="utf-8"), rel.name)
+
+    def test_brief_lists_the_ci_and_deploy_files_or_the_search(self):
+        step = self.with_start("kit/skills/quick-lane.md", "1. **Brief.**")
+        self.assertIn("the CI and deploy files that apply the change or the search that shows there are none", step)
+
+    def test_review_labels_point_to_the_reviewer_and_keep_the_nit_rule(self):
+        body = section(read_kit("kit/skills/quick-lane.md"), "## Review labels")
+        self.assertEqual(missing_phrases(body, ["`kit/agents/reviewer.md`, \"Answer format\"",
+                                                "Nits are listed in the review and never start a round"]), [])
+        for old in ("the change is wrong or breaks the check", "a real weakness that should be fixed in this piece of work",
+                    "taste or polish"):
+            self.assertNotIn(old, body)
+
+    def test_not_verified_leaves_the_tool_limits_to_handover(self):
+        body = section(read_kit("kit/skills/quick-lane.md"), NOT_VERIFIED)
+        for name in ("focus_check.py", "kit_version_check.py"):
+            self.assertNotIn(name, body)
+        self.assertIn("focus_check.py", section(read_kit("kit/skills/handover.md"), NOT_VERIFIED))
+
+    def test_only_the_owner_sets_accepted_residual_and_it_names_numbers_and_sha(self):
+        for path in sorted((ROOT / "kit").rglob("*.md")):
+            for ln in path.read_text(encoding="utf-8").splitlines():
+                if "accepted-residual" in ln:
+                    self.assertNotRegex(ln, r"(?i)\b(lead|reviewer|arbiter) (may )?(sets|set|records)\b[^.]*`accepted-residual`",
+                                        path.name)
+        rounds = section(read_kit("kit/skills/quick-lane.md"), "## Rounds")
+        self.assertIn("never a lead or a reviewer", rounds)
+        # naming the numbers and the sha is what lets a word for P1 leave P2 open
+        self.assertIn("which finding numbers, which sha", rounds)
+        self.assertIn("It covers only the named findings on that sha", rounds)
+        self.assertIn("the finding stays open", read_kit("kit/skills/spar.md"))

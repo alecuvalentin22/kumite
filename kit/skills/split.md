@@ -39,7 +39,7 @@ Keep it in `units.md` in the feature's focus folder, `.kumite/focus/<feature>/un
 | U1 add the parser | `src/parse.py`, `tests/test_parse.py` | none | `<sha>` | `python3 -m unittest tests.test_parse` | parser tests pass | merged | |
 | U2 use the parser in the command | `src/cli.py`, `tests/test_cli.py` | U1 | `<sha>` | `python3 -m unittest tests.test_cli` | command uses the parser | running | `test -f /abs/.kumite/focus/<feature>/reports/U2-r1.md` |
 
-States: `planned`, `running`, `review`, `merged`, `done` (finished with nothing to merge), `blocked`, `split`, `budget_exhausted`. A `blocked` unit's reason goes in its state cell, as `blocked (orphaned)` or `blocked (stopped)`; `blocked (orphaned)` counts toward the cap (`oversee.md`). A unit that was split keeps its row with state `split`, and names the new units in its row. Every unit that depended on it now depends on the new units instead; check that no unit depends on itself through others.
+States: `planned`, `running`, `review`, `merged`, `merged (accepted-residual: <numbers>)` (counts as merged for units that depend on it), `done` (finished with nothing to merge), `blocked`, `split`, `budget_exhausted`. A `blocked` unit's reason goes in its state cell, as `blocked (orphaned)` or `blocked (stopped)`; `blocked (orphaned)` counts toward the cap (`oversee.md`). A unit that was split keeps its row with state `split`, and names the new units in its row. Every unit that depended on it now depends on the new units instead; check that no unit depends on itself through others.
 
 Each change of state also gets a log entry (`handover.md`), with the commit sha and the review verdicts.
 
@@ -55,7 +55,7 @@ Rounds, extra rounds and what stops a unit are in `quick-lane.md`, "Rounds". Rou
 
 **Spec units.** A spec unit has no check command and no baseline run: its check is its review. A skill-text unit is a spec unit, and its check line is `review`. Its file list may be one spec file. In the quick lane it skips the baseline and the check, and merges on its review alone. A spec unit meets "tested" for a clause only by naming the test (module and name) and the assertion it makes; a clause that names neither is untested. A spec for a checker (code whose answer is "pass" or "safe") says that every error counts as unsafe, lists each call it uses that can hide an error with what the checker does instead, and names a test for each class of error, not for one case. Spec units that run at once each write their own delta file; the lead folds them into the spec in dependency order.
 
-Splitting a unit that keeps raising new findings is the lead's choice, not a stop. Each cut of a spec unit adds an author and a spar (about 4 sessions).
+Splitting a unit is the lead's choice, not a stop. Each cut of a spec unit adds an author and a spar (about 4 sessions).
 
 **Chain count.** A chain is a unit and every unit split off it, by a cut, an arbiter (b) unit or a new delta. A child keeps its parent's count: the chain has one count of its reviews, kept in `log.md` by the lead, who charges each review to it before starting it; a resumed lead first counts the chain's earlier reviews there. A later entry takes back the charge of a launch `spar.md` does not count. Each review, spar session (each side, failed ones too), arbiter pass and confirm is one, though for rounds a whole spar is still one review. A review needed only because main moved counts too. The count shows the cost and stops nothing by itself (`quick-lane.md`, "Rounds").
 
@@ -66,4 +66,4 @@ Splitting a unit that keeps raising new findings is the lead's choice, not a sto
 
 ## Not verified
 
-Run live on 2026-12-22 in a scratch-clone test of the kit (before the later fixes); the revised text is not yet tested live. The wait-file names, the result-only wait, the tested-clause rule and the cut limits are new and not run live. The chain count and the round extension were not run live. Nothing checks the table or the order, and it was not run with parallel units. Nothing checks the checker rule; it holds by review only.
+Run live on 2026-12-22 in a scratch-clone test of the kit (before the later fixes); the revised text is not yet tested live. Nothing checks the table, the order or the checker rule.

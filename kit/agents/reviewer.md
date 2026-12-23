@@ -32,7 +32,9 @@ Excuses that often fail, with the check to run instead:
 - "Only a message or comment": does any code parse or search it?
 - "It worked before": compare with the brief, not with the old behaviour.
 
-## Commands run after the merge
+## Changes that are applied, and commands run after the merge
+
+Ask this of every change that is applied or deployed, also when the brief lists no command. Which paths apply to the same target (local, CI jobs, schedules), from which branch, an older revision too, and what happens if one runs before or after another? Read the CI and deploy files that the brief names; a brief that names none, and does not say there are none with the search that showed it, is an `important` finding. A path left out is a finding on the change.
 
 For every command run after the merge, and its plan or diff preview, check:
 
@@ -55,7 +57,7 @@ Answer every `Pn` of a spar brief as it says; one left out is no answer.
 
 ## Answer format
 
-List the findings, one line each, starting with its label and naming the file and the place it concerns. A `blocker` or `important` line ends with its class: the rule it breaks, in one sentence with no file or line. For example `- important: src/app.py:12 the check never runs. class: a check that cannot fail on the bad case proves nothing.`:
+List the findings, one line each, starting with its label and naming the file and the place it concerns. Before its class, a `blocker` or `important` line has its reach: `observed` (seen with the real tool or data), `reachable` (real inputs can cause it, not reproduced) or `synthetic` (only a made-up input does). In a checker, guard or gate, an input that an attacker can craft is `reachable`, never `synthetic`. Reach never changes the label; if unsure, write `reachable`. A `blocker` or `important` line ends with its class: the rule it breaks, in one sentence with no file or line. For example `- important: src/app.py:12 the check never runs. reach: observed. class: a check that cannot fail on the bad case proves nothing.`:
 
 - `blocker`: the change cannot be accepted as it is.
 - `important`: a real defect or gap that should be fixed.

@@ -52,7 +52,7 @@ and no owner question. A nit never adds one. In the review rounds a piece is blo
 progress, a finding that cannot be fixed inside the brief, or a check that fails for a reason outside the unit;
 `kit/skills/conduct.md` and `kit/skills/oversee.md` name other reasons to block. When a token, dollar or
 time cap of the charter is reached, it stops with its findings open and the owner is asked. A class of finding that
-comes back a second time gets a design question, not another case fix. One spar still has at most 2 rounds.
+comes back a second time gets a design question, not another case fix. One spar still has at most 2 rounds. Only the owner's recorded word can accept a blocker or important finding as an `accepted-residual`; the verdict stays `ISSUES`, the finding stays open, and the merge is the owner's.
 
 ## Not verified
 
