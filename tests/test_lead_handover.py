@@ -191,6 +191,16 @@ class Mark(Base):
             with self.subTest(argv=argv):
                 self.assertIn(why, self.refused(*argv))
 
+    def test_odd_white_space_or_a_control_character_in_an_id_or_a_path_is_refused(self):
+        self.pids = {"5": ("running", "x")}
+        for odd in ("\t", "\u00a0", "\u2028", "\x1b"):
+            for argv, why in ((["--agent", "a%s1=x" % odd], "agent id is not one word"),
+                              (["--agent", "a1=x%sy" % odd], "answer file"),
+                              (["--process", "5=x%sy" % odd], "output file"),
+                              (["--undeclared", "x%sy" % odd], "undeclared path")):
+                with self.subTest(argv=argv):
+                    self.assertIn(why, self.refused(*argv))
+
     def test_the_separator_is_refused_in_an_undeclared_path_only(self):
         for path in ("out/Review, final.txt", "out/Review, .., final.txt"):
             with self.subTest(path=path):
@@ -259,6 +269,16 @@ class ReadPs(Base):
                            ("[ \"$*\" = '-p 41 -o pid=,command=' ] && echo '41 same'", ("running", "same"))):
             with self.subTest(body=body), self.fake(body):
                 self.assertEqual(self.real_ps("41"), want)
+
+    def test_odd_white_space_or_a_control_character_in_a_command_is_printed_as_a_question_mark(self):
+        with self.fake(r"printf '41 a\tb\302\240c\342\200\250d\033e f\n'"), \
+                mock.patch.object(lead_handover, "read_ps", self.real_ps):
+            code, text, err = run_tool("mark", "--focus", self.focus, "--kit", "0.1.9", "--process", "41=o.log")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("- pid 41: a?b?c?d?e f | o.log\n", text)
+        marker = lead_handover.Marker("HANDED-BACK", text)
+        self.assertEqual(set(marker.state.values()), {"ok"})
+        self.assertEqual(marker.processes, [("41", "a?b?c?d?e f", "o.log")])
 
     def test_no_ps_and_a_slow_ps_are_unreadable(self):
         with mock.patch.dict(os.environ, {"PATH": str(self.tmp / "none")}):
@@ -373,14 +393,6 @@ class ReadMarker(Base):
                             ("agents", good.replace("agents: none", "agents:\n- agent a1:  no file")),
                             ("agents", good.replace("agents: none", "agents:\n- agent a1: x | y")),
                             ("processes", good.replace("processes: none", "processes:\n- pid 7: c |  o")),
-                            ("Result", good.replace("as listed", "undeclared: x\u2028y")),
-                            ("Result", good.replace("as listed", "undeclared: x, \u00a0y")),
-                            ("Result", good.replace("Result: ", "- Result: ").replace("as listed ",
-                                                                                      "undeclared: x\u00a0")),
-                            ("agents", good.replace("agents: none", "agents:\n- agent a1: x\u2028y")),
-                            ("agents", good.replace("agents: none", "agents:\n- agent a1: \u00a0x")),
-                            ("processes", good.replace("processes: none", "processes:\n- pid 7: c | x\u2028y")),
-                            ("processes", good.replace("processes: none", "processes:\n- pid 7: c | \u00a0o")),
                             ("agents", good.replace("agents: none", "agents:")),
                             ("agents", good.replace("agents: none", "agents: a1 no file")),
                             ("agents", good.replace("agents: none", "agents: none\n- agent a1: x")),
@@ -412,6 +424,31 @@ class ReadMarker(Base):
                 self.assertEqual(answer, "STOP NOW")
                 self.assertIn("marker: field %s unreadable" % field, reasons)
                 self.assertIn("HANDED-BACK: marker: field %s unreadable" % field, self.next()[1])
+
+    def test_odd_white_space_or_a_control_character_inside_a_line_makes_its_field_unreadable(self):
+        good, log = self.mark_text(), ["entry number", "line count", "sha256"]
+        agents, processes = "agents: none", "processes: none"
+        cases = [(fields, old, new.replace("~", odd)) for odd in ("\t", "\u00a0", "\u2028", "\x1b") for fields, old, new in (
+            (["agents"], agents, "agents:\n- agent a1: x~y"), (["agents"], agents, "agents:\n- agent a1:~no file"),
+            (["agents"], agents, "agents:\n- agent a1: no file\n-~agent a2: no file"),
+            (["agents"], agents, "agents:~none"), (["agents"], agents, "agents~none"),
+            (["agents"], agents, "Running: a1~x"), (["agents"], agents, "Running: a1\n-~a2"),
+            (["processes"], processes, "processes:\n- pid 7: c~d | o"),
+            (["processes"], processes, "processes:\n- pid 7: c | o~p"),
+            (["processes"], processes, processes + "\nBackground processes:~none"),
+            (["Result"], "as listed", "undeclared: x (intent~12), ../y"), (["Result"], "handed back", "handed~back"),
+            (["Result"], "as listed", "undeclared: x~y"), (["Result"], "as listed", "undeclared:~x"),
+            (["Result"], "Result: handed back", "- Result: handed~back"),
+            (["Kit"], "Kit: 0.1.9", "kit~0.1.9"), (["Time"], "22 10:11", "22~10:11"),
+            (log, " lines,", "~lines,"), (["entry number"], agents, agents + "\nlast log entry~12"))]
+        # a plain space too many before the first undeclared path belongs to that path, also in an older form
+        for fields, old, new in cases + [(["Result"], "Result: handed back | new files: as listed",
+                                          "- Result: handed back | new files: undeclared:  x")]:
+            with self.subTest(new=new):
+                text = good.replace(old, new)
+                self.assertEqual([f for f, s in self.state(text).items() if s == "unreadable"], fields)
+                self.put_marker(text)
+                self.assertEqual(self.check()[1], ("STOP NOW", "NO"))
 
     def test_older_forms_are_notes_and_change_no_answer(self):
         self.stop_line()

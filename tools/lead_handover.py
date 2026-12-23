@@ -103,6 +103,8 @@ NONE = re.compile(r"none\.?", re.I)
 
 ESCAPED = re.compile(r"\\x([0-9a-f]{2})|\\u([0-9a-f]{4})|\\U([0-9a-f]{8})")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+# White space other than a plain space, and control characters: a line of a marker holds none.
+ODD = re.compile(r"[^\S ]|[\x00-\x1f\x7f-\x9f]")
 STOP_CITED = re.compile(r"(?<!\w)stop line ([0-9]+)(?!\w)")
 # Numbers of a correction entry that are no marker number: dates, times, stop lines, Intents.
 OTHER_NUMBERS = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?"
@@ -273,12 +275,16 @@ class Marker:
 
     def add(self, field, value, exact):
         self.found[field].append((value, exact))
+        if self.odd:
+            self.bad.add(field)
 
     def read(self, lines):
         block, run = None, False    # run: in the `- ` lines right below an older line of agents
         for raw in lines:
             # white space at the ends never hides a line; `- ` alone is still an item, `-` is none
-            line, bullet = plain(raw.strip()), raw.lstrip().startswith("- ")
+            text = ODD.sub(" ", raw).lstrip()
+            line, bullet = plain(text.rstrip()), text.startswith("- ")
+            self.odd = ODD.search(raw.strip()) is not None      # then each field the line gives is unreadable
             older = OLDER_AGENTS.match(line)
             run = bool(older or (run and bullet))
             if run:
@@ -286,16 +292,18 @@ class Marker:
             elif OLDER_PROCESSES.match(line):
                 self.older["processes"].append(line.partition(":")[2].strip())
             if run or OLDER_PROCESSES.match(line):
+                if self.odd:
+                    self.bad.add("agents" if run else "processes")
                 block = None
                 continue
             new = NEW_LINE.match(line)
-            if new and not NEW_FORM.fullmatch(line):
+            if new and (self.odd or not NEW_FORM.fullmatch(line)):
                 fields = STANDS_FOR[new.group(1).lower()]
                 self.bad.update(fields)
                 if fields[0] not in ("agents", "processes"):    # the items below these two are still read
                     continue
             bare = line[2:].lstrip() if bullet else line
-            if self.word(line, bare, bullet, raw.strip()):
+            if self.word(line, bare, bullet):
                 block = None
                 continue
             heading = None
@@ -306,16 +314,18 @@ class Marker:
                     heading = (name, found.group(), bare[found.end():].strip())
                     break
             if heading:
+                if self.odd:
+                    self.bad.add(heading[0])
                 block = [heading[0], line in (heading[0] + ":", heading[0] + ": none"), False, []]
                 self.blocks.append(block)
                 self.inline(block, heading[2])
             elif bullet and block and not LOG_BULLET.match(line):
-                self.item(block, raw.strip())
+                self.item(block, line)
             else:
                 self.numbers(line)
 
-    def word(self, line, bare, bullet, raw):
-        """Kit, Time and Result; True if the line is one of them. `raw` is the line before `plain`."""
+    def word(self, line, bare, bullet):
+        """Kit, Time and Result; True if the line is one of them."""
         found = re.match(r"(kit|time|result)(:|\s|$)\s*(.*)", bare, re.I)
         if not found or (bullet and found.group(2) != ":"):
             return False
@@ -343,12 +353,12 @@ class Marker:
             if not re.match(r"handed back\b", value, re.I) or len(refs) != 1 or focus_check.new_files_problem(value):
                 self.bad.add(field)
             files = focus_check.NEW_FILES.search(value)
-            if focus_check.undeclared(raw):
+            if focus_check.undeclared(line):
                 # `NEW_FILES` drops the white space around its value; more than one space on a side belongs to a path
-                found = focus_check.NEW_FILES.search(raw)
-                rest = raw[found.end(1):]
+                found = focus_check.NEW_FILES.search(line)
+                rest = line[found.end(1):]
                 end = found.end(1) + len(rest) - len(rest.lstrip())
-                paths = re.fullmatch(r" ?(.*?) ?", raw[found.start(1) + len("undeclared:"):end]).group(1)
+                paths = re.fullmatch(r" ?(.*?) ?", line[found.start(1) + len("undeclared:"):end]).group(1)
                 if any(bad_path(p) for p in paths.split(", ")):
                     self.bad.add(field)
             self.add(field, (int(refs[0]) if refs else None, files.group(1) if files else None),
@@ -384,18 +394,19 @@ class Marker:
         elif text:
             block[3].append(None)
 
-    def item(self, block, raw):
-        """One entry of a list; None stands for one that cannot be parsed. A path is judged before `plain`,
-        which would hide a line break or white space outside ASCII."""
+    def item(self, block, line):
+        """One entry of a list; None stands for one that cannot be parsed."""
         parsed = None
-        if block[0] == "agents":
-            found = AGENT_NOW.fullmatch(raw)
+        if self.odd:
+            pass
+        elif block[0] == "agents":
+            found = AGENT_NOW.fullmatch(line)
             if found and ID.fullmatch(found.group(1)) and not bad_path(found.group(2)):
-                parsed = Agent(found.group(1), None if found.group(2) == "no file" else plain(found.group(2)))
+                parsed = Agent(found.group(1), None if found.group(2) == "no file" else found.group(2))
         else:
-            found = PID_NOW.fullmatch(raw)
+            found = PID_NOW.fullmatch(line)
             if found and not bad_path(found.group(3)):
-                parsed = Process(str(int(found.group(1))), plain(found.group(2)), plain(found.group(3)))
+                parsed = Process(str(int(found.group(1))), found.group(2), found.group(3))
         block[3].append(parsed)
 
     def collect(self, field):
@@ -508,7 +519,7 @@ def read_ps(pid):
         return "ended", None
     found = re.match(r"\s*([0-9]+)(?:\s+(.*))?$", done.stdout.decode("utf-8", "backslashreplace").rstrip(), re.S)
     if found and found.group(1) == pid:
-        return "running", " ".join((found.group(2) or "").splitlines())
+        return "running", ODD.sub("?", found.group(2) or "")
     return "unreadable", None
 
 
@@ -805,16 +816,13 @@ def pick_marker(args):
 
 # -- the four commands ----------------------------------------------------------------
 
-def broken(text):
-    return text.splitlines() != [text]
-
-
-BAD_PATH = "holds a line break, ` | ` or a `..` part, or starts or ends with white space"
+BAD_PATH = ("holds a control character, white space other than a space, ` | ` or a `..` part, "
+            "or starts or ends with white space")
 
 
 def bad_path(path):
-    """True for a path that `mark` refuses and that no item of a marker may hold; an empty one is `broken`."""
-    return broken(path) or " | " in path or climbs(path) or path != path.strip()
+    """True for a path that `mark` refuses and that no item of a marker may hold."""
+    return not path or ODD.search(path) is not None or " | " in path or climbs(path) or path != path.strip()
 
 
 def mark(args, out, err):
@@ -854,7 +862,7 @@ def mark(args, out, err):
             raise Failed("pid %s: ps cannot be read" % pid)
         if state == "ended":
             why.append("pid %s does not run" % pid)
-        processes.append(Process(pid, one_line((command or "").strip()), plain(output)))
+        processes.append(Process(pid, plain((command or "").strip()), plain(output)))
     if not why:
         lines = ["Kit: " + args.kit, "Time: " + now(),
                  "Log: entry %d, %d lines, sha256 %s" % (entry.number, log.feeds, log.sha(log.feeds)),
