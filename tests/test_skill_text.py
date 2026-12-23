@@ -1508,13 +1508,13 @@ class ResearcherTextTests(unittest.TestCase):
         self.assertIn("this total minus the last one shown", steps[3])
         self.assertIn("write `unknown`", steps[3])
 
-    def test_the_kit_text_with_the_researcher_grows_by_at_most_560_words_and_2_lines_and_no_skill_passes_90_lines(self):
-        # Wrong version: any kit file with 3 more lines or 561 more words than the base total allows.
+    def test_the_kit_text_with_the_researcher_and_the_clean_up_grows_by_at_most_850_words_and_2_lines_and_no_skill_passes_90_lines(self):
+        # Wrong version: any kit file with 3 more lines or 851 more words than the base total allows (560 for the researcher, 290 for the clean-up).
         paths = sorted((ROOT / "kit" / "skills").glob("*.md")) + sorted((ROOT / "kit" / "agents").glob("*.md"))
         self.assertIn("researcher.md", [p.name for p in paths])
         texts = [p.read_text(encoding="utf-8") for p in paths]
         self.assertLessEqual(sum(len(t.splitlines()) for t in texts), BASE_KIT_LINES + 2)
-        self.assertLessEqual(sum(len(t.split()) for t in texts), BASE_KIT_WORDS + 560)
+        self.assertLessEqual(sum(len(t.split()) for t in texts), BASE_KIT_WORDS + 560 + 290)
         for p in sorted((ROOT / "kit" / "skills").glob("*.md")):
             self.assertLessEqual(len(p.read_text(encoding="utf-8").splitlines()), 90, p.name)
 
