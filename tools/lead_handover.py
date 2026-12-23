@@ -129,8 +129,9 @@ ACTIONS = {
     "wrapper unknown": WAIT_ACTION + "; tell the main session; " + NOT_RESUMED,
     "unlisted": "tell the main session; never resume it, it can be a CLI wrapper; " + NOT_RESUMED,
     "unsettled": "read its state; if it still runs, log `resumed <id>: running` and send it nothing; if it ended before "
-                 "its final answer and by no ordinary failure, log `resume <id>`, resume it by its id and log "
-                 "`resumed <id>:`; else log `not resumed <id>:` and why; cite the stop line",
+                 "its final answer, by no ordinary failure, and the log does not show it started again under a fresh tag "
+                 "or run number, log `resume <id>`, resume it by its id and log `resumed <id>:`; else log "
+                 "`not resumed <id>:` and why; cite the stop line",
     "after": CORRECT_ACTION,
 }
 
@@ -368,16 +369,18 @@ class Marker:
             if found and ID.fullmatch(found.group(1)):
                 parsed = Agent(found.group(1), None if found.group(2) == "no file" else found.group(2))
         elif name == "running":
-            words = text.replace("`", "").split()
-            if words and words[0].lower() == "agent":
+            # punctuation is cut before the backticks go: what stands inside them is whole
+            words = text.split()
+            if words and words[0].replace("`", "").lower() == "agent":
                 words = words[1:]
-            agent = words[0].rstrip(":,.") if words else ""
+            agent = words[0].rstrip(":,.").replace("`", "") if words else ""
+            answer = words[-1].rstrip(".,").replace("`", "") if len(words) > 1 else ""
             if not ID.fullmatch(agent):
                 pass
             elif re.search(r"\bno\s+file\b", text, re.I):
                 parsed = Agent(agent, None)
-            elif len(words) > 1 and words[-1].rstrip(".,"):
-                parsed = Agent(agent, words[-1].rstrip(".,"))
+            elif answer:
+                parsed = Agent(agent, answer)
         elif name == "processes":
             found = PID_NOW.fullmatch(line)
             if found:
@@ -392,7 +395,7 @@ class Marker:
 
     def collect(self, field, now, older):
         """The items of a list field; it also records the field as found or as unreadable."""
-        items, lists, older_line = [], [], False
+        items, lists, older_values = [], [], set()
         for name, exact, none, listed in self.blocks:
             if name not in now + older:
                 continue
@@ -402,14 +405,15 @@ class Marker:
             if len({i[0] for i in good}) != len(good):
                 self.bad.add(field)
             lists.append(sorted({i[0] for i in good}))
+            value = tuple(sorted(tuple(part or "" for part in i) for i in good))
             if field == "processes" and name in older:
-                older_line = True           # rule R3: it is not the field itself
+                older_values.add(value)     # rule R3: it is not the field itself
             else:
-                self.add(field, tuple(sorted(tuple(part or "" for part in i) for i in good)), exact)
+                self.add(field, value, exact)
             items += [i for i in good if i[0] not in {k[0] for k in items}]
-        if any(one != lists[0] for one in lists):
+        if len(older_values) > 1 or any(one != lists[0] for one in lists):
             self.bad.add(field)
-        self.older_processes = older_line and field not in self.bad     # C2 reads it for `processes`
+        self.older_processes = bool(older_values) and field not in self.bad     # C2 reads it for `processes`
         return items
 
     def ids(self):
@@ -433,7 +437,8 @@ class StopLine:
         parts = [part.strip() for part in rest.split(";")]
         lead = LEAD_PART.fullmatch(parts[0])
         self.lead_state = lead.group(3) if lead else None
-        self.time = datetime.strptime(lead.group(1), "%Y-%m-%d %H:%M").timestamp() if lead else None
+        # in nanoseconds, as `filled` gives them: a float would round a time just before the minute up to it
+        self.time = int(datetime.strptime(lead.group(1), "%Y-%m-%d %H:%M").timestamp()) * 10 ** 9 if lead else None
         for part in parts[1:]:
             pid, agent = PID_PART.fullmatch(part), AGENT_PART.fullmatch(part)
             if pid:
@@ -524,9 +529,9 @@ def spellings(folder, path):
 
 
 def filled(folder, path):
-    """The modification time of a regular file that is not empty, else None."""
+    """The modification time, in nanoseconds, of a regular file that is not empty, else None."""
     infos = [file_info(p) for p in spellings(folder, path)]
-    return next((i.st_mtime for i in infos if i is not None and i.st_size), None)
+    return next((i.st_mtime_ns for i in infos if i is not None and i.st_size), None)
 
 
 def own_files(folder, marker):

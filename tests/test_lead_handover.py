@@ -377,9 +377,13 @@ class ReadMarker(Base):
                                                      "- agents x.txt\n")
         self.assertEqual((marker.number, marker.count), (12, 40))
         self.assertEqual(marker.agents, [("running-1", None), ("agents", "x.txt")])
+        marker = lead_handover.Marker("HANDED-BACK", "Running: `a1.` no file; a2 writes `out.`; `a3`: `c.txt`.\n")
+        self.assertEqual(marker.agents, [("a1.", None), ("a2", "out."), ("a3", "c.txt")])
         for line, readable in (("Background processes none.", True), ("Background processes: the gate", False),
                                ("Background processes: pid7 sleep 60", False),
-                               ("Background processes: 7a sleep 60", False)):
+                               ("Background processes: 7a sleep 60", False),
+                               ("Background processes: pid 7 a | o\nBackground processes: pid 7 b | o", False),
+                               ("Background processes: pid 7 a | o\nBackground processes: pid 7 a | o", True)):
             marker = lead_handover.Marker("HANDED-BACK", line + "\n")
             self.assertEqual((marker.state["processes"], marker.older_processes), ("missing", readable), line)
 
@@ -441,6 +445,9 @@ class StopTheOldLead(Base):
         self.assertEqual(self.stop(), ("DONE", [done, recover]))
         self.at("out/a1.txt.exit", "0", "10:20")
         self.assertEqual(self.stop(), ("DONE", [done, recover]))
+        just = int(time.mktime(time.strptime("2026-12-22 10:20", "%Y-%m-%d %H:%M"))) * 10 ** 9 - 1
+        os.utime(str(self.focus / "out/a1.txt.exit"), ns=(just, just))
+        self.assertEqual(self.stop(), ("DONE", [done]))     # one nanosecond before the minute is older
         self.at("out/a1.txt.exit", "0", "10:19")
         self.assertEqual(self.stop(), ("DONE", [done]))
         self.stop_line("a1 finished before the stop")
@@ -1133,12 +1140,14 @@ class Brief(Base):
             "wrapper unknown": wait + ["tell the main session"] + settle,
             "unlisted": ["tell the main session", "never resume it"] + settle,
             "unsettled": ["log `resumed <id>: running` and send it nothing", "ended before its final answer",
-                          "by no ordinary failure", "log `resume <id>`, resume it by its id"] + settle,
+                          "by no ordinary failure",
+                          "the log does not show it started again under a fresh tag or run number",
+                          "log `resume <id>`, resume it by its id"] + settle,
             "after": ["`written after hand-back, writer not known`", "the marker's number", "never edit or remove it"]}
         self.assertEqual(set(words), set(lead_handover.ACTIONS))
         for kind, action in lead_handover.ACTIONS.items():
             with self.subTest(kind=kind):
-                self.assertEqual([w for w in words[kind] if w not in action], [])
+                self.assertRegex(action, ".*".join(re.escape(w) for w in words[kind]))      # in this order
                 self.assertEqual("resume it by its id" in action, kind == "unsettled")
 
     def test_the_action_for_each_agent_a_stop_line_shows(self):
