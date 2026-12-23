@@ -88,8 +88,8 @@ class LiveRunTests(unittest.TestCase):
 
 class HandBackTests(unittest.TestCase):
     def test_readme_hand_back_gives_the_mark_command_in_full(self):
-        # Wrong version: `mark` with only --focus and --kit, which says `none` for agents and processes that still run.
-        self.assertIn("python3 tools/lead_handover.py mark --focus <focus folder> --kit <kit version> [--agent <id>=<answer file> ...] "
+        # Wrong version: `mark` with no `no-file` form, or with only --focus and --kit, which says `none` for agents and processes that still run.
+        self.assertIn("python3 tools/lead_handover.py mark --focus <focus folder> --kit <kit version> [--agent <id>=<answer file> ...] [--agent <id>=no-file ...] "
                       "[--process <pid>=<output file> ...] [--undeclared <path> ...]`; it names every agent and process still running and every undeclared path",
                       hand_back_paragraph())
 
@@ -161,11 +161,32 @@ class VersionTests(unittest.TestCase):
         self.assertIn("in CI on ubuntu-24.04 with " + phrase, readme_section("What you need"))
         self.assertIn("CI runs the tests with " + phrase, unreleased())
 
+    def test_readme_and_changelog_say_the_same_of_windows_and_wsl(self):
+        # Wrong version: "WSL is not tested."
+        for name, text in (("README", readme_section("What you need")), ("CHANGELOG", unreleased())):
+            with self.subTest(place=name):
+                self.assertIn("Windows is not supported and not tested. The test suite passes on Ubuntu 24.04 under WSL 2 (run by hand, Python 3.13 and 3.14); using the kit there is not tested.", text)
+                self.assertNotIn("WSL is not tested", text)
+
 
 class FocusDoctorTests(unittest.TestCase):
+    def test_every_text_gives_the_doctor_its_harness_and_the_readme_names_lsof_for_it(self):
+        # Wrong version: the command with the focus folder only, or `lsof` for the clean-up only.
+        readme = readme_section("Intent line and hand-back")
+        self.assertIn("focus_doctor.py <focus folder> --harness <name>` at its start", readme)
+        self.assertIn("with `--kit-root <kit>` as for `kit_version_check.py`", readme)
+        self.assertIn("`tools/focus_doctor.py <focus folder> --harness <name>` (`--kit-root` as for `kit_version_check.py`)", unreleased())
+        self.assertIn("focus_doctor.py <focus folder> --harness <name>", visible("docs/images/focus-doctor.svg"))
+        self.assertIn("`lsof` for the clean-up after a merge (`integrate.md`) and for the focus doctor", readme_section("What you need"))
+
+    def test_the_changelog_names_what_nothing_checks_as_the_skill_does(self):
+        # Wrong version: the log times or the `Scratch:` line, which the doctor reads.
+        self.assertIn("Checked by nothing: `next.md`'s size, and whether every running agent and process was passed to `mark`.", flat("kit/skills/handover.md"))
+        self.assertIn("Nothing checks the size of `next.md`, or whether every running agent and process was passed to `mark`.", unreleased())
+
     def test_every_text_says_that_the_doctor_changes_nothing(self):
         # Wrong version: a text that lets the reader think the doctor repairs a state.
-        for name, text in (("README", readme_section("Intent line and hand-back").split("A new lead runs `python3 tools/focus_doctor.py <focus folder>` at its start", 1)[-1].split("<p align", 1)[0]),
+        for name, text in (("README", readme_section("Intent line and hand-back").split("A new lead runs `python3 tools/focus_doctor.py <focus folder> --harness <name>` at its start", 1)[1].split("<p align", 1)[0]),
                            ("CHANGELOG", unreleased()), ("alt", alt_of("focus-doctor.svg")),
                            ("picture", visible("docs/images/focus-doctor.svg")), ("description", described("docs/images/focus-doctor.svg"))):
             with self.subTest(place=name):

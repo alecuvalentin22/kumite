@@ -14,9 +14,9 @@ Which model plays each role is a user setting. Everything is Python standard lib
 
 ## What you need
 
-The tests run in CI on ubuntu-24.04 with Python 3.9, 3.13 and 3.14. They were also run by hand on Linux (Ubuntu 24.04) with Python 3.13 and 3.14. On macOS they are run by hand by the author. Windows is not supported and not tested. WSL is not tested.
+The tests run in CI on ubuntu-24.04 with Python 3.9, 3.13 and 3.14. They were also run by hand on Linux (Ubuntu 24.04) with Python 3.13 and 3.14. On macOS they are run by hand by the author. Windows is not supported and not tested. The test suite passes on Ubuntu 24.04 under WSL 2 (run by hand, Python 3.13 and 3.14); using the kit there is not tested.
 
-The kit calls these tools: `python3`, a POSIX shell, `git`, `find`, `ps`, `shasum` and `uptime`. Two steps also read the machine: `sysctl` or `/proc/sys/fs/file-nr` for the open files (`conduct.md`), and `lsof` for the clean-up after a merge (`integrate.md`).
+The kit calls these tools: `python3`, a POSIX shell, `git`, `find`, `ps`, `shasum` and `uptime`. Two steps also read the machine: `sysctl` or `/proc/sys/fs/file-nr` for the open files (`conduct.md`), and `lsof` for the clean-up after a merge (`integrate.md`) and for the focus doctor (`tools/focus_doctor.py`).
 
 ## When to use it, and when not
 
@@ -156,7 +156,7 @@ the agent's own statement, and that a line was written before its action cannot 
 </p>
 
 The hand-back stop (`handover.md`) has four calls. The old lead runs
-`python3 tools/lead_handover.py mark --focus <focus folder> --kit <kit version> [--agent <id>=<answer file> ...] [--process <pid>=<output file> ...] [--undeclared <path> ...]`;
+`python3 tools/lead_handover.py mark --focus <focus folder> --kit <kit version> [--agent <id>=<answer file> ...] [--agent <id>=no-file ...] [--process <pid>=<output file> ...] [--undeclared <path> ...]`;
 it names every agent and process still running and every undeclared path, since the marker shows only what it is given. `mark` prints the text of the `HANDED-BACK` marker, which the lead writes. The main
 session runs `check`, `brief` and `stopline`; the next lead runs `check` too. `check` writes nothing, answers two questions and prints
 its reasons: may the old lead be stopped (`WAIT`, `STOP NOW`, `YES`, `DONE`), and can the next lead work (`YES`, `NO`)?
@@ -175,7 +175,7 @@ The tool judges no result and stops, starts and messages nothing. `--help` has t
   <img src="docs/images/hand-back.svg" alt="Hand-back: who runs which call of lead_handover.py, in four boxes. The old lead runs mark, which prints the text of the HANDED-BACK marker; the lead writes it. The main session runs check, brief and stopline; the next lead runs check too. check writes nothing, answers two questions and prints its reasons: may the old lead be stopped (WAIT, STOP NOW, YES, DONE), and can the next lead work (YES, NO)? brief prints the next lead's brief. stopline writes stop/&lt;n&gt;.before and the stop line in inbox.md. The main session reads both answers and then follows kit/skills/oversee.md, &quot;Start or replace a lead&quot;; an answer alone permits nothing. A doubt alone gives WAIT, never STOP NOW. Stopping a lead also stops its agents, which is why WAIT exists. The next lead starts no new work before the second answer is YES; what it does before that is in kit/skills/handover.md, &quot;Hand-back&quot;. The tool judges no result and stops, starts and messages nothing. --help has the exit codes." width="100%">
 </p>
 
-A new lead runs `python3 tools/focus_doctor.py <focus folder>` at its start (`kit/skills/handover.md`, "Each new generation", step 4). A person can run it by hand too,
+A new lead runs `python3 tools/focus_doctor.py <focus folder> --harness <name>` at its start (`kit/skills/handover.md`, "Each new generation", step 4), with `--kit-root <kit>` as for `kit_version_check.py` ("Kit version" below). A person can run it by hand too,
 for example after a lead died or before a lead is replaced. It prints one line for each
 broken state, with the evidence and the next step. It writes nothing, repairs nothing, and starts, stops and messages nothing. `--help` and `docs/parts.md` say what it looks for.
 

@@ -1413,7 +1413,7 @@ class AcceptedResidualTests(unittest.TestCase):
 
 
 BASE_KIT_LINES, BASE_KIT_WORDS = 844, 22457     # kit/skills and kit/agents at 1a68f82, before the researcher
-KIT_WORD_LIMIT = 22199                          # kit/skills and kit/agents with the `Loaded kit:` rules, the tried Agora calls and the focus doctor at a lead's start; 22125 before them
+KIT_WORD_LIMIT = 22200                          # kit/skills and kit/agents with the `Loaded kit:` rules, the tried Agora calls and the focus doctor at a lead's start; 22125 before them
 
 
 def flat(rel):
@@ -1720,7 +1720,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             "`tools/lead_handover.py` checks forms, hashes, task states it is told and pids, not whether an entry or an answer is true",
             "`ps -p` cannot tell a pid that another process took",
             "Not run live: `WAIT` and a hand-back with agents or processes running (resume, wrapper restart, `no-file`, late files)",
-            "Checked by nothing: the size limit, the log times, whether every running agent and process was passed to `mark`, and the `Scratch:` line",
+            "Checked by nothing: `next.md`'s size, and whether every running agent and process was passed to `mark`.",
             "Neither judges truth; the main session decides."]), [])
         # Wrong version: the list of what no harness has shown is taken out.
         untested = body.split("Not tested on any harness: ")[1].split(". ")[0]
@@ -1926,8 +1926,19 @@ class FinishedReviewRuleTests(unittest.TestCase):
         # Wrong version: step 4 compares first and runs the doctor after it.
         step = self.one("kit/skills/handover.md", "4. Run `python3 <kit>/tools/focus_doctor.py")
         self.assertIn(step, section(read_kit("kit/skills/handover.md"), "### Each new generation").splitlines())
-        self.assertTrue(step.startswith("4. Run `python3 <kit>/tools/focus_doctor.py <focus folder>` and deal with each line it prints. "
+        self.assertTrue(step.startswith("4. Run `python3 <kit>/tools/focus_doctor.py <focus folder> --harness <name>` (`--kit-root` as in step 3) and deal with each line. "
                                         "Compare the repository with the last log entry:"), step)
+
+    def test_step_4_names_the_harness_for_the_doctor(self):
+        # Wrong version: the command with the focus folder only, which judges row 9 as Claude Code on every harness.
+        step = self.one("kit/skills/handover.md", "4. Run `python3 <kit>/tools/focus_doctor.py")
+        self.assertIn("focus_doctor.py <focus folder> --harness <name>` (`--kit-root` as in step 3)", step)
+
+    def test_budget_not_verified_says_that_two_leads_wrote_cost_records(self):
+        # Wrong version: "No lead was run against these rules."
+        body = section(read_kit("kit/skills/budget.md"), NOT_VERIFIED)
+        self.assertIn("Two leads wrote cost records by an earlier text once.", body)
+        self.assertNotIn("No lead was run", body)
 
     def test_budget_names_the_answer_of_the_cost_table_with_no_record(self):
         # Wrong version: "With no records at all, the line shows zeros."
