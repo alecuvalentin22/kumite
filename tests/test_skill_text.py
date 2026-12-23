@@ -1316,7 +1316,7 @@ class AcceptedResidualTests(unittest.TestCase):
 
 
 BASE_KIT_LINES, BASE_KIT_WORDS = 844, 22457     # kit/skills and kit/agents at 1a68f82, before the researcher
-KIT_WORD_LIMIT = 22121                          # kit/skills and kit/agents after the hand-over text moved to tools/lead_handover.py; the lead sets the final number
+KIT_WORD_LIMIT = 22123                          # kit/skills and kit/agents after the hand-over text moved to tools/lead_handover.py; the lead sets the final number
 
 
 def flat(rel):
@@ -1670,7 +1670,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         # Wrong versions: a step that ignores DONE or RECOVERY, a stop line with old states, a false stop left as a success.
         wanted = {
             1: ["`<tool> check --saved <count>:<sha256>` with the pair from its own notes",
-                "On `DONE` the old lead is stopped: skip step 3, and step 4 unless the old lead writes again."],
+                "On `DONE` the old lead is stopped: skip step 3, and step 4 unless the old lead writes or sends again."],
             2: ["With a `HALT` file start no lead. `<tool> brief`: its output is the next lead's brief "
                 "(exit 2: none, start no lead)", "unless it already runs",
                 "On `RECOVERY` (exit 1) it starts nothing else before what the lines name is settled",
