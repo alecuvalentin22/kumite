@@ -182,6 +182,9 @@ class PassingSample(Base):
         checker.run()
         self.assertOnly(checker.failures, "K3")
 
+    def test_numbered_note_before_the_first_hash_entry_is_not_an_entry(self):
+        self.assertEqual(self.check(log=["1. Read the charter\n\n"] + LOG), [])
+
 
 class K1Form(Base):
     def test_empty_stop(self):
@@ -240,6 +243,25 @@ class K1Form(Base):
         for run in ("git merge -m 'release; approved' " + FULL, "git merge --no-ff " + FULL + " && git push"):
             with self.subTest(run=run):
                 self.assertEqual(self.check(log=sub(LOG, 7, "git merge " + FULL, run)), [])
+
+    def test_option_value_skip_does_not_cross_an_operator(self):
+        for op in ("&&", "||", ";", "|", "&"):
+            with self.subTest(op=op):
+                run = "git merge feature -m %s echo %s" % (op, FULL)
+                failures = self.check(log=sub(LOG, 7, "git merge " + FULL, run))
+                self.assertOnly(failures, "K1")
+                self.assertIn("names no sha", failures[0])
+
+    def test_redirections_do_not_end_the_arguments(self):
+        for redirect in (">merge.log", "> merge.log", "2>err.log", ">> merge.log", "2>&1", "< in.txt"):
+            with self.subTest(redirect=redirect):
+                run = "git merge --ff-only %s %s" % (redirect, FULL)
+                self.assertEqual(self.check(log=sub(LOG, 7, "git merge " + FULL, run)), [])
+
+    def test_a_sha_after_a_redirection_and_an_operator_does_not_count(self):
+        run = "git merge feature >merge.log && echo " + FULL
+        failures = self.check(log=sub(LOG, 7, "git merge " + FULL, run))
+        self.assertOnly(failures, "K1")
 
 
 class K2Pairing(Base):
@@ -558,6 +580,19 @@ class K5HandBack(Base):
         checker = focus_check.Checker(folder)
         checker.run()
         self.assertEqual(checker.failures, ["K5 HANDED-BACK.1: (intent 99) names no Intent"])
+
+    def test_early_marker_with_intent_text_in_an_agent_path_is_not_checked(self):
+        old = "## 1 - old\n\n- Result: pass - old style\n"
+        log = [old] + [re.sub(r"^## (\d+)", lambda m: "## %d" % (int(m.group(1)) + 1), t, flags=re.M)
+                       for t in LOG]
+        log = [re.sub(r"\(intent (\d+)\)", lambda m: "(intent %d)" % (int(m.group(1)) + 1), t) for t in log]
+        marker = MARKER.replace("(intent 12)", "(intent 13)").replace("last log entry: 12", "last log entry: 13")
+        folder = build(self.tmp, log=log, marker=marker, marker_name="HANDED-BACK.13")
+        (folder / "HANDED-BACK.1").write_text(
+            "last log entry: 1\nrunning agents:\n- a0 (old run): answers/x (intent 3).txt\n", encoding="utf-8")
+        checker = focus_check.Checker(folder)
+        checker.run()
+        self.assertEqual(checker.failures, [])
 
 
 class Usage(Base):

@@ -34,7 +34,7 @@ from pathlib import Path
 PARTS = ("run", "at", "files", "stop")
 WRITING_KINDS = ("implementer", "runner", "author", "merger")
 
-ENTRY = re.compile(r"^(?:##\s+(\d+)\b|(\d+)\.\s)")
+ENTRY = re.compile(r"^(?:##\s+(\d+)\s+-(?:\s|$)|(\d+)\.\s)")
 FIELD = re.compile(r"^-\s+([A-Za-z][A-Za-z ]*?):\s*(.*)$")
 MARK = re.compile(r"\|\s*(run|at|files|stop):")
 AT = re.compile(r"^\S.*@(?:[0-9a-fA-F]{7,40}|sha256:[0-9a-fA-F]{64}|none)$")
@@ -69,8 +69,7 @@ def parse_log(text):
     entries = []
     current = None
     lines = text.splitlines()
-    heads = [m for m in map(ENTRY.match, lines) if m]
-    hashed = bool(heads) and heads[0].group(1) is not None
+    hashed = any(m and m.group(1) is not None for m in map(ENTRY.match, lines))
     for lineno, raw in enumerate(lines, 1):
         head = ENTRY.match(raw)
         if head and (head.group(1) is not None) == hashed:
@@ -153,18 +152,31 @@ def merge_names_sha(run):
     except ValueError:  # an unclosed quote
         return False
     value_of = ("-m", "-F", "-s", "-X", "--message", "--file", "--strategy", "--strategy-option", "--into-name")
-    skip = False
+    skip = False    # the next word is the value of an option such as -m
+    target = False  # the next word is the target of a redirection
     for word in words[2:]:
+        if word and set(word) <= set(lexer.punctuation_chars):
+            if set(word) <= set("<>&") and set(word) & set("<>"):
+                target = True  # a redirection: it and its target are not arguments
+                continue
+            break  # && || ; | & end the command; an option value never crosses them
+        if target:
+            target = False
+            continue
         if skip:
             skip = False
             continue
-        if word and set(word) <= set(lexer.punctuation_chars):
-            break
         if word in value_of:
             skip = True
         elif SHA.fullmatch(word):
             return True
     return False
+
+
+def names_intent(line):
+    """True if the line is a `Result: ... (intent <n>)` line, as a marker's last line is."""
+    line = re.sub(r"^-\s+", "", line)
+    return line.startswith("Result:") and bool(REF.search(line))
 
 
 def same_folder(a, b):
@@ -349,7 +361,7 @@ class Checker:
                 lines = [l.strip() for l in read_text(path).splitlines() if l.strip()]
                 last = next((int(m.group(1)) for m in map(LAST_ENTRY.match, lines) if m), None)
                 if (last is not None and (self.first is None or last < self.first)
-                        and not REF.search(lines[-1])):
+                        and not names_intent(lines[-1])):
                     continue  # written before the first Intent (a marker from before 0.1.8)
                 markers.append((path.name, lines[-1] if lines else ""))
         return markers
