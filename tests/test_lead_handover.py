@@ -163,9 +163,9 @@ class Base(unittest.TestCase):
         _, answers, out, _ = self.check(*argv)
         return answers[0], self.reasons(out, "stop")
 
-    def unread(self, *argv):
-        """The lines of the marker that the first answer does not read."""
-        head = "note: marker: line not read: "
+    def shown(self, *argv):
+        """The lines of the marker that the notes show."""
+        head = "note: marker: line: "
         return [line[len(head):] for line in self.check(*argv)[2].splitlines() if line.startswith(head)]
 
     def next(self, *argv, **kw):
@@ -559,7 +559,7 @@ class ReadMarker(Base):
                 answer, reasons = self.stop()
                 waits = [field(f, "unreadable") for f in fields if f in WAITS]
                 self.assertEqual((answer, reasons), ("WAIT", waits or [FORM]))
-                self.assertEqual(self.unread(), [line])
+                self.assertEqual(self.shown(), (good + line).splitlines())
                 self.assertEqual(self.next()[0], "NO")
         older = good.replace("agents: none", "Agents still running: none").replace(
             good.splitlines()[2], "Last log entry: 12; log.md %d lines, sha256 %s" % (COUNT, sha(LOG)))
@@ -637,7 +637,7 @@ class ReadMarker(Base):
                     self.assertEqual(self.stop(), ("WAIT", [ask("a1b2", UNKNOWN), FORM]))
                     self.assertEqual(self.stop("--task", "a1b2=running"), ("WAIT", ["agent a1b2 runs", FORM]))
                 self.assertEqual([l for l in self.check(*tasks)[2].splitlines() if l.startswith("note: ")],
-                                 ["note: marker: line not read: " + line for line in lists.split("\n")]
+                                 ["note: marker: line: " + line for line in self.mark_text([lists], []).splitlines()]
                                  + ["note: marker: field agents in an older form"]
                                  + ["note: marker: %s: answer file not read from an older form" % i for i in ids])
                 self.assertIn("HANDED-BACK: marker: field processes missing", self.next(*tasks)[1])
@@ -923,14 +923,14 @@ class ADoubtNeverStopsALead(Base):
             self.assertEqual(self.stop("--task", "a1=unreadable"), ("WAIT", [ask("a1", NO_STATE), gone]))
             self.assertEqual(self.stop(), ("WAIT", [ask("a1", UNKNOWN), gone]))
             self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [gone]))
-        self.assertEqual(self.unread("--task", "a1=ended"), lines[3:5])
+        self.assertEqual(self.shown("--task", "a1=ended"), lines)
         self.assertEqual(self.next("--task", "a1=ended"), ("NO", [
             "HANDED-BACK: marker: field processes missing", "HANDED-BACK: no stop line of this marker in inbox.md"]))
         self.write("late.md", "x")
         self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [gone, self.LATE]))
         self.append("late\n")
         self.assertEqual(self.stop("--task", "a1=ended")[0], "STOP NOW")
-        self.assertEqual(self.unread("--task", "a1=ended"), lines[3:5])
+        self.assertEqual(self.shown("--task", "a1=ended"), lines)
 
     def test_after_the_owners_word_the_stop_of_that_marker_is_a_success(self):
         self.put_marker(self.ZONED)
@@ -938,7 +938,7 @@ class ADoubtNeverStopsALead(Base):
         self.assertEqual(run_tool("stopline", "--after", "--focus", self.focus, "--lead", "L1", "--lead-state", "stopped",
                                   "--task", "a1=ended")[0], 0)
         self.assertEqual(self.stop("--task", "a1=ended")[0], "DONE")
-        self.assertEqual(self.unread("--task", "a1=ended"), [])
+        self.assertEqual(self.shown("--task", "a1=ended"), [])
 
     def test_r30_each_line_of_the_closed_list_missing_doubled_or_out_of_its_place_waits(self):
         lines = self.mark_text(["agents:", "- agent a1: no file"], ["processes:", "- pid 7: c | o"]).splitlines()
@@ -969,7 +969,7 @@ class ADoubtNeverStopsALead(Base):
                     self.assertEqual(self.stop("--task", "a2=ended")[0], "WAIT")
                     self.pids = {}
                 self.assertEqual(self.stop(*(["--task", "a2=ended"] if argv else [])), ("YES", []))
-                self.assertEqual(self.unread(), [])
+                self.assertEqual(self.shown(), [])
 
     def test_r30_one_older_line_for_no_processes_is_of_the_list(self):
         for line, answer in (("Background processes: none", "YES"), ("BACKGROUND PROCESSES: NONE", "YES"),
@@ -979,31 +979,47 @@ class ADoubtNeverStopsALead(Base):
                 self.put_marker(processes=[line])
                 self.assertEqual(self.stop()[0], answer)
 
-    def test_r30_a_line_that_is_not_of_the_list_waits_and_is_shown(self):
+    def test_r30_a_line_that_is_not_of_the_list_waits_and_all_lines_are_shown(self):
         self.pids = {"8": ("running", "x")}
         good = self.mark_text(["agents:", "- agent a1: no file"], ["processes:", "- pid 7: c | o"])
-        for old, new, unread in (
-                ("agents:\n- agent a1: no file", "Running: a1\n\n- log.md (runner)", ["Running: a1", "- log.md (runner)"]),
-                ("agents:\n- agent a1: no file", "Running: a1, a2", ["Running: a1, a2"]),
-                ("- pid 7: c | o", "- pid 7: wait for pid: 8", ["- pid 7: wait for pid: 8"]),
-                ("processes:\n- pid 7: c | o", "Background processes (pid 8): none", ["Background processes (pid 8): none"]),
-                ("- agent a1: no file", "- agent a1: no file\n- pid 8: c | o", ["- pid 8: c | o"]),
-                ("- agent a1: no file", "- agent a1: no file\n- agent a2: ../x", ["- agent a2: ../x"]),
-                ("- agent a1: no file", "- agent a1: no file\n- agent a1: no file", ["- agent a1: no file"]),
-                ("- agent a1: no file", "- agent a1: no file\nfree words", ["free words"]),
-                ("10:11", "25:11", ["Time: 2026-12-22 25:11"]), ("10:11", "10:11 PM", ["Time: 2026-12-22 10:11 PM"]),
-                ("as listed", "undeclared: ../x", ["Result: handed back | new files: undeclared: ../x (intent 12)"]),
-                ("Result:", "pid 8, a.py\nResult:", ["pid 8, a.py"]), ("Kit:", "* a2 runs\nKit:", ["* a2 runs"])):
+        for old, new in (
+                ("agents:\n- agent a1: no file", "Running: a1\n\n- log.md (runner)"),
+                ("agents:\n- agent a1: no file", "Running: a1, a2"),
+                ("- pid 7: c | o", "- pid 7: wait for pid: 8"),
+                ("processes:\n- pid 7: c | o", "Background processes (pid 8): none"),
+                ("- agent a1: no file", "- agent a1: no file\n- pid 8: c | o"),
+                ("- agent a1: no file", "- agent a1: no file\n- agent a2: ../x"),
+                ("- agent a1: no file", "- agent a1: no file\n- agent a1: no file"),
+                ("- agent a1: no file", "- agent a1: no file\nfree words"),
+                ("10:11", "25:11"), ("10:11", "10:11 PM"),
+                ("as listed", "undeclared: ../x"),
+                ("Result:", "pid 8, a.py\nResult:"), ("Kit:", "* a2 runs\nKit:")):
             with self.subTest(new=new):
                 text = good.replace(old, new)
                 self.assertNotEqual(text, good)
                 self.put_marker(text)
                 self.assertEqual(self.stop(*self.ended(text))[0], "WAIT")
-                self.assertEqual(self.unread(*self.ended(text)), unread)
+                self.assertEqual(self.shown(*self.ended(text)), [l for l in text.splitlines() if l])
                 self.write("late.md", "x")
                 answer, reasons = self.stop(*self.ended(text))
                 self.assertEqual((answer, reasons[-1]), ("WAIT", self.LATE))
                 (self.focus / "late.md").unlink()
+
+    def test_r30_the_notes_show_each_line_of_a_marker_that_is_not_whole(self):
+        pid, agent = ["processes:", "- pid 7: c | o"], ["agents:", "- agent a1: no file"]
+        for name, text, given in (
+                ("only an item of the other list below the heading", self.mark_text(["agents:", "- pid 7: c | o"]), []),
+                ("an item of a list that is closed", self.mark_text(
+                    agent, ["processes:", "Time: 2026-12-22 10:11", "- agent a2: no file"]), ["--task", "a1=ended"]),
+                ("a line is missing", self.mark_text(processes=[]), []),
+                ("blank lines", self.mark_text(["agents:", "", "  ", "\t"], pid), []),
+                ("white space at the start", self.mark_text(["agents: none", "\tfree  words"]), [])):
+            with self.subTest(name=name):
+                self.put_marker(text)
+                self.assertEqual(self.stop(*given)[0], "WAIT")
+                self.assertEqual(self.shown(*given), [l.replace("\t", "\\x09") for l in text.splitlines() if l.strip()])
+        self.put_marker(self.mark_text(agent, pid))
+        self.assertEqual((self.stop("--task", "a1=running")[0], self.shown("--task", "a1=running")), ("WAIT", []))
 
     def test_rule_1_a_field_that_names_nothing_that_runs_never_stops_the_lead(self):
         agents = ["agents:", "- agent a1: no file"]
@@ -1035,7 +1051,7 @@ class ADoubtNeverStopsALead(Base):
                     answer, reasons = self.stop("--task", "a1=" + state)
                     self.assertEqual(answer, "WAIT")
                     self.assertIn(field(name, "unreadable"), reasons)
-                    self.assertEqual(self.unread("--task", "a1=" + state), [l for l in text.splitlines() if l not in good])
+                    self.assertEqual(self.shown("--task", "a1=" + state), text.splitlines())
         for name, lists in (("agents", {"agents": []}), ("processes", {"processes": []})):
             self.put_marker(**lists)
             self.assertEqual(self.stop(), ("WAIT", [field(name, "missing")]))
@@ -1095,7 +1111,7 @@ class ADoubtNeverStopsALead(Base):
                     self.put_marker(new)
                     self.write("log.md", LOG, -100)
                     self.assertEqual(self.stop(*given), ("WAIT", runs + [field(name, "unreadable")]))
-                    self.assertEqual(self.unread(*given), [name + ":"])
+                    self.assertEqual(self.shown(*given), new.splitlines())
                     self.write("log.md", LOG)
                     self.assertEqual(self.stop(*given), ("STOP NOW", [
                         "log.md: newer than the marker, and field line count unreadable: late lines cannot be told"]))
@@ -1140,7 +1156,7 @@ class ADoubtNeverStopsALead(Base):
                 text = good.replace(old, new)
                 self.put_marker(text)
                 self.assertEqual(self.stop("--task", "a1=ended")[0], "WAIT")
-                self.assertEqual(self.unread("--task", "a1=ended"), [l for l in text.splitlines() if l not in good.splitlines()])
+                self.assertEqual(self.shown("--task", "a1=ended"), text.splitlines())
         self.assertEqual(self.read(good.replace("pid 7", "pid 007")).processes, [("7", "c", "o")])   # the base's reader stays
 
     def test_rule_6_an_exit_with_no_exit_code_shows_no_end(self):

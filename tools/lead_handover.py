@@ -310,37 +310,38 @@ class Marker:
             self.bad.add(field)
 
     def check_form(self):
-        """(the lines that `mark` does not print or that stand out of their place; if there is none and none is
-        missing: this marker with the entry number, the line count, the agents and the processes of just these lines,
-        else None). For the first answer only: it changes no field."""
-        unread, at, below, places, seen = [], -1, None, 0, set()    # below: the list whose items may stand here
+        """If the marker is whole in the form of `mark`: this marker with the entry number, the line count, the agents
+        and the processes of just these lines, else None. For the first answer only: it changes no field."""
+        at, below, seen = -1, None, set()       # below: the list whose items may stand here
         whole = copy.copy(self)
         whole.agents, whole.processes = [], []
         whole.state = dict(self.state, **{f: "ok" for f in ("entry number", "line count", "agents", "processes")})
-        lines = [plain(raw) if not ODD.search(raw) else raw for raw in self.lines if raw.strip()]
+        if any(ODD.search(line) or line != line.strip() for line in self.shown_lines()):
+            return None
+        lines = [plain(line) for line in self.shown_lines()]
         found = [next((k for k, form in enumerate(FORMS) if form.fullmatch(line)), None) for line in lines]
         for line, place, after in zip(lines, found, found[1:] + [len(FORMS)]):
-            item = parse_item(below, line) if below and place is None else None
-            if ODD.search(line) or line != line.strip():
-                good = False
-            elif place is None:
-                good = item is not None and item[0] not in seen and printable(line, item)
-                seen.update(item[:1] if item else ())
-                if good:
-                    getattr(whole, below).append(item)
-            elif line in ("agents:", "processes:") and after is not None:
-                good = False        # a heading with no item below it
-            else:
-                good = place > at and (place in (3, 4) or printable(line))
-                if good:
-                    at, places, seen = place, places + 1, set()
-                    log = LOG_NOW.fullmatch(line)
-                    if log:
-                        whole.number, whole.count = int(log.group(1)), int(log.group(2))
-                    below = line[:-1] if line.endswith("s:") and place in (3, 4) else None
-            if not good:
-                unread.append(line)
-        return unread, whole if not unread and places == len(FORMS) else None
+            if place is None:
+                item = parse_item(below, line) if below else None
+                if item is None or item[0] in seen or not printable(line, item):
+                    return None
+                seen.add(item[0])
+                getattr(whole, below).append(item)
+                continue
+            if place != at + 1 or not (place in (3, 4) or printable(line)):
+                return None
+            if line in ("agents:", "processes:") and after is not None:
+                return None         # a heading with no item below it
+            at, seen = place, set()
+            log = LOG_NOW.fullmatch(line)
+            if log:
+                whole.number, whole.count = int(log.group(1)), int(log.group(2))
+            below = line[:-1] if line in ("agents:", "processes:") else None
+        return whole if at == len(FORMS) - 1 else None
+
+    def shown_lines(self):
+        """The lines that are not blank: the notes show all of them for a marker that is not whole."""
+        return [line for line in self.lines if line.strip()]
 
     def read(self, lines):
         block, run = None, False    # run: in the `- ` lines right below an older line of agents
@@ -708,7 +709,7 @@ class View:
         self.unread = []        # pids that `ps` could not read
         if self.marker is None:
             return
-        self.not_read, self.whole = self.marker.check_form()
+        self.whole = self.marker.check_form()
         self.first = self.whole or self.marker      # what the first answer reads
         inbox = os.path.join(self.folder, "inbox.md")
         self.inbox = read_text(inbox) if present(inbox) else ""
@@ -1080,8 +1081,8 @@ def check(args, out, err):
     out.append("next lead can work: " + ("NO" if against else "YES"))
     out += ["  %s: %s" % (marker.name, r.text) for marker, r in against]
     out += to_write([(view.marker, r) for r in reasons + recover] + against)
-    if answer != "DONE":
-        notes += ["note: marker: line not read: " + line for line in view.not_read]
+    if answer != "DONE" and not view.whole:
+        notes += ["note: marker: line: " + line for line in view.marker.shown_lines()]
     out += notes + view.marker.older_notes()
     out += ["%s (%s)" % (note, other.name) for other in view.others for note in other.older_notes()]
     if view.unread:
