@@ -910,6 +910,9 @@ class PageTextTests(Case):
         self.expect_page("not verified: quote not on the page", page().replace("The flag", "The<bloc\u212aquote>flag"))
         self.expect_page("pass: undated", page(title="Sign<d\u0131v>in"))
 
+    def test_a_lookalike_block_end_tag_is_no_space(self):
+        self.expect_page("not verified: quote not on the page", page().replace("The flag", "The</bloc\u212aquote>flag"))
+
     def test_end_tag_in_cdata_or_a_comment_ends_no_xhtml_script(self):
         for hidden in ("<script><![CDATA[ a = '</script>%s';\n ]]></script>", "<style><!-- </style>\n%s --></style>",
                        "<script><![CDATA[ </script>%s", "<script><!-- </script>%s",
