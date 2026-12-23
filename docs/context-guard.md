@@ -193,6 +193,11 @@ The project folder is the payload's `cwd`,
 else `KUMITE_PROJECT_DIR`, else the current directory. A user settings file is used only when
 `KUMITE_USER_CONFIG` is set. So with a wired install, `fillguard.json` goes in `<project>/.kumite/`.
 
+Every hook command ends with `|| exit 0`, so the command always ends with 0, and only the JSON answer on
+standard output can block a prompt. When the script or `python3` is missing (a running session keeps the path of a kit version
+that an update removed), the guard is off for that session and the error is on standard error, which Claude Code shows only in its debug
+log. A restart after an update brings the new path.
+
 The snooze command that the guard's warning prints is `<python> -m guard snooze ... --state-dir
 <state folder> ...`, where the state folder is the one above (by default `~/.local/state/kumite/guard`). Run it from the folder that holds `guard/`: the plugin root or a kit
 checkout for Claude Code, the plugin root for the Copilot plugin (where `plugin-hooks.json` finds `hooks/guard_hook.py`) or `.github/kumite/` for a Copilot project install, `<Codex home>/kumite/` for a Codex install. Run from the project folder it fails

@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/guard_hook.py\" --harness claude-code"
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/guard_hook.py\" --harness claude-code || exit 0"
           }
         ]
       }
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/guard_hook.py\" --harness claude-code"
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/guard_hook.py\" --harness claude-code || exit 0"
           }
         ]
       }

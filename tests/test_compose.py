@@ -178,7 +178,7 @@ class InstallTests(unittest.TestCase):
                 (handler,) = entries[0]["hooks"]
                 self.assertEqual(sorted(handler), ["command", "statusMessage", "timeout", "type"])
                 self.assertEqual(handler["type"], "command")
-                self.assertEqual(handler["command"], "python3 %s --harness codex" % installed)
+                self.assertEqual(handler["command"], "python3 %s --harness codex || exit 0" % installed)
             self.assertTrue(installed.is_file())
 
     def test_codex_default_target_is_codex_home_and_a_dry_run_writes_nothing(self):

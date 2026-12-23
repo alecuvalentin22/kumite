@@ -79,7 +79,7 @@
 
 - Install: `python3 install.py --harness codex` is a dry run; add `--apply` to write. The target is the Codex home
   (`--target`, else `$CODEX_HOME`, else `~/.codex`), not a project folder. It writes `hooks.json` and a copy of the
-  guard under `kumite/` in that home; the command in `hooks.json` is `python3 <that home>/kumite/hooks/guard_hook.py --harness codex`
+  guard under `kumite/` in that home; the command in `hooks.json` is `python3 <that home>/kumite/hooks/guard_hook.py --harness codex || exit 0`
   (`python3` must be on the PATH that Codex gives its hooks). An existing `hooks.json` is not merged: the install refuses
   unless `--force` is given, and then saves it as `hooks.json.kumite-bak` first. A second `--force` refuses if the
   current `hooks.json` differs from both that backup and the file to be written, so a file you merged into is not lost;
