@@ -766,9 +766,12 @@ class RoundRuleTests(unittest.TestCase):
         pointer = '`quick-lane.md`, "Rounds"'
         for rel in ("split.md", "arbiter.md", "spar.md", "handover.md"):
             self.assertIn(pointer, read_kit("kit/skills/" + rel), rel)
+        self.assertIn('- **Confirms.** What follows a failed confirm is in `quick-lane.md`, "Rounds"; '
+                      "a further arbiter pass takes the new open findings.",
+                      section(read_kit("kit/skills/arbiter.md"), "## Rules"))
         for path in _files("skills"):
             if path.name != "quick-lane.md":
-                for phrase in ("no owner question", "can be fixed", "fixable"):
+                for phrase in ("no owner question", "can be fixed", "fixable", "confirm fails", "arbiter route runs again"):
                     self.assertNotIn(phrase, path.read_text(encoding="utf-8"), path.name + " defines the extension: " + phrase)
 
     def test_old_stop_phrases_are_gone(self):
@@ -808,13 +811,13 @@ class RoundRuleTests(unittest.TestCase):
         spar = read_kit("kit/skills/spar.md")
         self.assertEqual(missing_phrases(section(spar, "## Rules"), [
             "One spar has at most 2 rounds", "at most 6 reviewer sessions",
-            "When the 2 rounds or 6 sessions are used up, the spar ends: make the table, then step 8."]), [])
+            "When the 2 rounds or 6 sessions are used up and no side still runs, the spar ends: make the table, then step 8."]), [])
         self.assertNotIn("give the owner the table as it stands", spar)
         step = [l for l in spar.splitlines() if l.startswith("8. **After the spar.**")][0]
         self.assertEqual(missing_phrases(step, [
             "A fix outside that route is a new head sha and needs a new spar.",
-            "With no such finding open, a side that a hand-back left with no result once the 6 sessions are used up "
-            "needs a new spar too, on the same head sha.",
+            "A side that a hand-back left with no result once the 6 sessions are used up "
+            "needs a new spar too, after the arbiter route if one runs, on the head sha that then stands.",
             'When the lead starts one: `quick-lane.md`, "Rounds".']), [])
 
     def test_caps_stay_and_ask_the_owner(self):
@@ -832,8 +835,8 @@ class RoundRuleTests(unittest.TestCase):
             "a finding that cannot be fixed inside the brief",
             "a check that fails for a reason outside the unit",
             "In the review rounds a piece is `blocked`",
-            "`conduct.md` and `oversee.md` block for their own reasons (a second agent failure, a stall sign, "
-            "an orphaned or stopped unit); a new round that answers findings is no stall sign"]), [])
+            "`conduct.md` and `oversee.md` block for their own reasons (a second agent failure, a stall sign inside "
+            "one round, an orphaned or stopped unit). Splitting a unit"]), [])
         doc = " ".join(read_kit("docs/quick-lane.md").split())
         self.assertEqual(missing_phrases(doc, [
             "In the review rounds a piece is blocked, with the reason, only for no progress",
