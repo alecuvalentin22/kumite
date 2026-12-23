@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="490" viewBox="0 0 960 490" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
-  <title id="t">Hand-back: the old lead is stopped only after its agents end</title>
-  <desc id="d">A lead that hands back writes next.md, then the HANDED-BACK marker, which lists each agent still running with its answer file or no file, and then it stops writing. The main session starts the next lead and sends the old lead nothing. The main session stops the old lead's task only after every task the marker lists has ended, with no time limit, or at once if the old lead writes or sends anything or a listed task's state cannot be read, then writes a stop line in inbox.md: old lead stopped, or stop failed. The next lead reads the latest stop line. After old lead stopped, it reads each listed agent's state itself and resumes by id an agent the stop cut off before its final answer (a CLI wrapper is never resumed; it runs again under a fresh tag or run number), then scans and starts work. With no line or after stop failed, it asks the main session, writes and starts nothing, and ends its turn, and the marker stays.</desc>
+  <title id="t">Hand-back: the old lead is stopped after its agents end, or at once if it acts or a read fails</title>
+  <desc id="d">A lead that hands back writes next.md, then the HANDED-BACK marker, which lists each agent still running with its answer file or no file, and then it stops writing. The main session starts the next lead and sends the old lead nothing. The main session stops the old lead's task only after every task the marker lists has ended, with no time limit, or at once if the old lead writes or sends anything or a listed task's state cannot be read, then writes a stop line in inbox.md: old lead stopped, or stop failed. The next lead reads the latest stop line. After old lead stopped, it reads each listed agent's state itself and resumes by id an agent the stop cut off before its final answer, then scans. A CLI wrapper is never resumed; after the scan, one that ended with no result runs again under a fresh tag or run number. Then the next lead starts work. With no line or after stop failed, it asks the main session, writes and starts nothing, and ends its turn, and the marker stays.</desc>
   <defs>
     <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
   </defs>
   <rect x="2" y="2" width="956" height="486" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
-  <text x="32" y="44" font-size="20" font-weight="700" fill="#e8edf4">Hand-back: stop the old lead only after its agents end</text>
+  <text x="32" y="44" font-size="20" font-weight="700" fill="#e8edf4">Hand-back: stop the old lead after its agents end, or at once</text>
   <text x="32" y="66" font-size="14" fill="#9fb0c3">Stopping a lead's task also stops the background agents it started. So the main session waits first.</text>
 
   <g font-size="13" fill="#9fb0c3">
@@ -51,8 +51,8 @@
     <text x="48" y="302" font-size="15" font-weight="700" fill="#2ec4b6">old lead stopped &lt;n&gt;</text>
     <text x="48" y="326" fill="#e8edf4">The next lead reads each listed agent's state</text>
     <text x="48" y="344" fill="#e8edf4">itself, not only its result file.</text>
-    <text x="48" y="362">An agent cut off before its final answer is resumed</text>
-    <text x="48" y="380">by id; a CLI wrapper runs again. Then scan, new work.</text>
+    <text x="48" y="362">An agent cut off before its final answer is resumed by id.</text>
+    <text x="48" y="380">Then scan; a CLI wrapper with no result runs again.</text>
 
     <rect x="488" y="278" width="440" height="124" rx="12" fill="#1e2533" stroke="#ff6b6b" stroke-width="2"/>
     <text x="504" y="302" font-size="15" font-weight="700" fill="#ff6b6b">no line, or stop failed &lt;n&gt;</text>
