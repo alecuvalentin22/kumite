@@ -182,13 +182,11 @@ class Case(unittest.TestCase):
                     tool.proc.kill()
                     tool.proc.wait()
             for path in self.dir.glob("pid-*"):
-                end = time.monotonic() + 5
                 try:
-                    while time.monotonic() < end:        # the last call raises when the child has ended
-                        os.kill(int(path.read_text()), signal.SIGKILL)
-                        time.sleep(0.02)
-                except (ValueError, OSError):
-                    pass
+                    os.kill(int(path.read_text()), signal.SIGKILL)
+                except (ValueError, ProcessLookupError):     # no pid written, or ended before
+                    continue
+                self.assert_gone(path.name, 5)
 
     @staticmethod
     def kill_group(pgid):
