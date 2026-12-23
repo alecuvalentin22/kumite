@@ -944,14 +944,47 @@ class TestAndLaunchTextTests(unittest.TestCase):
         self.assertIn("The lead gives the reviewer the change, the brief, the check output and step 4's list and output.",
                       self.line("quick-lane", "5. **Review.**"))
 
-    def test_spar_puts_double_dash_before_the_prompt(self):
-        side = self.line("spar", "- **Side A and side B**")
-        self.assertIn("Put `--` before the prompt of a command-line side", side)
+    def test_spar_has_no_double_dash_before_a_prompt(self):
+        # Stdin is always a file now, so no command-line side has a prompt argument.
+        self.assertNotIn("before the prompt of a command-line side", read_kit("kit/skills/spar.md"))
 
-    def test_spar_falls_back_when_strict_mcp_config_is_refused(self):
+    def test_spar_read_only_ladder_for_claude_p_ends_at_the_agent_tool(self):
         side = self.line("spar", "- **Side A and side B**")
-        self.assertIn("If `claude -p` refuses `--strict-mcp-config`, use an Agent tool side with the read-only "
-                      "brief and the after-run compare", side)
+        first = "`--tools Read,Grep,Glob --strict-mcp-config`"
+        second = '`--tools Read,Grep,Glob --disallowedTools "mcp__*"`'
+        self.assertEqual(missing_phrases(side, [
+            "A `claude -p` side is read-only by " + first, "where that flag is refused, by " + second,
+            "an Agent tool side (read-only brief, after-run compare) comes after both"]), [])
+        self.assertLess(side.index(first), side.index(second))
+        self.assertLess(side.index(second), side.index("an Agent tool side (read-only"))
+        self.assertNotIn("If `claude -p` refuses `--strict-mcp-config`, use an Agent tool side", side)
+
+    def test_spar_starts_every_command_line_side_through_the_run_limited_tool(self):
+        step = self.line("spar", "2. **Tag each session.**")
+        self.assertEqual(missing_phrases(step, [
+            "Every command-line side starts through the tool (`<kit>`: `budget.md`), limit 60 minutes: "
+            "`python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> --exit-file <file>.exit -- "
+            "codex exec -m <id> -s read-only -o <file> -`",
+            "a `claude -p` side the same, its stdout sent to `<file>` by the caller",
+            "by the tool for a command-line side, once its whole process group has ended; by the lead for an "
+            "Agent tool side"]), [])
+        self.assertNotIn("echo $?", step)
+
+    def test_spar_side_ended_by_the_limit_has_no_result_and_runs_once_more(self):
+        step = self.line("spar", "2. **Tag each session.**")
+        self.assertEqual(missing_phrases(step, [
+            "Exit 124 or above 128, or no `.exit` file 5 minutes after the limit (the lead first makes sure the "
+            "process group has ended), means ended by the limit: no result, whatever the answer file holds.",
+            "The lead reads the exit code before the answer, logs it, counts the session, and runs the side again "
+            "once under a fresh tag within the 6 sessions; a second time is `no valid review`, never a pass."]), [])
+
+    def test_spar_waiting_rules_hold_only_up_to_the_limit_and_are_said_once(self):
+        step = self.line("spar", "2. **Tag each session.**")
+        self.assertIn("Up to the limit, no `.exit` file means the side still runs; if the lead's turn must end "
+                      "first, it hands back the wait on `<file>.exit` and never restarts the side.", step)
+        self.assertEqual(step.count("still runs"), 1)
+        self.assertEqual(step.count("never restarts"), 1)
+        self.assertLess(step.index("Up to the limit"), step.index("Exit 124 or above 128"))
 
     def test_spar_launch_that_failed_before_the_model_is_not_a_session(self):
         rules = section(read_kit("kit/skills/spar.md"), "## Rules")
@@ -991,3 +1024,85 @@ class TestAndLaunchTextTests(unittest.TestCase):
         self.assertIn("Append every log entry and read its number back before citing it.", every)
         intent = self.line("conduct", "- Intent, a field of a numbered log entry")
         self.assertNotIn("read its number back", intent)
+
+
+CLI_SIDE = re.compile(r"codex exec|claude -p")
+FILE_ARGUMENT = re.compile(r"\s-o\s+\S|--output-last-message|\.exit\b|>")      # an output file, an exit file or a redirect
+START_WORDS = ("run_limited.py", "--minutes", "--stdin")
+
+
+def code_pieces(text):
+    """The inline code spans, and every line of a fenced block, of a text."""
+    pieces, fence = [], None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if fence:
+            if stripped.startswith(fence):
+                fence = None
+            else:
+                pieces.append(line)
+        elif stripped[:3] in ("```", "~~~"):
+            fence = stripped[:3]
+        else:
+            pieces.extend(re.findall(r"`([^`]+)`", line))
+    return pieces
+
+
+def full_starts(text):
+    """The code pieces that hold a full start command of a command-line side."""
+    found = []
+    for piece in code_pieces(text):
+        blank = re.sub(r"<[^<>\s]*>", "X", piece)             # a placeholder is no redirect
+        if CLI_SIDE.search(blank) and FILE_ARGUMENT.search(blank):
+            found.append(piece)
+    return found
+
+
+def unlimited_starts(text):
+    """The full start commands that do not go through run_limited.py with --minutes and --stdin."""
+    return [p for p in full_starts(text) if not all(word in p for word in START_WORDS)]
+
+
+def start_command_files():
+    names = sorted((ROOT / "kit").rglob("*.md")) + sorted((ROOT / "docs").glob("*.md")) + [ROOT / "README.md"]
+    names += sorted(p for p in (ROOT / "examples").rglob("*") if p.is_file())
+    return names
+
+
+class StartCommandTests(unittest.TestCase):
+    OLD = "`codex exec -m <id> -s read-only -o <file>; echo $? > <file>.exit`"
+    NEW = ("`python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> --exit-file <file>.exit -- "
+           "codex exec -m <id> -s read-only -o <file> -`")
+
+    def test_the_old_form_fails_and_the_new_form_passes_on_made_up_lines(self):
+        self.assertEqual(unlimited_starts("The wrapper saves it (" + self.OLD + ")."), [self.OLD.strip("`")])
+        self.assertEqual(unlimited_starts("Run " + self.NEW + " now."), [])
+        self.assertEqual(len(full_starts("Run " + self.NEW + " now.")), 1)
+
+    def test_a_fenced_line_and_a_claude_redirect_are_checked_too(self):
+        fenced = "```\nclaude -p --model <id> < <brief> > <file>\n```"
+        self.assertEqual(unlimited_starts(fenced), ["claude -p --model <id> < <brief> > <file>"])
+        line = "python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> -- claude -p --model <id> > <file>"
+        self.assertEqual(unlimited_starts("```\n" + line + "\n```"), [])
+
+    def test_a_start_without_a_limit_or_a_stdin_file_fails(self):
+        for missing in ("--minutes 60", "--stdin <brief>"):
+            piece = self.NEW.replace(missing + " ", "")
+            self.assertNotEqual(piece, self.NEW)
+            self.assertEqual(len(unlimited_starts(piece)), 1, missing)
+
+    def test_a_command_with_no_output_or_exit_file_is_not_a_full_start(self):
+        for text in ("a `codex exec -m <id>` run", "`claude -p --output-format json` gives the cost",
+                     "(`codex exec -o`)", "`echo $? > <file>.exit`"):
+            self.assertEqual(full_starts(text), [], text)
+
+    def test_every_full_start_command_in_the_kit_docs_readme_and_examples_goes_through_the_tool(self):
+        total = 0
+        for path in start_command_files():
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            total += len(full_starts(text))
+            self.assertEqual(unlimited_starts(text), [], path.relative_to(ROOT).as_posix())
+        self.assertGreaterEqual(total, 1)                         # the spar skill holds one: the scan reads something

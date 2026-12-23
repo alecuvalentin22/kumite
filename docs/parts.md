@@ -21,6 +21,7 @@ Start here to find the file to read first. "Works alone" says whether the part i
 | Focus check | checks the intent lines of a focus folder (K1 to K5: form, pairing, new files, agent records, hand-back); K3 and K4 prove form, not truth, as `new files:` is the lead's statement (K3) or the agent's (K4) | `tools/focus_check.py` | yes, standard library only, run from the kit root |
 | Kit version check | warns when a focus folder or a brief names an older kit than the installed one | `tools/kit_version_check.py` | yes, standard library only, read-only; needs a focus folder or a brief |
 | Run usage | prints the real model and the tokens of one agent run, from its Claude Code transcript or its `codex exec --json` output | `tools/run_usage.py` | yes, standard library only, read-only |
+| Run limited | starts one command-line reviewer side with a time limit and an empty stdin, ends its whole process group, and writes its exit code to a file | `tools/run_limited.py` | yes, standard library only, macOS and Linux |
 | Models reader | prints the model chosen for a role | `kumite_models/` (use page: `docs/models.md`) | yes, run from the kit root |
 | Harness layers | per-tool front matter, hook files and composed files | `harnesses/` (use page: `docs/harnesses.md`) | no, they wrap the kit files |
 | Installer | puts the kit into a project | `install.py` | no, it needs the other parts |
