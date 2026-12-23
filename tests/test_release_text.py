@@ -162,22 +162,34 @@ class VersionTests(unittest.TestCase):
         self.assertIn("CI runs the tests with " + phrase, unreleased())
 
     def test_readme_and_changelog_say_the_same_of_windows_and_wsl(self):
-        # Wrong version: "WSL is not tested."
+        # Wrong version: "WSL is not tested.", or the one run by hand named a second time as a run on Linux.
         for name, text in (("README", readme_section("What you need")), ("CHANGELOG", unreleased())):
             with self.subTest(place=name):
                 self.assertIn("Windows is not supported and not tested. The test suite passes on Ubuntu 24.04 under WSL 2 (run by hand, Python 3.13 and 3.14); using the kit there is not tested.", text)
                 self.assertNotIn("WSL is not tested", text)
+                self.assertEqual(text.count("Ubuntu 24.04"), 1)
 
 
 class FocusDoctorTests(unittest.TestCase):
     def test_every_text_gives_the_doctor_its_harness_and_the_readme_names_lsof_for_it(self):
         # Wrong version: the command with the focus folder only, or `lsof` for the clean-up only.
         readme = readme_section("Intent line and hand-back")
-        self.assertIn("focus_doctor.py <focus folder> --harness <name>` at its start", readme)
+        self.assertIn("`python3 <kit>/tools/focus_doctor.py <focus folder> --harness <name>` at its start", readme)
+        self.assertIn("`<kit>` is the folder that holds `tools/` and `kit/`", readme)
         self.assertIn("with `--kit-root <kit>` as for `kit_version_check.py`", readme)
         self.assertIn("`tools/focus_doctor.py <focus folder> --harness <name>` (`--kit-root` as for `kit_version_check.py`)", unreleased())
         self.assertIn("focus_doctor.py <focus folder> --harness <name>", visible("docs/images/focus-doctor.svg"))
+        self.assertIn("Three steps also read the machine: ", readme_section("What you need"))
         self.assertIn("`lsof` for the clean-up after a merge (`integrate.md`) and for the focus doctor", readme_section("What you need"))
+
+    def test_the_picture_gives_the_doctor_its_kit_root_as_the_kit_version_picture_does(self):
+        # Wrong version: the command with no `--kit-root`, or a text that does not say when it is left out.
+        self.assertIn("python3 <kit>/tools/focus_doctor.py <focus folder> --harness <name> --kit-root <kit>", visible("docs/images/focus-doctor.svg"))
+        for name in ("focus-doctor.svg", "kit-version.svg"):
+            with self.subTest(picture=name):
+                self.assertIn("No --kit-root for a load from the Claude Code plugin folder.", visible("docs/images/" + name))
+                for text in (described("docs/images/" + name), alt_of(name)):
+                    self.assertIn("with --kit-root unless the kit was loaded from the Claude Code plugin folder", text)
 
     def test_the_changelog_names_what_nothing_checks_as_the_skill_does(self):
         # Wrong version: the log times or the `Scratch:` line, which the doctor reads.
@@ -186,7 +198,7 @@ class FocusDoctorTests(unittest.TestCase):
 
     def test_every_text_says_that_the_doctor_changes_nothing(self):
         # Wrong version: a text that lets the reader think the doctor repairs a state.
-        for name, text in (("README", readme_section("Intent line and hand-back").split("A new lead runs `python3 tools/focus_doctor.py <focus folder> --harness <name>` at its start", 1)[1].split("<p align", 1)[0]),
+        for name, text in (("README", readme_section("Intent line and hand-back").split("A new lead runs `python3 <kit>/tools/focus_doctor.py <focus folder> --harness <name>` at its start", 1)[1].split("<p align", 1)[0]),
                            ("CHANGELOG", unreleased()), ("alt", alt_of("focus-doctor.svg")),
                            ("picture", visible("docs/images/focus-doctor.svg")), ("description", described("docs/images/focus-doctor.svg"))):
             with self.subTest(place=name):
