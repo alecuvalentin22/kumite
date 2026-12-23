@@ -51,6 +51,14 @@ class PartsSync(unittest.TestCase):
         self.assertEqual(named, [(6, "`tools/lead_handover.py`")])
         self.assertTrue((ROOT / "tools" / "lead_handover.py").is_file())
 
+    def test_parts_names_the_focus_doctor_tool(self):
+        lines = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8").splitlines()
+        start = lines.index("| Part | What it is | Read first | Works alone |")
+        rows = [line.split("|") for line in takewhile(lambda line: line.startswith("|"), lines[start:])]
+        named = [(len(row), row[3].strip()) for row in rows if len(row) > 3 and "tools/focus_doctor.py" in row[3]]
+        self.assertEqual(named, [(6, "`tools/focus_doctor.py`")])
+        self.assertTrue((ROOT / "tools" / "focus_doctor.py").is_file())
+
     def test_missing_entry_is_found(self):
         text = "`kit/skills/a.md` and `kit/agents/b.md`"
         paths = ["kit/skills/a.md", "kit/skills/c.md", "kit/agents/b.md"]

@@ -70,7 +70,6 @@ CLEAN_UP = "the clean-up of `integrate.md` (step 12) comes first"
 CLOSED = re.compile(r"(?:merged|done)(?![\w-])")
 NOT_STARTED = re.compile(r"(?:planned|ready)(?![\w-])")
 START = re.compile(r"running\s*-\s*start\b", re.I)
-REPEATED = re.compile(r"K2 log\.md line ([0-9]+): entry number ([0-9]+) does not follow ([0-9]+)")
 PARTIAL = re.compile(r"\bPARTIAL\b")
 PID = re.compile(r"\bpid ([0-9]+)\b")
 SCRATCH = re.compile(r"\s*(?:-\s+)?Scratch:\s*(\S.*)")
@@ -86,6 +85,8 @@ TIME = re.compile(r"[\s*_`(\[]*([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([0-9]{2}:[0-9]{2
                   r"(Z|(?:(?<=T[0-9]{2}:[0-9]{2})|(?<=T[0-9]{2}:[0-9]{2}:[0-9]{2}))[+-][0-9]{2}:[0-9]{2}"
                   r"| [+-][0-9]{4}(?!\w))?")
 TREE_KEYS = ("worktree", "HEAD", "branch", "detached", "bare", "locked", "prunable")
+# The heading of the facts that next.md was written against.
+FACTS = re.compile(r"[\s#*_-]*(?:Written against|Facts)\b", re.I)
 NO_REPO = re.compile(r"fatal: not a git repository \(or any")
 
 
@@ -150,7 +151,7 @@ def holds(folder, branch_sha, sha):
 def in_use(path):
     """True if `lsof` lists an open file below the folder."""
     done = call(["lsof", "+D", path], 60)
-    if done.returncode in (0, 1) and done.stdout.strip():
+    if done.stdout.strip():
         return True
     if done.returncode == 1 and not done.stdout and not done.stderr:
         return False
@@ -159,13 +160,19 @@ def in_use(path):
 
 # -- paths -----------------------------------------------------------------------
 
+def real(path):
+    """The path with its links followed; an error on the way is unreadable, where `realpath` would pass over it."""
+    look(path)
+    return os.path.realpath(path)
+
+
 def link_in(path):
     """The first link among the parts of `path` below the home, None if there is none. For a path outside the
     home: among all its parts, less those directly in the root, where a system keeps links of its own."""
     whole = Path(os.getcwd(), path)
     home = os.path.expanduser("~")
     parts = list(reversed(whole.parents))[2:] + [whole]
-    for top in (Path(home), Path(os.path.realpath(home))):
+    for top in (Path(home), Path(real(home))):
         if top in whole.parents:
             parts = [p for p in parts if top in p.parents]
             break
@@ -239,8 +246,8 @@ class Unit:
 
 
 def read_units(text):
-    """The rows of each table of units.md that has the columns `unit` and `state`."""
-    units, names, tables = [], None, []
+    """The rows of the tables of units.md; each has the columns `unit` and `state`."""
+    units, names = [], None
     for number, line in enumerate(text.splitlines(), 1):
         if not line.strip().startswith("|"):
             names = None
@@ -248,16 +255,15 @@ def read_units(text):
         cells = split_row(line)
         if names is None:
             names = [c.lower() for c in cells]
-            tables.append({"unit", "state"} <= set(names))
+            if not {"unit", "state"} <= set(names):
+                raise Unreadable("units.md", "the table at line %d has no column unit or no column state" % number)
             continue
-        if not tables[-1] or all(set(c) <= set("-: ") for c in cells):
+        if all(set(c) <= set("-: ") for c in cells):
             continue
         row = dict(zip(names, cells))
-        if not row.get("state") or not row.get("unit"):
-            raise Unreadable("units.md", "the row at line %d has no unit or no state" % number)
+        if len(cells) < len(names) or not row["state"] or not row["unit"]:
+            raise Unreadable("units.md", "the row at line %d is too short, or has no unit or no state" % number)
         units.append(Unit(line, row))
-    if tables and not any(tables):
-        raise Unreadable("units.md", "no table with the columns unit and state")
     return units
 
 
@@ -380,7 +386,7 @@ class Doctor:
                 continue
             try:
                 marker = self.once(name, lambda: lead_handover.open_marker(self.focus, name))
-                if cancelled or name == "HANDED-BACK" or not self.is_cancelled(name):
+                if cancelled or not self.is_cancelled(name):
                     yield marker
             except Skip:
                 continue
@@ -430,12 +436,17 @@ class Doctor:
     def row1(self):
         for marker in self.markers():
             for agent in marker.agents:
+                view = self.seen(marker)
                 try:
-                    why = self.seen(marker).cut_off(agent)
-                    if why is None or self.seen(marker).is_settled(agent.id):
+                    why = view.cut_off(agent)
+                    if why is None or view.is_settled(agent.id):
                         continue
                 except Unreadable as exc:
                     self.unreadable(exc)
+                    try:
+                        view.filled(agent.answer)       # the error can be of the `.exit` alone
+                    except Unreadable as other:
+                        self.unreadable(other)
                     continue
                 step = "ask the harness for `%s`; " % agent.id
                 if not marker.names(agent.id):
@@ -452,13 +463,12 @@ class Doctor:
         for marker in self.markers():
             for process in marker.processes:
                 stops = self.seen(marker, log=False).stops(marker)
-                if stops and all((process.pid, FINISHED) in line.pids for line in stops):
-                    continue
                 try:
                     runs = self.ps(process.pid)
                 except Skip:
                     continue
-                if runs and not stops:
+                finished = stops and all((process.pid, FINISHED) in line.pids for line in stops)
+                if (runs and not stops) or (finished and not runs):
                     continue
                 step = "its output is no result: run the step again"
                 if runs:
@@ -520,10 +530,13 @@ class Doctor:
         return self.once("the log check", read)
 
     def row5(self):
-        for line, number, before in (found.groups() for found in map(REPEATED.match, self.checker().failures) if found):
-            self.report("two log entries with one number, or a number that goes down",
-                        "log.md line %s: entry %s after entry %s" % (line, number, before),
-                        "a correction entry; the log is never edited", number, after=self.later(int(line)))
+        lines = {}      # entry number -> the line of the last entry that has it
+        for e in self.log().entries:
+            if e.number in lines:
+                self.report("two log entries with one number", "log.md line %d: entry %d is also at line %d"
+                            % (e.fields.line, e.number, lines[e.number]),
+                            "a correction entry; the log is never edited", e.number, after=self.later(e.fields.line))
+            lines[e.number] = e.fields.line
 
     def row6(self):
         for e in self.log().entries:
@@ -534,12 +547,19 @@ class Doctor:
                             after=self.later(e.fields.line))
 
     def row7(self):
-        units, texts = self.units(), {}
-        intents = [focus_check.split_intent(value)[0] for e in self.log().entries for value in e.fields.get("Intent")]
-        named = [part.strip("` ") for text in intents for part in text.split("+")]
-        for name in dict.fromkeys(named):
-            if name and name != "lead" and not any(name in (u.id, u.name) for u in units):
-                self.cannot_tell(name, "log.md names it, units.md has no row")
+        units, named = self.units(), {}
+        for e in self.log().entries:
+            for value in e.fields.get("Intent"):
+                for name in intent_unit(value).split("+") if WORKTREE_ADD.search(value) else ():
+                    name = name.strip("` ")
+                    if name and name != "lead" and not any(name in (u.id, u.name) for u in units):
+                        named.setdefault(name, e.number)
+        for name, number in named.items():
+            why = "log.md names it, units.md has no row"
+            if lead_handover.ID.fullmatch(name):
+                self.cannot_tell(name, why)
+            else:       # free text of the log is never printed
+                self.cannot_tell("the unit of log entry %d" % number, why, "log.md:%d" % number)
         for unit in units:
             if NOT_STARTED.match(unit.state):
                 try:
@@ -549,33 +569,40 @@ class Doctor:
                 except Skip:
                     pass
 
-    def cannot_tell(self, unit, why):
+    def cannot_tell(self, unit, why, key=None):
         self.report("cannot tell for %s" % unit, why, "read the target and the default branch, as `conduct.md` says",
-                    "units.md:" + unit, kind="warning")
+                    key or "units.md:" + unit, kind="warning")
 
     def judge_unit(self, unit, units):
-        branches, bases = self.names_branch(unit.line)
+        branches, trees, bases, places = self.names_branch(unit.line)
         if unit.cells.get("branch"):
             branches.append(unit.cells["branch"])
         logged = [self.names_branch(text) for text in self.lines_on(unit, units)]
-        branches = branches or [name for names, _ in logged for name in names]
-        bases = SHA.findall(unit.cells.get("base sha", "")) or [sha for _, shas in logged for sha in shas]
+        branches = (branches or trees or [name for names in logged for name in names[0]]
+                    or [name for names in logged for name in names[1]])
+        bases = SHA.findall(unit.cells.get("base sha", "")) or [sha for names in logged for sha in names[2]]
+        places += [place for names in reversed(logged) for place in names[3]]
         if not branches:
             return self.cannot_tell(unit.id, "no branch named in units.md or log.md")
-        tips = self.landing(self.focus)
-        known = self.once("heads of " + self.focus, lambda: heads(self.focus))
-        name = next((b for b in reversed(branches) if b in known and b not in [tip for tip, _ in tips]), None)
+        name = None
+        for place in dict.fromkeys(places + [self.focus]):      # the first repository that has the branch
+            known = self.once("heads of " + place, lambda: heads(place))
+            if any(b in known for b in branches):
+                tips = self.landing(place)
+                name = next((b for b in reversed(branches) if b in known and b not in [tip for tip, _ in tips]), None)
+                if name is not None:
+                    break
         if name is None:
             return self.cannot_tell(unit.id, "the branch that is named is not there")
         if not bases:
             return self.cannot_tell(unit.id, "branch %s: no base sha named" % name)
         head = known[name]
-        count = git(self.focus, "rev-list", "--count", "%s..%s" % (bases[-1], head))[1].strip()
+        count = git(place, "rev-list", "--count", "%s..%s" % (bases[-1], head))[1].strip()
         if not count.isdigit():
-            raise Unreadable(self.focus, "git rev-list has another form")
+            raise Unreadable(place, "git rev-list has another form")
         if int(count) == 0:
             return None
-        branch = next((tip for tip, sha in tips if holds(self.focus, sha, head)), None)
+        branch = next((tip for tip, sha in tips if holds(place, sha, head)), None)
         if branch is None:
             return self.cannot_tell(unit.id, "branch %s: its head %s is in neither %s"
                                     % (name, head, " nor ".join(tip for tip, _ in tips)))
@@ -591,13 +618,14 @@ class Doctor:
             for line in e.lines:
                 field = focus_check.FIELD.match(line)
                 if field and field.group(1) == "Intent":
-                    if focus_check.split_intent(field.group(2))[0].strip("` ") in (unit.id, unit.name):
+                    if intent_unit(field.group(2)).strip("` ") in (unit.id, unit.name):
                         yield line
                 elif [i for i, word in words.items() if word.search(line)] == [unit.id]:
                     yield line
 
     def names_branch(self, text):
-        """(branches, base shas) that a text names: ``branch `<name>` ``, a `git worktree add`, a worktree's path."""
+        """(branches, branches of worktrees, base shas, repositories) that a text names: ``branch `<name>` `` or a
+        `git worktree add`; the path of a worktree; the start point of an add; any path."""
         branches, bases = BRANCH.findall(text), []
         for found in WORKTREE_ADD.finditer(text):
             words, new, rest = found.group(1).replace("`", "").split(), None, []
@@ -610,12 +638,15 @@ class Doctor:
             if new:
                 bases += [word for word in rest[1:2] if SHA.fullmatch(word)]
             branches += [new] if new else rest[1:2] or [os.path.basename(path.rstrip("/")) for path in rest[:1]]
-        paths = {os.path.realpath(path) for path in paths_in(text)}
+        paths = paths_in(text)
+        found = [trees for trees in map(self.repository, paths) if trees]
+        places = [trees[0]["worktree"] for trees in found]
+        ends = {real(path) for path in paths}
         if paths:
-            for tree in self.trees(self.focus) or []:
-                if tree["worktree"] in paths and "branch" in tree:
-                    branches.append(tree["branch"][len("refs/heads/"):])
-        return branches, bases
+            found.append(self.trees(self.focus) or [])
+        named = [tree["branch"][len("refs/heads/"):] for trees in found for tree in trees
+                 if tree["worktree"] in ends and "branch" in tree]
+        return branches, named, bases, places
 
     def row8(self):
         for marker in self.markers():
@@ -692,11 +723,16 @@ class Doctor:
                 return
             if not stat.S_ISDIR(cost_table.mode_of(cost)):
                 raise Unreadable(cost, "not a folder")
-            lines = [has_line(path) for path in cost_table.cost_files(self.focus)]
+            files, lines = cost_table.cost_files(self.focus), []
         except cost_table.Usage as exc:
             self.unreadable(exc)
             return
-        if not any(lines):
+        for path in files:
+            try:
+                lines.append(any(line.strip() for line in cost_table.read_text(path).splitlines()))
+            except cost_table.Usage as exc:
+                self.unreadable(exc)
+        if len(lines) == len(files) and not any(lines):
             self.report("no records", "cost: %d *.cost files, none with a line" % len(lines),
                         "a record for each run, as `budget.md` says", "cost")
 
@@ -713,6 +749,13 @@ class Doctor:
     def trees(self, folder):
         return self.once("worktrees of " + folder, lambda: list_trees(folder))
 
+    def repository(self, path):
+        """The worktrees of the repository that holds a path, None if none does. No link is entered: it is looked up
+        from the folder above the first one."""
+        link = link_in(path)
+        folder = standing(os.path.dirname(link) if link else path)
+        return self.trees(folder) if folder else None
+
     def scratch(self):
         """The `Scratch:` lines of next.md and of the log, as far as the two can be read."""
         found = []
@@ -725,18 +768,26 @@ class Doctor:
 
     def repositories(self):
         """{path of the main worktree: worktrees} of each repository that units.md or a `Scratch:` line names."""
-        paths = [path for pair in self.scratch() for path in pair if path]
+        scratch = self.scratch()
+        folders = [path for path, _ in scratch]     # row 16 lists a link in one of these
+        paths = [path for pair in scratch for path in pair if path]
         try:
             paths += paths_in(self.text("units.md"))
             if self.units():
-                paths.append(".")       # the files of a unit are paths of this repository
+                paths.append(None)      # the files of a unit are paths of this repository
         except Skip:
             pass
         found = {}
-        for path in paths:
+        for path in dict.fromkeys(paths):
             try:
-                folder = standing(os.path.join(self.focus, path))
-                trees = self.trees(folder) if folder else None
+                if path is None:
+                    trees = self.trees(self.focus)
+                else:
+                    whole = os.path.join(self.focus, path)
+                    trees = self.repository(whole)
+                    if not trees and path not in folders and link_in(whole):
+                        self.report("a path not looked at for worktrees", "%s: link, not read" % whole,
+                                    "look where the link leads; " + CLEAN_UP, whole, kind="warning")
             except Unreadable as exc:
                 self.unreadable(exc)
             except Skip:
@@ -756,9 +807,10 @@ class Doctor:
                 except Skip:
                     pass
                 try:
-                    if look(path) is None:
+                    link = link_in(path)
+                    if link is None and look(path) is None:
                         continue
-                    kind = self.tree_class(tree)
+                    kind = "link, not read" if link else self.tree_class(tree)
                 except Unreadable as exc:
                     self.unreadable(exc)
                     kind = "unreadable"
@@ -799,9 +851,13 @@ class Doctor:
             else:
                 facts.append((marker.name, marker.count, marker.sha))
         try:
-            facts += [("next.md",) + fact for fact in log_facts(self.text("next.md"))]
-        except Unreadable as exc:
-            self.unreadable(exc)
+            text = self.text("next.md")
+            fact = log_facts(text)
+            if fact:
+                facts.append(("next.md",) + fact)
+            elif text or present(self.path("next.md")):
+                self.report("no hash to compare", "next.md: its facts give no line count with a sha256 of log.md",
+                            lead_handover.STOP_AND_TELL, "next.md")
         except Skip:
             pass
         for name, count, sha in facts:
@@ -847,7 +903,7 @@ class Doctor:
         except Skip:
             pass
         except Exception as exc:
-            self.unreadable("row %d: internal: %s" % (row, type(exc).__name__))
+            self.unreadable("row %d: %s" % (row, type(exc).__name__))
 
     def run(self):
         try:
@@ -869,17 +925,27 @@ class Doctor:
             link = link_in(self.focus)
             if link is not None:
                 return nothing + "%s is a link" % link
-            if present(record):
+            there = present(record)
+            if there:
                 info = os.lstat(record)
                 if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                     return nothing + "doctor.log is a link, no regular file or has more than one name"
-                os.close(os.open(record, os.O_WRONLY | os.O_APPEND | lead_handover.NO_LINK))   # before cost/ is made
             if not cost_table.absent(cost):
                 return nothing + "cost/ is there"
-            os.mkdir(cost)
+            # opened as `append_line` does, before cost/ is made
+            os.close(os.open(record, os.O_RDWR | os.O_APPEND | os.O_CREAT | lead_handover.NO_LINK, 0o644))
+            try:
+                os.mkdir(cost)
+            except Exception:
+                if not there:
+                    os.unlink(record)
+                raise
             lead_handover.append_line(record, clock().strftime("%Y-%m-%d %H:%M") + " made cost/ (doctor:11:cost)")
         except (Unreadable, cost_table.Usage, lead_handover.Failed, OSError) as exc:
             self.unreadable("--fix: %s" % exc)
+            return "--fix: failed"
+        except Exception as exc:
+            self.unreadable("row 11: %s" % type(exc).__name__)
             return "--fix: failed"
         self.judge(11)
         return "--fix: made cost/, one line in doctor.log"
@@ -898,27 +964,29 @@ def clock():
     return datetime.now()
 
 
-def has_line(path):
-    """True if a cost file has a line that is a record, also a bad one."""
-    try:
-        return bool(cost_table.read_records([path]))
-    except cost_table.BadRecord:
-        return True
+def intent_unit(value):
+    """The unit of an Intent, "" for one that `split_intent` cannot split: its text is no unit."""
+    unit, values, _ = focus_check.split_intent(value)
+    return unit if len(values) == len(focus_check.PARTS) else ""
 
 
 def log_facts(text):
-    """[(line count, sha256)] that next.md gives for log.md, in the words of its template."""
-    found = []
-    for line in text.replace("`", "").splitlines():
-        part = line.partition("log.md")[2].partition("charter.md")[0]
-        if not lead_handover.SHA_WORD.search(part):
-            continue
-        counts = {int(n) for pattern in lead_handover.LINE_COUNTS for n in pattern.findall(part)}
-        shas = {sha.lower() for sha in lead_handover.SHA.findall(part)}
-        if len(counts) != 1 or len(shas) != 1:
-            raise Unreadable("next.md", "the line count and the sha256 of log.md")
-        found.append((counts.pop(), shas.pop()))
-    return found
+    """(line count, sha256) that the facts of next.md give for log.md, None if they do not give one of each. The facts
+    are the list below `Written against:` or `Facts`; with no such heading, the lines that start with log.md."""
+    lines = text.replace("`", "").splitlines()
+    start = next((k for k, line in enumerate(lines) if FACTS.match(line)), None)
+    if start is None:
+        facts = [line for line in lines if re.match(r"[\s*-]*log\.md\b", line)]
+    else:
+        facts = [lines[start]]
+        for line in lines[start + 1:]:
+            if line.strip() and not line.startswith(("- ", "* ", " ", "\t")):
+                break
+            facts.append(line)
+    own = [re.sub(r"charter\.md.*?(?=log\.md|$)", "", line) for line in facts if "log.md" in line]
+    counts = {int(n) for line in own for pattern in lead_handover.LINE_COUNTS for n in pattern.findall(line)}
+    shas = {sha.lower() for line in own for sha in lead_handover.SHA.findall(line)}
+    return (counts.pop(), shas.pop()) if len(counts) == len(shas) == 1 else None
 
 
 def parse(argv):
@@ -932,10 +1000,7 @@ def parse(argv):
     if not args.focus:
         raise Usage("the focus folder is empty")
     if args.saved is not None:
-        saved = re.fullmatch(r"([0-9]+):([0-9a-fA-F]{64})", args.saved)
-        if not saved:
-            raise Usage("--saved: not <count>:<sha256>")
-        args.saved = (int(saved.group(1)), saved.group(2).lower())
+        args.saved = lead_handover.parse(["check", "--focus=" + args.focus, "--saved=" + args.saved]).saved
     return args
 
 

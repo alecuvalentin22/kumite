@@ -247,9 +247,13 @@ def cost_files_in(folder):
 
 
 def cost_files(folder):
-    """The cost files of a focus or lane folder: those under its cost/, none when it has no such folder."""
+    """The cost files of a focus or lane folder: those under its cost/, none when nothing has that name."""
     cost = Path(folder) / "cost"
-    return [] if absent(cost) or not stat.S_ISDIR(mode_of(cost)) else cost_files_in(cost)
+    if absent(cost):
+        return []
+    if not stat.S_ISDIR(mode_of(cost)):
+        raise Usage("cannot read %s: not a folder" % cost)
+    return cost_files_in(cost)
 
 
 def mode_of(path):

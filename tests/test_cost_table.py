@@ -596,14 +596,14 @@ class AskedTests(unittest.TestCase):
             done = call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")
         self.assertEqual(done[:2], (2, ""))
 
-    def test_a9_with_a_charter_a_cost_name_that_is_no_folder_is_no_record_yet(self):
-        f, empty = Focus(self, charter()), Focus(self, charter())
+    def test_a9_with_a_charter_a_cost_name_that_is_no_folder_exits_two(self):
+        f = Focus(self, charter())
         (f.root / "cost").write_text(rec() + "\n", encoding="utf-8")
         for argv in (("--headroom", "--unit", "U1", "--kind", "fix"), (), ("--short",)):
             with self.subTest(argv=argv):
-                done = call(*argv, "--focus", str(f.root))
-                self.assertEqual((done[0], done[2]), (0, ""))
-                self.assertEqual(done, call(*argv, "--focus", str(empty.root)))
+                code, out, err = call(*argv, "--focus", str(f.root))
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("cannot read %s: not a folder" % (f.root / "cost"), err)
 
     def test_a9_with_a_charter_a_cost_name_whose_type_cannot_be_read_exits_two(self):
         f, real = Focus(self, charter(), [rec()]), os.stat

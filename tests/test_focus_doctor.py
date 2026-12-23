@@ -11,7 +11,6 @@ import tempfile
 import time
 import unittest
 from datetime import datetime
-from itertools import takewhile
 from pathlib import Path
 from unittest import mock
 
@@ -22,6 +21,7 @@ import focus_doctor  # noqa: E402
 SOURCE = ROOT / "tools" / "focus_doctor.py"
 SECRET = "words-of-the-file"
 NOW = datetime(2026, 12, 23, 12, 0)
+ADD = "- Intent: %s | run: git worktree add %s %s | at: x@none | files: none | stop: x"
 INTENT = "- Intent: lead | run: write HANDED-BACK | at: focus@0123abc | files: HANDED-BACK | stop: marker written"
 LOG = ("# Log: f\n\n"
        "## 1 - 2026-12-22 10:00\n\n- Done: " + SECRET + "\n- Intent: lead | run: git status | at: r@0123abc"
@@ -168,7 +168,7 @@ class Base(unittest.TestCase):
         lines = out.splitlines()
         self.assertEqual(err, "")
         self.assertNotIn(SECRET, out)
-        self.assertNotIn("internal", out)
+        self.assertNotRegex(out, r"unreadable: row \d")
         last = re.fullmatch(r"rows checked: (\d+) of 16; broken (\d+), noted (\d+), warning (\d+), unreadable (\d+)", lines[-1])
         self.assertTrue(last, out)
         broken = [l for l in lines if l.startswith("row ")]
@@ -249,16 +249,10 @@ class CommandLine(Base):
         with mock.patch.object(focus_doctor.Doctor, "row5", side_effect=KeyError(SECRET)):
             code, out, _ = self.tool(self.focus, "--kit-root", self.kit)
         self.assertEqual(code, 2)
-        self.assertIn("unreadable: row 5: internal: KeyError\n", out)
+        self.assertIn("unreadable: row 5: KeyError\n", out)
         self.assertIn("warning row 14: ", out)
         self.assertIn("rows checked: 15 of 16", out)
         self.assertNotIn(SECRET, out)
-
-    def test_parts_names_the_tool(self):
-        lines = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8").splitlines()
-        start = lines.index("| Part | What it is | Read first | Works alone |")
-        rows = [line.split("|") for line in takewhile(lambda line: line.startswith("|"), lines[start:])]
-        self.assertEqual([len(row) for row in rows if row[3].strip() == "`tools/focus_doctor.py`"], [6])
 
 
 class Agents(Base):
@@ -336,6 +330,17 @@ class Agents(Base):
         self.assertEqual(code, 2)
         self.assertEqual([self.key(l) for l in lines if l.startswith("row 1")], ["doctor:1:HANDED-BACK:a2"])
 
+    def test_an_answer_and_its_exit_file_each_have_a_line(self):
+        self.marker("- agent a1: r/a1.txt")
+        for name in ("a1.txt", "a1.txt.exit"):
+            (self.focus / "r" / name).mkdir(parents=True)
+        self.assertEqual(self.doctor()[1][-1][-len("unreadable 2"):], "unreadable 2")
+
+    def test_no_marker_that_the_log_cancels_is_judged(self):
+        self.marker("- agent a1: no file")
+        self.append(entry(13, "- Cancelled: HANDED-BACK"))
+        self.clean()
+
 
 class Processes(Base):
     """Rows 2 and 3."""
@@ -359,6 +364,12 @@ class Processes(Base):
         self.stop("pid %d running" % pid)
         self.assertIn("pid %d running, 1 stop lines" % pid, self.one(2))
         self.assertIn("once `ps -p %d` shows no process" % pid, self.one(2))
+
+    def test_a_running_pid_is_listed_also_when_each_stop_line_says_finished(self):
+        pid = self.child()
+        self.marker("- pid %d: x | o.txt" % pid)
+        self.stop("pid %d finished before the stop" % pid)
+        self.assertIn("pid %d running, 1 stop lines" % pid, self.one(2))
 
     def test_a_partial_report_whose_process_runs(self):
         pid, gone = self.child(), self.dead()
@@ -446,18 +457,22 @@ class TheLog(Base):
     def test_two_entries_with_one_number(self):
         self.append(entry(13, "- Done: a"), entry(13, "- Done: b"))
         line = self.one(5)
-        self.assertIn("entry 13 after entry 13", line)
+        self.assertIn("entry 13 is also at line %d" % (COUNT + 1), line)
         self.assertEqual(self.key(line), "doctor:5:13")
         self.handled(14, "doctor:5:12")
         self.one(5)
         self.handled(15, "doctor:5:13")
         self.one(5, front="noted row ")
 
-    def test_a_number_that_goes_down(self):
-        self.append(entry(5, "- Done: a"))
+    def test_the_same_number_anywhere_in_the_log(self):
+        self.append(entry(13, "- Done: a"), entry(14, "- Done: b"), entry(13, "- Done: c"))
         line = self.one(5)
-        self.assertIn("entry 5 after entry 12", line)
-        self.assertEqual(self.key(line), "doctor:5:5")
+        self.assertIn("entry 13 is also at line %d" % (COUNT + 1), line)
+        self.assertEqual(self.key(line), "doctor:5:13")
+
+    def test_a_number_that_only_goes_down_is_not_this_row(self):
+        self.append(entry(5, "- Done: a"))
+        self.clean()
 
     def test_an_entry_before_the_state_does_not_note_it(self):
         self.append(entry(13, "- Handled: doctor:5:14", "- Handled: doctor:6:15", "- Handled: doctor:10:15"),
@@ -546,14 +561,30 @@ class TheLog(Base):
         self.append(entry(13, "- Cancelled: HANDED-BACK.12"))
         self.assertEqual(self.key(self.one(15)), "doctor:15:HANDED-BACK.12")
 
-    def test_facts_of_next_that_cannot_be_read(self):
-        self.next()
+    def test_facts_of_next_with_no_hash_to_compare(self):
         path = self.focus / "next.md"
-        for old, new in (("%d lines" % COUNT, "lines"), (sha(LOG), "abc"), ("%d lines" % COUNT, "3 lines, 4 lines")):
+        for old, new in (("%d lines" % COUNT, "lines"), (sha(LOG), "abc"), ("%d lines" % COUNT, "3 lines, 4 lines"),
+                         ("lines, sha256 ", "lines, "), ("- log.md", "- other.md")):
             with self.subTest(new=new):
                 self.next()
                 path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
-                self.assertEqual(self.doctor()[1][0], "unreadable: cannot read next.md: the line count and the sha256 of log.md")
+                line = self.one(15)
+                self.assertIn("no hash to compare | next.md: ", line)
+                self.assertEqual(self.key(line), "doctor:15:next.md")
+        path.unlink()
+        self.assertEqual(self.row(15), [])
+
+    def test_only_the_facts_of_next_hold_its_hash(self):
+        good, bad = ("- log.md: %d lines, sha256 %s\n" % (COUNT, digest) for digest in (sha(LOG), "0" * 64))
+        rest = "\nIntent: 12 " + INTENT[len("- Intent: "):] + "\n\nRunning agents:\n"
+        for heading in ("Written against:\n- Last log entry: 12 - commit none\n", "## Facts\n\n"):
+            with self.subTest(heading=heading):
+                self.put("next.md", "# Next\n\n" + heading + good + rest + bad)
+                self.clean()
+                self.put("next.md", "# Next\n\n" + heading + bad + rest + good)
+                self.assertIn("next.md: the first %d lines" % COUNT, self.one(15))
+                self.put("next.md", "# Next\n\n" + heading + rest + good)
+                self.assertIn("no hash to compare", self.one(15))
 
 
 class Files(Base):
@@ -602,14 +633,21 @@ class Files(Base):
         line = self.one(11)
         self.assertIn("no cost/ folder | cost: not there | `--fix` makes it |", line)
         self.assertEqual(self.key(line), "doctor:11:cost")
-        for name, text in ((None, ""), ("a.cost", ""), ("a.cost", "# x\n\n"), ("a.txt", RECORD)):
+        for name, text in ((None, ""), ("a.cost", ""), ("a.cost", " \n\n"), ("a.txt", RECORD)):
             with self.subTest(name=name, text=text):
                 (self.focus / "cost").mkdir(exist_ok=True)
                 if name:
                     self.put("cost/" + name, text)
                 self.assertIn("row 11: no records |", self.one(11))
-        self.put("cost/b.cost", SECRET + "\n")
-        self.clean()
+        for text in (SECRET + "\n", "# x\n"):      # whether it is a good record is not asked here
+            self.put("cost/b.cost", text)
+            self.clean()
+
+    def test_each_unreadable_cost_file_has_its_line(self):
+        for name in ("a", "b"):
+            (self.focus / "cost" / (name + ".cost")).mkdir()
+        lines = self.doctor()[1]
+        self.assertEqual([l.split(":")[1].split("/")[-1] for l in lines[:-1]], ["a.cost", "b.cost"], lines)
 
     def test_the_size_of_units(self):
         self.put("units.md", "x" * 4096)
@@ -661,11 +699,13 @@ class Files(Base):
         self.assertEqual([l.split(":")[0] for l in lines[:-1]], ["row 8", "row 9", "row 11", "unreadable"])
 
     def test_a_unit_table_with_no_state(self):
-        for text in ("| unit | files |\n|---|---|\n| U1 | x |\n", UNITS + "| U1 | x |\n"):
+        for text in ("| unit | files |\n|---|---|\n| U1 | x |\n", UNITS + "| U1 | x |\n",
+                     UNITS + unit("U1", "running").rpartition("|  |")[0] + "|\n",
+                     UNITS + unit("U1", "running") + "\n| note | who |\n|---|---|\n| a | b |\n"):
             with self.subTest(text=text):
                 self.put("units.md", text)
                 self.assertIn("unreadable: cannot read units.md: ", self.doctor()[1][0])
-        self.put("units.md", UNITS + unit("U1", "running") + "\n| note | who |\n|---|---|\n| a | b |\n")
+        self.put("units.md", UNITS + unit("U1", "running") + "\n" + UNITS + unit("U2", "running"))
         self.clean()
 
 
@@ -714,14 +754,46 @@ class Units(Base):
         self.clean()
 
     def test_a_unit_of_the_log_with_no_row(self):
-        self.append(entry(13, INTENT.replace("lead |", "U9 |")))
-        self.next(intent="13 " + INTENT.replace("lead |", "U9 |")[len("- Intent: "):])
-        self.cannot("log.md names it", "U9")
+        for text, found in ((ADD % ("U9", "/x/U9 -b b-U9", self.base), "U9"), (INTENT.replace("lead |", "U9 |"), None),
+                            (ADD % (SECRET + " and more", "/x/U9 -b b-U9", self.base), "the unit of log entry 13"),
+                            ("- Intent: git worktree add " + SECRET, None)):
+            with self.subTest(text=text):
+                self.put("log.md", LOG)
+                self.append(entry(13, text))
+                self.next(intent="13 " + text[len("- Intent: "):])
+                self.cannot("log.md names it", found) if found else self.clean()
+
+    def test_a_unit_of_a_second_repository(self):
+        """The path in the row, or the Intent of the log, names the repository."""
+        first, self.repo = self.repo, self.home / "repo2"
+        self.repo.mkdir()
+        self.git("init", "-q")
+        self.git("symbolic-ref", "HEAD", "refs/heads/main")
+        base = self.commit(self.repo, "b.txt")
+        self.git("checkout", "-q", "-b", "b-U1")
+        head = self.commit(self.repo, "c.txt")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--no-edit", "b-U1")
+        self.put("units.md", UNITS + unit("U1", "planned", base, "branch `b-U1` in `%s`" % self.repo))
+        self.assertIn("it is merged: %s is in main |" % head, self.one(7))
+        self.put("units.md", UNITS + unit("U1", "planned"))
+        add = "- Intent: U1 | run: git -C %s worktree add ../U1 -b b-U1 %s | at: %s@%s | files: ../U1/ | stop: x"
+        self.append(entry(13, add % (self.repo, base, self.repo, base)))
+        self.assertTrue(self.row(7)[0].startswith("row 7: unit U1"), self.row(7))
+        self.git("branch", "b-U1", at=first)        # the same name in the other repository
+        self.assertTrue(self.row(7)[0].startswith("row 7: unit U1"), self.row(7))
+
+    def test_a_path_that_cannot_be_looked_up_is_unreadable(self):
+        (self.home / "loop").symlink_to(self.home / "loop")
+        self.put("units.md", UNITS + unit("U1", "planned", self.base, "`%s/w`" % (self.home / "loop")))
+        self.assertIn("unreadable: cannot read %s/w: " % (self.home / "loop"), "\n".join(self.doctor()[1]))
+        with mock.patch.dict(os.environ, {"HOME": str(self.home / "loop")}), self.assertRaises(focus_doctor.Unreadable):
+            focus_doctor.link_in(str(self.focus))
 
     def test_the_branch_that_the_log_names(self):
         path = self.tree("U1", merge=self.lead)
         self.put("units.md", UNITS + unit("U1", "planned") + unit("U2", "running"))
-        add = "- Intent: %s | run: git worktree add %s %s | at: x@none | files: none | stop: x"
+        add = ADD
         for line, found in ((add % ("U1", "/x/U1 -b b-U1", self.base), True), (add % ("U2", "/x/U1 -b b-U1", self.base), False),
                             ("- Done: U1 on branch `b-U1` from x", None), ("- Done: U2 after U1 on branch `b-U1`", False),
                             ("- Intent: U1 | run: x | at: %s@%s | files: none | stop: x" % (path, self.base), None),
@@ -855,15 +927,17 @@ class Left(Base):
     def test_unreadable_comes_first_and_is_exit_two(self):
         self.name_repo()
         path = self.tree("w", merge=self.lead)
-        for body in ("echo x >&2; exit 1", "exit 0", "exit 2", "echo x; exit 3", "kill -9 $$"):
+        for body in ("echo x >&2; exit 1", "exit 0", "exit 2", "kill -9 $$"):
             with self.subTest(body=body):
                 self.stand_in("lsof", body)
                 self.only(path, "unreadable")
                 self.assertEqual(self.doctor()[0], 2)
         self.stand_in("lsof", "exit 1")
         self.only(path, "merged and clean")
-        self.stand_in("lsof", "echo x; exit 1")
-        self.only(path, "in use")
+        for body in ("echo x; exit 1", "echo x; exit 3", "echo x; echo y >&2; exit 1"):
+            with self.subTest(body=body):
+                self.stand_in("lsof", body)
+                self.only(path, "in use")
 
     def test_a_folder_that_git_cannot_open_is_unreadable(self):
         self.name_repo()
@@ -967,6 +1041,35 @@ class Left(Base):
                 self.next("Scratch: %s (%s, lead)" % (self.home / path, self.repo))
                 self.assertIn("%s: link, not read |" % (self.home / path), self.one(16, front="warning row "))
 
+    def test_no_link_is_entered_by_git(self):
+        path = self.tree("w", merge=self.lead)
+        (self.home / "link").symlink_to(self.repo)
+        real, seen = subprocess.run, []
+
+        def run(argv, **more):
+            seen.append(argv)
+            return real(argv, **more)
+
+        with mock.patch.object(focus_doctor.subprocess, "run", run):
+            self.next("Scratch: %s" % (self.home / "link"))
+            self.assertIn("link, not read", self.one(16, front="warning row "))
+            self.next()
+            self.put("units.md", "see `%s/a.txt`\n" % (self.home / "link"))
+            line = self.one(13, front="warning row ")
+        self.assertIn("a path not looked at for worktrees | %s/link/a.txt: link, not read |" % self.home, line)
+        self.assertFalse([argv for argv in seen if str(self.home / "link") in " ".join(argv)])
+        self.put("units.md", "")
+        (self.repo / "inner").symlink_to("a.txt")       # the repository above a link is still found
+        self.put("units.md", "see `%s/inner`\n" % self.repo)
+        self.only(path, "merged and clean")
+
+    def test_a_worktree_behind_a_link_is_not_entered(self):
+        self.name_repo()
+        path = self.tree("w", merge=self.lead)
+        path.rename(self.home / "moved")
+        path.symlink_to(self.home / "moved")
+        self.assertIn("%s: link, not read;" % path, self.only(path, "link, not read").replace(" |", ";"))
+
     def test_a_scratch_folder_that_cannot_be_read(self):
         folder = self.home / "scratch"
         self.next("Scratch: %s (%s, lead)" % (folder, self.repo))
@@ -1024,7 +1127,7 @@ class Fix(Base):
         self.assertEqual(self.tree_of(), before)
 
     def test_it_repairs_nothing_after_an_unreadable_row(self):
-        self.put("next.md", "- log.md: sha256 x\n")
+        (self.focus / "next.md").write_bytes(b"\xff")
         self.refused("unreadable", 2)
 
     def test_it_refuses_a_link_in_the_way(self):
@@ -1057,11 +1160,22 @@ class Fix(Base):
                 self.refused("doctor.log")
                 self.record.rmdir() if name == "folder" else self.record.unlink()
 
-    def test_a_doctor_log_that_cannot_be_written_stops_it_before_the_folder(self):
-        self.put("doctor.log", "old\n").chmod(0o400)
-        code, lines = self.doctor("--fix")
-        self.assertEqual((code, lines[-2]), (2, "--fix: failed"))
-        self.assertFalse((self.focus / "cost").exists())
+    def test_a_doctor_log_that_cannot_be_opened_stops_it_before_the_folder(self):
+        for mode in (0o400, 0o200):     # its last byte is read too
+            with self.subTest(mode=oct(mode)):
+                self.put("doctor.log", "old\n").chmod(mode)
+                code, lines = self.doctor("--fix")
+                self.record.chmod(0o600)
+                self.assertEqual((code, lines[-2]), (2, "--fix: failed"))
+                self.assertFalse((self.focus / "cost").exists())
+
+    def test_a_folder_that_cannot_be_made_leaves_no_doctor_log(self):
+        for error, text in ((OSError("refused"), "--fix: refused"), (KeyError(SECRET), "row 11: KeyError")):
+            with self.subTest(text=text), mock.patch.object(focus_doctor.os, "mkdir", side_effect=error):
+                code, out, _ = self.tool(self.focus, "--kit-root", self.kit, "--fix")
+                self.assertEqual(code, 2)
+                self.assertIn("unreadable: %s\n--fix: failed\n" % text, out)
+                self.assertFalse(self.record.exists())
 
     def test_the_condition_is_read_again(self):
         real = focus_doctor.link_in
