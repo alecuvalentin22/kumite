@@ -114,7 +114,7 @@ CORRECTION = "written after hand-back"
 STOP_AND_TELL = "stop and tell the main session"
 WAIT_ACTION = "it keeps its row in next.md and its wait; start nothing in its place"
 CORRECT_ACTION = ("log it in one correction entry `written after hand-back, writer not known` with the marker's "
-                  "number and the lines or paths named here; never edit or remove it")
+                  "number and the lines or paths named here, `, ` before and after each path; never edit or remove it")
 ASK_ACTION = "write and start nothing, ask the main session and end the turn"
 NOT_RESUMED = "log `not resumed <id>:` and why; cite the stop line"
 # The kind of a reason -> what `handover.md` says to do.
@@ -168,6 +168,21 @@ def whole(text):
     return BEFORE + re.escape(text) + AFTER
 
 
+def without(text, part, files):
+    """The text with each longer file name that holds `part` blanked: `part` in it names nothing."""
+    for name in sorted((n for n in files if part in n and n != part), key=len, reverse=True):
+        text = re.sub(whole(name), "\0", text)
+    return text
+
+
+# How a path stands in an entry when it can be read in one way only: in quotes, or between the separators
+# of a list. A line that only goes on with the one before it is joined to it: a path can hold a space.
+QUOTED = re.compile(r"(?<![^\s(\[,;:|])([\"'`])(?!\s)(.+?)(?<!\s)\1(?=[,;:.)\]|]*(?:\s|$))", re.M)
+GOES_ON = re.compile(r"(?<![,;:\s])[ \t]*\n[ \t]*(?=\S)(?![-*+] )")
+PATH_START = r"(?:^[ \t]*(?:[-*+][ \t]+)?|(?:[,;:]|[ \t]\|)[ \t]+)"
+PATH_END = r"(?=[,;](?:\s|$)|[ \t]\|[ \t]|[ \t]\(intent[ \t]+[0-9]+\)|\.?[ \t]*$)"
+
+
 # -- the log ---------------------------------------------------------------
 
 class Entry:
@@ -184,12 +199,15 @@ class Entry:
         return any(re.search(r"(?<!\w)(?:resume %s%s|resumed %s:)" % (re.escape(i), AFTER, re.escape(i)), self.head)
                    for i in ids)
 
-    def corrects(self, number):
-        """True for a correction entry of the marker with this number."""
+    def corrects(self, number, files):
+        """True for a correction entry of the marker with this number; one inside a file name does not count."""
         if CORRECTION not in self.text:
             return False
-        body = OTHER_NUMBERS.sub(" ", focus_check.ENTRY.sub("", self.text, count=1))
-        return re.search(r"(?:(?<!\S)|(?<=[(\[#`\"'])|(?<=HANDED-BACK\.))%d(?!\w|[-.:,/]\w)" % number, body) is not None
+        body = without(focus_check.ENTRY.sub("", self.text, count=1), str(number),
+                       [f for f in files if not MARKER_FILE.fullmatch(f)])
+        body = OTHER_NUMBERS.sub(" ", body)
+        return re.search(r"(?:(?<!\S)|(?<=[(\[#`\"'])|(?<=(?<![\w./-])HANDED-BACK\.))%d(?!\w|[-.:,/]\w)"
+                         % number, body) is not None
 
 
 class Log:
@@ -430,7 +448,7 @@ class Marker:
         if texts:
             named = [t.split()[0].rstrip("`:,;.").lstrip("`") for t in texts if t and not NONE.fullmatch(t)]
             good = [i for i in dict.fromkeys(named) if ID.fullmatch(i)]
-            if len(good) != len(named) or not any(texts) or (self.found["agents"] and (named or self.agents)):
+            if len(good) != len(named) or (self.found["agents"] and (named or self.agents or not any(texts))):
                 self.bad.add("agents")
             self.add("agents", tuple(sorted(named)), False)
             self.agents += [Agent(i, "") for i in good if i not in self.ids()]
@@ -445,6 +463,9 @@ class Marker:
     def names(self, agent):
         """True if the marker shows for sure what kind of agent this id is: only then may the brief say what to do."""
         return self.state["agents"] in ("ok", "older") and not self.older["agents"] and agent in self.ids()
+
+    def unreadable_lists(self):
+        return [field for field in ("agents", "processes") if self.state[field] == "unreadable"]
 
     def field_reasons(self):
         return [Reason("marker", "marker: field %s %s" % (field, self.state[field]))
@@ -611,7 +632,9 @@ class View:
         self.inbox = read_text(inbox) if present(inbox) else ""
         for path in named_files(self.marker):
             self.look(path)
-        self.newer = newer_files(self.folder, self.marker, scan_folder(self.folder))
+        scanned = scan_folder(self.folder)
+        self.files = [one_line(path) for path, _ in scanned]
+        self.newer = newer_files(self.folder, self.marker, scanned)
         self.others = [open_marker(self.folder, name) for name in list_folder(self.folder)
                        if MARKER_FILE.fullmatch(name) and name not in ("HANDED-BACK", self.marker.name)
                        and not self.cancelled(name)]
@@ -628,7 +651,7 @@ class View:
         return next((i.st_mtime_ns for i in infos if i.st_size), None)
 
     def cancelled(self, name):
-        pattern = r"(?<![\w.-])%s cancelled(?!\w)" % re.escape(name)
+        pattern = r"(?<![\w./-])%s cancelled(?!\w)" % re.escape(name)
         return any(re.search(pattern, e.text) for e in self.log.entries)
 
     def saved_reasons(self):
@@ -646,7 +669,7 @@ class View:
         others = [(agent, k) for k, line in enumerate(self.stops(marker), 1) for agent, state in line.agents
                   if cut(state) and agent not in marker.ids()]
         return self.log.foreign(marker.count, lambda e: e.resumes(marker.ids())
-                                or any(settles(e, agent, k) for agent, k in others))
+                                or any(settles(e, agent, k, self.files) for agent, k in others))
 
     def left(self, marker, agent):
         """The kind of what is left of an agent with an answer file. Once a stop line shows it
@@ -684,7 +707,8 @@ class View:
             if kind != "saved" and (state == "ended" or closed or kind == "recover"):
                 recover.append(Reason(kind, "recover: %s ended with no valid answer" % agent.id, agent.id))
         stops = self.stops(marker)
-        if stops and stops[-1].problem(marker) is None:
+        # what an unreadable field lists is not known, so no stop line is known to show it all
+        if stops and stops[-1].problem(marker) is None and not marker.unreadable_lists():
             done = "stop line %d of marker %d is a success" % (len(stops), marker.number)
             return "DONE", [Reason("done", done)], recover, notes
         for process in marker.processes:
@@ -748,13 +772,13 @@ class View:
         later = log.after(count)
         for k, line in enumerate(stops, 1):
             for agent, state in line.agents:
-                if cut(state) and not any(settles(e, agent, k) for e in later):
+                if cut(state) and not any(settles(e, agent, k, self.files) for e in later):
                     listed = next((a for a in marker.agents if a.id == agent), None)
                     kind = self.left(marker, listed) if listed and listed.answer else "unsettled"
                     reasons.append(Reason(kind, "agent %s: `%s` in stop line %d, not settled in log.md%s"
                                           % (agent, state, k, "" if listed else ", not listed in the marker"), agent))
         # 5: the lines after the marker
-        corrections = [e for e in later if e.corrects(number)]
+        corrections = [e for e in later if e.corrects(number, self.files)]
         lines = self.late(marker)
         if lines and not any(self.covers(e, lines) for e in corrections):
             if corrections:
@@ -767,7 +791,7 @@ class View:
         # 6: the files after the marker
         if marker.name == "HANDED-BACK":
             for path in self.newer:
-                if not any(names_path(e.text, path, self.newer) for e in corrections):
+                if not any(names_path(e.text, path, self.files) for e in corrections):
                     reasons.append(Reason("after", "newer than the marker, in no correction entry: " + path))
         return reasons
 
@@ -784,22 +808,23 @@ class View:
         return False
 
 
-def settles(entry, agent, k):
+def settles(entry, agent, k, files):
     cited = [int(n) for n in STOP_CITED.findall(entry.text)]
     if k not in (cited or [1]):
         return False
     if re.search(r"(?<!\w)resumed %s:" % re.escape(agent), entry.text):    # `not resumed <id>:` too
         return True
-    return NO_RESULT in entry.text and re.search(whole(agent), entry.text) is not None
+    return NO_RESULT in entry.text and re.search(whole(agent), without(entry.text, agent, files)) is not None
 
 
-def names_path(text, path, paths):
-    """True if `path` stands in the text, and not only as a part of another of the paths."""
+def names_path(text, path, files):
+    """True if `path` stands in the text as a whole; what can also be read as a longer path does not count."""
     path = one_line(path)
-    for other in sorted((one_line(p) for p in paths), key=len, reverse=True):
-        if other != path and path in other:
-            text = re.sub(whole(other), "\n", text)
-    return re.search(whole(path), text) is not None
+    text = GOES_ON.sub(" ", without(text, path, files))
+    if any(found.group(2) == path for found in QUOTED.finditer(text)):
+        return True
+    text = QUOTED.sub(lambda m: m.group() if m.group() in path else "\0", text)
+    return re.search(PATH_START + re.escape(path) + PATH_END, text, re.M) is not None
 
 
 def pick_marker(args):
@@ -1007,6 +1032,8 @@ def stopline(args, out, err):
         return 1
     if marker.number is None:
         raise Failed("%s: its entry number cannot be read" % marker.name)
+    if marker.unreadable_lists() and (args.before or args.lead_state == "stopped"):
+        raise Failed("%s: field %s unreadable" % (marker.name, " and ".join(marker.unreadable_lists())))
     stop = os.path.join(args.focus, "stop")
     record = os.path.join(stop, "%d.before" % marker.number)
     there = stop_folder(stop)

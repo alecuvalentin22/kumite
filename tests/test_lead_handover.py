@@ -412,7 +412,6 @@ class ReadMarker(Base):
                             ("agents", good + "Running: a1 no file\n"),
                             ("agents", good + "Running:\n"),
                             ("agents", good.replace("agents: none", "agents:\n- agent a1: x\nRunning: none")),
-                            ("agents", good.replace("agents: none", "Running:")),
                             ("agents", good.replace("agents: none", "Running: a1 x\nRunning agents: a1 y")),
                             ("agents", good.replace("agents: none", "Running: a1; x\n- `a1`: y")),
                             ("agents", good.replace("agents: none", "agents:\n- agent a;b: x")),
@@ -551,6 +550,18 @@ class ReadMarker(Base):
                 self.assertEqual(self.stop(), ("YES", []))
                 self.assertEqual(self.next(), ("NO", ["HANDED-BACK: no stop line of this marker in inbox.md"]))
         self.assertEqual(self.state(self.mark_text(agents=["agents:", "- agent a1: x", "- "]))["agents"], "unreadable")
+
+    def test_an_older_agent_line_with_no_text_is_no_item(self):
+        older = "Background processes: none."
+        for lists in (["Running:"], ["Running:", ""], ["Agents still running: "], ["Running:", "- "]):
+            with self.subTest(lists=lists):
+                self.put_marker(agents=lists, processes=[older])
+                self.assertEqual(self.stop(), ("YES", []))
+                self.assertNotIn("HANDED-BACK: marker: field agents unreadable", self.next()[1])
+        for lists in (["Running:", "- a2"], ["Running:", "Running: a2"]):
+            self.put_marker(agents=lists, processes=[older])
+            self.assertEqual(self.stop(), ("STOP NOW", ["agent a2: answer file not known and no state given"]))
+            self.assertEqual(self.stop("--task", "a2=ended"), ("YES", []))
 
     def test_older_process_lines_are_none_or_unreadable(self):
         none, bad = ("missing", True), ("unreadable", False)
@@ -992,8 +1003,9 @@ class NextLead(Base):
         self.write("b.md", "x")
         lines = "- Done: written after hand-back 12: "
         for text, left in (("", ["briefs/a b.md", "b.md"]), ("briefs/a b.md", ["b.md"]), ("briefs/a b.md, b.md.", []),
-                           ("`b.md` and briefs/a b.md", []), ("briefs/a b.md, x/b.md", ["b.md"]),
-                           ("briefs/a b.md b.md.old", ["b.md"])):
+                           ("`b.md` and `briefs/a b.md`", []), ("`b.md` and briefs/a b.md", ["briefs/a b.md"]),
+                           ("briefs/a b.md, x/b.md", ["b.md"]),
+                           ("briefs/a b.md b.md.old", ["briefs/a b.md", "b.md"])):
             with self.subTest(text=text):
                 self.write("log.md", LOG + entry(13, lines + text))
                 self.assertEqual(self.next()[1], ["HANDED-BACK: newer than the marker, in no correction entry: " + p
@@ -1008,6 +1020,61 @@ class NextLead(Base):
         self.marker.unlink()
         self.put_marker(name="HANDED-BACK.12")
         self.assertEqual(self.next("--marker", "HANDED-BACK.12"), ("YES", []))
+
+    def test_a_newer_file_is_named_only_by_its_whole_path(self):
+        self.put_marker()
+        self.stop_line()
+        self.write("report.md", "x")
+        start = "- Done: written after hand-back, writer not known: marker 12, "
+
+        def left(text):
+            self.write("log.md", LOG + entry(13, start + text))
+            return [r.rpartition(": ")[2] for r in self.next()[1]]
+        longer = ("weekly report.md", "old/report.md", "a, report.md", "a; report.md", "a: report.md")
+        for name in longer[:2]:     # the longer one is in no folder
+            for text in ('"%s"' % name, "`%s`" % name, "'%s'" % name, name, name + ", x.md", "x.md; " + name):
+                with self.subTest(text=text):
+                    self.assertEqual(left(text), ["report.md"])
+        for text in ("weekly\n  report.md", '"a, report.md"', "report.md old", "report.md: old", "x `y` report.md"):
+            with self.subTest(text=text):
+                self.assertEqual(left(text), ["report.md"])
+        for age in (0, -90):        # late too, or older than the marker
+            for name in longer:
+                path = self.write(name, "x", age)
+                late = [name] if age == 0 else []
+                with self.subTest(name=name, age=age):
+                    self.assertEqual(left(name), ["report.md"])
+                    self.assertEqual(left('"%s"' % name), ["report.md"])
+                    self.assertEqual(left("report.md"), [n.rpartition(": ")[2] for n in late])
+                    for text in ("%s, report.md", "report.md, %s", "report.md; %s", '"%s", "report.md"',
+                                 "`report.md`; `%s`", "`%s` and `report.md`.", "\n- %s\n- report.md",
+                                 "x | new files: undeclared: %s, report.md (intent 13)"):
+                        self.assertEqual(left(text % name if "%s" in text else text), [], text)
+                path.unlink()
+
+    def test_an_id_or_a_number_inside_a_longer_name_is_not_named(self):
+        self.put_marker()
+        self.stop_line()
+        self.write("plan 12 b.md", "x", -90)
+        fix = "- Done: written after hand-back"
+        for text, want in ((fix + " 12", "YES"), (fix + " HANDED-BACK.12", "YES"), (fix + ", plan 12 b.md", "NO"),
+                           (fix + ", old/HANDED-BACK.12", "NO"), (fix + " 12, plan 12 b.md", "YES")):
+            with self.subTest(text=text):
+                self.write("log.md", LOG + entry(13, text))
+                self.assertEqual(self.next()[0], want)
+        self.write("log.md", LOG)
+        self.write("wave a9 b.md", "x", -90)
+        self.stop_line("a9 interrupted")
+        for text, want in (("wave a9 b.md", "NO"), ("a9, wave a9 b.md", "YES")):
+            with self.subTest(text=text):
+                self.write("log.md", LOG + entry(13, "- Done: run stopped at hand-back, no result, stop line 2: " + text))
+                self.assertEqual([r for r in self.next()[1] if "not settled" in r] == [], want == "YES")
+        self.stop_line()
+        self.put_marker("Kit: 1\n", name="HANDED-BACK.3")
+        for text, want in (("old/HANDED-BACK.3 cancelled", True), ("HANDED-BACK.3 cancelled", False)):
+            with self.subTest(text=text):
+                self.write("log.md", LOG + entry(13, fix + " 12; " + text))
+                self.assertEqual(any(r.startswith("HANDED-BACK.3:") for r in self.next()[1]), want)
 
     def test_other_markers_are_judged_too(self):
         self.put_marker()
@@ -1264,6 +1331,24 @@ class Stopline(Base):
         self.assertEqual([p.name for p in self.focus.iterdir()], ["log.md"])
         shutil.rmtree(str(self.focus))
         self.assertEqual(self.before()[0], 2)
+
+    def test_a_marker_with_an_unreadable_list_has_no_success(self):
+        agents, one = ["agents:", "- agent a1: no file"], ["agents: none"]
+        for lists, field in (({"agents": agents + ["- agent b 2: no file"]}, "agents"),
+                             ({"agents": one, "processes": ["Background processes: pid 77 sleep 60"]}, "processes")):
+            with self.subTest(field=field):
+                self.put_marker(**lists)
+                there = sorted(self.focus.rglob("*"))
+                for run in (self.before, self.after):
+                    code, out, err = run()
+                    self.assertEqual((code, out), (2, ""))
+                    self.assertIn("field %s unreadable" % field, err)
+                    self.assertEqual(sorted(self.focus.rglob("*")), there)
+                self.stop_line(*(["a1 finished before the stop"] if field == "agents" else []))
+                answer, reasons = self.stop(*(["--task", "a1=ended"] if field == "agents" else []))
+                self.assertEqual((answer, reasons), ("STOP NOW", ["marker: field %s unreadable" % field]))
+                self.assertEqual(self.next()[0], "NO")
+                self.inbox.unlink()
 
     def test_an_archived_marker(self):
         self.marker.rename(self.focus / "HANDED-BACK.12")
