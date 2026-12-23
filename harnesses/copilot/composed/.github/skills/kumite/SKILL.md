@@ -59,4 +59,4 @@ Cost mode makes only the reviewer cheaper on Claude Code and both roles on Copil
 
 ## Not verified
 
-This skill ran live once (2026-12-22, `use kumite:` on a scratch clone, one unit). Not run live: more than one unit; the first-worktree Intent in the scratch folder.
+This skill ran live once (2026-12-22, `use kumite:` on a scratch clone, one unit). Not verified: more than one unit; the first-worktree Intent in the scratch folder was not run live.

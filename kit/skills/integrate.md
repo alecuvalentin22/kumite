@@ -35,4 +35,4 @@ Before you say done, account for every path in `git status` of each worktree: co
 
 ## Not verified
 
-This skill has not been run in a live session, nor the batch rule in step 1. Nothing checks the merger's record lines (limits of the compare: `conduct.md`, "Not verified").
+This skill has not been run in a live session, and the batch rule in step 1 was not run live. Nothing checks the merger's record lines (limits of the compare: `conduct.md`, "Not verified").

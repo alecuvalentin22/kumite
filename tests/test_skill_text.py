@@ -644,7 +644,15 @@ class PatternQuestionTests(unittest.TestCase):
         self.assertIn("## Four questions", text)
         self.assertNotIn("Three questions", text)
         body = section(text, "## Four questions")
-        self.assertEqual(missing_phrases(body, ["answer all four", "4. The repo's pattern:"]), [])
+        numbered = [ln.split(":")[0] for ln in body.splitlines() if re.match(r"\d+\. ", ln)]
+        self.assertEqual(numbered, ["1. Inputs", "2. Callers", "3. Behaviour", "4. The repo's pattern"])
+        phrases = ["1. Inputs: which values can arrive here?",
+                   "2. Callers: find every user of a changed name.",
+                   "3. Behaviour: what does it do now, and before? Compare with the brief.",
+                   "question 4 is always answered",
+                   "For these, write only finding lines and the pattern line."]
+        self.assertEqual(missing_phrases(body, phrases), [])
+        self.assertNotIn("answer all four", body)
 
     def test_reviewer_pattern_question_text(self):
         body = section(read_kit(self.REVIEWER), "## Four questions")
@@ -665,15 +673,19 @@ class PatternQuestionTests(unittest.TestCase):
 
     def test_spar_pattern_question_is_answered_from_the_whole_repo(self):
         text = read_kit("kit/skills/spar.md")
+        step = next(ln for ln in text.splitlines() if ln.startswith("3. **Round 1, blind.**"))
         phrase = ("The pattern question is answered from the whole repo; a departure is a finding on the "
                   "change's own lines and gets a number.")
-        self.assertIn(phrase, text)
-        self.assertGreater(text.index(phrase), text.index("Give the scope in the brief too"))
+        self.assertIn(phrase, step)
+        self.assertGreater(step.index(phrase), step.index("Give the scope in the brief too"))
 
     def test_arbiter_confirmer_may_read_examples_beyond_the_delta(self):
         text = read_kit("kit/skills/arbiter.md")
-        self.assertIn("For the pattern question alone the confirmer may read examples beyond the delta; "
-                      "its findings stay on the delta's lines.", text)
+        step = next(ln for ln in text.splitlines() if ln.startswith("4. **Confirm.**"))
+        phrases = ["For the pattern question alone the confirmer may read examples beyond the delta; "
+                   "its findings stay on the delta's lines.",
+                   "it answers the (d) quotes only, not the four questions;"]
+        self.assertEqual(missing_phrases(step, phrases), [])
 
     def test_arbiter_kind_c_takes_departures(self):
         line = next(ln for ln in read_kit("kit/skills/arbiter.md").splitlines() if ln.startswith("- **(c)"))
@@ -699,7 +711,11 @@ class PatternQuestionTests(unittest.TestCase):
         svg = read_kit("docs/images/reviewer.svg")
         self.assertEqual(missing_phrases(readme, ["asks four questions (inputs, callers, behaviour, the repo's own pattern)",
                                                   "The read-only reviewer asks four questions"]), [])
-        self.assertGreaterEqual(svg.count("four questions"), 2)   # desc and title text
+        for tag in ("title", "desc"):
+            found = re.search(r"<%s\b[^>]*>(.*?)</%s>" % (tag, tag), svg)
+            self.assertIsNotNone(found, tag)
+            self.assertIn("four questions", found.group(1), tag)
+        self.assertIn("asks four questions", "\n".join(re.findall(r"<text\b[^>]*>(.*?)</text>", svg)))
         for label in ("1. Inputs", "2. Callers", "3. Behaviour", "4. Repo pattern"):
             self.assertIn(label, svg)
         files = {"README.md": readme, "docs/images/reviewer.svg": svg}

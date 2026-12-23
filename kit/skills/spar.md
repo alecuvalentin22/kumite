@@ -84,4 +84,4 @@ Ideas from `cnp-review`; no text used.
 
 ## Not verified
 
-Run live on 2026-12-22 in a scratch-clone test of the kit (before the later fixes); the revised text, including the scope rule, the masking and the hand-off to the arbiter route, is not yet tested live. Nothing checks the scope rule or the masking; no command checks that a side ran the model it was given; step 5 of "Pick the pair" is the lead's check by hand. Nothing checks the `HOME` rule.
+Run live on 2026-12-22 in a scratch-clone test of the kit (before the later fixes); the revised text, including the scope rule, the masking and the hand-off to the arbiter route, is not yet tested live. Nothing checks the scope rule or the masking; no command checks that a side ran the model it was given; step 5 of "Pick the pair" is the lead's check by hand; nothing checks the after-run compare (its limits: `conduct.md`, "Not verified"). Nothing checks the `HOME` rule.

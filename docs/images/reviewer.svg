@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="470" viewBox="0 0 960 470" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
-  <title id="t">How the reviewer agent works</title>
+  <title id="t">How the reviewer agent works: four questions and a verdict</title>
   <desc id="d">The read-only reviewer asks four questions: inputs, callers, behaviour and the repo's own pattern. It may drop a finding only with a quoted line that proves it wrong. It labels findings blocker, important or nit, and ends with one line, VERDICT: PASS or VERDICT: ISSUES.</desc>
   <rect x="2" y="2" width="956" height="466" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
   <text x="32" y="44" font-size="20" font-weight="700" fill="#e8edf4">The reviewer reads, asks four questions, and gives a verdict</text>
