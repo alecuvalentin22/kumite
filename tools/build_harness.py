@@ -7,7 +7,8 @@ The first body line of every composed skill and agent is `Loaded kit: <version>`
 `version` of .claude-plugin/plugin.json.
 
 Exit codes: 0 written, or nothing differs; 1 with --check, a composed file differs or is
-missing; 2 a usage error, or a manifest with no version that can be read (nothing is written).
+missing; 2 a usage error, a manifest with no version that can be read, or another file that is
+there but cannot be read (nothing is written).
 """
 import json
 import re
@@ -24,12 +25,26 @@ class Refused(Exception):
     pass
 
 
+def read(rel, may_be_missing=False):
+    """The text of a file, or None if it may be missing and is. Every other error is a refusal, never taken as absence."""
+    try:
+        return (ROOT / rel).read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        if may_be_missing and isinstance(exc, (FileNotFoundError, NotADirectoryError)):
+            return None
+        raise Refused("%s: cannot read (%s)" % (rel, exc.__class__.__name__))
+
+
+def read_json(rel):
+    try:
+        return json.loads((ROOT / rel).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise Refused("%s: cannot read as JSON (%s)" % (rel, exc.__class__.__name__))
+
+
 def kit_version():
     """The version of the kit that the text is composed from."""
-    try:
-        data = json.loads((ROOT / MANIFEST).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise Refused("%s: cannot read as JSON (%s)" % (MANIFEST, exc.__class__.__name__))
+    data = read_json(MANIFEST)
     version = data.get("version") if isinstance(data, dict) else None
     if not isinstance(version, str) or not VERSION.fullmatch(version):
         raise Refused('%s: "version" is not of the form <n>.<n>.<n>' % MANIFEST)
@@ -51,18 +66,19 @@ def outputs():
         ("copilot", "composed/.github/skills/%s/SKILL.md", "composed/.github/agents/%s.agent.md"),
     ):
         base = "harnesses/" + harness + "/"
-        fm = json.loads((ROOT / base / "frontmatter.json").read_text(encoding="utf-8"))
+        fm = read_json(base + "frontmatter.json")
+        note = read(base + "kit-location.md", may_be_missing=True)
         for skill, front in fm["skills"].items():
-            text = (ROOT / "kit" / "skills" / (skill + ".md")).read_text(encoding="utf-8")
-            if skill in NEEDS_KIT_ROOT and (ROOT / base / "kit-location.md").is_file():
-                text = text.rstrip("\n") + "\n" + (ROOT / base / "kit-location.md").read_text(encoding="utf-8")
+            text = read("kit/skills/%s.md" % skill)
+            if skill in NEEDS_KIT_ROOT and note is not None:
+                text = text.rstrip("\n") + "\n" + note
             result[base + skill_fmt % skill] = compose(front, loaded, text)
         for agent, front in fm["agents"].items():
-            text = (ROOT / "kit" / "agents" / (agent + ".md")).read_text(encoding="utf-8")
+            text = read("kit/agents/%s.md" % agent)
             result[base + agent_fmt % agent] = compose(front, answer, text)
     cp = "harnesses/copilot/"
-    result[cp + "composed/.github/hooks/kumite-guard.json"] = (ROOT / cp / "hooks.json").read_text(encoding="utf-8")
-    result[cp + "composed/.github/copilot-instructions.md"] = (ROOT / cp / "instructions.md").read_text(encoding="utf-8")
+    result[cp + "composed/.github/hooks/kumite-guard.json"] = read(cp + "hooks.json")
+    result[cp + "composed/.github/copilot-instructions.md"] = read(cp + "instructions.md")
     return result
 
 
@@ -72,15 +88,12 @@ def main(argv):
         return 2
     try:
         files = outputs()
+        found = {rel: read(rel, may_be_missing=True) for rel in files} if argv else {}
     except Refused as exc:
         print(str(exc), file=sys.stderr)
         return 2
     if argv:
-        bad = []
-        for rel, content in sorted(files.items()):
-            p = ROOT / rel
-            if not p.is_file() or p.read_text(encoding="utf-8") != content:
-                bad.append(rel)
+        bad = [rel for rel, content in sorted(files.items()) if found[rel] != content]
         for rel in bad:
             print("differs or missing: " + rel)
         return 1 if bad else 0

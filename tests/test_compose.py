@@ -2,6 +2,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -31,7 +32,11 @@ def run(*args):
 
 
 def files(folder):
-    return sorted(p.relative_to(folder).as_posix() for p in Path(folder).rglob("*") if p.is_file())
+    """Every regular file. A folder or a path that cannot be read is an error, never a file that is not there."""
+    def stop(exc):
+        raise exc
+    found = [Path(base) / name for base, _, names in os.walk(str(folder), onerror=stop) for name in names]
+    return sorted(p.relative_to(folder).as_posix() for p in found if stat.S_ISREG(p.stat().st_mode))
 
 
 def agents_in(text, known):
@@ -209,6 +214,10 @@ def build(kit, *args):
                           cwd=str(kit), capture_output=True, text=True)
 
 
+def markdown(folder):
+    return [Path(folder) / rel for rel in files(folder) if rel.endswith(".md")]
+
+
 def snapshot(kit):
     """{path: (content, modification time)} of every file."""
     return {rel: ((Path(kit) / rel).read_bytes(), (Path(kit) / rel).stat().st_mtime_ns) for rel in files(kit)}
@@ -243,12 +252,12 @@ class LoadedKitLineTests(unittest.TestCase):
     def test_every_composed_skill_and_agent_starts_with_the_line_of_the_manifest_version(self):
         manifest = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(sorted(p for base in ("claude-code/composed", "copilot/composed/.github") for kind in ("skills", "agents")
-                                for p in (ROOT / "harnesses" / base / kind).rglob("*.md")), sorted(p for p, _, _ in composed(ROOT)))
+                                for p in markdown(ROOT / "harnesses" / base / kind)), sorted(p for p, _, _ in composed(ROOT)))
         self.check_lines(ROOT, manifest["version"])
 
     def test_the_neutral_kit_files_hold_no_version_line(self):
         # Wrong version: the line written into kit/, where a harness that reads kit/ directly would keep an old one.
-        for path in sorted((ROOT / "kit").rglob("*.md")):
+        for path in markdown(ROOT / "kit"):
             self.assertIsNone(re.search(r"(?m)^Loaded kit:|Loaded kit: [0-9]", path.read_text(encoding="utf-8")), path)
 
     def test_a_bumped_manifest_with_old_composed_files_fails_the_check(self):
@@ -280,15 +289,50 @@ class LoadedKitLineTests(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout, r.stderr), want)
 
     def test_a_build_with_no_composed_folders_writes_them_and_nothing_else(self):
-        # Wrong versions: a writer that skips a file that is not there yet; a build that adds or changes a file under kit/.
+        # Wrong versions: a writer that skips a file that is not there yet; a build that adds or changes a file under kit/,
+        # also in a folder named composed there.
         kit = copy_kit(self.tmp / "kit", "3.2.1")
         for harness in ("claude-code", "copilot"):
             shutil.rmtree(str(kit / "harnesses" / harness / "composed"))
         before = snapshot(kit)
         self.assertEqual(build(kit).returncode, 0)
         self.check_lines(kit, "3.2.1")
-        self.assertEqual({rel: got for rel, got in snapshot(kit).items() if "/composed/" not in rel}, before)
+        after = snapshot(kit)
+        made = [p.relative_to(kit).as_posix() for p, _, _ in composed(kit)]
+        made += ["harnesses/copilot/composed/.github/" + name for name in ("copilot-instructions.md", "hooks/kumite-guard.json")]
+        self.assertEqual(sorted(set(after) - set(before)), sorted(made))
+        self.assertEqual({rel: after.get(rel) for rel in before}, before)
         self.assertEqual(build(kit, "--check").returncode, 0)
+
+    def test_a_file_that_cannot_be_read_is_exit_2_and_not_a_missing_file(self):
+        # Wrong version: a stat error on kit-location.md taken as "no note", in the build and in the check alike.
+        # A link to itself gives such an error for every user.
+        for rel in ("harnesses/claude-code/kit-location.md", "harnesses/copilot/kit-location.md",
+                    "harnesses/copilot/frontmatter.json", "kit/skills/spar.md", "kit/agents/reviewer.md",
+                    "harnesses/copilot/hooks.json", "harnesses/copilot/instructions.md",
+                    "harnesses/claude-code/composed/skills/spar/SKILL.md"):
+            with self.subTest(file=rel), tempfile.TemporaryDirectory() as tmp:
+                kit = copy_kit(Path(tmp) / "kit", "3.2.1")
+                self.assertEqual(build(kit).returncode, 0)
+                (kit / rel).unlink()
+                (kit / rel).symlink_to((kit / rel).name)
+                r = build(kit, "--check")
+                self.assertEqual((r.returncode, r.stdout, len(r.stderr.splitlines())), (2, "", 1), r.stderr)
+                self.assertTrue(r.stderr.startswith(rel + ": cannot read"), r.stderr)
+                if "/composed/" not in rel:         # the build reads only its sources
+                    self.assertEqual((build(kit).returncode, build(kit).stdout), (2, ""))
+
+    def test_the_file_list_fails_on_what_it_cannot_read(self):
+        # Wrong version: a list that leaves the path out, so that two snapshots are equal and nobody looked at it.
+        (self.tmp / "sub").mkdir()
+        (self.tmp / "sub" / "a.md").write_text("a", encoding="utf-8")
+        self.assertEqual(files(self.tmp), ["sub/a.md"])
+        with self.assertRaises(OSError):
+            files(self.tmp / "absent")              # a folder that cannot be listed
+        (self.tmp / "sub" / "loop").symlink_to("loop")
+        for read in (files, snapshot):
+            with self.assertRaises(OSError):
+                read(self.tmp)
 
     def test_a_version_with_a_suffix_is_taken(self):
         kit = copy_kit(self.tmp / "kit", "3.2.1")
