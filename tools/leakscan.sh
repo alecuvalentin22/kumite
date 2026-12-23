@@ -67,13 +67,12 @@ if [ -n "$denylist" ]; then
 fi
 
 # Generic content patterns: "category<TAB>flags<TAB>pattern". Written with character
-# classes so that this file does not match itself.
+# classes so that this file does not match itself. The rules ipv4 and number-12 are
+# done per match by scan_numbers below, because a few exact values are allowed.
 cat > "$tmp/patterns" <<'PATS'
 home-path	-E	/Use[r]s/[^/[:space:]]+
 home-path	-E	/hom[e]/[^/[:space:]]+
 email	-E	[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}
-ipv4	-E	(^|[^0-9.])([0-9]{1,3}\.){3}[0-9]{1,3}($|[^0-9.])
-number-12	-E	(^|[^0-9])[0-9]{12}($|[^0-9])
 token	-E	(^|[^A-Za-z0-9])s[k]-[A-Za-z0-9_-]{8,}
 token	-E	gh[p]_[A-Za-z0-9]{8,}
 token	-E	AKI[A][0-9A-Z]{8,}
@@ -98,6 +97,28 @@ while IFS= read -r f; do
     fi
 done < "$tmp/files"
 
+# scan_numbers FILE: print "N: ipv4" or "N: number-12" for each line N of a text file that holds
+# a run of digits and dots with 4 or more groups of 1 to 3 digits (an address), or a run of
+# exactly 12 digits. The decision is per match, never per line. These whole matches are
+# allowed: 127.0.0.1 and 0.0.0.0 (loopback and any-address literals) and 999999999999 (the
+# overflow marker of the short cost line). Any other value on the same line is still a hit.
+tab=$(printf '\t')
+scan_numbers() {
+    grep -Iq . "$1" 2>/dev/null || return 0
+    awk '{
+        s = $0
+        while (match(s, /[0-9.]+/)) { print NR "\td\t" substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) }
+        s = $0
+        while (match(s, /[0-9]+/)) { print NR "\tn\t" substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) }
+    }' "$1" 2>/dev/null > "$tmp/runs"
+    {
+        grep -E "^[0-9]+${tab}d${tab}([0-9]{1,3}\.){3,}[0-9]{1,3}\$" "$tmp/runs" |
+            grep -Ev "${tab}(127\.0\.0\.1|0\.0\.0\.0)\$" | cut -f1 | sed 's/$/: ipv4/'
+        grep -E "^[0-9]+${tab}n${tab}[0-9]{12}\$" "$tmp/runs" |
+            grep -Ev "${tab}999999999999\$" | cut -f1 | sed 's/$/: number-12/'
+    }
+}
+
 # Contents.
 while IFS= read -r f; do
     [ -n "$f" ] || continue
@@ -109,6 +130,9 @@ while IFS= read -r f; do
             printf '%s:%s: %s\n' "$f" "$n" "$cat" >> "$tmp/hits"
         done
     done < "$tmp/patterns"
+    scan_numbers "$p" | while IFS= read -r hit_line; do
+        printf '%s:%s\n' "$f" "$hit_line" >> "$tmp/hits"
+    done
     if [ -n "$denylist" ] && [ -s "$tmp/terms" ]; then
         grep -InFi -f "$tmp/terms" "$p" 2>/dev/null | cut -d: -f1 | while IFS= read -r n; do
             printf '%s:%s: denylist\n' "$f" "$n" >> "$tmp/hits"
