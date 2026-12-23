@@ -314,8 +314,12 @@ class WithoutAgoraTests(Base):
                  "Questions go in one message, and a lead is replaced only on the owner's word")
 
     def test_without_agora_start_passes_offered_at_none(self):
-        self.has(self.text, "A start still needs `--offered-at`: pass `none`, and the cell reads `starting (try <n>, offered_at none)`")
-        self.has(USE_PAGE, "`--offered-at none`")
+        self.has(self.text, "Such a row starts with `--offered-at none` and its cell reads `starting (try <n>, offered_at none)`",
+                 "`none` is written only for a charter with no `Agora:` line, never when Agora is down",
+                 "At resume such a row is settled by the harness task alone: a task running keeps it; no task sets `offered (try <n>)`, and no new lead starts until the owner says so")
+        self.assertNotIn("A start still needs `--offered-at`: pass `none`", SKILL)
+        self.has(USE_PAGE, "For a feature whose charter has no `Agora:` line, pass `--offered-at none`; the state to write is then `starting (try <n>, offered_at none)`",
+                 "Do not pass `none` for a feature that uses Agora")
 
     def test_exit_2_covers_usage_and_the_5000_row_limit_is_named(self):
         self.has(SKILL, "2 also covers a usage error, such as a `--start` feature with no row",

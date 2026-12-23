@@ -45,7 +45,7 @@ and paths, never file content or secrets.
 `python3 <kit>/tools/oversee_check.py --portfolio .kumite/portfolio.md` checks the rows, the caps and the count.
 Add `--start <feature> --offered-at <value>` before a lead starts; `--load <n>` sets the load average and
 `--agora down` refuses every start. Exit 0 is ok, 1 a bad row, 2 a file that cannot be read or a usage error, 3 a refused start. It
-reads files only and never writes the portfolio. A row without an `Agora:` line starts with `--offered-at none`. The template is `examples/portfolio.md`. The short cost line for each
+reads files only and never writes the portfolio. For a feature whose charter has no `Agora:` line, pass `--offered-at none`; the state to write is then `starting (try <n>, offered_at none)`. Do not pass `none` for a feature that uses Agora. The template is `examples/portfolio.md`. The short cost line for each
 `progress` note comes from `python3 <kit>/tools/cost_table.py --short --focus <focus>`.
 
 ## Known problems in Agora
