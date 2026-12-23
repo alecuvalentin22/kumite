@@ -273,7 +273,7 @@ def new_files_problem(text):
     value = found.group(1).strip()
     if value == "as listed":
         return None
-    if value.startswith("undeclared:") and value[len("undeclared:"):].strip():
+    if value.startswith("undeclared:") and value[len("undeclared:"):].strip() and "|" not in value:
         return None
     return "`new files:` is neither `as listed` nor `undeclared: <paths>`"
 
@@ -300,8 +300,8 @@ SKIPPED = re.compile(r"\s*(?:-[Cc]\s+%s|--no-pager|-p|--paginate|--bare|--no-opt
 WORD = re.compile(r"\s*([a-z0-9][a-z0-9-]*(?=[\s;)]|$)|--(?:version|help)(?=[\s;)]|$))")
 FORM = re.compile(r"git(?:\s+-C\s+%s)?\s+merge(?:\s+--(?:abort|quit)"
                   r"|(?:\s+(?:--ff-only|--no-ff|--no-edit|--quiet|-q))*\s+(?:[0-9a-fA-F]{64}|[0-9a-fA-F]{7,40})"
-                  r"(?:\s+-m\s+(?P<text>'[^']*'|\"[^\"$`\\]*\"))?)(?=\s*$|\s+&&(?:\s|$)|\s*;)" % PATH)
-EXPANDS = re.compile(r"[`$*?\[{]|<\(|>\(|(?:^|\s)~")
+                  r"(?:\s+-m\s+(?P<text>'[^']*'|\"[^\"$`\\]*\"))?)(?=\s*$|\s+&&\s+\S|\s*;)" % PATH)
+EXPANDS = re.compile(r"[`$*?\[{]|<\(|>\(|(?<![\w./-])~")
 UNCLEAR = "a `git merge` run cannot be analysed: %s"
 NO_SHA = ("a `git merge` run names no sha in the one form allowed: `git [-C <path>] merge "
           "[--ff-only | --no-ff | --no-edit | --quiet | -q] <sha> [-m '<text>']`, then the end, ` && ` or `;`")
@@ -328,7 +328,7 @@ def merge_problem(run):
     if any(a <= start < b for start in merges for a, b in texts):
         return UNCLEAR % "a `git merge` stands inside a `-m` text"
     rest = run
-    for a, b in reversed(texts):
+    for a, b in sorted(set(texts), reverse=True):
         rest = rest[:a] + "x" + rest[b:]
     found = EXPANDS.search(rest) if merges else None
     if found:
@@ -405,7 +405,6 @@ class Checker:
                     bucket = self.running if is_running(value) else self.closing
                     bucket.setdefault(n, []).append(e)
         self.marker_closed = {}
-        self.unsound = set()  # Intents whose marker Result fails K3: they stay open
         self.markers = self.read_markers()
         self.k1()
         self.k2()
@@ -600,7 +599,7 @@ class Checker:
                 _, values, _ = split_intent(intent.first("Intent"))
                 if not values.get("run", "").startswith("write HANDED-BACK"):
                     self.fail("K5", name, "intent %d is not a `write HANDED-BACK` Intent" % n)
-                elif len(refs) == 1 and own is not None and own <= {n}:
+                elif len(refs) == 1 and own is not None and own <= {n} and self.closes(n, n, line):
                     marker_closed.setdefault(n, []).append(name)
                 for k in sorted((own or set()) - {n}):
                     self.fail("K5", name, "last line closes intent %d, but the marker is of entry %d" % (n, k))
@@ -609,8 +608,6 @@ class Checker:
                 self.fail("K3", name, "closing Result of intent %d: %s" % (n, problem))
             elif undeclared(line) and not self.is_handled(n, n):
                 self.fail("K3", name, "intent %d: undeclared files, no later `- Handled: intent %d`" % (n, n))
-            if not self.closes(n, n, line):
-                self.unsound.add(n)
         for n, names in sorted(claimed.items()):
             total = len(names) + len(self.closing.get(n, []))
             if total > 1:
@@ -625,7 +622,7 @@ class Checker:
                     self.fail("K5", "Intent %d" % n, "is open at hand-back and has no `- Id:` entry")
 
     def open_intents(self):
-        closed = set(self.marker_closed) - self.unsound
+        closed = set(self.marker_closed)
         for n, entries in self.closing.items():
             for e in entries:
                 # only a Result of a later entry that names this Intent alone and passes K3

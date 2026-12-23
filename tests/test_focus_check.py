@@ -518,6 +518,29 @@ class K1Form(Base):
                 self.assertOnly(failures, "K1")
                 self.assertIn("cannot be analysed", failures[0])
 
+    def test_one_message_span_is_cut_out_once(self):
+        run = "git -C git merge abcdef1 -m 'release is approved'; echo $HOME"
+        failures = self.merge_log(run)
+        self.assertOnly(failures, "K1")
+        self.assertIn("cannot be analysed", failures[0])
+
+    def test_a_tilde_after_any_character_but_a_word_one_fails(self):
+        for run in ("git merge abcdef1;~/check", "git merge abcdef1 && (~/check)", "git merge abcdef1 && ~/check"):
+            with self.subTest(run=run):
+                failures = self.merge_log(run)
+                self.assertOnly(failures, "K1")
+                self.assertIn("cannot be analysed", failures[0])
+        failures = self.merge_log("git -C /a/b~old merge abcdef1")
+        self.assertOnly(failures, "K1")
+
+    def test_a_chain_needs_a_command_after_the_and(self):
+        for run in ("git merge abcdef1 &&", "git merge abcdef1 && "):
+            with self.subTest(run=run):
+                failures = self.merge_log(run)
+                self.assertOnly(failures, "K1")
+                self.assertIn("names no sha", failures[0])
+        self.assertEqual(self.merge_log("git merge abcdef1 && make test"), [])
+
 
 class K2Pairing(Base):
     def test_result_names_no_intent(self):
@@ -658,6 +681,19 @@ class K3NewFiles(Base):
         checker.run()
         self.assertOnly(checker.failures, "K3")
         self.assertTrue([l for l in checker.opened if l.startswith("open: intent 12:")], checker.opened)
+
+    def test_undeclared_with_a_bar_in_its_value_is_malformed(self):
+        for value in ("undeclared: | answer-sha256-extra: text", "undeclared: a.py | answer-sha256-extra: text"):
+            with self.subTest(value=value):
+                log = sub(LOG, 5, "new files: as listed", "new files: " + value)
+                self.assertOnly(self.check(log=log), "K3")
+                later = list(log)
+                later[5] += "- Handled: intent 3\n"
+                self.assertOnly(self.check(log=later), "K3")
+        log = sub(LOG, 5, "new files: as listed (intent 3)",
+                  "new files: undeclared: a.py (intent 3) | answer-sha256: " + SHA64)
+        log[5] += "- Handled: intent 3\n"
+        self.assertEqual(self.check(log=log), [])
 
     def test_text_after_the_new_files_field_fails(self):
         for tail in (" but also y.txt", " | new files: undeclared: y.txt", ", undeclared: y.txt"):
@@ -896,6 +932,21 @@ class K5HandBack(Base):
                 self.assertEqual(self.check(marker=marker), [])
                 marker = MARKER.replace("last log entry: 12", "Last log entry" + spaces + "12; log.md 30 lines")
                 self.assertEqual(self.check(marker=marker), [])
+
+    def test_a_bad_marker_does_not_cancel_a_good_one_of_the_same_intent(self):
+        bad = MARKER.replace("new files: as listed", "new files: nothing")
+        folder = build(self.tmp)
+        (folder / "HANDED-BACK").write_text(bad, encoding="utf-8")
+        checker = focus_check.Checker(folder)
+        checker.run()
+        self.assertEqual(sorted({f.split()[0] for f in checker.failures}), ["K3", "K5"], checker.failures)
+        self.assertEqual([l for l in checker.opened if l.startswith("open: intent 12:")], [], checker.opened)
+        folder = build(self.tmp, marker=bad, marker_name="HANDED-BACK")
+        (folder / "HANDED-BACK.12").unlink()
+        checker = focus_check.Checker(folder)
+        checker.run()
+        self.assertTrue([f for f in checker.failures if f.startswith("K3 ")], checker.failures)
+        self.assertTrue([l for l in checker.opened if l.startswith("open: intent 12:")], checker.opened)
 
     def test_an_old_entry_number_does_not_hide_a_marker_of_a_later_entry(self):
         log = ["## 1 - old\n\n- Result: pass\n", entry(2, intent("lead", "make x", "../r@abcdef1", "x", "done"))]
