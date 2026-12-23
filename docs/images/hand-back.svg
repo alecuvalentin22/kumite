@@ -52,7 +52,7 @@
     <text x="48" y="326" fill="#e8edf4">The next lead reads each listed agent's state</text>
     <text x="48" y="344" fill="#e8edf4">itself, not only its result file.</text>
     <text x="48" y="362">An agent cut off before its final answer is resumed by id.</text>
-    <text x="48" y="380">Then scan; a CLI wrapper with no result runs again.</text>
+    <text x="48" y="380">Then scan; a CLI wrapper that ended with no result runs again.</text>
 
     <rect x="488" y="278" width="440" height="124" rx="12" fill="#1e2533" stroke="#ff6b6b" stroke-width="2"/>
     <text x="504" y="302" font-size="15" font-weight="700" fill="#ff6b6b">no line, or stop failed &lt;n&gt;</text>
