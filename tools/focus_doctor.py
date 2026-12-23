@@ -82,8 +82,8 @@ TIME = re.compile(r"[\s*_`(\[]*([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([0-9]{2}:[0-9]{2
                   r"(Z|(?:(?<=T[0-9]{2}:[0-9]{2})|(?<=T[0-9]{2}:[0-9]{2}:[0-9]{2}))[+-][0-9]{2}:[0-9]{2}"
                   r"| [+-][0-9]{4}(?!\w))?")
 TREE_KEYS = ("worktree", "HEAD", "branch", "detached", "bare", "locked", "prunable")
-# The heading of the facts that next.md was written against, with nothing more in it.
-FACTS = re.compile(r"(?:#+\s+)?[*_]*(?:Written against|Facts)[*_]*(?::|\s*$)", re.I)
+# The heading of the facts that next.md was written against: the word alone, or the line of the example.
+FACTS = re.compile(r"#+\s+Facts\s*$|Written against:", re.I)
 NO_REPO = re.compile(r"fatal: not a git repository \(or any")
 
 
@@ -197,13 +197,14 @@ def standing(path):
 
 def scratch_lines(text):
     """[folder, repository] of the `Scratch: <path> (<repo path>, <branch>)` lines, None for each that is no absolute
-    path."""
+    path. Only the repository may start at the home, as a path of units.md may."""
     found = []
     for line in text.splitlines():
         match = SCRATCH.fullmatch(line)
         if match:
             path, _, rest = match.group(1).replace("`", "").partition(" (")
-            pair = [os.path.expanduser(p.strip()) for p in (path, rest.rpartition(", ")[0] or rest.rstrip(") "))]
+            repo = rest.rpartition(", ")[0] or rest.rstrip(") ")
+            pair = (path.strip(), os.path.expanduser(repo.strip()))
             found.append(tuple(p if os.path.isabs(p) else None for p in pair))
     return found
 
@@ -504,20 +505,8 @@ class Doctor:
 
     def scan(self):
         """`scan_folder` of the focus folder, less each marker that the log cancels: it is not opened."""
-        found = []
-        for name in list_folder(self.focus):
-            path = self.path(name)
-            if MARKER_FILE.fullmatch(name) and self.is_cancelled(name):
-                continue
-            try:
-                info = os.lstat(path)
-            except (OSError, ValueError) as exc:
-                raise Unreadable(path, exc)
-            if stat.S_ISDIR(info.st_mode):
-                found += [(os.path.join(name, below), changed) for below, changed in lead_handover.scan_folder(path)]
-            elif stat.S_ISREG(info.st_mode):
-                found.append((name, info.st_mtime_ns))
-        return sorted(found)
+        return lead_handover.scan_folder(self.focus, [name for name in list_folder(self.focus)
+                                                      if MARKER_FILE.fullmatch(name) and self.is_cancelled(name)])
 
     def checker(self):
         self.log_text()

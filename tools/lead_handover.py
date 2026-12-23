@@ -619,13 +619,16 @@ def read_ps(pid):
     return "unreadable", None
 
 
-def scan_folder(folder):
-    """[(path from the folder, modification time)] of every regular file below it."""
+def scan_folder(folder, skip=()):
+    """[(path from the folder, modification time)] of every regular file below it, less the paths in `skip`: what they
+    name is not looked at."""
     found, todo = [], [""]
     while todo:
         below = todo.pop()
         for name in list_folder(os.path.join(folder, below)):
             path = os.path.join(below, name)
+            if path in skip:
+                continue
             try:
                 info = os.lstat(os.path.join(folder, path))
             except (OSError, ValueError) as exc:

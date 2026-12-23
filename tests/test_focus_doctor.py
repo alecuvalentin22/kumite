@@ -603,6 +603,12 @@ class TheLog(Base):
         self.append(entry(13, "- Cancelled: HANDED-BACK.12"))
         self.assertEqual(self.key(self.one(15)), "doctor:15:HANDED-BACK.12")
 
+    def test_the_files_are_listed_by_the_reader_of_lead_handover(self):
+        self.marker()
+        with mock.patch.object(focus_doctor.lead_handover, "scan_folder", return_value=[("r/late.txt", 2 ** 63)]) as scan:
+            self.assertIn("`- Late file: r/late.txt`", self.one(4))
+        scan.assert_called_once_with(str(self.focus), [])
+
     def test_a_cancelled_marker_that_cannot_be_read_gives_nothing(self):
         self.append(entry(13, "- Cancelled: HANDED-BACK.12"))
         path = self.focus / "HANDED-BACK.12"
@@ -641,7 +647,8 @@ class TheLog(Base):
     def test_only_the_facts_of_next_hold_its_hash(self):
         good, bad = ("- log.md: %d lines, sha256 %s\n" % (COUNT, digest) for digest in (sha(LOG), "0" * 64))
         rest = "\nIntent: 12 " + INTENT[len("- Intent: "):] + "\n\nRunning agents:\n"
-        for heading in ("Written against:\n- Last log entry: 12 - commit none\n", "## Facts\n\n"):
+        for heading in ("Written against:\n- Last log entry: 12 - commit none\n", "## Facts\n\n", "# Facts\n",
+                        "Written against: the log\n"):
             with self.subTest(heading=heading):
                 self.put("next.md", "# Next\n\n" + heading + good + rest + bad)
                 self.clean()
@@ -650,7 +657,9 @@ class TheLog(Base):
                 self.put("next.md", "# Next\n\n" + heading + rest + good)
                 self.assertIn("no hash to compare", self.one(15))
         for text in (rest + good, good + rest, rest + "- Facts: x\n" + good,       # no heading: no facts
-                     "## Facts about the check\n\n" + good + rest, "Written against the wind:\n" + good + rest):
+                     "## Facts about the check\n\n" + good + rest, "Written against the wind:\n" + good + rest,
+                     "## Facts: about the check\n\n" + good + rest, "## Facts:\n\n" + good + rest,
+                     "Facts: x\n" + good + rest, "## Not written against: x\n\n" + good + rest):
             with self.subTest(text=text):
                 self.put("next.md", "# Next\n" + text)
                 self.assertIn("no hash to compare", self.one(15))
@@ -825,6 +834,17 @@ class Units(Base):
                     self.assertIn("it is merged: %s is in lead |" % head, self.one(7))
                 else:
                     self.cannot("branch b-U1: its head %s is in lead |" % head)
+
+    def test_the_first_parent_line_of_each_branch_counts(self):
+        """Merged with a merge commit into one branch, and the head of the other after a fast-forward."""
+        for name, first, second in (("U1", self.lead, self.repo), ("U2", self.repo, self.lead)):
+            with self.subTest(first=first.name):
+                self.git("reset", "-q", "--hard", self.base, at=self.repo)
+                self.git("reset", "-q", "--hard", self.base, at=self.lead)
+                head = self.merged("b-" + name, place=first)
+                self.git("merge", "-q", "--ff-only", "b-" + name, at=second)
+                self.put("units.md", UNITS + unit(name, "planned", "", "`b-%s`" % name))
+                self.cannot("branch b-%s: its head %s is in lead |" % (name, head), name)
 
     def test_a_base_that_is_no_ancestor_tells_nothing(self):
         self.merged("b-U1", "--ff-only")
@@ -1137,6 +1157,16 @@ class Left(Base):
         self.next("Scratch: s (../../.., lead)")
         self.tree("w", merge=self.lead)
         self.clean()
+
+    def test_a_scratch_path_that_starts_at_the_home_is_not_taken(self):
+        (self.home / "scratch").mkdir()
+        for path in ("~/scratch", "`~/scratch`", "~"):
+            with self.subTest(path=path):
+                self.next("Scratch: %s (%s, lead)" % (path, self.repo))
+                self.clean()
+        path = self.tree("w", merge=self.lead)      # the repository is still found, for row 13
+        self.next("Scratch: ~/scratch (~/repo, lead)")
+        self.only(path, "merged and clean")
 
     def test_a_link_in_the_path_of_a_scratch_folder_is_not_read(self):
         self.write(self.home / "real" / "s" / "b.txt", "12345")
