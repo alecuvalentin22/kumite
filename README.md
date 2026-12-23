@@ -12,6 +12,22 @@ kumite is a small kit for bounded agent-coding work. A lead model plans, impleme
 work, a final reviewer checks it, and a researcher reads the public web for a documented fact. A context-fill guard warns early, before a session runs out of room.
 Which model plays each role is a user setting. Everything is Python standard library only.
 
+## What you need
+
+The tests run in CI on ubuntu-24.04 with Python 3.9 and with Python 3.13. On macOS they are run by hand by the author. Windows is not supported and not tested. WSL is not tested.
+
+The kit calls these tools: `python3`, a POSIX shell, `git`, `find`, `ps`, `shasum` and `uptime`. Two steps also read the machine: `sysctl` or `/proc/sys/fs/file-nr` for the open files (`conduct.md`), and `lsof` for the clean-up after a merge (`integrate.md`).
+
+## When to use it, and when not
+
+Use it for work that comes in small units: each with a hard list of files, one check run before and after the change, and a review. The repo-pattern question (the reviewer asks how the repo already does the same thing) and the design choices that go to the owner serve maintenance and rewrites as well as new features.
+
+Do not use it for design work, for setup, for a one-line change, or in a repo whose own hooks and CI already enforce a lane.
+
+One number on cost. A live run on 2026-12-23 (once, on one harness, without Agora) built two features of 13 and 24 lines of code, one lead each. Together they took 17.6 million tokens, most of them cache reads, the leads included: about 9.45 dollars at the list prices of that day. So a focus folder and a lead are not for work of that size. Use one quick lane.
+
+kumite is not a merge bot: it stops before any push, apply or deploy, and the owner merges into any other branch. It is not a CI: nothing runs on its own except the guard hook. It is not a sandbox: a read-only role is enforced only where the tool allows it, and by instruction otherwise.
+
 ## Install
 
 Claude Code:
@@ -68,21 +84,24 @@ push, apply or deploy. You can also start one skill by name, for example `/kumit
 
 | Skill | When to use it | What you get |
 |---|---|---|
-| `kumite` | a task that changes files, done outside your own checkout | the route picked for you, a reviewed branch, one next step |
+| `kumite` | a task that changes files, done outside your own checkout | the route picked for you, a reviewed branch, one next step; a documented fact from outside the repo goes to the researcher, only with the owner's word |
 | `quick-lane` | one small change with one check | an implementer in its own worktree, the check run before and after, a reviewer's verdict |
 | `split` | more work than one short brief can hold | units that each merge alone, in a unit table |
 | `conduct` | two or more units that do not depend on each other | ready units run in parallel, under a cap and a load limit; each implementer's and runner's report is checked against its branch |
-| `integrate` | reviewed units to merge together | a separate merger merges them in order, runs the full check on the result and on the base; the result gets its own review |
+| `integrate` | reviewed units to merge together | a separate merger merges them in order, runs the full check on the result and on the base; the result gets its own review; after the merge it removes only what each unit made, and only after checks |
 | `spar` | a risky change, with two model families available | two reviewers answer each other's numbered findings; `merge: yes` or `merge: no` |
 | `handover` | a session fills up, or work spans sessions | a handover note; for long work also a focus folder with charter, units, log, next step and the kit version |
 | `correct` | a repeated mistake that a script or test can detect | a check proven on the real past case |
 | `arbiter` | a spar ended `merge: no` with a blocker or important finding open | one fresh agent sorts each open finding: fix, new unit, owner question or wrong; each kind has its next step |
-| `budget` | a lead runs agents for a feature with a focus folder | a cost record for each agent run, a room check before each start, a cost table at each checkpoint |
+| `budget` | a lead runs agents for a feature with a focus folder | a cost record for each agent run with the real model and tokens read from the run, a room check before each start, a cost table at each checkpoint |
 | `oversee` | two or more features run by different leads at once, with a running Agora or without one | one main session that follows each lead, through Agora or, without it, from `next.md`, `HALT` and `HANDED-BACK`: a portfolio, caps and a load rule, decision requests through Agora, rulings, and a replacement for a lead that ended; `tools/oversee_check.py` counts the caps |
 
-These are written skills that the lead follows. No command enforces or checks them, except that `tools/oversee_check.py`
-counts the caps for `oversee`, `tools/cost_table.py` computes the cost table, `tools/focus_check.py` checks the form of
-the intent lines and `tools/kit_version_check.py` warns about an older kit. Each skill file ends with what was and
+These are written skills that the lead follows. No command enforces or checks them. Tools do these parts:
+`tools/oversee_check.py` counts the caps for `oversee`, `tools/cost_table.py` computes the cost table,
+`tools/run_usage.py` prints the real model and the tokens of one agent run, `tools/run_limited.py` starts a command with a time
+limit and ends its whole process group, `tools/focus_check.py` checks the form of the intent lines, `tools/kit_version_check.py`
+warns about an older kit, `tools/lead_handover.py` prints the marker and the brief of a hand-back and says whether the old lead may be
+stopped, and `tools/research_check.py` reads the sources of a research answer again. Each skill file ends with what was and
 was not tested live.
 
 <p align="center">
@@ -90,12 +109,23 @@ was not tested live.
 </p>
 
 <p align="center">
-  <img src="docs/images/spar.svg" alt="Spar: two reviewers from different model families review one pinned commit. Round 1 is blind. If both answers are valid passes with nothing unchecked and no carried finding open, it stops with merge: yes. An invalid or partial answer is run again, then the early-stop check is made again. Otherwise the lead numbers each blocker and important finding P1, P2 and so on. In round 2 each side gets its own numbers and the other side's numbers as data, and answers each with keep, withdraw, agree or dispute with a quote. At most 2 rounds and 6 sessions. The result is merge: yes only if, in the last round, both gave valid passes, named nothing unchecked, answered every number open at the start of that round, and no blocker or important finding is open; otherwise merge: no; with a blocker or important finding open the lead takes the arbiter route, and a fix outside that route needs a new spar, which the lead starts while a blocker or important finding is open and can be fixed. An owner decision never makes merge: yes." width="100%">
+  <img src="docs/images/spar.svg" alt="Spar: two reviewers from different model families review one pinned commit. Round 1 is blind. If both answers are valid passes, finished, with no carried finding open, it stops with merge: yes. An invalid or partial answer is run again, then the early-stop check is made again. Otherwise the lead numbers each blocker and important finding P1, P2 and so on. In round 2 each side gets its own numbers and the other side's numbers as data, and answers each with keep, withdraw, agree or dispute with a quote. At most 2 rounds and 6 sessions. The result is merge: yes only if, in the last round, both gave valid passes, finished, answered every number open at the start of that round, and no blocker or important finding is open; otherwise merge: no; with a blocker or important finding open the lead takes the arbiter route, unless it asks the owner for an accepted residual, and a fix outside that route needs a new spar, which the lead starts while a blocker or important finding is open and can be fixed. An owner decision never makes merge: yes." width="100%">
 </p>
 
 <p align="center">
   <img src="docs/images/focus-folder.svg" alt="The focus folder .kumite/focus/feature/; under kumite it is in the lead's worktree and never committed. charter.md: goal, completion and exit conditions, hard constraints, limits, files in scope and one Kit: line with the kit version; only the main session edits it. units.md: the unit table. log.md: append-only, one entry per step with the commit sha and each verdict and model. next.md: only the next step and the hashes it was written against. A new session reads the charter, then the log, checks next.md and the log line count and sha256 kept outside the folder, in its brief or the main session's own record, compares its kit with the Kit: line, and then compares the repository with the last log entry; changed old log lines mean stop. Since 0.1.8 the folder also holds gates.md and intents/; inbox.md, stop/ and HANDED-BACK are used at a hand-back." width="100%">
 </p>
+
+## Rounds, repeated findings and accepted residuals
+
+There is no fixed limit of two rounds. While a real blocker or important finding is open and can be fixed, the lead adds a round, a confirm or a chain review with one log line and no question to the owner. A nit never adds one. A piece is blocked only for no progress, for a finding that cannot be fixed inside the brief, or for a check that fails for a reason outside the unit. The caps of the charter stay: at a token, dollar or time cap the unit stops with its findings open and the owner is asked. One spar still has at most 2 rounds and 6 sessions.
+
+- A class of finding that comes back a second time gets a design question for the owner, not another case fix. The first time, the fix brief sweeps the whole change for the class.
+- A blocker or important finding is an accepted residual only on the owner's recorded word (who, when, which findings, which sha). The verdict stays `ISSUES`, the finding stays open, and the merge is the owner's.
+- Each blocker or important finding names its reach: `observed`, `reachable` or `synthetic`, and ends with the class of rule it breaks.
+- A review that leaves undone a check that the brief or the kit asked for is unfinished and never a pass. Any other `could not check` line is a note.
+- For each behaviour a change adds, the implementer makes one plausible wrong version alone in a scratch copy and shows a new test failing on it. A behaviour that no test catches is listed.
+- Every command-line side of a spar starts through `tools/run_limited.py`, with a limit of 60 minutes. A side that the limit ended has no result.
 
 ## Several leads at once
 
@@ -125,12 +155,19 @@ the agent's own statement, and that a line was written before its action cannot 
   <img src="docs/images/focus-check.svg" alt="focus_check.py takes a focus folder and changes nothing. It reads log.md, next.md, the intents folder and the HANDED-BACK markers, and looks whether charter.md is there; without it next.md is not compared. K1, form: every Intent has a unit and four parts, and a git merge is in one accepted form. K2, pairing: each intent reference names an earlier Intent, with one running entry and one closing Result at most. K3, new files: every closing Result has new files, and undeclared fails until a later entry says Handled. K4, records: a writing agent's Intent lists its record, which has well formed I and R lines; conduct.md says when it may be missing. K5, hand-back: the last line of each HANDED-BACK marker, except one from before the first Intent, closes the Intent that wrote it; while one of these is still named HANDED-BACK, an open Intent needs an - Id: entry. Exit 0 is a pass, exit 1 is one or more failures, exit 2 is a usage error or a read failure, a missing log.md too. Other open Intents are printed and do not fail. K3 and K4 prove form, not truth." width="100%">
 </p>
 
-The hand-back stop (`handover.md`): a lead that hands back writes `HANDED-BACK`, which lists each agent still running
-and the file it will answer in, and each background process (its pid, its command and the file it writes), and then stops. The main session stops the old lead's task only after every listed task
-and process has ended, because stopping a lead's task also stops the agents it started. If the old lead writes or sends anything,
-or a listed task's state cannot be read, it stops the old lead at once. The next lead reads the stop line in
-`inbox.md`, resumes, by id, an agent the stop cut off before its final answer, and then scans the folder. A CLI wrapper
-is never resumed: after the scan, one that ended with no result runs again under a fresh tag or run number.
+The hand-back stop (`handover.md`): a lead that hands back runs `python3 tools/lead_handover.py mark`, which prints the text of
+`HANDED-BACK`, and writes it. The marker lists each agent still running and the file it will answer in, and each background process (its
+pid, its command and the file it writes), and then the lead stops. The main session runs `check`, which answers `WAIT` while a listed
+agent or process runs, `STOP NOW` when a state cannot be read or a line or file is newer than the marker, and `YES`, or `DONE` once a success
+stop line is there. It stops the old lead's task only after `WAIT` is gone, because stopping a lead's task also stops the agents it
+started, and writes the stop line with `stopline`. The next lead reads the stop line in `inbox.md`, resumes, by id, an agent the stop cut off
+before its final answer, and settles what `check` lists; `brief` prints its brief, or a recovery brief. A CLI wrapper
+is never resumed: one that ended with no result runs again under a fresh tag or run number.
+The tool judges no result and stops, starts and messages nothing.
+
+<p align="center">
+  <img src="docs/images/lead-handover.svg" alt="lead_handover.py in four calls. mark prints the text of the HANDED-BACK marker: each agent still running with its answer file or no file, each background process with its pid, command and output file, and each undeclared path; the lead writes it and stops. check changes nothing and gives two answers. May the old lead be stopped: WAIT while a listed agent or process runs, STOP NOW when a state cannot be read or a line or file is newer than the marker, YES, or DONE when a success stop line is there. Can the next lead work: YES or NO, with each reason. stopline --before writes stop/n.before, the main session stops the task, and stopline --after writes the stop line in inbox.md. brief prints the brief of the next lead, or a recovery brief, with exit 1. The tool stops, starts and messages nothing, and exit 2 is never a yes." width="100%">
+</p>
 
 <p align="center">
   <img src="docs/images/hand-back.svg" alt="Hand-back in four steps: the old lead writes next.md and the HANDED-BACK marker with each running agent and its answer file, and each background process, then stops writing; the main session starts the next lead and sends the old lead nothing; the main session waits until every listed task and process has ended, or not at all if the old lead writes or sends anything or a task's state cannot be read, then stops the old lead's task, reads ps -p for each listed process just before and after the stop, and writes a stop line in inbox.md; the next lead reads the marker and the latest stop line. After old lead stopped, the next lead resumes cut-off agents by id and scans the folder; a CLI wrapper is never resumed, and one that ended with no result runs again; then it goes on. With no line or after stop failed, it asks the main session and starts nothing." width="100%">
@@ -165,7 +202,7 @@ The `oversee` skill uses Agora, part of Data Olympus (https://github.com/knaisom
 inbox, decisions, approvals and hand-overs. Kumite builds none of these. It is pinned to data-olympus 0.13.0rc12, a
 release candidate. One trial on that version tried posts, decisions, inbox reads, session start and a hand-over's
 accept, progress and done. Release, heartbeat, session end, open-discussion lists and closing a discussion were read
-from the source and not tried, and the skill itself has not run live. Use page: `docs/oversee.md`.
+from the source and not tried. `oversee` ran live once, on 2026-12-23, without Agora; it has not run with Agora. Use page: `docs/oversee.md`.
 
 ## How the guard works
 
@@ -180,11 +217,15 @@ short warning line. Only if you set `block_tokens` does it refuse a prompt, and 
 ## How the reviewer works
 
 The reviewer is read-only. It asks four questions (inputs, callers, behaviour, the repo's own pattern), may drop a finding only with a quoted line
-that proves it wrong, and ends with `VERDICT: PASS` or `VERDICT: ISSUES`. Details: `kit/agents/reviewer.md`.
+that proves it wrong, and ends with `VERDICT: PASS` or `VERDICT: ISSUES`. Question 4 is always answered, and a departure from the repo's own pattern is at least an `important` finding unless the brief cites the owner's decision. Details: `kit/agents/reviewer.md`.
 
 <p align="center">
   <img src="docs/images/reviewer.svg" alt="The read-only reviewer asks four questions: inputs, callers, behaviour and the repo's own pattern. It drops a finding only with a quoted line. Findings are labelled blocker, important or nit, and the answer ends with VERDICT: PASS or VERDICT: ISSUES." width="100%">
 </p>
+
+## How the researcher works
+
+The researcher answers one question from the public web, with `WebFetch` and `WebSearch` only. It has no file or shell tool, and it judges and changes nothing. A lead starts it only when the brief holds the question, the version in use and the owner's recorded word for public web reads; without that word it reads nothing and answers `not verified`. Each claim has a URL, the version or date on the page, an exact quote, and `fetched` or `snippet`; a `snippet` is only a lead. The lead saves the answer to a file and runs `python3 tools/research_check.py --answer <file>`. The tool reads each source again over https and looks for the quote and the version. It prints `pass`, `not verified` or `not checked` for each claim and each question. It proves that the quote and the version are on the page, not that the quote supports the claim: the lead reads that. A claim goes into a brief only on a `pass`. The default model for the role is `sonnet`; see `docs/models.md`.
 
 ## Documentation
 
@@ -231,17 +272,24 @@ kumite was written from scratch from the author's earlier private tooling.
 - A live Codex session with the hook: that Codex runs it after you trust it, and how the warning shows on screen.
 - That the model aliases resolve for every user.
 - The lead skills hold by instruction only. `kumite` ran live once, with one unit. `split`, `spar` and `handover` ran
-  live once on a scratch clone, before later fixes. `conduct`, `integrate`, `correct`, `budget`, `oversee` and the revised
-  `quick-lane` steps have not run live. `arbiter` was used by hand in one trial; the written text has not run.
-- `oversee` was not run live. A trial on data-olympus 0.13.0rc12 tried posts, decisions, inbox reads, session start and a
-  hand-over's accept, progress and done; the other Agora calls were read from its source. A dead lead was replaced from
-  its folder once, without Agora. Whether `install.py` installs `tools/` is not checked.
+  live once on a scratch clone, before later fixes. No live run is recorded for `integrate`, `correct`,
+  `budget`, the researcher route and the revised `quick-lane` steps. `arbiter` was used by hand in one trial; the written text has not run.
+- `oversee` ran live once, on 2026-12-23, on one harness and without Agora: two small features, one lead each, a planned
+  hand-back with nothing running, carried through by the brief that `tools/lead_handover.py` printed, and a lead killed while a child and a
+  process ran, detected (`STOP NOW`, `NO`, a recovery brief) and its feature recovered from the folder. It has not run with Agora. A trial on
+  data-olympus 0.13.0rc12 tried posts, decisions, inbox reads, session start and a hand-over's accept, progress and done; the other Agora
+  calls were read from its source. Whether `install.py` installs `tools/` is not checked.
+- Not run live: `WAIT`, and a hand-back with agents or processes still running (resume, `no-file`, late files). `lead_handover.py` checks forms,
+  hashes, the task states it is told and pids; it does not check that an entry or an answer is true, and `ps -p` cannot tell a pid that
+  another process took.
+- The researcher route has not run live. `research_check.py` proves that a quote and a version are on the page, not that the quote supports the claim.
+- `run_usage.py` and `run_limited.py` have not run in a live release.
 - `focus_check.py` and `kit_version_check.py` have not run in a live release. `focus_check.py` reads files only: it cannot
   see that an Intent was written before its action or that a path in `new files:` is true, and it accepts one stated form of
   `git merge` (it does not see an alias, a script, `eval`, `git pull`, or `git` written with quotes or held in a variable).
   `kit_version_check.py` prints a `Kit kept:` line as a note that clears no warning, and does not read `units.md`. The `-cnewer` file compare was tested
-  on BSD `find` and `bfs`, not on Linux `find`. The hand-back stop of the old lead, the wait before it and the resume of cut-off agents were not run
-  live as one flow. A stop of a lead's task was seen once to stop its running agents.
+  on BSD `find` and `bfs`, not on Linux `find`.
+  A stop of a lead's task was seen once to stop its running agents.
 
 ## Licence
 

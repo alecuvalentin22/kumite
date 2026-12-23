@@ -6,8 +6,8 @@ ships. Kumite builds none of them. This page is for the person who sets it up.
 
 Pinned to data-olympus 0.13.0rc12, a release candidate. One trial on that version tried `agora_post`, `agora_inbox`,
 `agora_decide`, `agora_threads` without a state filter, `agora_session_start` and `agora_handover_respond` with
-`accept`, `progress` and `done`. The other calls below were read from the source and not tried. The skill itself has
-not run live.
+`accept`, `progress` and `done`. The other calls below were read from the source and not tried. The skill ran live once,
+on 2026-12-23, on one harness and without Agora; it has not run with Agora.
 
 ## Set up
 
@@ -58,8 +58,12 @@ reads files only and never writes the portfolio. For a feature whose charter has
 - `agora_session_start` accepts any text for `tool`, but only `claude-code`, `codex`, `opencode`, `gemini` and `other`
   work (bug 03).
 
+## Replacing a lead after a hand-back
+
+`tools/lead_handover.py` does the reading for the main session (`kit/skills/handover.md`, "Hand-back"). `check` says whether the old lead may be stopped and whether the next lead can work; `stopline` records the stop in `inbox.md`; `brief` prints the next lead's brief, or a recovery brief. The order of the steps is in `kit/skills/oversee.md`, "Start or replace a lead". The tool stops, starts and messages nothing.
+
 ## Not verified
 
-- No live run of the skill. The behaviours listed under "Not verified" in `kit/skills/oversee.md` were read from the
-  Agora source and not tried.
+- The skill ran live once, on 2026-12-23, without Agora (see the top of this page). No run with Agora. The behaviours listed under
+  "Not verified" in `kit/skills/oversee.md` were read from the Agora source and not tried.
 - The bug numbers are the notes of one trial, not issue numbers, except #617.

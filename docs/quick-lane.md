@@ -28,9 +28,9 @@ Pass the printed value when you start that role. See `docs/models.md` for how th
    command, and what done means.
 2. The lead asks the models command for the implementer's model and starts the implementer in a new
    worktree with the brief.
-3. The implementer edits only the listed files, runs the one check and reports its exact result.
-4. The lead asks for the reviewer's model and starts the reviewer with the change and the brief.
-5. The reviewer answers with findings and one last line, `VERDICT: PASS` or `VERDICT: ISSUES`.
+3. The implementer edits only the listed files, runs the one check and reports its exact result. For each behaviour the change adds, it also shows one plausible wrong version failing a new test, in a scratch copy.
+4. The lead asks for the reviewer's model and starts the reviewer with the change, the brief and that list.
+5. The reviewer answers with findings, including how the repo already does the same thing, and one last line, `VERDICT: PASS` or `VERDICT: ISSUES`.
 6. If there are blocker or important findings, the implementer gets a fix pass, then a recheck by a reviewer.
 7. The target is set by the merge rule in `kit/skills/conduct.md`; under kumite, by step 6 of `kit/skills/kumite.md`.
 
@@ -56,4 +56,4 @@ comes back a second time gets a design question, not another case fix. One spar 
 
 ## Not verified
 
-The skill has not been run in a live session.
+The revised steps, the rounds rule, the wrong-version proof and the repo-pattern question have not run in a live session.
