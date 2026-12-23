@@ -87,6 +87,12 @@ TIME_NOW = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
 TIME_OLDER = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([0-9]{2}:[0-9]{2})(?::[0-9]{2})?"
                         r"(?:\s*(?:[+-][0-9:]{4,5}|[A-Z]{1,5}))?")
 LOG_BULLET = re.compile(r"- (?:last\s+log\s+entry|log:|log\s+entry|log\.md:?\s|sha256:?\s)", re.I)
+# A line that starts so is read in the form of `mark` only.
+NEW_LINE = re.compile(r"(kit|time|log|agents|processes|result):", re.I)
+NEW_FORM = re.compile("|".join((r"Kit: \S.*", "Time: " + TIME_NOW.pattern, LOG_NOW.pattern,
+                                "(?:agents|processes):(?: none)?", RESULT_NOW.pattern)))
+STANDS_FOR = {"kit": ("Kit",), "time": ("Time",), "log": ("entry number", "line count", "sha256"),
+              "agents": ("agents",), "processes": ("processes",), "result": ("Result",)}
 HEADINGS = (("agents", re.compile(r"agents(?!\s+still\b)(?::|(?=\s)|$)", re.I)),
             ("processes", re.compile(r"processes:", re.I)))
 OLDER_AGENTS = re.compile(r"(?:running|running\s+agents|agents\s+still\s+running):", re.I)
@@ -127,8 +133,8 @@ ACTIONS = {
     "saved": "its answer counts; " + NOT_RESUMED,
     "wrapper runs": WAIT_ACTION + "; " + NOT_RESUMED,
     "wrapper unknown": WAIT_ACTION + "; tell the main session; " + NOT_RESUMED,
-    # not listed, or listed in an older form: its kind is not known
-    "unlisted": "tell the main session; never resume it, it can be a CLI wrapper; " + NOT_RESUMED,
+    # for each agent that `Marker.names` does not know, whatever the kind of the reason
+    "unlisted": "tell the main session: the marker does not show for sure what kind of agent it is",
     "unsettled": "read its state; if it still runs, log `resumed <id>: running` and send it nothing; if it ended before "
                  "its final answer, by no ordinary failure, and the log does not show it started again under a fresh tag "
                  "or run number, log `resume <id>`, resume it by its id and log `resumed <id>:`; else log "
@@ -138,7 +144,7 @@ ACTIONS = {
 
 Agent = namedtuple("Agent", "id answer")            # answer None: `no file`; "": not known, from an older form
 Process = namedtuple("Process", "pid command output")
-Reason = namedtuple("Reason", "kind text")
+Reason = namedtuple("Reason", "kind text agent", defaults=(None,))      # agent: the id it is about
 
 
 class Failed(Exception):
@@ -244,7 +250,7 @@ class Marker:
         self.bad = set()
         self.blocks = []                                # [heading, exact, saw none, items]
         self.older = {"agents": [], "processes": []}    # the texts of the older lines
-        self.read([line.strip() for line in plain(text).split("\n")])
+        self.read(plain(text).split("\n"))
         self.agents = self.collect("agents")
         self.processes = self.collect("processes")
         self.collect_older()
@@ -269,10 +275,11 @@ class Marker:
 
     def read(self, lines):
         block, run = None, False    # run: in the `- ` lines right below an older line of agents
-        for line in lines:
+        for raw in lines:
+            line = raw.strip()
             bullet = line.startswith("- ")
             older = OLDER_AGENTS.match(line)
-            run = bool(older or (run and (bullet or line == "-")))
+            run = bool(older or (run and raw.lstrip().startswith("- ")))      # `- ` alone is an empty item, `-` is none
             if run:
                 self.older["agents"].append(line[older.end() if older else 1:].strip())
             elif OLDER_PROCESSES.match(line):
@@ -280,6 +287,12 @@ class Marker:
             if run or OLDER_PROCESSES.match(line):
                 block = None
                 continue
+            new = NEW_LINE.match(line)
+            if new and not NEW_FORM.fullmatch(line):
+                fields = STANDS_FOR[new.group(1).lower()]
+                self.bad.update(fields)
+                if fields[0] not in ("agents", "processes"):    # the items below these two are still read
+                    continue
             bare = line[2:].lstrip() if bullet else line
             if self.word(line, bare, bullet):
                 block = None
@@ -406,6 +419,10 @@ class Marker:
     def ids(self):
         return [a.id for a in self.agents]
 
+    def names(self, agent):
+        """True if the marker shows for sure what kind of agent this id is: only then may the brief say what to do."""
+        return self.state["agents"] in ("ok", "older") and not self.older["agents"] and agent in self.ids()
+
     def field_reasons(self):
         return [Reason("marker", "marker: field %s %s" % (field, self.state[field]))
                 for field in FIELDS if self.state[field] in ("missing", "unreadable")]
@@ -496,19 +513,14 @@ def scan_folder(folder):
     return sorted(found)
 
 
-def file_info(path):
-    """The stat of a regular file, None if it is not there; any other answer raises."""
+def look(path):
+    """The stat of a path, None if nothing is there; any other error raises."""
     try:
-        info = os.stat(path)
-    except FileNotFoundError as exc:
-        if present(path):
-            raise Unreadable(path, exc)
+        return os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
         return None
     except (OSError, ValueError) as exc:
         raise Unreadable(path, exc)
-    if not stat.S_ISREG(info.st_mode):
-        raise Unreadable(path, "not a regular file")
-    return info
 
 
 def spellings(folder, path):
@@ -517,37 +529,19 @@ def spellings(folder, path):
     return [os.path.join(folder, p) for p in ([path] if undone == path else [path, undone])]
 
 
-def filled(folder, path):
-    """The modification time, in nanoseconds, of a regular file that is not empty, else None."""
-    infos = [file_info(p) for p in spellings(folder, path)]
-    return next((i.st_mtime_ns for i in infos if i is not None and i.st_size), None)
-
-
-def own_files(folder, marker):
-    """The files a marker names, as paths from the folder; those elsewhere are left out."""
-    named = [a.answer + end for a in marker.agents if a.answer for end in ("", ".exit")]
-    named += [p.output for p in marker.processes]
-    try:
-        base = Path(folder).resolve(strict=True)
-    except (OSError, ValueError, RuntimeError) as exc:
-        raise Unreadable(folder, exc)
-    own = set()
-    for path in (p for name in named for p in spellings(folder, name)):
-        try:
-            parent = Path(path).parent.resolve(strict=True)
-        except FileNotFoundError:
-            continue        # no such folder, so no file of the scan
-        except (OSError, ValueError, RuntimeError) as exc:
-            raise Unreadable(path, exc)
-        if parent == base or base in parent.parents:
-            own.add(str((parent / Path(path).name).relative_to(base)))
-    return own
+def named_files(marker):
+    """The answer files, their `.exit` files and the output files that a marker names."""
+    return ([a.answer + end for a in marker.agents if a.answer for end in ("", ".exit")]
+            + [p.output for p in marker.processes])
 
 
 def newer_files(folder, marker, scanned):
-    own = own_files(folder, marker)
+    """The files newer than the marker; those it names are known by the text of their path alone."""
+    bases = (os.path.abspath(folder), os.path.realpath(folder))
+    own = {os.path.normpath(p) for base in bases for name in named_files(marker) for p in spellings(base, name)}
     return [path for path, changed in scanned
-            if changed > marker.changed and path not in own and not path.startswith("stop" + os.sep)
+            if changed > marker.changed and not any(os.path.join(base, path) in own for base in bases)
+            and not path.startswith("stop" + os.sep)
             and path not in ("log.md", "inbox.md", "HALT") and not MARKER_FILE.fullmatch(path)]
 
 
@@ -575,14 +569,30 @@ class View:
         self.log = Log(read_text(os.path.join(self.folder, "log.md")))
         self.marker, self.tasks = pick_marker(args)
         self.unread = []        # pids that `ps` could not read
+        self.looked = {}        # listed path -> the stat of each of its spellings
         if self.marker is None:
             return
         inbox = os.path.join(self.folder, "inbox.md")
         self.inbox = read_text(inbox) if present(inbox) else ""
+        for path in named_files(self.marker):
+            self.look(path)
         self.newer = newer_files(self.folder, self.marker, scan_folder(self.folder))
         self.others = [open_marker(self.folder, name) for name in list_folder(self.folder)
                        if MARKER_FILE.fullmatch(name) and name not in ("HANDED-BACK", self.marker.name)
                        and not self.cancelled(name)]
+
+    def look(self, path):
+        """What `stat` says of a listed path, asked once."""
+        if path not in self.looked:
+            self.looked[path] = [look(p) for p in spellings(self.folder, path)]
+        return self.looked[path]
+
+    def filled(self, path):
+        """The modification time, in nanoseconds, of a listed regular file that is not empty, else None."""
+        infos = [i for i in self.look(path) if i is not None]
+        if not all(stat.S_ISREG(i.st_mode) for i in infos):
+            raise Unreadable(path, "not a regular file")
+        return next((i.st_mtime_ns for i in infos if i.st_size), None)
 
     def cancelled(self, name):
         pattern = r"(?<![\w.-])%s cancelled(?!\w)" % re.escape(name)
@@ -608,11 +618,11 @@ class View:
     def left(self, marker, agent):
         """The kind of what is left of an agent with an answer file. Once a stop line shows it
         ended, only an `.exit` older than the time of the first such line lets its answer count."""
-        wrote = filled(self.folder, agent.answer + ".exit")
+        wrote = self.filled(agent.answer + ".exit")
         shown = [(line.time, state) for line in self.stops(marker) for i, state in line.agents if i == agent.id]
         ended = [when for when, state in shown if state in ENDED]
         if wrote is not None and (not ended or (ended[0] is not None and wrote < ended[0])):
-            return "saved" if filled(self.folder, agent.answer) is not None else "no review"
+            return "saved" if self.filled(agent.answer) is not None else "no review"
         if ended or (not shown and self.tasks.get(agent.id) == "ended"):
             return "recover"
         if shown and shown[-1][1].endswith(("unknown after", "before and after")):
@@ -626,20 +636,20 @@ class View:
         for agent in marker.agents:
             state = self.tasks.get(agent.id)
             if state == "unreadable":
-                stop.append(Reason("unreadable", "agent %s: its state cannot be read" % agent.id))
+                stop.append(Reason("unreadable", "agent %s: its state cannot be read" % agent.id, agent.id))
             elif state == "running":
-                wait.append(Reason("running", "agent %s runs" % agent.id))
+                wait.append(Reason("running", "agent %s runs" % agent.id, agent.id))
             if not agent.answer:
                 if state is None:
                     what = "`no file`" if agent.answer is None else "answer file not known"
-                    stop.append(Reason("no state", "agent %s: %s and no state given" % (agent.id, what)))
+                    stop.append(Reason("no state", "agent %s: %s and no state given" % (agent.id, what), agent.id))
                 continue
-            closed = filled(self.folder, agent.answer + ".exit") is not None
+            closed = self.filled(agent.answer + ".exit") is not None
             if state is None and not closed:
-                wait.append(Reason("running", "agent %s: no state given and no .exit file" % agent.id))
+                wait.append(Reason("running", "agent %s: no state given and no .exit file" % agent.id, agent.id))
             kind = self.left(marker, agent)
             if kind != "saved" and (state == "ended" or closed or kind == "recover"):
-                recover.append(Reason(kind, "recover: %s ended with no valid answer" % agent.id))
+                recover.append(Reason(kind, "recover: %s ended with no valid answer" % agent.id, agent.id))
         stops = self.stops(marker)
         if stops and stops[-1].problem(marker) is None:
             done = "stop line %d of marker %d is a success" % (len(stops), marker.number)
@@ -706,10 +716,9 @@ class View:
             for agent, state in line.agents:
                 if cut(state) and not any(settles(e, agent, k) for e in later):
                     listed = next((a for a in marker.agents if a.id == agent), None)
-                    kind = ("unlisted" if listed is None or listed.answer == "" else "unsettled" if listed.answer is None
-                            else self.left(marker, listed))
+                    kind = self.left(marker, listed) if listed and listed.answer else "unsettled"
                     reasons.append(Reason(kind, "agent %s: `%s` in stop line %d, not settled in log.md%s"
-                                          % (agent, state, k, "" if listed else ", not listed in the marker")))
+                                          % (agent, state, k, "" if listed else ", not listed in the marker"), agent))
         # 5: the lines after the marker
         corrections = [e for e in later if e.corrects(number)]
         lines = self.late(marker)
@@ -861,7 +870,11 @@ def lead_model(harness, project):
     """The model `kumite_models` gives for the role `lead`, None if the role has none."""
     folder = project if project is not None else os.getcwd()
     list_folder(folder)
-    file_info(os.path.join(folder, "kumite.json"))      # the reader itself takes an error for "not there"
+    config = os.path.join(folder, "kumite.json")
+    if present(config):         # the reader itself takes an error for "not there"
+        info = look(config)
+        if info is None or not stat.S_ISREG(info.st_mode):
+            raise Unreadable(config, "not a regular file")
     try:
         return reader.resolve(harness, "lead", os.environ.get("KUMITE_MODELS_CONFIG") or None, folder)
     except reader.Refused as exc:
@@ -874,6 +887,12 @@ def kit_version(harness, kit_root):
         return kit_version_check.installed_version(run, harness, kit_root)
     except kit_version_check.Stop:
         raise Failed("kit version: " + "; ".join(run.errors))
+
+
+def action(marker, reason):
+    """What the brief says to do about a reason; each of its actions comes from here."""
+    known = reason.agent is None or marker.names(reason.agent)
+    return ACTIONS[reason.kind if known else "unlisted"]
 
 
 def brief(args, out, err):
@@ -896,7 +915,7 @@ def brief(args, out, err):
               "Only read until the latest stop line of the marker in inbox.md is `old lead stopped%s:`; "
               "write nothing, rename nothing and start no agent before it" % number]
     if marker is None:
-        reasons = [("", r) for r in view.saved_reasons()]
+        reasons = [("", None, r) for r in view.saved_reasons()]
         if not reasons:
             out += ["RECOVERY: start nothing else"] + lines + no_marker(args.focus)
             return 1
@@ -908,12 +927,12 @@ def brief(args, out, err):
         if all(m is marker and r.kind == "no stop line" for m, r in against):
             out += lines
             return 0
-        reasons = [("", r) for r in ([] if answer == "DONE" else stop) + recover]
-        reasons += [(m.name + ": ", r) for m, r in against]
-    if any(r.kind == "hash" for _, r in reasons):
-        reasons = [(name, r) for name, r in reasons if r.kind == "hash"]
+        reasons = [("", marker, r) for r in ([] if answer == "DONE" else stop) + recover]
+        reasons += [(m.name + ": ", m, r) for m, r in against]
+    if any(r.kind == "hash" for _, _, r in reasons):
+        reasons = [found for found in reasons if found[2].kind == "hash"]
     out += ["RECOVERY: start nothing else"] + lines
-    out += ["%s%s -> %s" % (name, r.text, ACTIONS[r.kind]) for name, r in reasons]
+    out += ["%s%s -> %s" % (name, r.text, action(m, r)) for name, m, r in reasons]
     return 1
 
 
