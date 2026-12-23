@@ -15,16 +15,21 @@ stderr: `process group <pgid>`.
 The group is ended when the limit is reached, when the tool itself gets TERM, HUP or INT, and
 when the command ends by itself (children it left behind): TERM to the group, up to 10 seconds
 of waiting, then KILL to what is left, also when its first process has already ended. After
-KILL the tool waits at most 5 more seconds for the group to be gone.
+KILL the tool waits at most 5 more seconds for the group to be gone. A closed or full stderr
+can lose the lines of the tool; it never stops or delays the limit.
 
-Exit code: 124 at the limit; 128 plus the signal number when the tool got a signal; else the
-command's own code (128 plus the signal number when a signal ended it); 127 when the command
-cannot be started; 2 for a usage error, a --stdin file that cannot be opened, or an exit file
-that cannot be written, with one line on stderr. In the first two of these nothing is started.
+Exit code: 128 plus the signal number when the tool got a signal before the code was written;
+else 124 at the limit; else the command's own code (128 plus the signal number when a signal
+ended it); 127 when the command cannot be started; 2 for a usage error, a --stdin file that
+cannot be opened or is not a regular file, an exit file that cannot be written, or a group
+that is still there after KILL, with one line on stderr. In the first two of these nothing is
+started.
 
 --exit-file: after the whole group has ended, and only then, the exit code goes there as
-digits and a line feed, through a temp file in the same folder and a rename. A file that
-already exists is a usage error, so that an old one never looks like this run's.
+digits and a line feed, through a temp file in the same folder and a hard link, which never
+replaces a file. A group that is still there after KILL gets no exit file. A file that already
+exists is a usage error, so that an old one never looks like this run's; one that another run
+made in the meantime stays as it is, and the exit code is 2.
 
 Outside the promise: a process that starts a new session of its own leaves the group and is
 not ended; and KILL sent to the tool itself ends it with nothing done to the group.
@@ -38,10 +43,12 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 GRACE = 10                 # seconds between TERM and KILL
 AFTER_KILL = 5             # seconds to wait for the group to be gone after KILL
+PUT_WAIT = 0.5             # seconds a line may wait for room in a full stderr before the tool goes on
 TICK = 0.02
 SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 
@@ -97,20 +104,30 @@ def parse(argv):
 
 
 def open_stdin(path):
+    """The command's stdin: /dev/null when no file is named, else a regular file, opened without waiting."""
     try:
-        fd = os.open(path or os.devnull, os.O_RDONLY | getattr(os, "O_NOCTTY", 0))
+        fd = os.open(os.devnull if path is None else path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
     except OSError as err:
         raise Usage("cannot open the --stdin file: %s" % (err.strerror or "error"))
-    if stat.S_ISDIR(os.fstat(fd).st_mode):
+    if path is not None and not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
-        raise Usage("the --stdin file is a folder")
+        raise Usage("the --stdin file is not a regular file")
+    os.set_blocking(fd, True)              # the command gets a plain stdin
     return fd
 
 
 def check_exit_file(path):
     if path is None:
         return
-    if os.path.lexists(path):
+    if not path:
+        raise Usage("the exit file has an empty name")
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        pass
+    except OSError:                        # not known to be free: refused
+        raise Usage("the exit file cannot be written")
+    else:
         raise Usage("the exit file exists already")
     folder = os.path.dirname(path) or "."
     if not os.path.isdir(folder) or not os.access(folder, os.W_OK | os.X_OK):
@@ -126,11 +143,16 @@ def check_files(files):
 
 
 def put(text):
-    try:
-        sys.stderr.write(text + "\n")
-        sys.stderr.flush()
-    except (OSError, ValueError):
-        pass
+    """One line on stderr, from a thread of its own: a closed or full stderr never holds up the tool."""
+    def write():
+        try:                               # past the buffer, so that nothing is left to flush at the end
+            os.write(sys.stderr.fileno(), (text + "\n").encode("utf-8", "backslashreplace"))
+        except (OSError, ValueError, AttributeError):       # AttributeError: a closed stderr is None
+            pass
+
+    writer = threading.Thread(target=write, daemon=True)
+    writer.start()
+    writer.join(PUT_WAIT)
 
 
 def present(pgid):
@@ -167,37 +189,45 @@ def send(pgid, number_):
 
 
 def end_group(proc, pgid):
+    """End the group; True only when it is confirmed gone."""
     if gone(proc, pgid):
-        return
+        return True
     send(pgid, signal.SIGTERM)
     if wait_gone(proc, pgid, GRACE):
-        return
+        return True
     send(pgid, signal.SIGKILL)
-    wait_gone(proc, pgid, AFTER_KILL)
+    return wait_gone(proc, pgid, AFTER_KILL)
 
 
-def write_exit(path, code):
+def final(code, seen):
+    """The exit code: a signal that the tool got at any time before this comes first."""
+    return 128 + seen[0] if seen else code
+
+
+def write_exit(path, code, seen):
+    """Write the exit code and return it. A hard link fails when the name exists; a rename would replace it."""
     handle, temp = tempfile.mkstemp(prefix=".run_limited.", dir=os.path.dirname(path) or ".")
     try:
         with os.fdopen(handle, "w") as out:
+            code = final(code, seen)
             out.write("%d\n" % code)
-        os.rename(temp, path)
-    except BaseException:
+        os.link(temp, path)
+    finally:
         try:
             os.unlink(temp)
         except OSError:
             pass
-        raise
-
-
-def finish(args, code):
-    if args.exit_file is not None:
-        try:
-            write_exit(args.exit_file, code)
-        except OSError as err:
-            put("run_limited: cannot write the exit file: %s" % (err.strerror or "error"))
-            return 2
     return code
+
+
+def finish(args, code, seen):
+    if args.exit_file is None:
+        return final(code, seen)
+    try:
+        return write_exit(args.exit_file, code, seen)
+    except OSError as err:
+        put("run_limited: cannot write the exit file: %s" % (err.strerror or "error"))
+        return 2
 
 
 def lowered(files):
@@ -213,30 +243,40 @@ def run(args, command, stdin_fd):
         seen.append(number_)
 
     old = [(item, signal.signal(item, note)) for item in SIGNALS]
+    # A caller can leave SIGCHLD ignored; the command's exit code would then be lost and read as 0.
+    old.append((signal.SIGCHLD, signal.signal(signal.SIGCHLD, signal.SIG_DFL)))
     try:
+        deadline = time.monotonic() + args.minutes * 60
         try:
             proc = subprocess.Popen(command, stdin=stdin_fd, start_new_session=True,
                                     preexec_fn=lowered(args.files) if args.files else None)
         except (OSError, ValueError, subprocess.SubprocessError) as err:
             put("run_limited: cannot start the command: %s" % (getattr(err, "strerror", None) or type(err).__name__))
-            return finish(args, 127)
+            return finish(args, 127, seen)
         pgid = proc.pid
-        put("process group %d" % pgid)
-        deadline = time.monotonic() + args.minutes * 60
-        while True:
-            status = proc.poll()
-            if status is not None:
-                code = 128 - status if status < 0 else status
-                break
-            if seen:
-                code = 128 + seen[0]
-                break
-            if time.monotonic() >= deadline:
-                code = 124
-                break
-            time.sleep(TICK)
-        end_group(proc, pgid)
-        return finish(args, code)
+        try:
+            put("process group %d" % pgid)
+            while True:
+                status = proc.poll()
+                if status is not None:
+                    code = 128 - status if status < 0 else status
+                    break
+                if seen:
+                    code = 128 + seen[0]
+                    break
+                if time.monotonic() >= deadline:
+                    code = 124
+                    break
+                time.sleep(TICK)
+            ended = end_group(proc, pgid)
+        except BaseException:              # no error here may leave the command running without its limit
+            send(pgid, signal.SIGKILL)
+            wait_gone(proc, pgid, AFTER_KILL)
+            raise
+        if not ended:
+            put("run_limited: the process group is still there after KILL; no exit file is written")
+            return 2
+        return finish(args, code, seen)
     finally:
         for item, handler in old:
             signal.signal(item, handler)

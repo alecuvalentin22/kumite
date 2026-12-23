@@ -5,6 +5,8 @@ An empty list means the text passes. Files are found by glob at run time, so a
 new skill is covered without editing this file.
 """
 import re
+import subprocess
+import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -31,28 +33,33 @@ def check_title(text):
     return []
 
 
-def _headings(text):
-    """Return "## " headings outside code; a heading has at most 3 leading spaces.
+def _kinds(text):
+    """Return (kind, line) for every line but the fence lines: "fence", "indent" or "text".
 
     A fence opens on 3 or more backticks or tildes and closes only on a line of
     the same character at least as long. A line indented 4 or more spaces is code.
     """
-    headings, fence = [], None
+    found, fence = [], None
     for ln in text.splitlines():
         indent = len(ln) - len(ln.lstrip(" "))
         s = ln.strip()
         if fence:
             if indent < 4 and s and set(s) == {fence[0]} and len(s) >= len(fence):
                 fence = None
-            continue
-        if indent >= 4:
-            continue
-        if s[:3] in ("```", "~~~"):
+            else:
+                found.append(("fence", ln))
+        elif indent >= 4:
+            found.append(("indent", ln))
+        elif s[:3] in ("```", "~~~"):
             fence = s[: len(s) - len(s.lstrip(s[0]))]
-            continue
-        if s.startswith("## "):
-            headings.append(s)
-    return headings
+        else:
+            found.append(("text", ln))
+    return found
+
+
+def _headings(text):
+    """Return "## " headings outside code; a heading has at most 3 leading spaces."""
+    return [ln.strip() for kind, ln in _kinds(text) if kind == "text" and ln.strip().startswith("## ")]
 
 
 def check_not_verified_last(text):
@@ -978,6 +985,13 @@ class TestAndLaunchTextTests(unittest.TestCase):
             "The lead reads the exit code before the answer, logs it, counts the session, and runs the side again "
             "once under a fresh tag within the 6 sessions; a second time is `no valid review`, never a pass."]), [])
 
+    def test_spar_reads_the_exit_code_before_it_judges_an_empty_answer(self):
+        step = self.line("spar", "2. **Tag each session.**")
+        empty = "With any other exit code, no answer or an empty one is `no valid review`."
+        self.assertIn(empty, step)
+        self.assertLess(step.index("Exit 124 or above 128"), step.index(empty))
+        self.assertEqual(step.count("an empty one"), 1)
+
     def test_spar_waiting_rules_hold_only_up_to_the_limit_and_are_said_once(self):
         step = self.line("spar", "2. **Tag each session.**")
         self.assertIn("Up to the limit, no `.exit` file means the side still runs; if the lead's turn must end "
@@ -985,6 +999,15 @@ class TestAndLaunchTextTests(unittest.TestCase):
         self.assertEqual(step.count("still runs"), 1)
         self.assertEqual(step.count("never restarts"), 1)
         self.assertLess(step.index("Up to the limit"), step.index("Exit 124 or above 128"))
+
+    def test_hand_back_takes_no_result_from_a_side_ended_by_the_limit(self):
+        body = section(read_kit("kit/skills/handover.md"), HAND_BACK)
+        limit = "exit code 124 or above 128 is no result, whatever the file holds (`spar.md`, step 2: rerun)"
+        saved = "any other `.exit` and `test -s <file>` is saved"
+        self.assertEqual(missing_phrases(body, [
+            limit, saved, "any other `.exit` with the answer missing or empty is no answer"]), [])
+        self.assertLess(body.index(limit), body.index(saved))
+        self.assertNotIn("; `.exit` and `test -s <file>` is saved", body)
 
     def test_spar_launch_that_failed_before_the_model_is_not_a_session(self):
         rules = section(read_kit("kit/skills/spar.md"), "## Rules")
@@ -1028,23 +1051,18 @@ class TestAndLaunchTextTests(unittest.TestCase):
 
 CLI_SIDE = re.compile(r"codex exec|claude -p")
 FILE_ARGUMENT = re.compile(r"\s-o\s+\S|--output-last-message|\.exit\b|>")      # an output file, an exit file or a redirect
-START_WORDS = ("run_limited.py", "--minutes", "--stdin")
+# The whole start: the tool, its own options only, `--`, and then the side itself.
+LIMITED_START = re.compile(r"python3 \S*run_limited\.py((?: --(?:minutes|files|stdin|exit-file) [^\s;&|]+)+) -- "
+                           r"(?:codex exec|claude -p)(?=\s)")
 
 
 def code_pieces(text):
-    """The inline code spans, and every line of a fenced block, of a text."""
-    pieces, fence = [], None
-    for line in text.splitlines():
-        stripped = line.strip()
-        if fence:
-            if stripped.startswith(fence):
-                fence = None
-            else:
-                pieces.append(line)
-        elif stripped[:3] in ("```", "~~~"):
-            fence = stripped[:3]
-        else:
-            pieces.extend(re.findall(r"`([^`]+)`", line))
+    """The inline code spans, and every line of a fenced or indented block, of a text."""
+    pieces = []
+    for kind, line in _kinds(text):
+        spans = [] if kind == "fence" else re.findall(r"`([^`]+)`", line)
+        # An indented line can also be the text of a nested list; then its spans are the code.
+        pieces.extend(spans if spans or kind == "text" else [line])
     return pieces
 
 
@@ -1058,15 +1076,34 @@ def full_starts(text):
     return found
 
 
+def is_limited(piece):
+    """True when run_limited.py, with --minutes and --stdin, starts the one side that the piece holds."""
+    blank = re.sub(r"<[^<>\s]*>", "X", piece).strip()
+    start = LIMITED_START.match(blank)
+    return bool(start) and " --minutes " in start.group(1) and " --stdin " in start.group(1) \
+        and len(CLI_SIDE.findall(blank)) == 1
+
+
 def unlimited_starts(text):
     """The full start commands that do not go through run_limited.py with --minutes and --stdin."""
-    return [p for p in full_starts(text) if not all(word in p for word in START_WORDS)]
+    return [p for p in full_starts(text) if not is_limited(p)]
 
 
 def start_command_files():
-    names = sorted((ROOT / "kit").rglob("*.md")) + sorted((ROOT / "docs").glob("*.md")) + [ROOT / "README.md"]
-    names += sorted(p for p in (ROOT / "examples").rglob("*") if p.is_file())
-    return names
+    """Every tracked file of the kit, the docs and the examples, and the README; an error of git fails the test."""
+    listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--", "kit", "docs", "examples", "README.md"],
+                            stdout=subprocess.PIPE, check=True).stdout.decode("utf-8")
+    return [ROOT / name for name in listed.split("\0") if name]
+
+
+def scan_starts(paths):
+    """(number of full start commands, [(file, command that is not limited)]); a file that cannot be read raises."""
+    total, bad = 0, []
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        total += len(full_starts(text))
+        bad += [(str(path), piece) for piece in unlimited_starts(text)]
+    return total, bad
 
 
 class StartCommandTests(unittest.TestCase):
@@ -1085,11 +1122,24 @@ class StartCommandTests(unittest.TestCase):
         line = "python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> -- claude -p --model <id> > <file>"
         self.assertEqual(unlimited_starts("```\n" + line + "\n```"), [])
 
+    def test_a_line_that_does_not_close_the_fence_hides_no_command(self):
+        start = "codex exec -o answer -"
+        for text in ("````\n```\n" + start + "\n````", "```\n``` more\n" + start + "\n```", "    " + start):
+            self.assertEqual([p.strip() for p in unlimited_starts(text)], [start], text)
+
     def test_a_start_without_a_limit_or_a_stdin_file_fails(self):
         for missing in ("--minutes 60", "--stdin <brief>"):
             piece = self.NEW.replace(missing + " ", "")
             self.assertNotEqual(piece, self.NEW)
             self.assertEqual(len(unlimited_starts(piece)), 1, missing)
+
+    def test_a_side_that_the_tool_does_not_start_itself_fails(self):
+        tool = "python3 tools/run_limited.py --minutes 60 --stdin brief -- "
+        for line in (tool + "true && codex exec -o answer -",
+                     tool + "codex exec -o one - && codex exec -o two -",
+                     "echo run_limited.py --minutes --stdin; codex exec -o answer -"):
+            self.assertEqual(unlimited_starts("```\n" + line + "\n```"), [line])
+        self.assertEqual(unlimited_starts("```\n" + tool + "codex exec -o answer -\n```"), [])
 
     def test_a_command_with_no_output_or_exit_file_is_not_a_full_start(self):
         for text in ("a `codex exec -m <id>` run", "`claude -p --output-format json` gives the cost",
@@ -1097,12 +1147,19 @@ class StartCommandTests(unittest.TestCase):
             self.assertEqual(full_starts(text), [], text)
 
     def test_every_full_start_command_in_the_kit_docs_readme_and_examples_goes_through_the_tool(self):
-        total = 0
-        for path in start_command_files():
-            try:
-                text = path.read_text(encoding="utf-8")
-            except UnicodeDecodeError:
-                continue
-            total += len(full_starts(text))
-            self.assertEqual(unlimited_starts(text), [], path.relative_to(ROOT).as_posix())
+        total, bad = scan_starts(start_command_files())
+        self.assertEqual(bad, [])
         self.assertGreaterEqual(total, 1)                         # the spar skill holds one: the scan reads something
+
+    def test_the_scan_covers_every_part_and_fails_on_a_file_it_cannot_read(self):
+        names = {p.relative_to(ROOT).as_posix() for p in start_command_files()}
+        for name in ("README.md", "kit/skills/spar.md", "kit/agents/reviewer.md", "docs/models.md",
+                     "docs/images/spar.svg", "examples/focus/log.md"):
+            self.assertIn(name, names)
+        with tempfile.TemporaryDirectory() as folder:
+            broken = Path(folder) / "broken.md"
+            broken.write_bytes(b"\xff\xfe\n")
+            with self.assertRaises(UnicodeDecodeError):
+                scan_starts([broken])
+            with self.assertRaises(FileNotFoundError):
+                scan_starts([Path(folder) / "missing.md"])
