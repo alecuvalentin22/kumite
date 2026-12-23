@@ -588,9 +588,10 @@ class LoadedKitRuleTests(unittest.TestCase):
 
     def test_the_lead_logs_each_line_and_compares_only_its_own_generation(self):
         self.assertEqual(missing_phrases(self.lead_rule(), [
-            "When you first read a skill, log its line with your generation (`start.md` until the log exists, then its first "
-            "entry); from then on compare only the logged lines of your own generation.",
+            "When you first read a skill, log its line with your generation (`start.md` until the log exists, copied into "
+            "entry 1; then new entries); from then on compare only your generation's logged lines.",
             "A restarted or replacing lead takes a new generation first."]), [])
+        self.assertNotIn("then its first entry", self.lead_rule())     # `log.md` is append-only (`handover.md`)
 
     def test_copy_and_unknown_compare_nothing_and_a_direct_reader_has_only_the_command(self):
         self.assertEqual(missing_phrases(self.lead_rule(), [
