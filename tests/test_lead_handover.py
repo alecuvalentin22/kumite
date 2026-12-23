@@ -1,0 +1,1128 @@
+import contextlib
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import focus_check  # noqa: E402
+import lead_handover  # noqa: E402
+
+SOURCE = ROOT / "tools" / "lead_handover.py"
+SECRET = "words-of-the-log"
+HAND_BACK = "- Intent: lead | run: write HANDED-BACK | at: focus@0123abc | files: HANDED-BACK | stop: marker written"
+LOG = ("# Log: f\n\n"
+       "## 1 - 2026-12-22 10:00\n\n- Done: " + SECRET + "\n- Intent: lead | run: git status | at: r@0123abc"
+       " | files: none | stop: exit\n\n"
+       "## 2 - 2026-12-22 10:05\n\n- Result: pass - ok | new files: as listed (intent 1)\n\n"
+       "## 12 - 2026-12-22 10:10\n\n" + HAND_BACK + "\n")
+COUNT = LOG.count("\n")
+STATES = lead_handover.STOP_STATES
+
+
+def sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def run_tool(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = lead_handover.main([str(a) for a in argv])
+    return code, out.getvalue(), err.getvalue()
+
+
+def entry(number, *lines, head=""):
+    return "## %d - 2026-12-23 09:00%s\n\n%s\n" % (number, head and " " + head, "\n".join(lines))
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="lead-handover-")).resolve()
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        self.focus = self.tmp / "focus"
+        self.focus.mkdir()
+        self.log = self.focus / "log.md"
+        self.inbox = self.focus / "inbox.md"
+        self.marker = self.focus / "HANDED-BACK"
+        self.write("log.md", LOG, -100)
+        self.pids = {}      # pid -> answer of read_ps; no real process is asked unless a test says so
+        self.asked = []
+        patcher = mock.patch.object(lead_handover, "read_ps", self.fake_ps)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.real_ps = patcher.temp_original
+
+    def fake_ps(self, pid):
+        self.asked.append(pid)
+        return self.pids.get(pid, ("ended", None))
+
+    def write(self, name, text, age=0):
+        """A file of the folder; `age` seconds from now is its modification time."""
+        path = self.focus / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        os.utime(str(path), (time.time() + age, time.time() + age))
+        return path
+
+    def mark_text(self, agents=("agents: none",), processes=("processes: none",), number=12, count=COUNT, digest=None,
+                  result=None):
+        return "\n".join(["Kit: 0.1.9", "Time: 2026-12-22 10:11",
+                          "Log: entry %d, %d lines, sha256 %s" % (number, count, digest or sha(LOG))]
+                         + list(agents) + list(processes)
+                         + [result or "Result: handed back | new files: as listed (intent %d)" % number]) + "\n"
+
+    def put_marker(self, text=None, name="HANDED-BACK", **kw):
+        return self.write(name, text if text is not None else self.mark_text(**kw), -50)
+
+    def append(self, text):
+        self.write("log.md", self.log.read_text(encoding="utf-8") + text)
+
+    def stop_line(self, *parts, number=12, word="old lead stopped", lead="stopped"):
+        old = self.inbox.read_text(encoding="utf-8") if self.inbox.exists() else ""
+        line = "%s %d: %s" % (word, number, "; ".join(["2026-12-22 10:20 L1 " + lead] + list(parts)))
+        self.write("inbox.md", old + line + "\n")
+
+    def check(self, *argv, saved=None):
+        code, out, err = run_tool("check", "--focus", self.focus, "--saved", saved or "%d:%s" % (COUNT, sha(LOG)), *argv)
+        self.assertNotIn(SECRET, out + err)
+        if code == 2:
+            self.assertNotIn("YES", out)
+            self.assertTrue(err)
+        return code, self.answers(out), out, err
+
+    def answers(self, out):
+        return tuple(re.findall(r"^(?:stop the old lead|next lead can work): (.*)$", out, re.M))
+
+    def reasons(self, out, which):
+        """The lines below one of the two answers."""
+        found, on = [], False
+        for line in out.splitlines():
+            if not line.startswith("  "):
+                on = line.startswith(which)
+            elif on:
+                found.append(line[2:])
+        return found
+
+    def stop(self, *argv):
+        _, answers, out, _ = self.check(*argv)
+        return answers[0], self.reasons(out, "stop")
+
+    def next(self, *argv, **kw):
+        _, answers, out, _ = self.check(*argv, **kw)
+        return answers[1], self.reasons(out, "next")
+
+
+class Mark(Base):
+    def mark(self, *argv):
+        return run_tool("mark", "--focus", self.focus, "--kit", "0.1.9", *argv)
+
+    def refused(self, *argv):
+        code, out, err = self.mark(*argv)
+        self.assertEqual((code, out), (1, ""), err)
+        self.assertTrue(err.startswith("refused: "), err)
+        return err
+
+    def test_a_marker_with_nothing_running(self):
+        code, out, err = self.mark()
+        self.assertEqual((code, err), (0, ""))
+        self.assertRegex(out.splitlines()[1], r"^Time: \d{4}-\d\d-\d\d \d\d:\d\d$")
+        self.assertEqual(re.sub("Time: .*", "Time: 2026-12-22 10:11", out), self.mark_text())
+        stamp = time.mktime(time.strptime(out.splitlines()[1], "Time: %Y-%m-%d %H:%M"))
+        self.assertLess(abs(time.time() - stamp), 130)
+
+    def test_agents_processes_and_undeclared(self):
+        self.pids = {"77": ("running", "sh gate | tee x"), "78": ("running", "b")}
+        code, out, err = self.mark("--agent", "a1=/x/a=1.txt", "a2=no-file", "--agent", "a3=r.txt",
+                                   "--process", "77=/x/gate.log", "--process", "78=b.log", "--undeclared", "p1", "p 2")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines()[3:], [
+            "agents:", "- agent a1: /x/a=1.txt", "- agent a2: no file", "- agent a3: r.txt",
+            "processes:", "- pid 77: sh gate | tee x | /x/gate.log", "- pid 78: b | b.log",
+            "Result: handed back | new files: undeclared: p1, p 2 (intent 12)"])
+
+    def test_refusals_of_the_log(self):
+        for text, why in ((LOG.replace(HAND_BACK, "- Done: x"), "exactly one Intent"),
+                          (LOG + HAND_BACK + "\n", "exactly one Intent"),
+                          (LOG.replace("write HANDED-BACK", "write HANDED-BACK now"), "not `write HANDED-BACK`"),
+                          (LOG + entry(13, "- Done: x"), "exactly one Intent"),
+                          (LOG[:-1], "line feed"), ("", "exactly one Intent")):
+            with self.subTest(why=why):
+                self.write("log.md", text)
+                self.assertIn(why, self.refused())
+
+    def test_refusals_of_the_values(self):
+        self.pids = {"5": ("running", "x")}
+        for argv, why in ((["--process", "6=o"], "pid 6 does not run"),
+                          (["--agent", "a\nb=x"], "agent id holds"), (["--agent", "a:b=x"], "agent id holds"),
+                          (["--agent", "a=x\ny"], "answer file"), (["--agent", "a=x | y"], "answer file"),
+                          (["--process", "5=x\ny"], "output file"), (["--process", "5=x | y"], "output file"),
+                          (["--undeclared", "x\ny"], "undeclared path"), (["--undeclared", "x | y"], "undeclared path"),
+                          (["--agent", "a=x", "a=y"], "agent id is given twice"),
+                          (["--process", "5=x", "5=y"], "pid is given twice")):
+            with self.subTest(argv=argv):
+                self.assertIn(why, self.refused(*argv))
+
+    def test_a_value_that_would_not_be_read_back_is_refused(self):
+        for argv in (["--agent", "a=no file"], ["--agent", "a =x"], ["--undeclared", "x (intent 3)"],
+                     ["--agent", "a=last log entry"]):
+            with self.subTest(argv=argv):
+                self.assertIn("cannot be read back", self.refused(*argv))
+
+    def test_ps_that_cannot_be_read_is_exit_2(self):
+        self.pids = {"5": ("unreadable", None)}
+        code, out, err = self.mark("--process", "5=o")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("pid 5", err)
+
+    def test_the_marker_passes_focus_check(self):
+        self.pids = {"5": ("running", "x")}
+        for argv in ([], ["--agent", "a1=/x/a.txt", "a2=no-file", "--process", "5=o"]):
+            with self.subTest(argv=argv):
+                self.write("HANDED-BACK", self.mark(*argv)[1])
+                checker = focus_check.Checker(self.focus)
+                checker.run()
+                self.assertEqual(checker.failures, [])
+
+    def test_a_path_outside_ascii_is_found_again(self):
+        self.write("caf\u00e9.txt", "done")
+        self.write("caf\u00e9.txt.exit", "0")
+        text = self.mark("--agent", "\u00e91=" + str(self.focus / "caf\u00e9.txt"))[1]
+        self.assertTrue(text.isascii())
+        self.put_marker(text)
+        self.assertEqual(self.stop("--task", "\u00e91=ended"), ("YES", []))
+
+
+class ReadPs(Base):
+    def fake(self, body):
+        folder = self.tmp / "bin"
+        folder.mkdir(exist_ok=True)
+        (folder / "ps").write_text("#!/bin/sh\n" + body + "\n")
+        (folder / "ps").chmod(0o755)
+        return mock.patch.dict(os.environ, {"PATH": "%s:/usr/bin:/bin" % folder})
+
+    def test_the_answers_of_ps(self):
+        for body, want in (("exit 1", ("ended", None)),
+                           ("echo '  41 a b'", ("running", "a b")),
+                           ("echo '41 x'; exit 1", ("running", "x")),
+                           ("exit 0", ("unreadable", None)),
+                           ("exit 2", ("unreadable", None)),
+                           ("echo no >&2; exit 1", ("unreadable", None)),
+                           ("echo '411 x'", ("unreadable", None)),
+                           ("echo 'x 41'", ("unreadable", None)),
+                           ("echo $*", ("unreadable", None)),
+                           ("[ \"$*\" = '-p 41 -o pid=,command=' ] && echo '41 same'", ("running", "same"))):
+            with self.subTest(body=body), self.fake(body):
+                self.assertEqual(self.real_ps("41"), want)
+
+    def test_no_ps_and_a_slow_ps_are_unreadable(self):
+        with mock.patch.dict(os.environ, {"PATH": str(self.tmp / "none")}):
+            try:
+                answer = self.real_ps("41")
+            except OSError as exc:
+                answer = exc
+            self.assertEqual(answer, ("unreadable", None))
+        seen = []
+
+        def slow(command, **kw):
+            seen.append(kw["timeout"])
+            raise subprocess.TimeoutExpired(command, kw["timeout"])
+        with mock.patch.object(lead_handover.subprocess, "run", slow):
+            self.assertEqual(self.real_ps("41"), ("unreadable", None))
+        self.assertEqual(seen, [10])
+
+    def test_a_real_process_that_writes_its_output_file(self):
+        output = self.focus / "gate.log"
+        child = subprocess.Popen([sys.executable, "-c",
+                                  "import sys,time\nf=open(sys.argv[1],'w')\nf.write('x');f.flush()\ntime.sleep(60)",
+                                  str(output)])
+        try:
+            with mock.patch.object(lead_handover, "read_ps", self.real_ps):
+                code, text, err = run_tool("mark", "--focus", self.focus, "--kit", "0.1.9",
+                                           "--process", "%d=%s" % (child.pid, output))
+                self.assertEqual(code, 0, err)
+                self.put_marker(text)
+                while not output.exists() or not output.stat().st_size:
+                    time.sleep(0.05)
+                answer, reasons = self.stop()
+                self.assertEqual(answer, "WAIT", reasons)
+                self.assertEqual(len(reasons), 1)
+                self.assertRegex(reasons[0], r"^pid %d runs: .*time.*in the marker: .*time" % child.pid)
+                child.kill()
+                child.wait()
+                self.assertEqual(self.stop(), ("YES", []))
+        finally:
+            child.kill()
+            child.wait()
+
+
+class ReadMarker(Base):
+    def state(self, text):
+        return lead_handover.Marker("HANDED-BACK", text).state
+
+    def test_the_form_of_mark_is_read_whole(self):
+        marker = lead_handover.Marker("HANDED-BACK", self.mark_text(
+            ["agents:", "- agent a1: /x/a: b.txt", "- agent a2: no file"], ["processes:", "- pid 7: a | b | o p.log"]))
+        self.assertEqual(set(marker.state.values()), {"ok"})
+        self.assertEqual(marker.agents, [("a1", "/x/a: b.txt"), ("a2", None)])
+        self.assertEqual(marker.processes, [("7", "a | b", "o p.log")])
+        self.assertEqual((marker.number, marker.count, marker.sha), (12, COUNT, sha(LOG)))
+
+    def test_each_missing_field_is_named(self):
+        lines = self.mark_text().splitlines()
+        for drop, fields in ((0, ["Kit"]), (1, ["Time"]), (2, ["entry number", "line count", "sha256"]),
+                             (3, ["agents"]), (4, ["processes"]), (5, ["Result"])):
+            with self.subTest(fields=fields):
+                self.put_marker("\n".join(lines[:drop] + lines[drop + 1:]) + "\n")
+                answer, reasons = self.next()
+                self.assertEqual(answer, "NO")
+                for field in fields:
+                    self.assertIn("HANDED-BACK: marker: field %s missing" % field, reasons)
+                self.assertEqual(len([r for r in reasons if "missing" in r]), len(fields))
+                stops = drop in (2, 3, 4)
+                self.assertEqual(self.stop()[0], "STOP NOW" if stops else "YES")
+
+    def test_one_missing_number_holds_up_the_stop(self):
+        now = self.mark_text().splitlines()[2]
+        older = ["last log entry 12", "%d lines" % COUNT, "sha256 " + sha(LOG)]
+        for field, drop, answer in (("entry number", 0, "STOP NOW"), ("line count", 1, "STOP NOW"), ("sha256", 2, "YES")):
+            with self.subTest(field=field):
+                self.put_marker(self.mark_text().replace(now, "\n".join(older[:drop] + older[drop + 1:])))
+                missing = "marker: field %s missing" % field
+                self.assertEqual(self.stop(), (answer, [missing] if answer != "YES" else []))
+                self.assertIn("HANDED-BACK: " + missing, self.next()[1])
+
+    def test_unreadable_fields_count_against_both_answers(self):
+        good = self.mark_text()
+        for field, text in (("Kit", good + "Kit: 0.1.8\n"), ("Kit", good.replace("Kit: 0.1.9", "Kit:")),
+                            ("Time", good + "Time: 2026-12-22 10:12\n"),
+                            ("Time", good.replace("10:11", "noon")), ("Time", good.replace("10:11", "25:11")),
+                            ("Time", good.replace("10:11", "10:11 or later")),
+                            ("entry number", good + "last log entry: 9\n"),
+                            ("entry number", good + "last log entry: unknown\n"),
+                            ("line count", good + "log.md: 3 lines\n"), ("line count", good + "lines: 3\n"),
+                            ("sha256", good + "sha256 " + "a" * 64 + "\n"), ("sha256", good + "sha256 abc\n"),
+                            ("Result", good + "Result: handed back | new files: as listed (intent 9)\n"),
+                            ("Result", good.replace("handed back |", "failed |")),
+                            ("Result", good.replace(" | new files: as listed", "")),
+                            ("Result", good.replace("(intent 12)", "(intent 12) (intent 12)")),
+                            ("agents", good.replace("agents: none", "agents:")),
+                            ("agents", good.replace("agents: none", "agents: a1 no file")),
+                            ("agents", good.replace("agents: none", "agents: none\n- agent a1: x")),
+                            ("agents", good.replace("agents: none", "agents:\n- a1: no file")),
+                            ("agents", good.replace("agents: none", "agents:\n- agent a1: x\n- agent a1: x")),
+                            ("agents", good + "Running: a1 no file\n"),
+                            ("agents", good.replace("agents: none", "Running: a1")),
+                            ("processes", good.replace("processes: none", "processes:\n- pid x: c | o")),
+                            ("processes", good.replace("processes: none", "processes:\n- pid 7: c")),
+                            ("processes", good.replace("processes: none", "processes:\n- pid 7: c | o\n- pid 7: c | o")),
+                            ("processes", good + "Background processes: 7 sleep\n")):
+            with self.subTest(field=field, text=text):
+                self.assertEqual([f for f, s in self.state(text).items() if s == "unreadable"], [field])
+                self.put_marker(text)
+                answer, reasons = self.stop()
+                self.assertEqual(answer, "STOP NOW")
+                self.assertIn("marker: field %s unreadable" % field, reasons)
+                self.assertIn("HANDED-BACK: marker: field %s unreadable" % field, self.next()[1])
+
+    def test_older_forms_are_notes_and_change_no_answer(self):
+        self.stop_line()
+        text = ("- Kit: 0.1.9\ntime 2026-12-22 10:11\nLAST LOG ENTRY 12\nlog.md lines %d\nSHA256: %s\n"
+                "Agents still running: None.\nProcesses: none\n- Result: handed back | new files: as listed (intent 12)\n"
+                % (COUNT, sha(LOG).upper()))
+        self.put_marker(text)
+        code, answers, out, _ = self.check()
+        self.assertEqual((code, answers), (0, ("DONE", "YES")))
+        self.assertEqual([l for l in out.splitlines() if l.startswith("note: ")],
+                         ["note: marker: field %s in an older form" % f for f in lead_handover.FIELDS])
+        self.put_marker()
+        self.assertNotIn("note:", self.check()[2])
+
+    def test_older_lists(self):
+        marker = lead_handover.Marker("HANDED-BACK", (
+            "Running: agent a1 (review), no file yet; `a2`: writes /x/b.txt.\n\n- a3 no file\nand more text\n"
+            "- log-4 writes c.txt\n- last log entry: 12\n"
+            "Background processes (nohup or &): pid 7 sh gate.sh; none\n- 8: make | out.log\n"))
+        self.assertEqual(marker.agents, [("a1", None), ("a2", "/x/b.txt"), ("a3", None), ("log-4", "c.txt")])
+        self.assertEqual([(p.pid, p.output) for p in marker.processes], [("7", None), ("8", "out.log")])
+        self.assertEqual(marker.number, 12)
+        self.assertEqual((marker.state["agents"], marker.state["processes"]), ("older", "missing"))
+        self.assertTrue(marker.older_processes)
+        marker = lead_handover.Marker("HANDED-BACK", "log entry 12, 40 lines\nRunning:\n- running-1 no file\n"
+                                                     "- agents x.txt\n")
+        self.assertEqual((marker.number, marker.count), (12, 40))
+        self.assertEqual(marker.agents, [("running-1", None), ("agents", "x.txt")])
+        for line, readable in (("Background processes none.", True), ("Background processes: the gate", False)):
+            marker = lead_handover.Marker("HANDED-BACK", line + "\n")
+            self.assertEqual((marker.state["processes"], marker.older_processes), ("missing", readable), line)
+
+    def older(self, form, agents="Running: a1 (review of U3), no file"):
+        rest = "Background processes (nohup or &): none.\n"
+        last = {"apart": "Last log entry 12\nlog.md: %d lines\nsha256 %s\n",
+                "together": "Last log entry: 12; log.md %d lines, sha256 %s\n"}[form] % (COUNT, sha(LOG))
+        self.put_marker("Kit: 0.1.9\nTime: 2026-12-22 10:11\n" + last + agents + "\n" + rest
+                        + "Result: handed back | new files: as listed (intent 12)\n")
+
+    def test_the_older_marker_with_a_no_file_agent(self):
+        self.older("apart")
+        self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs"]))
+        self.assertEqual(self.stop(), ("STOP NOW", ["agent a1: `no file` and no state given"]))
+        self.assertEqual(self.stop("--task", "a1=ended"), ("YES", []))
+        self.assertIn("HANDED-BACK: marker: field processes missing", self.next()[1])
+
+    def test_the_other_older_markers(self):
+        for form in ("apart", "together"):
+            with self.subTest(form=form):
+                self.older(form, "Running: none.")
+                self.assertEqual(self.stop(), ("YES", []))
+                self.assertEqual(self.next(), ("NO", ["HANDED-BACK: marker: field processes missing",
+                                                      "HANDED-BACK: no stop line of this marker in inbox.md"]))
+
+
+class StopTheOldLead(Base):
+    def agent(self, answer="out/a1.txt"):
+        self.put_marker(agents=["agents:", "- agent a1: " + answer])
+
+    def test_unreadable_wins_over_running(self):
+        self.put_marker(agents=["agents:", "- agent a1: no file", "- agent a2: x.txt"])
+        self.assertEqual(self.stop("--task", "a1=running", "a2=unreadable"),
+                         ("STOP NOW", ["agent a2: its state cannot be read"]))
+
+    def test_an_agent_with_an_answer_file(self):
+        self.agent()
+        self.assertEqual(self.stop(), ("WAIT", ["agent a1: no state given and no .exit file"]))
+        self.assertEqual(self.stop("--task", "a1=running"), ("WAIT", ["agent a1 runs"]))
+        recover = ["recover: a1 ended with no valid answer"]
+        self.assertEqual(self.stop("--task", "a1=ended"), ("YES", recover))
+        self.write("out/a1.txt", "answer")
+        self.assertEqual(self.stop("--task", "a1=ended"), ("YES", recover))     # no .exit
+        self.write("out/a1.txt.exit", "0")
+        self.assertEqual(self.stop("--task", "a1=ended"), ("YES", []))
+        self.assertEqual(self.stop(), ("YES", []))
+        self.write("out/a1.txt", "")
+        self.assertEqual(self.stop(), ("YES", recover))
+        (self.focus / "out/a1.txt").unlink()
+        self.assertEqual(self.stop(), ("YES", recover))
+
+    def test_an_answer_that_cannot_be_read_is_exit_2(self):
+        self.agent()
+        (self.focus / "out/a1.txt.exit").mkdir(parents=True)
+        code, _, out, err = self.check()
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("a1.txt.exit", err)
+        (self.focus / "out/a1.txt.exit").rmdir()
+        (self.focus / "out/a1.txt.exit").symlink_to("nowhere")
+        self.assertEqual(self.check()[0], 2)
+
+    def test_a_running_pid_waits_and_an_unreadable_one_is_exit_2(self):
+        self.put_marker(processes=["processes:", "- pid 7: old name | o.log"])
+        self.pids = {"7": ("running", "new name")}
+        self.assertEqual(self.stop(), ("WAIT", ["pid 7 runs: new name | in the marker: old name"]))
+        self.append("late\n")
+        self.assertIn("note: pid 7 runs: new name | in the marker: old name", self.check()[2].splitlines())
+        self.write("log.md", LOG)
+        self.pids = {"7": ("unreadable", None)}
+        code, answers, out, err = self.check()
+        self.assertEqual((code, answers), (2, ("STOP NOW", "NO")))
+        self.assertIn("  pid 7: ps cannot be read", out)
+        self.assertIn("pid 7", err)
+
+    def test_lines_and_files_after_the_marker(self):
+        self.put_marker()
+        self.append("late one\nlate two")
+        self.write("briefs/U4.md", "x")
+        self.write("out/deep/log.md", "x")
+        self.assertEqual(self.stop(), ("STOP NOW", [
+            "log.md: 2 lines after the marker's count: lines %d-%d" % (COUNT + 1, COUNT + 2),
+            "newer than the marker: briefs/U4.md", "newer than the marker: out/deep/log.md"]))
+
+    def test_files_that_do_not_count_as_newer(self):
+        self.put_marker(agents=["agents:", "- agent a1: out/a1.txt", "- agent a2: " + str(self.focus / "a2.txt")],
+                        processes=["processes:", "- pid 7: c | gate.log"])
+        for name in ("inbox.md", "HALT", "HANDED-BACK.3", "stop/12.before", "stop/x/y", "out/a1.txt", "out/a1.txt.exit",
+                     "a2.txt", "a2.txt.exit", "gate.log"):
+            self.write(name, "x")
+        self.write("log.md", LOG)
+        self.write("log.md", LOG)
+        self.write("before.md", "x", -60)
+        (self.focus / "link").symlink_to(self.focus / "out")
+        os.mkfifo(str(self.focus / "fifo"))
+        self.assertEqual(self.stop(), ("YES", []))
+        same = os.stat(str(self.marker)).st_mtime_ns
+        os.utime(str(self.write("same.md", "x")), ns=(same, same))
+        self.assertEqual(self.stop(), ("YES", []))
+        os.utime(str(self.focus / "same.md"), ns=(same, same + 1000))
+        self.assertEqual(self.stop()[0], "STOP NOW")
+
+    def test_a_folder_that_cannot_be_listed_is_exit_2(self):
+        self.put_marker()
+        (self.focus / "shut").mkdir()
+        real = os.listdir
+
+        def listdir(path):
+            if str(path).endswith("shut"):
+                raise PermissionError(13, "no")
+            return real(path)
+        with mock.patch.object(os, "listdir", listdir):
+            code, _, out, err = self.check()
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("shut", err)
+
+    def test_resume_entries_are_no_lines_after_the_marker(self):
+        self.put_marker(agents=["agents:", "- agent a1: no file"])
+        self.append("\n" + entry(13, "stop line 1", head="resume a1") + "\n" + entry(14, "x", head="resumed a1: runs")
+                    + entry(15, "x", head="not resumed a1: ended"))
+        self.assertEqual(self.stop("--task", "a1=ended"), ("YES", []))
+        for head in ("resume a11", "resume a1-b", "resumed a1", "resume b1", "go on"):
+            with self.subTest(head=head):
+                self.write("log.md", LOG + entry(13, "x", head=head))
+                self.assertEqual(self.stop("--task", "a1=ended")[0], "STOP NOW")
+
+    def test_done_comes_first_and_asks_no_process(self):
+        self.put_marker(processes=["processes:", "- pid 7: c | o"])
+        self.stop_line("pid 7 running")
+        self.append("late\n")
+        self.assertEqual(self.stop(), ("DONE", ["stop line 1 of marker 12 is a success"]))
+        self.assertEqual(self.asked, [])
+
+
+class NextLead(Base):
+    def test_yes_after_the_stop(self):
+        self.put_marker()
+        self.assertEqual(self.next(), ("NO", ["HANDED-BACK: no stop line of this marker in inbox.md"]))
+        self.stop_line()
+        self.assertEqual(self.check()[:2], (0, ("DONE", "YES")))
+
+    def assertReason(self, text, *argv, **kw):
+        answer, reasons = self.next(*argv, **kw)
+        self.assertEqual(answer, "NO")
+        self.assertEqual(len(reasons), 1, reasons)
+        self.assertIn(text, reasons[0])
+
+    def test_the_numbers_agree(self):
+        self.stop_line()
+        self.put_marker(result="Result: handed back | new files: as listed (intent 2)")
+        self.assertReason("closes intent 2, not 12")
+        short = LOG[:LOG.index("## 12")]
+        self.put_marker(count=short.count("\n"), digest=sha(short))
+        self.append(entry(13, "- Done: written after hand-back 12, lines %d-%d" % (short.count("\n") + 1, COUNT)))
+        self.assertReason("entry 12 is not the last entry")
+        self.write("log.md", LOG)
+        self.marker.unlink()
+        self.put_marker(name="HANDED-BACK.11")
+        self.assertReason("file name is not of entry 12", "--marker", "HANDED-BACK.11")
+
+    def test_the_log_has_both_hashes(self):
+        self.stop_line()
+        self.put_marker()
+        self.assertReason("the saved sha256", saved="3:" + "0" * 64)
+        self.assertReason("the saved sha256", saved="%d:%s" % (COUNT + 1, sha(LOG)))
+        self.assertEqual(self.next(saved="2:" + sha("# Log: f\n\n").upper())[0], "YES")
+        self.put_marker(digest="0" * 64)
+        self.assertReason("the marker's sha256")
+
+    def test_a_changed_and_a_cut_log(self):
+        self.put_marker()
+        self.stop_line()
+        for text in (LOG.replace("10:05", "10:06"), LOG[:LOG.index("- Intent: lead | run: write")]):
+            with self.subTest(text=text[-20:]):
+                self.write("log.md", text)
+                answer, reasons = self.next()
+                self.assertEqual(answer, "NO")
+                self.assertTrue(any("saved sha256" in r for r in reasons), reasons)
+                self.assertTrue(any("marker's sha256" in r for r in reasons), reasons)
+
+    def test_bytes_after_the_last_line_feed_are_a_line(self):
+        self.write("log.md", LOG + "tail")
+        log = lead_handover.Log(LOG + "tail")
+        self.assertEqual((log.feeds, log.total), (COUNT, COUNT + 1))
+        self.assertEqual(log.sha(COUNT), sha(LOG))
+        self.assertEqual(log.sha(COUNT + 1), sha(LOG + "tail"))
+        self.assertIsNone(log.sha(COUNT + 2))
+
+    def test_line_numbers_count_line_feeds_only(self):
+        log = lead_handover.Log("a\u2028b\x0cc\n" + entry(3, "x"))
+        self.assertEqual([(e.number, e.first, e.last) for e in log.entries], [])
+        log = lead_handover.Log("a\u2028b\x0cc\n" + entry(3, HAND_BACK))
+        self.assertEqual([(e.number, e.first, e.last) for e in log.entries], [(3, 2, 4)])
+
+    def test_what_is_no_success_line(self):
+        self.put_marker(agents=["agents:", "- agent a1: no file"], processes=["processes:", "- pid 7: c | o"])
+        for parts, kw, why in ((["a1 running"], {}, "leaves out pid 7"),
+                               (["pid 7 interrupted"], {}, "leaves out a1"),
+                               (["a11 running", "pid 71 running"], {}, "leaves out a1, pid 7"),
+                               (["a1 gone", "pid 7 running"], {}, "leaves out a1"),
+                               (["a1 running", "pid 7 running"], {"lead": "running"}, "lead as stopped"),
+                               (["a1 running", "pid 7 running"], {"lead": "stopped it"}, "lead as stopped"),
+                               (["a1 running", "pid 7 running"], {"word": "stop failed"}, "stop failed")):
+            with self.subTest(parts=parts, kw=kw):
+                self.stop_line("a1 running", "pid 7 running")
+                self.assertEqual(self.next()[0], "YES")
+                self.stop_line(*parts, **kw)
+                self.assertReason(why)
+                self.assertNotEqual(self.stop("--task", "a1=ended")[0], "DONE")
+                self.inbox.unlink()
+
+    def test_only_lines_of_this_marker_count(self):
+        self.put_marker()
+        self.stop_line(number=1)
+        self.stop_line(number=123)
+        self.write("inbox.md", self.inbox.read_text() + "note: old lead stopped 12: 2026-12-22 10:20 L1 stopped\n")
+        self.assertReason("no stop line")
+        self.stop_line()
+        self.stop_line(number=1, word="stop failed")
+        self.assertEqual(self.next()[0], "YES")
+
+    def test_every_cut_agent_is_settled_for_its_own_line(self):
+        self.put_marker(agents=["agents:", "- agent a1: no file", "- agent a2: no file"])
+        self.stop_line("a1 interrupted", "a2 running", word="stop failed", lead="running")
+        self.stop_line("a1 unknown before and after", "a2 finished before the stop")
+        def failing():
+            return [re.search(r"stop line (\d)", r).group(1) for r in self.next()[1] if "not settled" in r]
+        self.assertEqual(failing(), ["1", "2"])
+        for text, want in (
+                (entry(13, "x", head="resumed a1: runs"), ["2"]),
+                (entry(13, "stop line 2", head="resumed a1: runs"), ["1"]),
+                (entry(13, "stop line 12", head="resumed a1: runs"), ["1", "2"]),
+                (entry(13, "stop line 1", head="resumed a11: runs"), ["1", "2"]),
+                (entry(13, "stop line 1", head="resume a1"), ["1", "2"]),
+                (entry(13, "stop line 1, stop line 2", head="not resumed a1: ended"), []),
+                (entry(13, "a1: run stopped at hand-back, no result, stop line 2"), ["1"]),
+                (entry(13, "a11: run stopped at hand-back, no result, stop line 2"), ["1", "2"])):
+            with self.subTest(text=text):
+                self.write("log.md", LOG + text)
+                self.assertEqual(failing(), want)
+        early = LOG.replace("- Done: ", "- Done: resumed a1: stop line 1 stop line 2 ")
+        self.write("log.md", early)
+        self.put_marker(self.marker.read_text().replace(sha(LOG), sha(early)))
+        self.assertEqual(failing(), ["1", "2"])
+
+    def test_each_unknown_state_is_settled_too(self):
+        self.put_marker(agents=["agents:", "- agent a1: no file"])
+        for state in sorted(set(STATES.values())):
+            with self.subTest(state=state):
+                self.inbox.unlink() if self.inbox.exists() else None
+                self.stop_line("a1 " + state)
+                open_state = state == "interrupted" or "unknown" in state
+                self.assertEqual(self.next()[0], "NO" if open_state else "YES")
+
+    def test_the_correction_entry(self):
+        self.put_marker()
+        self.stop_line()
+        first = COUNT + 1
+        own = entry(13, "- Done: work")
+        last = COUNT + own.count("\n")
+        right = "lines %d-%d" % (first, last)
+
+        def fix(text):
+            return entry(14, "- Done: " + text)
+        for text, want in (
+                (own, "NO"), (own + fix("written after hand-back 12, " + right), "YES"),
+                (own + fix("written after hand-back HANDED-BACK.12, " + right), "YES"),
+                (own + fix("written after hand-back 12"), "NO"),
+                (own + fix("written after hand-back 12, lines %d-%d" % (first + 1, last)), "NO"),
+                (own + fix("written after hand-back 12, lines %d-%d" % (first, last - 1)), "NO"),
+                (own + fix("written after hand-back 12, %s0" % right), "NO"),
+                (own + fix("written after hand-back, " + right), "NO"),
+                (own + fix("written after hand-back 123, " + right), "NO"),
+                (own + fix("written after hand-back, stop line 12, (intent 12), 2026-12-12 12:12, " + right), "NO"),
+                (own + fix("after hand-back 12, " + right), "NO"),
+                (fix("written after hand-back 12"), "YES"), ("\n" + fix("written after hand-back 12"), "YES"),
+                (fix("written after hand-back 12") + own, "YES"),
+                ("loose\n" + fix("written after hand-back 12"), "NO"),
+                ("loose\n" + fix("written after hand-back 12, lines %d-%d" % (first, first)), "YES")):
+            with self.subTest(text=text):
+                self.write("log.md", LOG + text)
+                self.assertEqual(self.next()[0], want)
+
+    def test_the_head_number_is_not_the_marker_number(self):
+        self.write("log.md", LOG + entry(12, "- Done: written after hand-back"))
+        self.put_marker()
+        self.stop_line()
+        self.assertReason("no correction entry")
+
+    def test_resume_entries_need_no_correction(self):
+        self.put_marker(agents=["agents:", "- agent a1: no file"])
+        self.stop_line("a1 interrupted")
+        resumed = "\n" + entry(13, "x", head="resumed a1: runs")
+        self.write("log.md", LOG + resumed)
+        self.assertEqual(self.next(), ("YES", []))
+        after = COUNT + resumed.count("\n")
+        self.append("\n" + entry(14, "- Done: y") + entry(15, "- Done: written after hand-back 12, lines %d-%d"
+                                                         % (after + 2, after + 4)))
+        self.assertEqual(self.next(), ("YES", []))
+
+    def test_newer_files_stand_in_a_correction_entry(self):
+        self.put_marker()
+        self.stop_line()
+        self.write("briefs/a b.md", "x")
+        self.write("b.md", "x")
+        lines = "- Done: written after hand-back 12: "
+        for text, left in (("", ["briefs/a b.md", "b.md"]), ("briefs/a b.md", ["b.md"]), ("briefs/a b.md, b.md.", []),
+                           ("`b.md` and briefs/a b.md", []), ("briefs/a b.md, x/b.md", ["b.md"]),
+                           ("briefs/a b.md b.md.old", ["b.md"])):
+            with self.subTest(text=text):
+                self.write("log.md", LOG + entry(13, lines + text))
+                self.assertEqual(self.next()[1], ["HANDED-BACK: newer than the marker, in no correction entry: " + p
+                                                  for p in sorted(left)])
+        odd = self.write("caf\u00e9\n.md", "x")
+        self.write("log.md", LOG + entry(13, lines + "b.md, briefs/a b.md, caf\\xe9\\x0a.md"))
+        self.assertEqual(self.next(), ("YES", []))
+        odd.unlink()
+        self.write("log.md", LOG + entry(13, lines) + entry(14, "- Done: b.md, briefs/a b.md"))
+        self.assertEqual(self.next()[0], "NO")
+        self.write("log.md", LOG + entry(13, lines))
+        self.marker.unlink()
+        self.put_marker(name="HANDED-BACK.12")
+        self.assertEqual(self.next("--marker", "HANDED-BACK.12"), ("YES", []))
+
+    def test_other_markers_are_judged_too(self):
+        self.put_marker()
+        self.stop_line()
+        early = LOG[:LOG.index("## 12")]
+        self.put_marker(name="HANDED-BACK.2", number=2, count=early.count("\n"), digest=sha(early))
+        answer, reasons = self.next()
+        self.assertEqual(answer, "NO")
+        self.assertEqual({r.split(":")[0] for r in reasons}, {"HANDED-BACK.2"})
+        self.assertTrue(any("no stop line" in r for r in reasons))
+        self.append(entry(13, "- Done: written after hand-back 12; HANDED-BACK.2 cancelled"))
+        self.assertEqual(self.next(), ("YES", []))
+        self.write("log.md", LOG + entry(13, "- Done: written after hand-back 12; HANDED-BACK.25 cancelled"))
+        self.assertEqual(self.next()[0], "NO")
+        self.write("log.md", LOG + entry(13, "- Done: written after hand-back 12; HANDED-BACK.2 cancelled"))
+        self.put_marker("Kit: 1\nKit: 2\n", name="HANDED-BACK.3")
+        self.assertEqual({r.split(":")[0] for r in self.next()[1]}, {"HANDED-BACK.3"})
+
+    def test_no_marker(self):
+        code, answers, out, _ = self.check()
+        self.assertEqual((code, answers), (1, ("STOP NOW", "NO")))
+        self.assertEqual(self.reasons(out, "stop") + self.reasons(out, "next"), ["no marker"] * 2)
+
+
+class ExitTwo(Base):
+    def test_what_cannot_be_read(self):
+        self.put_marker()
+        self.stop_line()
+        def bad_bytes():
+            self.log.write_bytes(b"\xff\n")
+        def folder(path):
+            path.unlink()
+            path.mkdir()
+        for name, damage in (("log.md", bad_bytes), ("log.md", lambda: folder(self.log)), ("log.md", self.log.rmdir),
+                             ("inbox.md", lambda: folder(self.inbox)), ("HANDED-BACK", lambda: folder(self.marker)),
+                             ("HANDED-BACK", lambda: (self.marker.rmdir(), self.marker.symlink_to("log.md"))),
+                             ("HANDED-BACK.4", lambda: (self.focus / "HANDED-BACK.4").mkdir())):
+            with self.subTest(name=name):
+                damage()
+                code, _, out, err = self.check()
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn(name, err)
+                if name == "log.md" and not self.log.exists():
+                    self.write("log.md", LOG)
+                if name == "inbox.md":
+                    self.inbox.rmdir()
+                if self.marker.is_symlink():
+                    self.marker.unlink()
+                    self.put_marker()
+
+    def test_usage_errors(self):
+        self.put_marker(agents=["agents:", "- agent a1: no file"])
+        saved = ["--saved", "%d:%s" % (COUNT, sha(LOG))]
+        focus = ["--focus", self.focus]
+        stop = ["stopline"] + focus + ["--lead", "L1"]
+        for argv in ([], ["go"], ["check"] + focus, ["check"] + saved, ["check"] + focus + ["--saved", "3"],
+                     ["check"] + focus + ["--saved", "3:abc"],
+                     ["check"] + focus + saved + ["--task", "b=ended"], ["check"] + focus + saved + ["--task", "a1=gone"],
+                     ["check"] + focus + saved + ["--task", "a1=ended", "--task", "a1=ended"],
+                     ["check"] + focus + saved + ["--task", "a1"],
+                     ["check"] + focus + saved + ["--marker", "HANDED-BACK.9"],
+                     ["check"] + focus + saved + ["--marker", "log.md"],
+                     ["mark"] + focus, ["mark", "--kit", "1"], ["mark"] + focus + ["--kit", " "],
+                     ["mark"] + focus + ["--kit", "1", "--agent", "a1"],
+                     ["mark"] + focus + ["--kit", "1", "--process", "x=y"],
+                     stop, stop + ["--before", "--after"], stop + ["--after"], stop + ["--before", "--lead-state", "stopped"],
+                     stop + ["--after", "--lead-state", "gone"], stop[:-1] + ["L;1", "--before"],
+                     stop[:-1] + ["L\n1", "--before"], stop[:-2] + ["--before"],
+                     ["brief"] + focus + saved, ["brief"] + focus + saved + ["--harness", "x"]):
+            with self.subTest(argv=argv):
+                code, out, err = run_tool(*argv)
+                self.assertEqual((code, out), (2, ""))
+                self.assertTrue(err.startswith("usage error: "), err)
+        self.assertEqual(sorted(p.name for p in self.focus.iterdir()), ["HANDED-BACK", "log.md"])
+
+    def test_a_line_that_cannot_be_written(self):
+        self.put_marker()
+        self.stop_line()
+        for error in (OSError, ValueError, AttributeError):
+            for method in ("write", "flush"):
+                with self.subTest(error=error, method=method):
+                    stream = mock.Mock()
+                    getattr(stream, method).side_effect = [error()] + [None] * 50
+                    with mock.patch.object(sys, "stdout", stream):
+                        code = lead_handover.main(["check", "--focus", str(self.focus), "--saved",
+                                                   "%d:%s" % (COUNT, sha(LOG))])
+                    self.assertEqual(code, 2)
+                    self.assertIn(mock.call("next lead can work: YES\n"), stream.write.call_args_list)
+
+    def test_output_is_one_ascii_line_each(self):
+        self.put_marker()
+        self.write("caf\u00e9\nYES.md", "x")
+        self.assertIn("newer than the marker: caf\\xe9\\x0aYES.md", self.stop()[1])
+
+    def test_help(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+        total = 0
+        for part in ([], ["mark"], ["check"], ["stopline"], ["brief"]):
+            done = subprocess.run([sys.executable, str(SOURCE)] + part + ["--help"], stdout=subprocess.PIPE, env=env,
+                                  cwd=str(self.tmp), timeout=60)
+            text = done.stdout.decode("ascii")
+            self.assertEqual(done.returncode, 0)
+            self.assertIn(" ".join(["lead_handover.py"] + part), text)
+            total += len(text.splitlines())
+        self.assertLess(total, 60)
+
+    def test_as_a_command_the_exit_code_and_nothing_written(self):
+        self.put_marker()
+        self.stop_line()
+        before = sorted((str(p), p.stat().st_mtime_ns) for p in self.tmp.rglob("*"))
+        argv = [sys.executable, str(SOURCE), "check", "--focus", str(self.focus), "--saved"]
+        for saved, code in (("%d:%s" % (COUNT, sha(LOG)), 0), ("1:" + "0" * 64, 1), ("x", 2)):
+            done = subprocess.run(argv + [saved], stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=str(self.tmp),
+                                  timeout=60)
+            self.assertEqual(done.returncode, code, done.stderr)
+        self.assertEqual(sorted((str(p), p.stat().st_mtime_ns) for p in self.tmp.rglob("*")), before)
+
+
+class Stopline(Base):
+    def setUp(self):
+        super().setUp()
+        self.put_marker(agents=["agents:", "- agent a1: no file", "- agent a2: x.txt"],
+                        processes=["processes:", "- pid 7: c | o"])
+        self.record = self.focus / "stop" / "12.before"
+
+    def before(self, *argv, lead="L1"):
+        return run_tool("stopline", "--before", "--focus", self.focus, "--lead", lead, *argv)
+
+    def after(self, *argv, lead="L1", state="stopped"):
+        return run_tool("stopline", "--after", "--focus", self.focus, "--lead", lead, "--lead-state", state, *argv)
+
+    def test_before_records_the_states_now(self):
+        self.pids = {"7": ("running", "c")}
+        self.assertEqual(self.before("--task", "a1=running")[0], 0)
+        self.assertEqual(json.loads(self.record.read_text()), {
+            "marker": 12, "lead": "L1", "agents": {"a1": "running", "a2": "unreadable"}, "pids": {"7": "running"}})
+        self.assertFalse(self.inbox.exists())
+
+    def test_an_older_record_is_put_away(self):
+        for lead in ("L1", "L2", "L3"):
+            self.assertEqual(self.before(lead=lead)[0], 0)
+        self.assertEqual(sorted(os.listdir(str(self.focus / "stop"))), ["12.before", "12.before.1", "12.before.2"])
+        self.assertEqual([json.loads((self.focus / "stop" / n).read_text())["lead"]
+                          for n in ("12.before.1", "12.before.2", "12.before")], ["L1", "L2", "L3"])
+
+    def test_the_table_of_states(self):
+        for (old, new), words in STATES.items():
+            with self.subTest(old=old, new=new):
+                ps = {"ended": ("ended", None), "running": ("running", "c"), "unreadable": ("unreadable", None)}
+                self.pids = {"7": ps[old]}
+                self.assertEqual(self.before("--task", "a1=" + old, "a2=ended")[0], 0)
+                self.pids = {"7": ps[new]}
+                self.assertEqual(self.after("--task", "a1=" + new)[0], 0)
+                line = self.inbox.read_text().splitlines()[-1]
+                self.assertRegex(line, r"^old lead stopped 12: \d{4}-\d\d-\d\d \d\d:\d\d L1 stopped; a1 %s; "
+                                       r"a2 finished before the stop; pid 7 %s$" % (words, words))
+                self.assertFalse(self.record.exists())
+        self.assertEqual(self.stop()[0], "DONE")
+
+    def test_the_words_of_the_table(self):
+        self.assertEqual([STATES[b, a] for b in ("ended", "running", "unreadable")
+                          for a in ("ended", "running", "unreadable")],
+                         ["finished before the stop"] * 3
+                         + ["interrupted", "running", "running before, unknown after", "unknown before, ended after",
+                            "unknown before, running after", "unknown before and after"])
+
+    def test_no_record_means_unreadable_before(self):
+        self.assertEqual(self.after("--task", "a1=ended", "a2=running", state="running")[0], 0)
+        self.assertRegex(self.inbox.read_text(), r"^stop failed 12: .* L1 running; a1 unknown before, ended after; "
+                                                 r"a2 unknown before, running after; pid 7 unknown before, ended after\n$")
+        self.after(state="unreadable")
+        self.assertRegex(self.inbox.read_text().splitlines()[1], "^stop failed 12: .* L1 unreadable;")
+
+    def test_a_record_that_does_not_fit(self):
+        self.write("inbox.md", "old\n")
+        self.before(lead="L2")
+        good = self.record.read_text()
+        for text in (good, "{", "[]", good.replace("L2", "L1").replace("12", "13"),
+                     good.replace("L2", "L1").replace("unreadable", "gone"), '{"marker": 12, "lead": "L1"}'):
+            with self.subTest(text=text):
+                self.record.write_text(text)
+                code, _, err = self.after()
+                self.assertEqual(code, 2)
+                self.assertRegex(err, "12.before: (cannot be parsed|names another lead)")
+                self.assertEqual(self.inbox.read_text(), "old\n")
+                self.assertTrue(self.record.exists())
+        self.record.unlink()
+        self.write("stop/real", good.replace("L2", "L1"))
+        self.record.symlink_to("real")
+        self.assertEqual(self.after()[0], 2)
+        self.assertEqual(self.inbox.read_text(), "old\n")
+
+    def test_the_append_is_one_write(self):
+        self.write("inbox.md", "no line feed")
+        real, seen = os.write, []
+
+        def write(fd, data):
+            seen.append(data)
+            return real(fd, data)
+        with mock.patch.object(os, "write", write):
+            self.assertEqual(self.after()[0], 0)
+        self.assertEqual(len(seen), 1)
+        self.assertRegex(self.inbox.read_text(), "^no line feed\nold lead stopped 12: [^\n]*\n$")
+        self.after()
+        self.assertNotIn("\n\n", self.inbox.read_text())
+
+    def test_a_short_write_is_exit_2(self):
+        real = os.write
+        with mock.patch.object(os, "write", lambda fd, data: real(fd, data[:5])):
+            self.assertEqual(self.before()[0], 2)
+            self.record.unlink()
+            self.assertEqual(self.after()[0], 2)
+
+    def test_a_link_or_another_kind_is_exit_2(self):
+        other = self.tmp / "other"
+        other.write_text("")
+        self.inbox.symlink_to(other)
+        self.assertEqual(self.after()[0], 2)
+        self.assertEqual(other.read_text(), "")
+        self.inbox.unlink()
+        for make in (lambda p: p.mkdir(), lambda p: os.mkfifo(str(p))):
+            make(self.inbox)
+            self.assertEqual(self.after()[0], 2)
+            self.inbox.rmdir() if self.inbox.is_dir() else self.inbox.unlink()
+        away = self.tmp / "away"
+        away.mkdir()
+        for make in (lambda p: p.symlink_to(away), lambda p: p.write_text("")):
+            make(self.focus / "stop")
+            self.assertEqual((self.before()[0], self.after()[0]), (2, 2))
+            (self.focus / "stop").unlink()
+        self.assertEqual(list(away.iterdir()), [])
+        self.assertFalse(self.inbox.exists())
+
+    def test_a_ps_that_fails_is_a_state(self):
+        self.pids = {"7": ("unreadable", None)}
+        self.assertEqual((self.before()[0], self.after()[0]), (0, 0))
+        self.assertIn("pid 7 unknown before and after", self.inbox.read_text())
+
+    def test_no_marker_and_no_number(self):
+        self.put_marker("Kit: 0.1.9\n")
+        code, _, err = self.before()
+        self.assertEqual(code, 2)
+        self.assertIn("its entry number cannot be read", err)
+        self.marker.unlink()
+        self.assertEqual((self.before()[0], self.after()[0]), (1, 1))
+        self.assertEqual([p.name for p in self.focus.iterdir()], ["log.md"])
+        shutil.rmtree(str(self.focus))
+        self.assertEqual(self.before()[0], 2)
+
+    def test_an_archived_marker(self):
+        self.marker.rename(self.focus / "HANDED-BACK.12")
+        self.assertEqual(self.before("--marker", "HANDED-BACK.12")[0], 0)
+        self.assertEqual(self.after("--marker", "HANDED-BACK.12")[0], 0)
+        self.assertEqual(self.stop("--marker", "HANDED-BACK.12")[0], "DONE")
+
+
+class Brief(Base):
+    def setUp(self):
+        super().setUp()
+        self.kit = self.tmp / "kit"
+        (self.kit / ".claude-plugin").mkdir(parents=True)
+        (self.kit / ".claude-plugin" / "plugin.json").write_text('{"version": "3.2.1"}')
+        self.project = self.tmp / "project"
+        self.project.mkdir()
+        (self.project / "kumite.json").write_text('{"roles": {"lead": "model-x"}}')
+        env = {k: v for k, v in os.environ.items() if not k.startswith("KUMITE")}
+        patcher = mock.patch.dict(os.environ, env, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def brief(self, *argv, saved=None):
+        code, out, err = run_tool("brief", "--focus", self.focus, "--saved", saved or "%d:%s" % (COUNT, sha(LOG)),
+                                  "--harness", "claude-code", "--kit-root", self.kit, "--project-dir", self.project, *argv)
+        self.assertNotIn(SECRET, out + err)
+        self.assertNotIn(str(self.kit), out)
+        return code, out.splitlines(), err
+
+    def facts(self, number=" 12"):
+        return ["Focus folder: " + str(self.focus)] \
+            + ["log.md %s: %d lines, sha256 %s" % (w, COUNT, sha(LOG)) for w in ("now", "saved")] \
+            + (["Marker: HANDED-BACK, entry 12"] if number else []) \
+            + ["Kit: 3.2.1", "model: model-x", "Read first: charter.md, log.md, next.md",
+               "Only read until the latest stop line of the marker in inbox.md is `old lead stopped%s:`; write nothing, "
+               "rename nothing and start no agent before it" % number]
+
+    def test_the_normal_brief(self):
+        self.write("briefs/old.md", "Kit: 0.1.7\n/x/kumite/0.1.7/tools\n", -90)
+        self.put_marker()
+        self.assertEqual(self.brief(), (0, self.facts(), ""))
+        self.assertIn("Old lead session: s-1", self.brief("--lead-session", "s-1")[1])
+        self.stop_line()
+        self.assertEqual(self.brief()[:2], (0, self.facts()))
+
+    def test_the_log_now_and_the_saved_pair(self):
+        self.put_marker()
+        self.stop_line()
+        more = entry(13, "- Done: written after hand-back 12")
+        self.append(more)
+        lines = self.brief(saved="2:" + sha("# Log: f\n\n"))[1]
+        self.assertEqual(lines[1:3], ["log.md now: %d lines, sha256 %s" % (COUNT + more.count("\n"), sha(LOG + more)),
+                                      "log.md saved: 2 lines, sha256 " + sha("# Log: f\n\n")])
+
+    def test_the_model(self):
+        self.put_marker()
+        with mock.patch.object(lead_handover.reader, "resolve", return_value=None) as resolve:
+            self.assertIn("model: not set for lead", self.brief()[1])
+        self.assertEqual(resolve.call_args[0][:2], ("claude-code", "lead"))
+        user = self.tmp / "user.json"
+        user.write_text('{"harness_roles": {"claude-code": {"lead": "model-u"}}}')
+        with mock.patch.dict(os.environ, {"KUMITE_MODELS_CONFIG": str(user)}):
+            self.assertIn("model: model-u", self.brief()[1])
+        (self.project / "kumite.json").write_text("{")
+        self.assertEqual(self.brief()[:2], (2, []))
+        (self.project / "kumite.json").unlink()
+        (self.project / "kumite.json").mkdir()
+        self.assertEqual(self.brief()[:2], (2, []))
+        shutil.rmtree(str(self.project))
+        self.assertEqual(self.brief()[:2], (2, []))
+
+    def test_no_kit_version_and_no_ps_are_exit_2(self):
+        self.put_marker(processes=["processes:", "- pid 7: c | o"])
+        self.pids = {"7": ("unreadable", None)}
+        code, lines, err = self.brief()
+        self.assertEqual((code, lines), (2, []))
+        self.assertIn("pid 7", err)
+        self.pids = {}
+        self.assertEqual(self.brief()[0], 0)
+        (self.kit / ".claude-plugin" / "plugin.json").unlink()
+        code, lines, err = self.brief()
+        self.assertEqual((code, lines), (2, []))
+        self.assertIn("kit version", err)
+
+    def test_recovery_with_one_line_per_reason(self):
+        self.put_marker(agents=["agents:", "- agent a1: no file", "- agent a2: a2.txt"])
+        self.write("a2.txt.exit", "0")
+        self.append("late\n")
+        code, lines, _ = self.brief()
+        self.assertEqual((code, lines[0]), (1, "RECOVERY: start nothing else"))
+        self.assertIn("Kit: 3.2.1", lines)
+        rest = [l for l in lines if " -> " in l]
+        self.assertEqual([l.split(" -> ")[0] for l in rest], [
+            "agent a1: `no file` and no state given", "log.md: 1 lines after the marker's count: lines %d-%d"
+            % (COUNT + 1, COUNT + 1), "recover: a2 ended with no valid answer",
+            "HANDED-BACK: no stop line of this marker in inbox.md",
+            "HANDED-BACK: log.md: lines %d-%d after the marker's count, and no correction entry" % (COUNT + 1, COUNT + 1)])
+        for line, action in zip(rest, ("read its state", "correction entry", "fresh tag", "ask the main session",
+                                       "correction entry")):
+            self.assertIn(action, line.split(" -> ")[1])
+
+    def test_every_kind_of_reason_has_an_action(self):
+        kinds = set(re.findall(r'Reason\("([^"]+)"', SOURCE.read_text(encoding="utf-8")))
+        self.assertEqual(kinds - {"done"}, set(lead_handover.ACTIONS))
+
+    def test_a_failed_stop_and_an_open_older_marker_are_recovery(self):
+        self.put_marker()
+        self.stop_line(word="stop failed", lead="running")
+        self.assertEqual(self.brief()[0], 1)
+        self.stop_line()
+        self.assertEqual(self.brief()[0], 0)
+        self.inbox.unlink()
+        self.put_marker(name="HANDED-BACK.12")
+        self.assertEqual(self.brief()[0], 1)
+
+    def test_a_done_stop_is_no_reason(self):
+        self.put_marker()
+        self.stop_line()
+        self.append("late\n")
+        lines = self.brief()[1]
+        self.assertEqual(len([l for l in lines if " -> " in l]), 1, lines)
+
+    def test_a_log_that_does_not_match_gives_one_action(self):
+        for marker in (True, False):
+            with self.subTest(marker=marker):
+                if marker:
+                    self.put_marker()
+                elif self.marker.exists():
+                    self.marker.unlink()
+                self.write("log.md", LOG.replace("10:05", "10:06") + "late\n")
+                code, lines, _ = self.brief()
+                self.assertEqual((code, lines[0]), (1, "RECOVERY: start nothing else"))
+                last = lines[lines.index(next(l for l in lines if l.startswith("Only read"))) + 1:]
+                self.assertEqual({l.split(" -> ")[1] for l in last}, {"stop and tell the main session"})
+                self.assertEqual(len(last), 2 if marker else 1)
+
+    def test_no_marker(self):
+        self.write("charter.md", "# Charter\n\n- Limits: Agora: none\n")
+        code, lines, _ = self.brief()
+        self.assertEqual((code, lines[0], lines[1:9 - 1]), (1, "RECOVERY: start nothing else", self.facts("")))
+        rest = "\n".join(lines[8:])
+        self.assertIn("does not prove that the lead ended; the main session asks the harness first", rest)
+        self.assertIn("not known: the agents, the processes and the last action", rest)
+        self.assertIn("the owner's word comes first", rest)
+        self.assertNotIn("nothing starts", rest)
+        self.write("HALT", "")
+        self.write("charter.md", "## Limits\n- Agora: http://127.0.0.1:1, p, m, o\n")
+        rest = "\n".join(self.brief()[1])
+        self.assertIn("HALT is there: nothing starts", rest)
+        self.assertIn("the owner's release of the hand-over comes first", rest)
+        self.assertNotIn("the owner's word", rest)
+        (self.focus / "charter.md").write_bytes(b"\xff")
+        self.assertEqual(self.brief()[:2], (2, []))
+
+
+class WholeWay(Base):
+    def go(self):
+        code, text, _ = run_tool("mark", "--focus", self.focus, "--kit", "0.1.9")
+        self.assertEqual(code, 0)
+        self.put_marker(text)
+        self.assertEqual(self.check()[:2], (1, ("YES", "NO")))
+        stop = ["stopline", "--focus", self.focus, "--lead", "L1"]
+        self.assertEqual(run_tool(*stop, "--before")[0], 0)
+        self.assertEqual(run_tool(*stop, "--after", "--lead-state", "stopped")[0], 0)
+        self.assertEqual(self.check()[:2], (0, ("DONE", "YES")))
+
+    def test_with_an_entry_before_the_correction(self):
+        self.go()
+        own = entry(13, "- Done: work")
+        self.append(own)
+        self.assertEqual(self.check()[:2], (1, ("DONE", "NO")))
+        self.append(entry(14, "- Done: written after hand-back, writer not known: marker 12, lines %d-%d"
+                          % (COUNT + 1, COUNT + own.count("\n"))))
+        self.assertEqual(self.check()[:2], (0, ("DONE", "YES")))
+        self.append(entry(15, "- Done: more"))
+        self.assertEqual(self.check()[:2], (0, ("DONE", "YES")))
+
+    def test_with_the_correction_first(self):
+        self.go()
+        self.append("\n" + entry(13, "- Done: written after hand-back, writer not known: marker 12"))
+        self.append(entry(14, "- Done: more"))
+        self.assertEqual(self.check()[:2], (0, ("DONE", "YES")))
+
+
+class Parts(unittest.TestCase):
+    def test_parts_names_the_tool(self):
+        rows = [l for l in (ROOT / "docs" / "parts.md").read_text(encoding="utf-8").splitlines()
+                if "`tools/lead_handover.py`" in l]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].count("|"), 5)
+
+
+if __name__ == "__main__":
+    unittest.main()
