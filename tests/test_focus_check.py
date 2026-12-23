@@ -360,13 +360,17 @@ class K1Form(Base):
     def test_an_option_that_is_joined_cut_or_unknown_cannot_be_analysed(self):
         for run in ("git merge -nm abcdef1 feature", "git merge -qm abcdef1 feature",
                     "git merge --no-ff -em abcdef1 feature", "git merge --mess abcdef1 feature",
-                    "git merge --unknown " + FULL, "git merge " + FULL + " -qm x"):
+                    "git merge --unknown " + FULL, "git merge " + FULL + " -qm x",
+                    "git merge --unknown=x " + FULL, "git merge --mess=x " + FULL, "git merge --no-ff=x " + FULL,
+                    "git merge --log=x " + FULL, "git merge --no-message=x " + FULL, "git merge --continue"):
             with self.subTest(run=run):
                 failures = self.merge_log(run)
                 self.assertOnly(failures, "K1")
                 self.assertIn("is not known here", failures[0])
         for run in ("git merge --no-ff --no-edit -q -Xours " + FULL, "git merge --message=x --log=5 " + FULL,
-                    "git merge -S -s ours " + FULL):
+                    "git merge -S -s ours " + FULL, "git merge --file=m.txt --cleanup=strip " + FULL,
+                    "git merge --strategy=ort --strategy-option=ours --into-name=x --gpg-sign=k " + FULL,
+                    "git merge --abort", "git merge --quit"):
             with self.subTest(run=run):
                 self.assertEqual(self.merge_log(run), [])
         for run in ("git merge --message=abcdef1 feature", "git merge -mabcdef1 feature", "git merge abcdef1 -m"):
@@ -374,6 +378,34 @@ class K1Form(Base):
                 failures = self.merge_log(run)
                 self.assertOnly(failures, "K1")
                 self.assertIn("names no sha", failures[0])
+
+    def test_a_command_that_is_plainly_no_merge_passes(self):
+        for run in ('git commit -m "fix the merge check for $USER"', 'git commit -m "fix the merge check for ${USER}"',
+                    'git commit -m "fix the merge" *.py', 'git -C "$R" commit -m "fix the merge"',
+                    "git -C ~/r commit -m 'fix the merge'", 'git add "$F" && git commit -m "fix the merge"',
+                    'git commit -m "fix the merge of $(git rev-parse HEAD)"', "git commit -m merge",
+                    "git commit -m 'the git merge check'", "git log --grep merge $B", "git checkout merge",
+                    "git push origin $B && git commit -m 'fix the merge'", "git tag -m 'git merge done' v1",
+                    "git stash push -m 'before the git merge'", "git -c merge.ff=no merge " + FULL,
+                    "make $X && git commit -m 'fix the merge'", "echo 'git merge feature'",
+                    "grep -n 'git merge' docs/*.md", 'git commit -m "fix the merge" > $LOG'):
+            with self.subTest(run=run):
+                self.assertEqual(self.merge_log(run), [])
+
+    def test_a_command_that_may_be_a_merge_cannot_be_analysed(self):
+        for run in ('git commit -m "$(git merge feature)"', 'git commit -m "`git merge feature`"',
+                    'git commit -m "${X:-$(git merge feature)}"', "git commit -F <(git merge feature)",
+                    'git commit -m "fix $USER" && git merge ' + FULL, "git $X merge " + FULL, "git {merge,feature}",
+                    'git "$X" feature && git commit -m "fix the merge"', "git -C $X feature -m 'the merge'",
+                    "git fetch && $G merge feature", "git fetch && env $G merge feature",
+                    "git merge feature $(true)", "git -c alias.m=merge m feature", "git -c alias.m='!git merge' m x",
+                    "git submodule foreach 'git merge feature'", "git bisect run git merge feature",
+                    "git fetch --upload-pack='git merge feature' x", "echo 'git merge feature' | sh",
+                    "git merge --abort && git merge $X"):
+            with self.subTest(run=run):
+                failures = self.merge_log(run)
+                self.assertOnly(failures, "K1")
+                self.assertIn("cannot be analysed", failures[0])
 
     def test_a_redirection_without_a_target_cannot_be_analysed(self):
         for run in ("git merge abcdef1 >", "git merge abcdef1 2>", "git merge abcdef1 > && make x",
@@ -522,6 +554,14 @@ class K3NewFiles(Base):
         log = sub(LOG, 5, "(intent 3)", "(intent 3) | answer-sha256: " + SHA64)
         self.assertEqual(self.check(log=log), [])
 
+    def test_text_after_the_new_files_field_fails(self):
+        for tail in (" but also y.txt", " | new files: undeclared: y.txt", ", undeclared: y.txt"):
+            with self.subTest(tail=tail):
+                self.assertOnly(self.check(log=sub(LOG, 5, "(intent 3)", "(intent 3)" + tail)), "K3")
+        for tail in (".", ". Budget: 5 tokens."):
+            with self.subTest(tail=tail):
+                self.assertEqual(self.check(log=sub(LOG, 5, "(intent 3)", "(intent 3)" + tail)), [])
+
     def test_marker_without_new_files(self):
         failures = self.check(marker=MARKER.replace(" | new files: as listed", ""))
         self.assertOnly(failures, "K3")
@@ -529,7 +569,10 @@ class K3NewFiles(Base):
     def test_other_numbers_in_handled_do_not_count(self):
         for handled in ("- Handled: copied 3 files\n", "- Handled: intent 9 (2026-12-23, 3 files removed)\n",
                         "- Handled: did not address intent 3\n", "- Handled: intent 3 not addressed\n",
-                        "- Handled: intent 9 (not intent 3)\n"):
+                        "- Handled: intent 9 (not intent 3)\n",
+                        "- Handled: intent 3 (attempted) still unresolved (see follow-up)\n",
+                        "- Handled: intent 3 (attempted (twice)) not done (see x)\n",
+                        "- Handled: intent 3 (attempted) still open\n"):
             with self.subTest(handled=handled):
                 log = sub(LOG, 5, "new files: as listed", "new files: undeclared: x.txt")
                 log[13] += handled
@@ -715,6 +758,13 @@ class K5HandBack(Base):
         for text, name, words in (
                 (MARKER, "HANDED-BACK.9", "is of entry 9"),
                 (MARKER.replace("last log entry: 12", "last log entry: 9"), "HANDED-BACK.12", "is of entry 9"),
+                (MARKER.replace("log.md: 30", "last log entry: 9\nlog.md: 30"), "HANDED-BACK.12", "is of entry 9"),
+                (MARKER.replace("log.md: 30", "last log entry: unknown\nlog.md: 30"), "HANDED-BACK.12", "entry number"),
+                (MARKER.replace("last log entry: 12", "last log entry: unknown"), "HANDED-BACK.12", "entry number"),
+                (MARKER.replace("last log entry: 12", "last log entry: 12 or 9"), "HANDED-BACK.9", "is of entry 9"),
+                (MARKER.replace("last log entry: 12", "Last log entry: 9; log.md 30 lines"), "HANDED-BACK.12",
+                 "is of entry 9"),
+                (MARKER.replace("last log entry: 12", "last log entry: 12abc"), "HANDED-BACK.12", "entry number"),
                 (MARKER.replace("(intent 12)", "(intent 12) (intent 10)"), "HANDED-BACK.12", "more than one")):
             with self.subTest(name=name, words=words):
                 folder = Path(tempfile.mkdtemp(dir=self.tmp))
@@ -724,6 +774,35 @@ class K5HandBack(Base):
                 self.assertOnly(checker.failures, "K5")
                 self.assertEqual(len(checker.failures), 1, checker.failures)
                 self.assertIn(words, checker.failures[0])
+                # a marker that fails closes nothing
+                self.assertTrue([l for l in checker.opened if l.startswith("open: intent 12:")], checker.opened)
+
+    def test_the_known_forms_of_the_last_log_entry_pass(self):
+        for line in ("Last log entry: 12; log.md 30 lines", "handed back 2026-12-23 10:30, last log entry 12",
+                     "Lead 2. Last log entry 12. log.md lines 30.", "last log entry: 12\nlast log entry: 12"):
+            with self.subTest(line=line):
+                self.assertEqual(self.check(marker=MARKER.replace("last log entry: 12", line)), [])
+        self.assertEqual(self.check(marker=MARKER.replace("last log entry: 12\n", "")), [])
+
+    def test_an_old_entry_number_does_not_hide_a_marker_of_a_later_entry(self):
+        log = ["## 1 - old\n\n- Result: pass\n", entry(2, intent("lead", "make x", "../r@abcdef1", "x", "done"))]
+        for text in ("last log entry: 1\nrunning agents: none\n", "last log entry: 1\nlast log entry: 2\nnone\n"):
+            with self.subTest(text=text):
+                failures = self.check(log=log, records={}, marker=text, marker_name="HANDED-BACK.2")
+                self.assertOnly(failures, "K5")
+
+    def test_a_log_result_that_fails_closes_nothing(self):
+        make = intent("lead", "make x", "../r@abcdef1", "x", "done")
+        done = "- Result: pass | new files: as listed "
+        for log, n in (([entry(1, make), entry(2, done + "(intent 3)"), entry(3, make)], 3),
+                       ([entry(1, make, done + "(intent 1)")], 1),
+                       ([entry(1, make), entry(2, make), entry(3, done + "(intent 1) (intent 2)")], 2)):
+            with self.subTest(log=log):
+                folder = build(self.tmp, log=log, records={}, marker=None)
+                checker = focus_check.Checker(folder)
+                checker.run()
+                self.assertOnly(checker.failures, "K2")
+                self.assertTrue([l for l in checker.opened if l.startswith("open: intent %d:" % n)], checker.opened)
 
     def test_last_line_is_not_a_result(self):
         failures = self.check(marker=MARKER + "time: later\n")
@@ -944,6 +1023,26 @@ class Usage(Base):
                        'errors="replace"', 'errors="ignore"', "getattr(", "import shlex"):
             with self.subTest(needle=needle):
                 self.assertNotIn(needle, source)
+        self.assertEqual(set(re.findall(r"os\.path\.(\w+)", source)), {"samestat"})
+        self.assertEqual(re.findall(r"\.resolve\((?!strict=True\))", source), [])
+
+    def test_an_error_on_the_way_to_the_folder_is_exit_two(self):
+        real = Path(self.tmp).resolve() / "real"
+        build(real)
+        link = real.parent / "link"
+        os.symlink("real", str(link))
+        self.assertEqual(self.run_tool(link).returncode, 0)
+        code = ("import os, sys\n"
+                "sys.path.insert(0, sys.argv[1])\n"
+                "import focus_check\n"
+                "def broken(*args, **kw):\n"
+                "    raise OSError(5, 'link lookup failed')\n"
+                "os.readlink = broken\n"
+                "sys.exit(focus_check.main(['focus_check', sys.argv[2]]))\n")
+        proc = subprocess.run([sys.executable, "-c", code, str(ROOT / "tools"), str(link)],
+                              capture_output=True, text=True, timeout=10)
+        self.assertExitTwo(proc, str(link))
+        self.assertEqual(len(proc.stderr.splitlines()), 1, proc.stderr)
 
 
 def kit_text(*parts):

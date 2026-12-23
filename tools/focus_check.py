@@ -36,18 +36,25 @@ Rules of the reading (every error a checker meets counts as unsafe):
   - From the first Intent on, each entry number is higher than the one before
     it; a repeated or lower number fails K2, as `(intent <n>)` is then unclear.
   - `new files:` counts only as a field of its own, after a `|`. `Handled:`
-    counts only as `intent <n>`, alone or with a remark in parentheses.
+    counts only as `intent <n>`, alone or with one remark in parentheses that
+    holds no other parenthesis. After `new files: ... (intent <n>)` only a full
+    stop or `| answer-sha256` may follow.
   - A `files:` path of a record that cannot be compared with the folder fails
     K4, also when the Intent is handled.
   - The last line of a marker names one Intent, and its number is also the one
-    in the marker's file name and in its `last log entry:` line, where it has
-    them; else K5 fails.
+    in the marker's file name and at every `last log entry: <n>` in it, where it
+    has them; else K5 fails. A `last log entry` with no number fails K5 too. A
+    Result, in a marker or in the log, that fails for the Intent it names does
+    not take that Intent off the "open:" lines.
   - A `git merge` run is split like a shell would split it: quotes and
     backslashes make word text, never an operator. A run that cannot be split
     fails K1. A run with a backquote, a `$` (also inside double quotes), `<(`,
     `>(`, or an unquoted `{`, `*`, `?`, `[` in a word or `~` at the start of a
     word, outside single quotes and not after a backslash, fails K1 as
-    "cannot be analysed": the shell would change the words.
+    "cannot be analysed": the shell would change the words. A run in which no
+    command is or may be a merge (`git commit -m "fix the merge for $USER"`)
+    passes; after a form that may run a command (a backquote, `$(`, `<(`), the
+    word `merge` anywhere counts as one that may be.
   - Every merge of a chained run is checked, not only the first command. It is
     written `git merge ...`, with `-C <folder>` or `-c <name=value>` before
     `merge` at most; any other way to write it (`env git merge`, a quoted
@@ -74,9 +81,14 @@ REF = re.compile(r"\(intent\s+(\d+)\)")
 NEW_FILES = re.compile(
     r"\|\s*new files:\s*(.*?)(?=\s*\(intent\s+\d+\)|\s*\|\s*answer-sha256|\s*$)")
 RECORD_PATH = re.compile(r"(?:^|/)intents/([^/]+\.md)$")
-HANDLED = re.compile(r"intent\s+(\d+)(?:\s*\(.*\))?")
+HANDLED = re.compile(r"intent\s+(\d+)(?:\s*\([^()]*\))?")
+# What may stand after the value of `new files:`: the intent, then the end, a
+# new sentence or the hash of the answer.
+AFTER_FILES = re.compile(r"(?:\s*\(intent\s+\d+\))*\s*(?:$|\.(?:\s|$)|\|\s*answer-sha256)")
 MARKER_NAME = re.compile(r"^HANDED-BACK(?:\.(\d+))?$")
-LAST_ENTRY = re.compile(r"^last log entry:\s*(\d+)\b")
+# The number a marker gives as its last log entry, at each place it says so.
+SAYS_LAST = re.compile(r"last\s+log\s+entry", re.I)
+LAST_ENTRY = re.compile(r"last log entry:? (\d+)(?=[;,.]?(?:\s|$))", re.I)
 
 
 class Entry:
@@ -244,6 +256,10 @@ def new_files_problem(text):
     found = NEW_FILES.search(text)
     if not found:
         return "no `| new files:` field"
+    if len(re.findall(r"\|\s*new files:", text)) > 1:
+        return "more than one `| new files:` field"
+    if not AFTER_FILES.match(text, found.end()):
+        return "text follows `new files:` and its `(intent <n>)`"
     value = found.group(1).strip()
     if value == "as listed":
         return None
@@ -276,12 +292,30 @@ class Expands(ValueError):
     """The run holds a character the shell would expand or substitute."""
 
 
+# What stands in a word for a character the shell expands: SPLITS if the result
+# can be more than one word, KEEPS if it is one word (a variable in double
+# quotes, a `~`).
+SPLITS = "\0"
+KEEPS = "\1"
+# A variable that runs no command. Any other `$` form may hold a command.
+VARIABLE = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\}|[0-9])")
+
+
+def cut_at(run, i, what):
+    """The run cannot be read from `i` on, as a command may run inside a word.
+    If `merge` is still to come, that may be a merge: raise Expands."""
+    if "merge" in re.sub(r"[\\'\"]", "", run[i:]):
+        raise Expands(what)
+
+
 def shell_words(run):
-    """Split `run` like a shell: a list of (kind, text), kind `word`, `redirect`
-    or `end`. Text in single quotes, in double quotes or after a backslash is
-    word text, never an operator. An unclosed quote or a backslash at the end
-    raises ValueError with the reason; a character that makes the shell expand
-    or substitute (see the docstring of this file) raises Expands."""
+    """Split `run` like a shell: a list of (kind, text), kind `word`, `redirect`,
+    `end` or `expand`. Text in single quotes, in double quotes or after a
+    backslash is word text, never an operator. An unclosed quote or a backslash
+    at the end raises ValueError with the reason. A character that makes the
+    shell expand or substitute (see the docstring of this file) gives an
+    `expand` token, and SPLITS or KEEPS in its word. At one that may run a
+    command the list ends; if `merge` follows it, that raises Expands."""
     out = []
     word = []
     started = False  # the word has begun; a quote starts an empty word
@@ -334,16 +368,34 @@ def shell_words(run):
                     i += 2
                     continue
                 if d in "$`":
-                    raise Expands(d)
+                    out.append(("expand", d))
+                    word.append(KEEPS)
+                    name = VARIABLE.match(run, i)
+                    if not name:
+                        cut_at(run, i, d)
+                        return out + [("word", "".join(word))]
+                    word.append(name.group()[1:])
+                    i = name.end()
+                    continue
                 word.append(d)
                 i += 1
             continue
         if c in "$`{*?[" or (c == "~" and not started):
-            raise Expands(c)
+            out.append(("expand", c))
+            word.append(KEEPS if c == "~" else SPLITS)
+            started, digits = True, False
+            name = VARIABLE.match(run, i)
+            if c in "$`" and not name:
+                cut_at(run, i, c)
+                return out + [("word", "".join(word))]
+            word.append(name.group()[1:] if name else "")
+            i = name.end() if name else i + 1
+            continue
         op = next((o for o in OPERATORS if run.startswith(o, i)), None)
         if op:
             if op[-1] in "<>" and run.startswith("(", i + len(op)):
-                raise Expands(op[-1] + "(")
+                cut_at(run, i, op[-1] + "(")
+                return out + [("expand", op[-1] + "("), ("word", "".join(word) + SPLITS)]
             kind = "redirect" if ("<" in op or ">" in op) else "end"
             if kind == "redirect" and started and digits and not op.startswith("&"):
                 pass  # the number of a descriptor belongs to the operator
@@ -371,7 +423,16 @@ VALUE_OPTIONS = ("-m", "-F", "-s", "-X", "--message", "--file", "--strategy", "-
 OTHER_OPTIONS = re.compile(
     r"-[neqvS]|--ff-only|--(?:no-)?(?:ff|commit|edit|squash|stat|summary|log|verify|verify-signatures|signoff"
     r"|quiet|verbose|progress|autostash|gpg-sign|rerere-autoupdate|overwrite-ignore|allow-unrelated-histories)"
-    r"|-[mFsXS].+|--[a-z-]+=.*", re.S)
+    r"|-[mFsXS].+|--(?:message|file|strategy|strategy-option|into-name|cleanup)=.*|--log=[0-9]+|--gpg-sign=.+", re.S)
+
+
+# Git commands that merge nothing and run no command given as an argument. In
+# the first group a message or a pattern may say `git merge`.
+TEXT_COMMANDS = ("commit", "log", "notes", "show", "stash", "tag")
+NAME_COMMANDS = ("add", "branch", "checkout", "diff", "fetch", "grep", "push", "status", "switch")
+EXPANDED = "a `git merge` run cannot be analysed: `%s` would be expanded by the shell"
+UNCLEAR = ("a `git merge` run cannot be analysed: write the merge as `git merge <sha>` "
+           "or `git -C <folder> merge <sha>`")
 
 
 def says_merge(text):
@@ -387,12 +448,13 @@ def merge_problem(run):
     try:
         tokens = shell_words(run)
     except Expands as exc:
-        return "a `git merge` run cannot be analysed: `%s` would be expanded by the shell" % exc
+        return EXPANDED % exc
     except ValueError as exc:
         return "a `git merge` run names no sha: the command cannot be split (%s)" % exc
     commands = [[]]  # the words of each command; an operator ends one
     target = False   # the next word is the target of a redirection, no argument
-    for kind, word in tokens + [("end", "")]:
+    expands = next((text for kind, text in tokens if kind == "expand"), None)
+    for kind, word in [t for t in tokens if t[0] != "expand"] + [("end", "")]:
         if target and kind != "word":
             return "a `git merge` run cannot be analysed: a redirection has no target"
         if kind == "end":
@@ -400,23 +462,47 @@ def merge_problem(run):
         elif kind == "word" and not target:
             commands[-1].append(word)
         target = kind == "redirect"
+    commands = [words for words in commands if words]
+    if len(commands) == 1 and commands[0][0] in ("echo", "grep"):
+        return None  # alone, so its text goes to no shell
     for words in commands:
-        problem = command_problem(words)
+        problem = command_problem(words, expands)
         if problem:
             return problem
     return None
 
 
-def command_problem(words):
-    """`merge_problem` for the words of one command, redirections left out."""
-    while words[:1] == ["git"] and words[1:2] in (["-C"], ["-c"]):
+def may_merge(words):
+    """True unless the words of a command that is not written `git merge` are
+    plainly no merge. `words` has no `-C` or `-c` option before the git command."""
+    expanded = any(c in w for w in words for c in (SPLITS, KEEPS))
+    name = words[1] if words[0] == "git" and len(words) > 1 else ""
+    if name in TEXT_COMMANDS:
+        return False
+    if name in NAME_COMMANDS:
+        return any(says_merge(w) for w in words)
+    git = next((i for i, w in enumerate(words) if w.split("/")[-1] == "git"), len(words))
+    if not expanded:
+        return "merge" in words[git:] or any(says_merge(w) for w in words)
+    known = re.fullmatch(r"[a-z][a-z-]*", name) if git == 0 else git == len(words)
+    first = words[0]
+    return not known or SPLITS in first or KEEPS in first or any(says_merge("git " + w) for w in words)
+
+
+def command_problem(words, expands):
+    """`merge_problem` for the words of one command, redirections left out.
+    `expands` is the first character of the run that the shell expands, or None."""
+    unclear = EXPANDED % expands if expands else UNCLEAR
+    while words[:1] == ["git"] and words[1:2] in (["-C"], ["-c"]) and SPLITS not in "".join(words[2:3]):
+        if words[1] == "-c" and any(says_merge("git " + w) for w in words[2:3]):
+            return unclear  # an alias or a program of this one command
         words = words[:1] + words[3:]
     if words[:2] != ["git", "merge"]:
-        git = next((i for i, w in enumerate(words) if w.split("/")[-1] == "git"), len(words))
-        if "merge" in words[git:] or (git > 0 and any(says_merge(w) for w in words)):
-            return ("a `git merge` run cannot be analysed: write the merge as `git merge <sha>` "
-                    "or `git -C <folder> merge <sha>`")
-        return None
+        return unclear if may_merge(words) else None
+    if words[2:] in (["--abort"], ["--quit"]):
+        return None  # ends a merge, makes none
+    if expands:
+        return unclear
     skip = False   # the next word is the value of an option such as -m
     found = False
     for word in words[2:]:
@@ -612,7 +698,10 @@ class Checker:
 
     def record_problems(self, n, e, unit, values):
         tokens = [t for t in re.split(r"[,\s]+", values.get("files", "").replace("`", "")) if t]
-        base = os.path.realpath(self.folder)  # a relative `files:` path starts here
+        try:
+            base = Path(self.folder).resolve(strict=True)  # a relative `files:` path starts here
+        except (OSError, ValueError, RuntimeError) as exc:  # RuntimeError: a link loop
+            raise Unreadable(self.folder, exc)
         here = Path(base, "intents")
         records = []
         for t in tokens:
@@ -660,16 +749,20 @@ class Checker:
             named = MARKER_NAME.match(name)
             if named:
                 lines = [l.strip() for l in read_text(path).splitlines() if l.strip()]
-                last = next((int(m.group(1)) for m in map(LAST_ENTRY.match, lines) if m), None)
-                if (last is not None and (self.first is None or last < self.first)
+                said = {int(n) for l in lines for n in LAST_ENTRY.findall(l)}
+                clear = all(len(SAYS_LAST.findall(l)) == len(LAST_ENTRY.findall(l)) for l in lines)
+                own = said | ({int(named.group(1))} if named.group(1) else set())
+                if (said and clear and (self.first is None or max(own) < self.first)
                         and not names_intent(lines[-1])):
                     continue  # written before the first Intent (a marker from before 0.1.8)
-                own = {last, int(named.group(1)) if named.group(1) else None} - {None}
-                markers.append((path.name, lines[-1] if lines else "", own))
+                if not clear:
+                    self.fail("K5", name, "`last log entry` is not followed by one entry number")
+                markers.append((path.name, lines[-1] if lines else "", own if clear else None))
         return markers
 
     def k5(self):
-        marker_closed = {}
+        claimed = {}  # intent n -> markers that name it
+        marker_closed = {}  # the same, only markers that are of entry n
         for name, last, own in self.markers:
             line = re.sub(r"^-\s+", "", last)
             refs = [int(x) for x in REF.findall(line)]
@@ -679,7 +772,7 @@ class Checker:
             n = refs[0]
             if len(refs) > 1:
                 self.fail("K5", name, "last line names more than one `(intent <n>)`")
-            marker_closed.setdefault(n, []).append(name)
+            claimed.setdefault(n, []).append(name)
             intent = self.intents.get(n)
             if intent is None:
                 self.fail("K5", name, "(intent %d) names no Intent" % n)
@@ -687,14 +780,16 @@ class Checker:
                 _, values, _ = split_intent(intent.first("Intent"))
                 if not values.get("run", "").startswith("write HANDED-BACK"):
                     self.fail("K5", name, "intent %d is not a `write HANDED-BACK` Intent" % n)
-                for k in sorted(own - {n}):
+                elif len(refs) == 1 and own is not None and own <= {n}:
+                    marker_closed.setdefault(n, []).append(name)
+                for k in sorted((own or set()) - {n}):
                     self.fail("K5", name, "last line closes intent %d, but the marker is of entry %d" % (n, k))
             problem = new_files_problem(line)
             if problem:
                 self.fail("K3", name, "closing Result of intent %d: %s" % (n, problem))
             elif undeclared(line) and not self.is_handled(n, n):
                 self.fail("K3", name, "intent %d: undeclared files, no later `- Handled: intent %d`" % (n, n))
-        for n, names in sorted(marker_closed.items()):
+        for n, names in sorted(claimed.items()):
             total = len(names) + len(self.closing.get(n, []))
             if total > 1:
                 self.fail("K5", "Intent %d" % n, "has %d closing Results (marker and log), not one" % total)
@@ -708,7 +803,13 @@ class Checker:
                     self.fail("K5", "Intent %d" % n, "is open at hand-back and has no `- Id:` entry")
 
     def open_intents(self):
-        closed = set(self.closing) | set(self.marker_closed)
+        closed = set(self.marker_closed)
+        for n, entries in self.closing.items():
+            for e in entries:
+                # only a Result of a later entry that names this Intent alone
+                if e.number > n and any([int(x) for x in REF.findall(v)] == [n] and not is_running(v)
+                                        for v in e.get("Result")):
+                    closed.add(n)
         return [n for n in self.intents if n not in closed]
 
     def list_open(self):
