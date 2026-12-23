@@ -310,8 +310,9 @@ class Marker:
 
     def check_form(self):
         """(the lines that `mark` does not print or that stand out of their place, True if there is none and none is
-        missing). For the first answer only: it changes no field."""
+        missing, True if the `Log:` line is read). For the first answer only: it changes no field."""
         unread, at, below, places, seen = [], -1, None, 0, set()    # below: the list whose items may stand here
+        counted = False
         for line in (plain(raw) if not ODD.search(raw) else raw for raw in self.lines if raw.strip()):
             place = next((k for k, form in enumerate(FORMS) if form.fullmatch(line)), None)
             item = parse_item(below, line) if below and place is None else None
@@ -324,10 +325,11 @@ class Marker:
                 good = place > at and (place in (3, 4) or printable(line))
                 if good:
                     at, places, seen = place, places + 1, set()
+                    counted = counted or line.startswith("Log:")
                     below = line[:-1] if line.endswith("s:") and place in (3, 4) else None
             if not good:
                 unread.append(line)
-        return unread, not unread and places == len(FORMS)
+        return unread, not unread and places == len(FORMS), counted
 
     def read(self, lines):
         block, run = None, False    # run: in the `- ` lines right below an older line of agents
@@ -623,10 +625,10 @@ def scan_folder(folder):
     return sorted(found)
 
 
-def look(path):
-    """The stat of a path, None if nothing is there; any other error raises."""
+def look(path, link=False):
+    """The stat of a path, or of the link itself, None if nothing is there; any other error raises."""
     try:
-        return os.stat(path)
+        return (os.lstat if link else os.stat)(path)
     except (FileNotFoundError, NotADirectoryError):
         return None
     except (OSError, ValueError) as exc:
@@ -687,7 +689,7 @@ class View:
         self.unread = []        # pids that `ps` could not read
         if self.marker is None:
             return
-        self.not_read, self.whole = self.marker.check_form()
+        self.not_read, self.whole, self.counted = self.marker.check_form()
         inbox = os.path.join(self.folder, "inbox.md")
         self.inbox = read_text(inbox) if present(inbox) else ""
         for path in named_files(self.marker):
@@ -711,8 +713,9 @@ class View:
 
     def exit_code(self, agent):
         """The number that is all the text of the `.exit` file of an agent; "" if there is none, or if a file at
-        another spelling of the path holds anything else: no end is shown."""
-        codes = [read_text(p).strip() for p in spellings(self.folder, agent.answer + ".exit") if look(p) is not None]
+        another spelling of the path holds anything else or is a link to nothing: no end is shown."""
+        codes = [read_text(p).strip() if look(p) is not None else ""
+                 for p in spellings(self.folder, agent.answer + ".exit") if look(p, link=True) is not None]
         return codes[0] if codes and all(re.fullmatch("[0-9]+", code) for code in codes) else ""
 
     def no_result(self, agent):
@@ -845,14 +848,14 @@ class View:
                 wait.append(Reason("running", text))
                 notes.append("note: " + text)
         counted = marker.state["line count"]
-        if counted == "ok":         # only a `Log:` line in the form of `mark` gives the count here
+        if counted == "ok" and self.counted:    # only a `Log:` line that `check_form` reads gives the count here
             lines = self.late(marker)
             if lines:
                 stop.append(Reason("after", "log.md: %d lines after the marker's count: lines %s"
                                    % (len(lines), self.log.spans(lines)), write=self.correct_lines(marker)))
         elif self.log_changed > marker.changed:
             stop.append(Reason("marker", "log.md: newer than the marker, and field line count %s: late lines cannot be told"
-                               % ("unreadable" if counted == "older" else counted)))
+                               % ("missing" if counted == "missing" else "unreadable")))
         named = []
         for field in ("agents", "processes", "entry number"):
             state = marker.state[field]

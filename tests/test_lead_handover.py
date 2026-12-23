@@ -1051,6 +1051,9 @@ class ADoubtNeverStopsALead(Base):
                 ("Log: entry 12, 1,700 lines (copied from 1 line), sha256 unavailable", "unreadable", entry),
                 (log.replace(sha(LOG), "abc"), "unreadable", entry), (log + " (by hand)", "unreadable", entry),
                 (log.replace("Log: entry", "- Log: entry"), "unreadable", FORM),
+                (log.replace("%d lines" % COUNT, "01 lines"), "unreadable", FORM),
+                (log.replace("%d lines" % COUNT, "0%d lines" % COUNT), "unreadable", FORM),
+                (log.replace("entry 12, %d lines" % COUNT, "entry 012, 1 lines"), "unreadable", FORM),
                 ("last log entry 12\nlog.md: 1 lines", "unreadable", FORM), ("last log entry 12", "missing", FORM)):
             with self.subTest(new=new):
                 self.put_marker(self.mark_text(agents).replace(log, new))
@@ -1062,6 +1065,10 @@ class ADoubtNeverStopsALead(Base):
                 same = os.stat(str(self.marker)).st_mtime_ns
                 os.utime(str(self.log), ns=(same, same))
                 self.assertEqual(self.stop("--task", "a1=ended"), ("WAIT", [why]))
+        rows = self.mark_text(count=1).splitlines()
+        self.put_marker("\n".join(rows[:2] + rows[3:] + rows[2:3]) + "\n")     # the `Log:` line out of its place
+        self.write("log.md", LOG, -100)
+        self.assertEqual(self.stop(), ("WAIT", [FORM]))
         self.put_marker()
         self.write("log.md", LOG)       # with a count the lines decide, not the time
         self.assertEqual(self.stop(), ("YES", []))
@@ -1086,7 +1093,7 @@ class ADoubtNeverStopsALead(Base):
         good = self.mark_text(["agents:", "- agent a1: no file"], ["processes:", "- pid 7: c | o"])
         for old, new in (("pid 7", "pid 007"), ("pid 7", "pid 0"), ("7: c", "7:  c"), ("c | o", "c  | o"),
                          ("a1: no file", "a1: last log entry"), ("entry 12", "entry 012"),
-                         ("%d lines" % COUNT, "0%d lines" % COUNT), ("intent 12", "intent 012")):
+                         ("%d lines" % COUNT, "01 lines"), ("intent 12", "intent 012")):
             with self.subTest(new=new):
                 text = good.replace(old, new)
                 self.put_marker(text)
@@ -1119,6 +1126,22 @@ class ADoubtNeverStopsALead(Base):
                     elif (self.focus / name).exists():
                         (self.focus / name).unlink()
                 self.assertEqual(self.stop(), ("YES", []) if ended else ("WAIT", [ask("a1", NO_EXIT)]))
+
+    def test_rule_6_an_exit_that_is_a_link_to_nothing_is_not_a_complete_one(self):
+        plain, real = "caf\\xe9.txt.exit", "caf\u00e9.txt.exit"
+        self.write("caf\u00e9.txt", "answer")
+        self.put_marker(agents=["agents:", "- agent a1: caf\\xe9.txt"])
+        for link, other in ((real, plain), (plain, real)):
+            (self.focus / link).symlink_to("nowhere")
+            for code in ("0", "124"):
+                with self.subTest(link=link, code=code):
+                    self.write(other, code)
+                    self.assertEqual(self.stop(), ("WAIT", [ask("a1", NO_EXIT)]))
+                    self.assertEqual(self.stop("--task", "a1=unreadable"), ("WAIT", [ask("a1", NO_STATE)]))
+            (self.focus / link).unlink()
+            self.write(other, "0")
+            self.assertEqual(self.stop(), ("YES", []))
+            (self.focus / other).unlink()
 
     def test_rule_6_an_unreadable_state_has_no_recover_line_without_a_no_result_exit(self):
         self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
