@@ -267,6 +267,8 @@ class ClaudeTests(Case):
         self.assertEqual(calls(answer(content=two[:1]), answer(content=two[:1])), "advisor_calls=1")
         self.assertEqual(calls(answer(content=two[:1] * 2), answer(content=two)), "advisor_calls=2")
         self.assertEqual(calls(answer(content=two[:1]), answer(content=two[1:])), "advisor_calls=2")
+        # ids join the lines of one answer only
+        self.assertEqual(calls(answer("m1", content=two[:1]), answer("m2", content=two[:1])), "advisor_calls=2")
         # the input of a block plays no part
         self.assertEqual(calls(answer(content=[two[0], dict(two[0], input={"q": 1})])), "advisor_calls=1")
         # more entries than ids
@@ -533,6 +535,22 @@ class CommandTests(Case):
                     with mock.patch.object(sys, "stdout", mock.Mock(wraps=out, **{name + ".side_effect": error})), \
                             contextlib.redirect_stderr(err):
                         self.assertEqual(run_usage.main([str(path)]), 2)
+
+    def test_b9_put_itself_writes_ascii(self):
+        out = io.StringIO()
+        self.assertTrue(run_usage.put(out, "mod\u00e8le \u6a21\nb"))
+        self.assertEqual(out.getvalue(), "mod\\xe8le \\u6a21\\nb\n")
+        code, out, err = call(self.file([answer()]).parent / "mod\u00e8le")
+        self.assertEqual((code, out, err.count("\n")), (2, "unknown\n", 1))
+        self.assertIn("mod\\xe8le: ", err)
+
+    def test_b9_each_line_is_written_and_flushed_alone(self):
+        path = self.file([answer()])
+        stream = mock.Mock()
+        with mock.patch.object(sys, "stdout", stream):
+            self.assertEqual(run_usage.main([str(path)]), 0)
+        self.assertEqual(stream.mock_calls, [step for line in self.lines([answer()])
+                                             for step in (mock.call.write(line + "\n"), mock.call.flush())])
 
     def test_b9_help_is_under_60_lines(self):
         done = self.command("--help")

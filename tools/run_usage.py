@@ -385,10 +385,10 @@ def parse(argv):
     return parser.parse_args(argv)
 
 
-def put(stream, *lines):
-    """Write the lines in ASCII, at once; False if the stream refuses them (a closed or missing stream)."""
+def put(stream, line):
+    """Write one line in ASCII; False if the stream refuses it (a closed or missing stream)."""
     try:
-        stream.write("".join(plain(line) + "\n" for line in lines))
+        stream.write(plain(line) + "\n")
         stream.flush()
     except (OSError, ValueError, AttributeError):
         return False
@@ -413,7 +413,7 @@ def main(argv=None):
     except Exception as err:               # fail closed: no traceback, no partial figures
         reason = "%s: internal: %s" % (path, type(err).__name__)
     else:
-        return 0 if put(sys.stdout, *lines) else 2
+        return 0 if all(put(sys.stdout, line) for line in lines) else 2
     put(sys.stdout, "unknown")
     put(sys.stderr, "run_usage: " + reason)
     return 2
