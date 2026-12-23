@@ -18,6 +18,8 @@ record of the same kind has no ack. --focus reads <folder>/cost only. In headroo
 folder without charter.md (the standalone quick lane) has no caps; it needs a cost/ directory
 and no units.md, anything else is a usage error.
 
+With no record at all (no cost/ folder, or none in it) a figure is "unknown (no records)", never 0.
+
 Exit codes: 0 ok or unknown, 1 a bad record or a marked record with no ack, 2 a usage error,
 3 headroom short.
 Nothing is printed to stdout unless the exit code is 0 or 3.
@@ -34,6 +36,8 @@ from pathlib import Path
 KINDS = ("implement", "fix", "review", "spar", "arbiter", "confirm", "other")
 FIELDS = ("unit", "kind", "role", "model", "tokens", "usd", "run")
 OPTIONAL = ("asked", "ack")
+
+NO_RECORDS = "unknown (no records)"
 
 WHOLE = re.compile(r"[0-9]+")
 MONEY = re.compile(r"[0-9]+(\.[0-9]+)?")
@@ -331,7 +335,7 @@ def total_line(records):
         if known:
             value = fmt(sum(known, start=Decimal(0)))
         else:
-            value = "unknown" if records else "0"
+            value = "unknown" if records else NO_RECORDS
         parts.append("%s=%s; no %s figure: %s" % (which, value, which, ", ".join(lacking) or "none"))
     return "Total: " + "; ".join(parts)
 
@@ -364,8 +368,8 @@ def short_line(records):
         elif records:
             value = "unknown"
         else:
-            value = "0.00" if which == "usd" else "0"
-        if len(value) > SHORT_TOKENS_MAX:
+            value = NO_RECORDS
+        if records and len(value) > SHORT_TOKENS_MAX:
             value = SHORT_USD_OVER if which == "usd" else SHORT_TOKENS_OVER
         parts.append("%s=%s; unknown %s, pending %s" % (which, value, short_count(unknown), short_count(pending)))
     return "; ".join(parts)
@@ -489,7 +493,7 @@ def headroom(records, charter, overrides, units, kind, runs):
         if v == "short" or (v == "unknown" and worst == "ok"):
             worst = v
         notes.append("%s %s: held %s + expected %s, cap %s, %d run(s) not counted%s"
-                     % (name, v, fmt(amount), shown(expect), fmt(cap), len(lacking),
+                     % (name, v, fmt(amount) if records else NO_RECORDS, shown(expect), fmt(cap), len(lacking),
                         " (" + ", ".join(lacking) + ")" if lacking else ""))
     return worst, "headroom %s: %s; %s" % (worst, "; ".join(notes), tail)
 

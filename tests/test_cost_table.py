@@ -136,11 +136,11 @@ class TableTests(unittest.TestCase):
         out = table(self, [rec(tokens="5", usd="0.00", run="r1")])
         self.assertIn("usd=0.00; no usd figure: none", out)
 
-    def test_total_line_with_no_records_prints_zeros(self):
+    def test_total_line_with_no_records_prints_no_zero(self):
         f = Focus(self, None)
         code, out, _ = call("--focus", str(f.root))
         self.assertEqual(code, 0)
-        self.assertIn("Total: tokens=0; no tokens figure: none; usd=0; no usd figure: none", out)
+        self.assertIn("Total: tokens=unknown (no records); no tokens figure: none; usd=unknown (no records); no usd figure: none", out)
 
     def test_table_reads_files_and_folders(self):
         f = Focus(self, None, [rec(tokens="1", run="r1")])
@@ -334,6 +334,34 @@ class HeadroomTests(unittest.TestCase):
         code, out, _ = call("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")
         self.assertEqual(code, 0)
         self.assertTrue(out.startswith("headroom ok"), out)
+
+    def test_no_records_is_no_zero_in_headroom(self):
+        f = Focus(self, charter(unit_tokens="100", expect_tokens="30"))
+        argv = ("--headroom", "--focus", str(f.root), "--unit", "U1", "--kind", "fix")
+        self.assertIn("unit U1 tokens ok: held unknown (no records) + expected 30, cap 100", call(*argv)[1])
+        f.write("a.cost", [rec(tokens="0")])
+        self.assertIn("held 0 + expected 30", call(*argv)[1])
+
+    def test_no_records_is_unknown_with_no_folder_an_empty_folder_and_an_empty_file(self):
+        none, empty, comment = Focus(self), Focus(self), Focus(self)
+        (empty.root / "cost").mkdir()
+        comment.write("a.cost", ["# no record yet"])
+        for f in (none, empty, comment):
+            for argv in ((), ("--short",)):
+                with self.subTest(root=f.root, argv=argv):
+                    code, out, err = call(*argv, "--focus", str(f.root))
+                    self.assertEqual((code, err), (0, ""))
+                    self.assertEqual(out.count("unknown (no records)"), 2)
+                    self.assertNotRegex(out, "(tokens|usd)=0")
+
+    def test_a_cost_folder_that_cannot_be_read_is_exit_two_and_never_no_records(self):
+        f = Focus(self, None, [rec()])
+        (f.root / "cost").chmod(0)
+        try:
+            done = [call(*argv, "--focus", str(f.root))[:2] for argv in ((), ("--short",))]
+        finally:
+            (f.root / "cost").chmod(0o700)
+        self.assertEqual(done, [(2, ""), (2, "")])
 
     def test_t4_exit_two_cases(self):
         f = Focus(self, charter(unit_tokens="100"))
@@ -659,10 +687,10 @@ class AskedTests(unittest.TestCase):
         for name in ("x.cost", "notes/y.cost"):
             (f.root / name).write_text(rec(run=name) + "\n", encoding="utf-8")
         self.assertEqual(call("--short", "--focus", str(f.root)),
-                         (0, "tokens=0; unknown 0, pending 0; usd=0.00; unknown 0, pending 0\n", ""))
+                         (0, "tokens=unknown (no records); unknown 0, pending 0; usd=unknown (no records); unknown 0, pending 0\n", ""))
         code, out, err = call("--focus", str(f.root))
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("Total: tokens=0; no tokens figure: none; usd=0; no usd figure: none\n", out)
+        self.assertIn("Total: tokens=unknown (no records); no tokens figure: none; usd=unknown (no records); no usd figure: none\n", out)
 
     def test_a8_docstring_names_the_keys_and_the_rule(self):
         text = " ".join(cost_table.__doc__.split())
@@ -838,10 +866,10 @@ class ShortTests(unittest.TestCase):
         self.assertNotIn("run-with", line)
         self.assertEqual(line, "tokens=unknown; unknown 1, pending 0; usd=unknown; unknown 1, pending 0")
 
-    def test_short_form_without_records_prints_zeros(self):
+    def test_short_form_without_records_prints_no_zero(self):
         f = Focus(self, None, [])
         self.assertEqual(call("--short", "--focus", str(f.root))[1].strip(),
-                         "tokens=0; unknown 0, pending 0; usd=0.00; unknown 0, pending 0")
+                         "tokens=unknown (no records); unknown 0, pending 0; usd=unknown (no records); unknown 0, pending 0")
 
     def test_short_cost_form_is_bounded(self):
         big_tokens = "9" * 20
