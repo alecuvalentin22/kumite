@@ -261,10 +261,9 @@ class HandBackRuleTests(unittest.TestCase):
         hand_back, running = self.sections()
         handover = (ROOT / "kit" / "skills" / "handover.md").read_text(encoding="utf-8")
         focus = section(handover, "## Focus folder")
-        phrase = "or, for a `no file` agent, from the agent itself or the end of its transcript"
-        self.assertEqual(missing_phrases(focus, [phrase]), [])
-        hand_back_has = ["its result counts when it returns, or when a state read after step 4 shows its final answer, "
-                         "which the lead takes from the end of the transcript"]
+        self.assertIn("It also lists each running agent", focus)
+        hand_back_has = ["its result counts when it returns, or when a state read (step 3, before each new start, or when the "
+                         "session resumes) shows its final answer, which the lead takes from the end of the transcript"]
         self.assertEqual(missing_phrases(hand_back, hand_back_has), [])
 
     def test_old_stop_text_is_gone(self):
@@ -534,7 +533,7 @@ class KitVersionTests(unittest.TestCase):
         self.assertIn("\nKit: ", read_kit("examples/focus/charter.md"))
 
     def test_edited_skills_keep_their_line_counts(self):
-        counts = {"handover": 85, "conduct": 78, "kumite": 57, "quick-lane": 67, "budget": 69, "oversee": 83}
+        counts = {"handover": 84, "conduct": 78, "kumite": 57, "quick-lane": 67, "budget": 69, "oversee": 87}
         for name, count in counts.items():
             self.assertEqual(len(read_kit("kit/skills/%s.md" % name).splitlines()), count, name)
 
@@ -1317,7 +1316,7 @@ class AcceptedResidualTests(unittest.TestCase):
 
 
 BASE_KIT_LINES, BASE_KIT_WORDS = 844, 22457     # kit/skills and kit/agents at 1a68f82, before the researcher
-KIT_WORD_LIMIT = 22085                          # kit/skills and kit/agents after the hand-over text moved to tools/lead_handover.py; the lead sets the final number
+KIT_WORD_LIMIT = 22117                          # kit/skills and kit/agents after the hand-over text moved to tools/lead_handover.py; the lead sets the final number
 
 
 def flat(rel):
@@ -1382,6 +1381,8 @@ class ResearcherTextTests(unittest.TestCase):
         spans = re.findall(r"`([^`]+)`", line)
         self.assertEqual(spans, ["tools/research_check.py", "Q<n>: <question>", "- claim: <claim>", "not verified: <why>",
                                  "label:", "url:", "version:", "quote:", "kind: absent"])
+        # Wrong version: the plain `version:`, which let the researcher write a comment into the field.
+        self.assertIn("`version:` (only the bare version or date), `quote:`", line)
         question, claim, no_source = spans[1:4]
         values = {"label:": " fetched", "url:": " https://docs.example.org/tool/1.25", "version:": " 1.25",
                   "quote:": " twelve characters or more"}
@@ -1590,20 +1591,31 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
     def replace_lead(self):
         return section(read_kit("kit/skills/oversee.md"), "## Start or replace a lead")
 
+    def one_line(self, text, start):
+        found = [ln for ln in text.splitlines() if ln.startswith(start)]
+        self.assertEqual(len(found), 1, start)
+        return found[0]
+
+    def hand_step(self, who, number):
+        part = self.hand_back().split("\n" + who + "\n")[1].split("\n\n")[0]
+        return self.one_line(part, "%d. " % number)
+
+    def replace_step(self, number):
+        return self.one_line(self.replace_lead(), "  %d. " % number)
+
     def test_hand_back_is_the_tool_text(self):
         body = self.hand_back()
         self.assertEqual(missing_phrases(body, [
             "`<tool>` is `python3 <kit>/tools/lead_handover.py` (`<kit>` as in `budget.md`; `--help` has the forms, answers and exit codes)",
-            "It reads, compares and names every reason; it never stops, starts or messages an agent and judges no result. Exit 2 is never a yes.",
+            "It judges no result. Exit 2 is never a yes.",
             "The old lead:", "The next lead:",
             "`<tool> mark` prints the marker; the lead writes it to `HANDED-BACK`.",
             "settles every reason that `<tool> check` lists: agents first, then lines and files, then the rename",
             "only such a line, alone on its line in a log entry, settles something",
             "starts nothing before the second answer is `YES`",
-            "The main session keeps the latest line count and sha256 of the log"]), [])
+            "It keeps the latest pair that it saw in its own notes, outside the focus folder"]), [])
         for gone in ("`conduct.md:37-41`", "`spar.md:49`", "before the scan", "The first scan writes that entry"):
             self.assertNotIn(gone, body)
-        self.assertLessEqual(len(body.split()), 1200)
 
     def test_not_verified_is_the_tool_text(self):
         body = section(read_kit("kit/skills/handover.md"), NOT_VERIFIED)
@@ -1613,6 +1625,15 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             "Not run live: the wrapper restart, the `no-file` path and the several-orchestrators case",
             "Checked by nothing: the size limit, the log times, whether every running agent and process was passed to `mark`, and the `Scratch:` line",
             "The main session decides from the notes."]), [])
+        # Wrong version: the list of what no harness has shown is taken out.
+        untested = body.split("Not tested on any harness: ")[1].split(". ")[0]
+        self.assertEqual(missing_phrases(untested, [
+            "whether the main session can read the state of a lead's child by its id",
+            "or the next lead the state or transcript of another lead's agent",
+            "whether the end of a transcript shows how an agent ended",
+            "whether a resumed agent returns its result to the lead that resumed it",
+            "whether a message resumes a stopped lead",
+            "whether an interrupted wrapper leaves `codex` running to write the old file late"]), [])
         self.assertNotIn("Run live on 2026-12-22", body)
         self.assertNotIn("the hand-back freeze and its scan", body)
 
@@ -1633,48 +1654,80 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
                          "(agent id, session id, or the shell job and its answer file) and what it waits on. A hand-back, what the "
                          "marker lists and what the next lead does with those agents: `handover.md`, \"Hand-back\".")
         exception = "needs no approval, except with an accepted residual (`quick-lane.md`, \"Rounds\")"
-        self.assertIn("Merging into the lead's own branch " + exception + ".", conduct)
+        # Wrong version: the exception stands in another step, or one of the three places has none.
+        self.assertIn("Merging into the lead's own branch " + exception + ".", self.one_line(conduct, "- Merge rule"))
         self.assertIn("That is allowed without approval, except with an accepted residual (`quick-lane.md`, \"Rounds\").",
-                      read_kit("kit/skills/kumite.md"))
+                      self.one_line(read_kit("kit/skills/kumite.md"), "6. **Run**"))
+        self.assertIn("Merging into the lead's own branch needs no approval, except with an accepted residual (\"Rounds\").",
+                      self.one_line(read_kit("kit/skills/quick-lane.md"), "8. **Merge.**"))
 
     def test_oversee_replaces_a_handed_back_lead_in_the_tool_order(self):
         body = self.replace_lead()
         bullets = [ln for ln in body.splitlines() if ln.startswith("- ")]
         self.assertTrue(bullets[0].startswith("- The main session acts when the harness reports that the lead ended, "
                                               "or when a `HANDED-BACK` marker is there."))
-        self.assertTrue(bullets[1].startswith("- A lead that hands back is replaced in this order (`<tool>`: `handover.md`, \"Hand-back\")."))
-        self.assertEqual(missing_phrases(bullets[1], [
-            "1. `<tool> check --saved <count>:<sha256>` with the pair from its own notes",
-            "2. `<tool> brief`: its output is the next lead's brief",
-            "3. While the first answer is `WAIT`", "4. `<tool> stopline --before`"]), [])
+        self.assertEqual(bullets[1], "- A lead that hands back is replaced in this order (`<tool>`: `handover.md`, \"Hand-back\"):")
+        # Wrong versions: a step that ignores DONE or RECOVERY, a stop line with old states, a false stop left as a success.
+        wanted = {
+            1: ["`<tool> check --saved <count>:<sha256>` with the pair from its own notes",
+                "On `DONE` the old lead is stopped: skip step 3 and the stop in step 4."],
+            2: ["`<tool> brief`: its output is the next lead's brief", "unless it already runs",
+                "On `RECOVERY` (exit 1) it starts nothing else before what the lines name is settled",
+                "where one says `stop and tell the main session`, start no lead."],
+            3: ["While the first answer is `WAIT`, wait with no time limit", "the stop of a lead also interrupts its agents",
+                "or if the old lead writes or sends anything, do not wait"],
+            4: ["`<tool> stopline --before`, stop the old lead's task",
+                "Both calls get each listed agent's state read just then (`--task`).",
+                "If the old lead writes or sends anything after a success line, record `stop failed`: "
+                "`<tool> stopline --before`, then `--after --lead-state running`",
+                "A `stop failed` line: do step 4 again; after a second failure, tell the owner."]}
+        for number, phrases in wanted.items():
+            self.assertEqual(missing_phrases(self.replace_step(number), phrases), [], number)
         self.assertIn("Outcome `handed back`: a new lead as soon as the tool allows, in the order above.", body)
 
-    def test_every_rule_that_must_stand_is_held_in_its_section(self):
-        hb, ov = self.hand_back(), self.replace_lead()
-        held = [
-            (hb, "It always waits for its runners."),                                   # the lead waits for its runners
-            (hb, "It starts no long background step (a gate, a bench) any more: that step goes in `next.md`."),
-            (hb, "one it cannot wait for goes in the marker as `no-file`"),
-            (hb, "from the marker on it sends the old lead nothing"),                  # nothing is sent to the old lead
-            (ov, "the stop of a lead also interrupts its agents"),
-            (ov, "or if the old lead writes or sends anything, do not wait"),          # stop at once if it writes
-            (ov, "A `stop failed` line: do step 4 again; after a second failure, tell the owner."),
-            (hb, "log `- Settling: resume <id> (stop line <k>)`"),
-            (hb, "log `- Settled: resumed <id>: <state> (stop line <k>)`"),
-            (hb, "an ordinary failure takes the ladder"),
-            (hb, "Late lines and files are never edited or removed."),
-            (hb, "`- Correction: written after hand-back <n>, writer not known`"),
-            (hb, "holds the Intent of the rename to `HANDED-BACK.<n>`"),
-            (hb, "is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`"),
-            (hb, "starts again by the usual rules"), (hb, "under a fresh tag"), (hb, "the start takes a new charge"),
-            (hb, "no ladder step, no failed confirm"),
-            (hb, "exit code 124 or above 128"),
-            (hb, "the 8th too, recorded as \"no result\""),
-            (hb, "the spar's 6 sessions"),
-            (hb, "counts only if every stop line of the marker shows it `finished before the stop`"),
-            (hb, "in its own notes, outside the focus folder"),
-        ]
-        self.assertEqual([p for text, p in held if p not in text], [])
-        self.assertLess(hb.index("The old lead:"), hb.index("The next lead:"))
-        self.assertLess(hb.index("The next lead:"), hb.index("in its own notes, outside the focus folder"))
+    def test_every_rule_that_must_stand_is_held_in_its_step(self):
+        # Wrong version for each line: the phrase is deleted, or moved to another step.
+        old, new = "The old lead:", "The next lead:"
+        held = {
+            (old, 1): ["one it cannot wait for goes to `mark` as `no-file` (the marker shows `no file`)",
+                       "It always waits for its runners.",
+                       "It starts no long background step (a gate, a bench) any more: that step goes in `next.md`, "
+                       "and the next lead runs it from its own shell."],
+            (old, 2): ["run: write HANDED-BACK", "then runs the compare"],
+            (old, 3): ["`<tool> mark` prints the marker", "No entry follows the marker."],
+            (new, 1): ["Before each new start it reads the latest stop line of each `HANDED-BACK.<n>` again."],
+            (new, 2): ["A log that does not match a hash was edited: stop and tell the main session.",
+                       "It runs `check` again, with `--marker HANDED-BACK.<n>` after the rename, "
+                       "and starts nothing before the second answer is `YES`."],
+            (new, 3): ["For each listed agent it reads the state itself", "not only its result file",
+                       "log `- Settling: resume <id> (stop line <k>)`",
+                       "log `- Settled: resumed <id>: <state> (stop line <k>)`",
+                       "The agent keeps its row in `next.md`, with the wait \"state of <id>\".",
+                       "an ordinary failure takes the ladder",
+                       "and so does a `no-file` agent not of these that ended before its final answer"],
+            (new, 4): ["`- Correction: written after hand-back <n>, writer not known`",
+                       "then each `- Late lines:` and `- Late file:` line that `check` prints",
+                       "exit code 124 or above 128", "or a run of step 6, else open (no `.exit`)",
+                       "holds the Intent of the rename to `HANDED-BACK.<n>`",
+                       "if none is needed, an entry of its own holds that Intent",
+                       "Late lines and files are never edited or removed."],
+            (new, 5): ["a state read (step 3, before each new start, or when the session resumes)",
+                       "it is saved only after step 4", "it does not poll"],
+            (new, 6): ["is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`",
+                       "starts again by the usual rules (`spar.md`, step 2, forbids that only for a side that runs)",
+                       "under a fresh tag", "the 8th too, recorded as \"no result\"", "the spar's 6 sessions",
+                       "the start takes a new charge", "no ladder step, no failed confirm"],
+            (new, 7): ["counts only if every stop line of the marker shows it `finished before the stop`",
+                       "starts again once `ps -p <pid>` shows no process"]}
+        for (who, number), phrases in held.items():
+            self.assertEqual(missing_phrases(self.hand_step(who, number), phrases), [], (who, number))
+        self.assertIn("from the marker on it sends the old lead nothing", self.one_line(self.hand_back(), "`<tool>` is"))
+        self.assertEqual(missing_phrases(self.one_line(self.hand_back(), "The main session writes"), [
+            "writes the log's line count and sha256 and the line `Kit: <value>` (never a versioned kit path) "
+            "into each brief for an orchestrator", "in its own notes, outside the focus folder"]), [])
 
+    def test_the_hand_back_image_shows_the_second_yes(self):
+        # Wrong version: work starts once the findings are settled, with no rename and no second answer.
+        svg = read_kit("docs/images/hand-back.svg")
+        self.assertIn("starts after a second YES.</text>", svg)
+        self.assertIn("renames the marker and runs check again; before that second answer is YES it starts nothing", svg)

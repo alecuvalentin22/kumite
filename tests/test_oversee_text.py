@@ -311,12 +311,14 @@ class WithoutAgoraTests(Base):
 
     def test_without_agora_restart_is_a_charter_edit(self):
         self.has(self.text, "A ruling (stop, restart, `ended`) is a charter edit with its `## Changes` line, which the lead reads before each launch",
-                 "Questions go in one message, and a lead is replaced only on the owner's word")
+                 "Questions go in one message, and a lead that ended without `HANDED-BACK` is replaced only on the owner's word")
+        # Wrong version: the old sentence, which asks the owner's word for a lead that handed back.
+        self.assertNotIn("and a lead is replaced only on the owner's word", self.text)
 
     def test_without_agora_start_passes_offered_at_none(self):
         self.has(self.text, "Such a row starts with `--offered-at none` and its cell reads `starting (try <n>, offered_at none)`",
                  "`none` is written only for a charter with no `Agora:` line, never when Agora is down",
-                 "At resume such a row is settled by the harness task alone: a task running keeps it; no task sets `offered (try <n>)`, and no new lead starts until the owner says so")
+                 "At resume such a row is settled by the harness task alone: a task running keeps it; no task and no `HANDED-BACK` sets `offered (try <n>)`, and no new lead starts until the owner says so")
         self.assertNotIn("A start still needs `--offered-at`: pass `none`", SKILL)
         self.has(USE_PAGE, "For a feature whose charter has no `Agora:` line, pass `--offered-at none`; the state to write is then `starting (try <n>, offered_at none)`",
                  "Do not pass `none` for a feature that uses Agora")
