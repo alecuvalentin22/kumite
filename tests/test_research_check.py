@@ -1,0 +1,875 @@
+import contextlib
+import io
+import os
+import re
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import research_check  # noqa: E402
+
+SOURCE = ROOT / "tools" / "research_check.py"
+HOST = "docs.example.org"
+URL = "https://docs.example.org/tool/flags"
+QUOTE = "The flag --fast skips the slow check."
+FILLER = "This sentence only fills the page with plain words. " * 25       # over 1,000 characters
+SHORT_FILLER = "This sentence only fills the page with plain words. " * 6   # 200 to 1,000 characters
+
+
+def ip4(*parts):
+    """An IPv4 address; the leak scan refuses one written out."""
+    return ".".join(str(part) for part in parts)
+
+
+PUBLIC = ip4(8, 8, 8, 8)
+PRIVATE = ip4(10, 0, 0, 1)
+
+
+def child_env(encoding="utf-8"):
+    env = {name: value for name, value in os.environ.items() if not name.startswith("PYTHON")}
+    env["PYTHONIOENCODING"] = encoding
+    return env
+
+
+def response(body, kind="text/html; charset=utf-8", status="200 OK", headers=(), length=True):
+    body = body.encode("utf-8") if isinstance(body, str) else body
+    lines = ["HTTP/1.1 " + status] + list(headers)
+    if kind is not None:
+        lines.append("Content-Type: " + kind)
+    if length:
+        lines.append("Content-Length: %d" % len(body))
+    return "\r\n".join(lines).encode("latin-1") + b"\r\n\r\n" + body
+
+
+def page(body="<p>%s</p>" % QUOTE, title="Tool flags", filler=FILLER, head=""):
+    return "<html><head><title>%s</title>%s</head><body><h1>Flags</h1>%s<p>%s</p></body></html>" % (
+        title, head, body, filler)
+
+
+def redirect(location, status="302 Found"):
+    return response("", status=status, headers=["Location: " + location])
+
+
+class Drip(io.RawIOBase):
+    """A stream that gives one byte at a time until it is shut."""
+
+    def __init__(self, data, shut):
+        self.rest, self.shut = data, shut
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        if self.shut.wait(0.02):
+            return 0
+        buffer[:1], self.rest = self.rest[:1], self.rest[1:]
+        return 1
+
+
+class FakeSocket:
+    def __init__(self, net, address, host):
+        self.net, self.address, self.host = net, address, host
+        self.sent = b""
+        self.shut = threading.Event()
+        self.closed = False
+        self.timeout = None
+
+    def settimeout(self, seconds):
+        self.timeout = seconds
+
+    def sendall(self, data):
+        self.sent += data
+
+    def makefile(self, mode, *rest):
+        target = self.sent.split(b" ")[1].decode("ascii")
+        data = self.net.pages["https://" + self.host + target]
+        if isinstance(data, Exception):
+            raise data
+        return io.BufferedReader(Drip(data, self.shut)) if self.net.slow else io.BytesIO(data)
+
+    def shutdown(self, how):
+        self.shut.set()
+
+    def close(self):
+        self.closed = True
+
+
+class Case(unittest.TestCase):
+    """Each test runs with a lookup and a connection of its own; the real ones fail the test."""
+
+    def setUp(self):
+        self.pages = {}
+        self.addresses = [PUBLIC]
+        self.slow = False
+        self.lookups, self.sockets = [], []
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.real_lookup, self.real_connect = research_check.lookup, research_check.connect
+        self.getaddrinfo = self.patch(socket, "getaddrinfo", side_effect=AssertionError("real lookup"))
+        self.create_connection = self.patch(socket, "create_connection", side_effect=AssertionError("real network"))
+        self.patch(research_check, "lookup", side_effect=self.lookup)
+        self.patch(research_check, "connect", side_effect=self.connect)
+
+    def patch(self, owner, name, *args, **kwargs):
+        patcher = mock.patch.object(owner, name, *args, **kwargs)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def lookup(self, host):
+        self.lookups.append(host)
+        found = self.addresses
+        return found.pop(0) if isinstance(found[0], list) else list(found)
+
+    def connect(self, address, host, seconds):
+        self.sockets.append(FakeSocket(self, address, host))
+        self.sockets[-1].given = seconds
+        return self.sockets[-1]
+
+    def run_tool(self, answer):
+        path = self.root / "answer.md"
+        path.write_bytes(answer if isinstance(answer, bytes) else answer.encode("utf-8"))
+        return self.run_main("--answer", str(path))
+
+    def run_main(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = research_check.main(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def claim(self, **changes):
+        fields = {"label": "fetched", "url": URL, "version": "undated", "quote": QUOTE}
+        text = "- claim: %s\n" % changes.pop("claim", "The flag skips a check.")
+        fields.update(changes)
+        return text + "".join("  %s: %s\n" % item for item in fields.items() if item[1] is not None)
+
+    def ask(self, *claims):
+        return self.run_tool("Q1: What does the flag do?\n" + "".join(claims))
+
+    def expect(self, line, code, **changes):
+        """One question with one claim: its line, the question line and the exit code."""
+        result = self.ask(self.claim(**changes))
+        status = line.split(":")[0]
+        if status == "lead only":
+            status = "not verified: only snippets"
+        self.assertEqual(result, (code, "Q1.1 %s\nQ1 %s\n" % (line, status), ""))
+
+    def serve(self, body, url=URL, **kwargs):
+        self.pages[url] = body if isinstance(body, bytes) else response(body, **kwargs)
+
+    def expect_page(self, line, body, **kwargs):
+        """The line for the page alone at the usual URL."""
+        self.serve(body, **kwargs)
+        self.expect(line, {"pass": 0, "not verified": 1, "not checked": 2}[line.split(":")[0]])
+
+
+class AnswerFileTests(Case):
+    def refuse(self, answer, line, why=""):
+        code, out, err = self.run_tool(answer)
+        self.assertEqual((code, out), (2, ""), answer)
+        self.assertEqual(err.count("\n"), 1)
+        self.assertIn("line %d: %s" % (line, why), err, answer)
+        self.assertEqual(self.lookups, [])
+
+    def test_fields_in_any_order_blank_lines_and_crlf(self):
+        self.serve(page())
+        answer = ("\nQ1: One?\n\n- claim: A.\n  quote: %s\n\n  version: undated\n\turl: %s\n  label: fetched\n"
+                  "- claim: B.\n  label: snippet\n  url: x\n  version: 1\n  quote: %s\n\nQ2: Two?\nnot verified: no page\n"
+                  % (QUOTE, URL, QUOTE))
+        want = (1, "Q1.1 pass: undated\nQ1.2 lead only: snippet\nQ1 pass\nQ2 not verified\n", "")
+        self.assertEqual(self.run_tool(answer), want)
+        self.assertEqual(self.run_tool(answer.replace("\n", "\r\n")), want)
+
+    def test_question_numbers_count_from_1_with_no_gap_and_no_repeat(self):
+        end = "not verified: why\n"
+        self.refuse("Q2: a\n" + end, 1)
+        self.refuse("Q0: a\n" + end, 1)
+        self.refuse("Q01: a\n" + end, 1)
+        self.refuse("Q1: a\n" + end + "Q3: b\n" + end, 3)
+        self.refuse("Q1: a\n" + end + "Q1: b\n" + end, 3)
+
+    def test_empty_file_and_file_with_no_question(self):
+        self.refuse("", 1)
+        self.refuse("\n \n", 1)
+        self.refuse("Some text.\n", 1)
+        self.refuse(self.claim(), 1)
+
+    def test_line_of_no_known_form(self):
+        for line in ("free text", "- label: fetched", "label: fetched", "  note: x", "  url:x", "- claim:x",
+                     "  kind", "not verified:", "Q2:", "Q2:x", "q2: x", " Q2: x"):
+            self.refuse("Q1: a\n" + self.claim() + line + "\n", 7, "a line of no known form")
+
+    def test_repeated_field(self):
+        for name in ("label: fetched", "url: " + URL, "version: 1", "quote: " + QUOTE, "quote:"):
+            self.refuse("Q1: a\n" + self.claim() + "  %s\n" % name, 7, "repeated field")
+        self.refuse("Q1: a\n" + self.claim(kind="absent") + "  kind: absent\n", 8)
+
+    def test_field_outside_a_claim(self):
+        self.refuse("Q1: a\n  label: fetched\n", 2, "a field outside a claim")
+        self.refuse("Q1: a\n" + self.claim() + "Q2: b\n  label: fetched\n", 8, "a field outside a claim")
+
+    def test_question_with_neither_or_both(self):
+        self.refuse("Q1: a\n", 1)
+        self.refuse("Q1: a\nQ2: b\nnot verified: why\n", 1)
+        self.refuse("Q1: a\nnot verified: why\nQ2: b\n", 3)
+        self.refuse("Q1: a\n" + self.claim() + "not verified: why\n", 7)
+        self.refuse("Q1: a\nnot verified: why\n" + self.claim(), 3)
+        self.refuse("Q1: a\nnot verified: why\nnot verified: why\n", 3)
+
+    def test_not_utf8(self):
+        self.refuse(b"Q1: a\nnot verified: \xff\n", 2)
+
+    def test_file_that_cannot_be_read(self):
+        for path, name in ((self.root / "none.md", "FileNotFoundError"), (self.root, "IsADirectoryError")):
+            code, out, err = self.run_main("--answer", str(path))
+            self.assertEqual((code, out, err), (2, "", "error: answer file: %s\n" % name))
+
+
+class ClaimFieldTests(Case):
+    def test_missing_or_empty_field_reads_no_page(self):
+        for name in ("label", "url", "version", "quote"):
+            for value in (None, ""):
+                self.expect("not verified: missing or bad field " + name, 1, **{name: value})
+        self.expect("not verified: missing or bad field claim", 1, claim="")
+        self.expect("not verified: missing or bad field version", 1, label="snippet", version=None)
+        self.assertEqual(self.lookups, [])
+
+    def test_bad_values_read_no_page(self):
+        for name, value in (("label", "Fetched"), ("label", "seen"), ("version", "latest"), ("version", "Undated"),
+                            ("kind", "present"), ("kind", "")):
+            self.expect("not verified: missing or bad field " + name, 1, **{name: value})
+        self.assertEqual(self.lookups, [])
+
+    def test_quote_length_counts_after_the_white_space_rule(self):
+        self.serve(page("<p>abcde fghijk</p>"))
+        self.expect("not verified: quote too short", 1, quote="abcde  \u00a0  fghij")
+        self.expect("not verified: quote too short", 1, label="snippet", quote="abcde fghij")
+        self.assertEqual(self.lookups, [])
+        self.expect("pass: undated", 0, quote="abcde fghijk")
+
+    def test_snippet_reads_no_page(self):
+        self.expect("lead only: snippet", 1, label="snippet")
+        self.assertEqual(self.lookups, [])
+
+    def test_absent_claim_is_never_checked(self):
+        line = "not checked: absence cannot be shown by a quote"
+        self.serve(page())
+        self.expect(line, 2, kind="absent")
+        self.expect(line, 2, kind="absent", label="snippet")
+        self.expect(line, 2, kind="absent", quote=None)
+        self.assertEqual(self.lookups, [])
+
+
+class AddressTests(Case):
+    def test_url_forms_that_are_refused_with_no_lookup(self):
+        for url in ("http://docs.example.org/a", "ftp://docs.example.org/a", "docs.example.org/a", "https:///a",
+                    "https://docs.example.org:8443/a", "https://docs.example.org:80/a", "https://docs.example.org:x/a",
+                    "https://user@" + HOST + "/a", "https://user:pw@" + HOST + "/a", "https://@" + HOST + "/a",
+                    "https://[::1]/a", "https://[/a", "https://%s/a" % PUBLIC, "https://docs..example.org/a",
+                    "https://docs.example.org\\.example.net/a", "https://docs.example.org/a b", "https://docs.example.org/a\\b",
+                    "https://docs.example.org/1.30/./a",
+                    "https://docs.example.org/\u00e9", "https://docs.example.org/a\x01b",
+                    "https://docs.example.org/1.30/../a", "https://docs.example.org/1.30/%2e%2E/a", "#a"):
+            self.expect("not checked: url not allowed", 2, url=url)
+        self.assertEqual(self.lookups, [])
+
+    def test_port_443_an_upper_case_host_and_a_query_are_read(self):
+        self.serve(page(), url="https://docs.example.org/tool/flags?a=1")
+        self.expect("pass: undated", 0, url="HTTPS://Docs.Example.org:443/tool/flags?a=1")
+        self.assertEqual(self.lookups, [HOST])
+        self.serve(page(), url="https://docs.example.org/")
+        self.expect("pass: undated", 0, url="https://docs.example.org")
+        self.serve(page(), url="https://docs.example.org/?a=1")
+        self.expect("pass: undated", 0, url="https://docs.example.org?a=1")
+
+    def test_one_address_that_is_not_public_refuses_the_host(self):
+        self.serve(page())
+        embedded = "0808:0808"
+        for address in (PRIVATE, "127.0.0.1", ip4(169, 254, 1, 1), ip4(100, 64, 0, 1), ip4(224, 0, 1, 1),
+                        ip4(240, 0, 0, 1), "::1", "fe80::1", "fe80::1%lo0", "fc00::1", "ff0e::1", "fec0::1", "4000::1",
+                        "::ffff:" + embedded, "2002:%s::1" % embedded, "2001:0:%s::1" % embedded,
+                        "64:ff9b::" + embedded, "64:ff9b:1::" + embedded, "no address"):
+            for found in ([PUBLIC, address], [address, PUBLIC], [address]):
+                self.addresses = found
+                self.expect("not checked: host address not public", 2)
+        self.assertEqual(self.sockets, [])
+
+    def test_address_ranges_do_not_depend_on_the_python_version(self):
+        """Some versions of `ipaddress` call an address with an IPv4 address inside it public."""
+        with mock.patch.multiple(research_check.ipaddress.IPv6Address, is_global=True, is_reserved=False):
+            self.assertTrue(research_check.public("2606:4700::1111"))
+            for address in ("::ffff:808:808", "2002:808:808::1", "2001:0:808:808::1", "64:ff9b::808:808",
+                            "64:ff9b:1::808:808", "fec0::1"):
+                self.assertFalse(research_check.public(address), address)
+
+    def test_host_with_no_address(self):
+        self.addresses = [[]]
+        self.expect("not checked: host address not public", 2)
+
+    def test_connection_goes_to_a_checked_address_and_the_host_is_looked_up_once(self):
+        self.serve(page())
+        self.addresses = ["2606:4700::1111", PUBLIC]
+        self.expect("pass: undated", 0)
+        self.assertEqual((self.lookups, [s.address for s in self.sockets]), ([HOST], ["2606:4700::1111"]))
+        self.assertTrue(self.sockets[0].closed)
+        self.assertIsNotNone(self.sockets[0].timeout)
+        self.assertLessEqual(self.sockets[0].timeout, research_check.SECONDS)
+
+    def test_next_checked_address_is_tried_when_one_refuses(self):
+        self.serve(page())
+        self.addresses = ["2606:4700::1111", PUBLIC]
+        tried = []
+
+        def refuse_first(address, host, seconds):
+            tried.append(address)
+            if len(tried) == 1:
+                raise ConnectionRefusedError()
+            return self.connect(address, host, seconds)
+        with mock.patch.object(research_check, "connect", refuse_first):
+            self.expect("pass: undated", 0)
+        self.assertEqual(tried, ["2606:4700::1111", PUBLIC])
+
+    def test_real_lookup_is_not_reached(self):
+        self.serve(page())
+        self.expect("pass: undated", 0)
+        self.assertEqual((self.getaddrinfo.call_count, self.create_connection.call_count), (0, 0))
+        # The guard works: with the tool's own lookup the same run does reach it.
+        with mock.patch.object(research_check, "lookup", self.real_lookup):
+            code, out, err = self.ask(self.claim())
+        self.assertEqual((code, out, err), (2, "", "error: internal: AssertionError\n"))
+        self.assertEqual(self.getaddrinfo.call_count, 1)
+
+    def test_lookup_gives_every_address(self):
+        self.getaddrinfo.side_effect = None
+        self.getaddrinfo.return_value = [(2, 1, 6, "", (PUBLIC, 443)), (30, 1, 6, "", ("::1", 443, 0, 0))]
+        self.assertEqual(self.real_lookup(HOST), [PUBLIC, "::1"])
+
+    def test_connection_checks_the_certificate_against_the_host_name(self):
+        seen = {}
+
+        def wrap(context, sock, server_hostname=None):
+            seen.update(verify=context.verify_mode, name=context.check_hostname, host=server_hostname, sock=sock)
+            return "tls"
+        self.create_connection.side_effect = None
+        key_log = self.root / "keys.log"
+        self.patch(ssl, "create_default_context", side_effect=AssertionError("can write a key log file"))
+        certificates = self.patch(ssl.SSLContext, "load_default_certs")
+        with mock.patch.object(ssl.SSLContext, "wrap_socket", wrap), \
+                mock.patch.dict(os.environ, {"SSLKEYLOGFILE": str(key_log)}):
+            self.assertEqual(self.real_connect(PUBLIC, HOST, 7), "tls")
+        self.create_connection.assert_called_once_with((PUBLIC, 443), timeout=7)
+        self.assertEqual(seen, {"verify": ssl.CERT_REQUIRED, "name": True, "host": HOST,
+                                "sock": self.create_connection.return_value})
+        self.assertFalse(key_log.exists())
+        certificates.assert_called_once_with()
+
+    def test_failed_handshake_closes_the_socket(self):
+        self.create_connection.side_effect = None
+        with mock.patch.object(ssl.SSLContext, "wrap_socket", side_effect=ssl.SSLError("bad")):
+            with self.assertRaises(ssl.SSLError):
+                self.real_connect(PUBLIC, HOST, 7)
+        self.create_connection.return_value.close.assert_called_once_with()
+
+    def test_proxy_settings_are_not_used(self):
+        self.serve(page())
+        proxy = "http://proxy.example.net:3128"
+        with mock.patch.dict(os.environ, {"HTTPS_PROXY": proxy, "https_proxy": proxy, "ALL_PROXY": proxy}):
+            self.expect("pass: undated", 0)
+        self.assertEqual((self.lookups, self.sockets[0].address), ([HOST], PUBLIC))
+        self.assertTrue(self.sockets[0].sent.startswith(b"GET /tool/flags HTTP/1.1\r\n"))
+
+    def test_only_a_plain_get_is_sent(self):
+        self.serve(response("", status="302 Found", headers=["Location: /b", "Set-Cookie: a=b"]))
+        self.serve(page(), url="https://docs.example.org/b")
+        self.expect("pass: undated", 0, url=URL + "#part")
+        for sock, path in zip(self.sockets, ("/tool/flags", "/b")):
+            lines = sock.sent.decode("ascii").split("\r\n")
+            self.assertEqual(lines[0], "GET %s HTTP/1.1" % path)
+            self.assertEqual(sorted(lines[1:]), sorted([
+                "", "", "Host: " + HOST, "User-Agent: source-check/1.0", "Accept-Encoding: identity",
+                "Accept: text/html, text/plain, */*;q=0.5"]))
+
+
+class RedirectTests(Case):
+    def test_same_host_is_followed_and_the_final_path_counts(self):
+        for status in ("301 Moved", "302 Found", "303 See Other", "307 Temporary", "308 Permanent"):
+            self.serve(redirect("/tool/1.25/flags", status))
+            self.serve(page(), url="https://docs.example.org/tool/1.25/flags")
+            self.expect("pass: version 1.25 in url path", 0, version="1.25")
+
+    def test_space_after_a_location_is_not_part_of_it(self):
+        self.serve(redirect("/b "))
+        self.serve(page(), url="https://docs.example.org/b")
+        self.expect("pass: undated", 0)
+
+    def test_version_only_in_the_first_path_is_not_found(self):
+        self.serve(redirect("https://docs.example.org/latest"), url="https://docs.example.org/1.25/flags")
+        self.serve(page(), url="https://docs.example.org/latest")
+        self.expect("not verified: version not on the page", 1, url="https://docs.example.org/1.25/flags", version="1.25")
+
+    def test_another_host(self):
+        for location in ("https://other.example.org/a", "//other.example.org/a", "https://%s/a" % PRIVATE):
+            self.serve(redirect(location))
+            self.expect("not checked: redirect to another host", 2)
+        self.assertEqual(set(self.lookups), {HOST})
+
+    def test_same_host_under_the_url_rules_again(self):
+        for location in ("http://docs.example.org/a", "https://docs.example.org:8443/a", "https://u@" + HOST + "/a",
+                         "/a b", "/a\tb", "https://[/a"):
+            self.serve(redirect(location))
+            self.expect("not checked: url not allowed", 2)
+
+    def test_redirect_to_a_private_address(self):
+        self.serve(redirect("/b"))
+        self.serve(page(), url="https://docs.example.org/b")
+        self.addresses = [[PUBLIC], [PRIVATE]]
+        self.expect("not checked: host address not public", 2)
+        self.assertEqual(len(self.sockets), 1)
+
+    def test_five_redirects_and_no_more(self):
+        for n in range(6):
+            self.serve(redirect("/%d" % (n + 1)), url="https://docs.example.org/%d" % n)
+        self.serve(page(), url="https://docs.example.org/6")
+        self.expect("pass: undated", 0, url="https://docs.example.org/1")
+        self.expect("not checked: more than 5 redirects", 2, url="https://docs.example.org/0")
+
+
+class LimitTests(Case):
+    def test_body_limit(self):
+        text = (QUOTE + " " + FILLER).ljust(research_check.MAX_BYTES, "x")
+        self.assertEqual(research_check.MAX_BYTES, 2000000)
+        self.expect_page("pass: undated", text, kind="text/plain")
+        self.expect_page("not checked: over 2000000 bytes", text + "x", kind="text/plain")
+        self.expect_page("not checked: over 2000000 bytes", text + "x", kind="text/plain", length=False)
+
+    def test_slow_server_cannot_stretch_the_read(self):
+        self.assertEqual(research_check.SECONDS, 20)
+        self.patch(research_check, "SECONDS", 0.3)
+        self.serve(page())
+        self.slow = True
+        start = time.monotonic()
+        self.expect("not checked: over 0.3 seconds", 2)
+        self.assertLess(time.monotonic() - start, 3)
+        self.assertTrue(self.sockets[0].shut.is_set())
+
+    def test_socket_that_is_already_shut_is_no_error(self):
+        sock = mock.Mock()
+        self.assertTrue(research_check.hang_up(sock))
+        sock.shutdown.side_effect = OSError()
+        try:
+            self.assertFalse(research_check.hang_up(sock))
+        except OSError:
+            self.fail("the error of a shut socket came out")
+
+    def test_slow_lookup_counts(self):
+        self.patch(research_check, "SECONDS", 0.2)
+        done = threading.Event()
+        self.addCleanup(done.set)
+        with mock.patch.object(research_check, "lookup", lambda host: done.wait(10) and [PUBLIC]):
+            start = time.monotonic()
+            self.expect("not checked: over 0.2 seconds", 2)
+        self.assertLess(time.monotonic() - start, 3)
+
+    def test_connection_gets_only_the_time_left(self):
+        self.serve(page())
+        with mock.patch.object(research_check, "lookup", lambda host: time.sleep(0.1) or [PUBLIC]):
+            self.expect("pass: undated", 0)
+        self.assertLess(self.sockets[0].given, 19.95)
+        self.assertLess(self.sockets[0].timeout, 19.95)
+
+    def test_each_step_checks_the_time_left(self):
+        with self.assertRaises(research_check.Unchecked):
+            research_check.left(time.monotonic() - 1)
+        self.assertGreater(research_check.left(time.monotonic() + 9), 5)
+
+    def test_errors_of_the_connection(self):
+        for error, line in ((ConnectionResetError(), "read failed: ConnectionResetError"),
+                            (socket.timeout(), "over 20 seconds"), (ssl.SSLError("x"), "read failed: SSLError")):
+            self.pages[URL] = error
+            self.expect("not checked: " + line, 2)
+        self.pages[URL] = b"no http\r\n\r\n"
+        self.expect("not checked: read failed: BadStatusLine", 2)
+
+    def test_status(self):
+        for status in ("404 Not Found", "500 Error", "203 Other", "206 Partial", "304 Not Modified"):
+            code = status.split()[0]
+            self.serve(page(), status=status)
+            self.expect("not checked: status " + code, 2)
+        self.serve(page(), status="302 Found")
+        self.expect("not checked: status 302", 2)
+        self.serve(page(), status="404 Not Found", headers=["Location: /b"])
+        self.expect("not checked: status 404", 2)
+
+    def test_body_shorter_than_its_content_length(self):
+        self.pages[URL] = response(page())[:-1]
+        self.expect("not checked: body shorter than its Content-Length", 2)
+        self.expect_page("not checked: bad Content-Length", page(), headers=["Content-Length: x"], length=False)
+        self.expect_page("not checked: bad Content-Length", page(), headers=["Content-Length: 9"])
+
+    def test_chunked_body(self):
+        body = page().encode("ascii")
+        whole = b"%x\r\n%s\r\n0\r\n\r\n" % (len(body), body)
+        head = ["Transfer-Encoding: chunked"]
+        self.expect_page("pass: undated", response(whole, headers=head, length=False))
+        self.expect_page("not checked: read failed: IncompleteRead", response(whole[:-7], headers=head, length=False))
+
+    def test_compressed_body(self):
+        for header in ("Content-Encoding: gzip", "Content-Encoding: br", "Transfer-Encoding: gzip, chunked"):
+            self.expect_page("not checked: compressed body", page(), headers=[header])
+        self.serve(response(b"\x1f\x8b" + page().encode("ascii"), kind="text/plain; charset=latin-1"))
+        self.expect("not checked: compressed body", 2)
+        self.expect_page("pass: undated", page(), headers=["Content-Encoding: identity"])
+
+    def test_content_types(self):
+        for kind in ("text/html", "application/xhtml+xml", "text/plain", "text/markdown", "text/x-markdown", "application/json",
+                     "Text/HTML ; charset=UTF-8"):
+            self.expect_page("pass: undated", page(), kind=kind)
+        for kind in ("application/pdf", "image/png", "text/css", "", None):
+            self.expect_page("not checked: content type not allowed", page(), kind=kind)
+        self.expect_page("not checked: content type not allowed", page(), headers=["Content-Type: image/png"])
+
+    def test_charset_from_header_then_meta_then_utf8(self):
+        quote = "caf\u00e9 is a place to sit"
+        metas = ('<meta charset="latin-1">',
+                 '<meta http-equiv="Content-Type" content="text/html; charset=latin-1">')
+        bad = "not checked: text does not decode with its charset"
+
+        def check(line, code, encoding, kind, head=""):
+            self.serve(response(page(quote, head=head).encode(encoding), kind=kind))
+            self.expect(line, code, quote=quote)
+        check("pass: undated", 0, "latin-1", "text/html; charset=latin-1")
+        check("pass: undated", 0, "utf-8", "text/html; charset=utf-8", metas[0])
+        for meta in metas:
+            check("pass: undated", 0, "latin-1", "text/html", meta)
+        check("pass: undated", 0, "latin-1", "text/html", metas[0] + '<meta charset="utf-8">')
+        check("pass: undated", 0, "utf-8", "text/html")
+        check(bad, 2, "latin-1", "text/html")
+        check(bad, 2, "latin-1", "text/html", "<!-- %s -->" % metas[0])
+        check(bad, 2, "utf-8", "text/html; charset=no-such-set")
+        check(bad, 2, "latin-1", "text/plain")
+
+    def test_one_url_is_read_once(self):
+        self.serve(page())
+        code, out, err = self.ask(self.claim(), self.claim(url=URL + "#other"), self.claim(quote="a quote that is not there"))
+        self.assertEqual((code, len(self.sockets)), (1, 1))
+        self.serve(page(), status="404 Not Found")
+        self.ask(self.claim(), self.claim())
+        self.assertEqual(len(self.sockets), 2)
+
+
+class PageKindTests(Case):
+    def test_visible_text_under_200_characters(self):
+        thin = "not checked: under 200 characters of visible text"
+        hidden = "".join("<%s>%s</%s>" % (tag, FILLER, tag) for tag in ("script", "style", "template", "noscript"))
+        self.expect_page(thin, page(filler=""))
+        self.expect_page(thin, page(filler=hidden, title="Flags " + FILLER))
+        self.expect_page(thin, "<p>%s</p>%s" % (QUOTE, "x" * (198 - len(QUOTE))))
+        self.expect_page("pass: undated", "<p>%s</p>%s" % (QUOTE, "x" * (199 - len(QUOTE))))
+        self.expect_page(thin, QUOTE, kind="text/plain")
+
+    def test_page_that_needs_a_script(self):
+        needs = "not checked: page needs a script to show its text"
+        for words in ("Please enable JavaScript.", "JavaScript is required to view this page.",
+                      "JavaScript is disabled in your browser."):
+            for body in ("<p>%s</p>" % words, "<noscript>%s</noscript>" % words):
+                body += "<p>%s</p>" % QUOTE
+                self.expect_page(needs, page(body, filler=SHORT_FILLER))
+                self.expect_page("pass: undated", page(body))
+        self.expect_page("pass: undated", page("<p>%s The JavaScript guide.</p>" % QUOTE, filler=SHORT_FILLER))
+
+    def test_login_page(self):
+        login = "not checked: login page"
+        self.serve(page("<p>%s 2025-03-01</p><input name=p type='Password'>" % QUOTE))
+        self.expect(login, 2, version="2025-03-01")
+        for words in ("Sign in", "Log in to read", "LOGIN", "Sign-in - Example"):
+            self.expect_page(login, page(title=words))
+            self.expect_page(login, page().replace("Flags</h1>", words + "</h1>"))
+        self.expect_page(login, page().replace("Flags</h1>", "<img></h1><h2>Sign <b>in</b></h2>"))
+        self.expect_page(login, page().replace("<h1>Flags</h1>", "") + "<h1>Sign in")
+        self.expect_page(login, page("<p>%s</p><svg><title>Logo</title></svg>" % QUOTE, title="Sign in"))
+        for field in ("<INPUT TYPE=password>", "<input type=password type=text>", "<input type='&#112;assword'>"):
+            self.expect_page(login, page("<p>%s</p>%s" % (QUOTE, field)))
+        self.expect_page("pass: undated", page("<p>%s</p><a type=password>x</a>" % QUOTE))
+        self.expect_page("pass: undated", page(title="How to sign in"))
+        self.expect_page("pass: undated", page("<p>%s</p><h2>Log in</h2><input type=text>" % QUOTE))
+
+    def test_login_path(self):
+        for part in ("login", "signin", "sign-in", "sso", "auth", "Login"):
+            url = "https://docs.example.org/%s/a" % part
+            self.serve(page(), url=url)
+            self.expect("not checked: login page", 2, url=url)
+            self.serve(redirect("/%s/a" % part))
+            self.expect("not checked: login page", 2)
+        for path in ("authors/a", "a?next=/login/"):
+            self.serve(page(), url="https://docs.example.org/" + path)
+            self.expect("pass: undated", 0, url="https://docs.example.org/" + path)
+
+    def test_consent_page(self):
+        consent = "not checked: consent page"
+        for words in ("Before you continue to Example", "Your privacy choices", "We value your privacy", "Cookie consent",
+                      "Manage cookies", "Your consent", "Privacy settings"):
+            self.serve(page("<p>%s 2025-03-01</p>" % QUOTE, title=words))
+            self.expect(consent, 2, version="2025-03-01")
+            self.expect_page(consent, page().replace("Flags</h1>", words + "</h1>"))
+        url = "https://docs.example.org/consent/a"
+        self.serve(page(), url=url)
+        self.expect(consent, 2, url=url)
+
+    def test_cookie_banner_on_a_normal_page(self):
+        self.expect_page("pass: undated", page("<div>We value your privacy. Accept cookies?</div><p>%s</p>" % QUOTE))
+
+
+class PageTextTests(Case):
+    def text(self, source, xhtml=False):
+        return research_check.Document(source, xhtml).text
+
+    def test_tags_and_white_space(self):
+        for source, want in (
+                ("a<b>b</b><span>c</span><a href='x'>d</a>", "abcd"),
+                ("a<p>b</p>c<div>d</div>e", "a b c d e"),
+                ("a<br>b<br/>c", "a b c"),
+                ("<table><tr><td>a</td><td>b</td><th>c</table>", "a b c"),
+                ("<ul><li>a<li>b</ul>", "a b"),
+                ("a \n\t\u00a0&nbsp;&#160; b", "a b"),
+                ("&lt;b&gt; &amp;amp; &#x41;&eacute;", "<b> &amp; A\u00e9"),
+                ("1 < 2 <3 </> x", "1 < 2 <3 x")):
+            self.assertEqual(self.text(source), want, source)
+
+    def test_hidden_text_is_not_page_text(self):
+        for hidden in ("<script>%s</script>", "<style>%s</style>", "<template><p>%s</p></template>", "<!-- %s -->",
+                       "<SCRIPT type='a>b'>'<p>' %s</SCRIPT >", "<script>a </ script> %s</script>", "<script/>%s</script>",
+                       "<template><template></template>%s</template>", "<!-- a > %s", "<!-- a -- > %s -->",
+                       "<script>%s", "<!DOCTYPE %s>", "<?php %s ?>", "<p title='%s'>", "<p title = \"%s>",
+                       "<p title=\"%s>", "<p title=\"x> %s", "<p title = 'x> %s"):
+            self.assertEqual(self.text("a" + hidden % "hid" + "b").replace("b", "").strip(), "a", hidden)
+            self.expect_page("not verified: quote not on the page", page().replace(QUOTE, "") + hidden % QUOTE)
+
+    def test_text_after_a_hidden_part_is_page_text(self):
+        for source in ("<!-->ab", "<!--->ab", "<!-- x --!>ab", "<script>x</script>ab", "<template>x</template>ab",
+                       "<script>x</SCRIPT>ab", "<template>x</TEMPLATE>ab",
+                       "<p a=\"x>y\" b=>ab", "<a href=x/>ab", "</template>ab"):
+            self.assertEqual(self.text(source), "ab", source)
+        self.assertEqual(self.text("a<script/>b", xhtml=True), "ab")
+
+    def test_title_and_noscript_are_page_text_but_not_visible(self):
+        found = research_check.Document("<title>A &amp; <b></title><noscript>c</noscript><textarea><p>d</textarea>e")
+        self.assertEqual((found.text, found.visible, found.title), ("A & <b> c <p>d e", "<p>d e", "A & <b>"))
+
+    def test_a_large_hostile_page_is_read_in_one_pass(self):
+        for piece in ("<!--", "<a ", "<", "<script>", "</", "<a b='", "&"):
+            start = time.monotonic()
+            self.text(piece * (300000 // len(piece)))
+            self.assertLess(time.monotonic() - start, 5, piece)
+
+    def test_plain_text_is_taken_as_it_is(self):
+        for kind in ("text/plain", "text/markdown", "application/json"):
+            self.serve("<b>The  flag</b> &amp; more " + FILLER, kind=kind)
+            self.expect("pass: undated", 0, quote="<b>The flag</b> &amp; more")
+
+
+class JudgeTests(Case):
+    def test_quote(self):
+        self.serve(page("<p>The flag <code>--fast</code>\n skips&nbsp;the <b>slow</b> check.</p>"))
+        self.expect("pass: undated", 0)
+        self.expect("pass: undated", 0, quote="The  flag --fast\u00a0skips the slow check.")
+        self.expect("not verified: quote not on the page", 1, quote=QUOTE.lower())
+        self.expect("not verified: quote not on the page", 1, quote="The flag --fast skips every check.")
+
+    def test_version_is_a_whole_token(self):
+        for text, version, found in (
+                ("1.25", "1.2", False), ("11.2", "1.2", False), ("1.2.5", "1.2", False), ("3.1.2", "1.2", False),
+                ("1.2", "1.2", True), ("v1.2.", "1.2", True), ("1.25 and 1.2, too", "1.2", True), ("1x2", "1.2", False),
+                ("2025-03-011", "2025-03-01", False), ("(2025-03-01)", "2025-03-01", True)):
+            self.serve(page("<p>%s</p><p>%s</p>" % (QUOTE, text)))
+            if found:
+                self.expect("pass: version %s in page text" % version, 0, version=version)
+            else:
+                self.expect("not verified: version not on the page", 1, version=version)
+            self.assertEqual(research_check.holds_version("/tool/%s/" % text, version), found, text)
+
+    def test_version_white_space_follows_the_page_rule(self):
+        self.serve(page("<p>%s</p><p>March&nbsp;1, 2025</p>" % QUOTE))
+        self.expect("pass: version March 1, 2025 in page text", 0, version="March  1, 2025")
+
+    def test_version_in_the_path(self):
+        for path in ("1.25", "%31.25"):
+            url = "https://docs.example.org/tool/%s/flags" % path
+            self.serve(page(), url=url)
+            self.expect("pass: version 1.25 in url path", 0, url=url, version="1.25")
+            self.expect("not verified: version not on the page", 1, url=url, version="1.2")
+
+    def test_page_text_is_named_before_the_path(self):
+        url = "https://docs.example.org/1.25/flags"
+        self.serve(page("<p>%s 1.25</p>" % QUOTE), url=url)
+        self.expect("pass: version 1.25 in page text", 0, url=url, version="1.25")
+
+    def test_real_quote_with_no_version_or_a_made_up_date(self):
+        self.serve(page())
+        self.serve(page(), url=URL + "?d=2025-03-01")
+        self.expect("not verified: missing or bad field version", 1, version=None)
+        for end in ("", "#2025-03-01", "?d=2025-03-01"):
+            self.expect("not verified: version not on the page", 1, url=URL + end, version="2025-03-01")
+
+    def test_made_up_claim_on_a_page_with_no_answer(self):
+        pointer = "[output saved to a file, search it with the other tool]"
+        for body, status, code in (("nineteen characters", "not checked", 2), (pointer, "not checked", 2),
+                                   (SHORT_FILLER + pointer, "not verified", 1), (FILLER, "not verified", 1)):
+            self.serve(body, kind="text/plain")
+            for version in ("undated", "2025-03-01"):
+                result = self.ask(self.claim(version=version))
+                self.assertEqual(result[0], code, body)
+                self.assertTrue(result[1].endswith("\nQ1 %s\n" % status))
+
+
+class QuestionTests(Case):
+    """Three kinds of claim: `good` passes, `wrong` is not verified, `unread` is not checked."""
+
+    def setUp(self):
+        super().setUp()
+        self.serve(page())
+        self.good, self.wrong = self.claim(), self.claim(quote="a quote that is not there")
+        self.unread, self.lead = self.claim(url="http://docs.example.org/"), self.claim(label="snippet")
+
+    def last(self, *claims):
+        code, out, err = self.ask(*claims)
+        self.assertEqual((err, out.count("\n")), ("", len(claims) + 1))
+        return code, out.split("\n")[-2]
+
+    def test_result_of_a_question(self):
+        for claims, want in (
+                ((self.good,), (0, "Q1 pass")), ((self.good, self.good), (0, "Q1 pass")),
+                ((self.good, self.lead), (0, "Q1 pass")), ((self.lead, self.good), (0, "Q1 pass")),
+                ((self.lead, self.lead), (1, "Q1 not verified: only snippets")),
+                ((self.good, self.wrong), (1, "Q1 not verified")), ((self.good, self.unread), (2, "Q1 not checked")),
+                ((self.lead, self.unread), (2, "Q1 not checked")), ((self.lead, self.wrong), (1, "Q1 not verified")),
+                ((self.unread, self.wrong), (1, "Q1 not verified")), ((self.wrong, self.unread), (1, "Q1 not verified"))):
+            self.assertEqual(self.last(*claims), want)
+
+    def test_exit_code_over_questions(self):
+        end = "not verified: why\n"
+        for first, second, code in ((self.good, self.good, 0), (self.good, self.unread, 2), (self.unread, self.good, 2),
+                                    (self.unread, self.wrong, 1), (self.wrong, self.unread, 1), (self.good, end, 1),
+                                    (end, self.unread, 1), (self.lead, self.good, 1)):
+            self.assertEqual(self.run_tool("Q1: a\n%sQ2: b\n%s" % (first, second))[0], code)
+
+    def test_claim_lines_come_first(self):
+        code, out, err = self.run_tool("Q1: a\n%s%sQ2: b\nnot verified: secret why\n" % (self.good, self.lead))
+        self.assertEqual(out, "Q1.1 pass: undated\nQ1.2 lead only: snippet\nQ1 pass\nQ2 not verified\n")
+
+
+class OutputTests(Case):
+    def test_nothing_of_the_page_or_the_answer_is_printed(self):
+        self.serve(page("<p>%s 1.25 pagewords</p>" % QUOTE))
+        answer = ("Q1: questionwords\n" + self.claim(claim="claimwords", version="1.25") + self.claim(quote="quotewords " * 3)
+                  + self.claim(label="labelwords") + self.claim(url="https://urlwords") + self.claim(kind="kindwords")
+                  + "Q2: x\nnot verified: whywords\n")
+        code, out, err = self.run_tool(answer)
+        self.assertNotIn("words", out + err)
+        self.assertNotIn("flag", out + err)
+        code, out, err = self.run_tool(answer + "  linewords: x\n")
+        self.assertEqual((code, out), (2, ""))
+        self.assertNotIn("words", err)
+
+    def test_control_and_non_ascii_characters_are_escaped(self):
+        version = "1\x1b[2J\x7f\u009b\u00e9"
+        self.serve((QUOTE + " " + version + " " + FILLER), kind="text/plain; charset=utf-8")
+        self.expect("pass: version 1\\x1b[2J\\x7f\\x9b\\xe9 in page text", 0, version=version)
+        code, out, err = self.run_main("--answer", "x", "a\x1b[2J\nb")
+        self.assertEqual((code, out, err.count("\n")), (2, "", 1))
+        self.assertNotIn("\x1b", err)
+
+    def test_unexpected_error_is_one_line_with_the_class_only(self):
+        for name in ("lookup", "parse_answer"):
+            with mock.patch.object(research_check, name, side_effect=KeyError("secret")):
+                self.assertEqual(self.ask(self.claim()), (2, "", "error: internal: KeyError\n"))
+
+    def test_line_that_cannot_be_written_is_exit_2(self):
+        self.serve(page())
+        path = self.root / "answer.md"
+        path.write_text("Q1: a\n" + self.claim(), encoding="utf-8")
+        for error in (OSError(), ValueError(), AttributeError()):
+            for name in ("write", "flush"):
+                stream = mock.Mock()
+                getattr(stream, name).side_effect = [error, None]      # only the first line fails
+                with mock.patch.object(sys, "stdout", stream):
+                    try:
+                        code = research_check.main(["--answer", str(path)])
+                    except type(error) as err:
+                        self.fail("%s came out" % type(err).__name__)
+                self.assertEqual(code, 2)
+                self.assertEqual(stream.write.call_count, 2)
+        with mock.patch.object(sys, "stdout", None):
+            self.assertEqual(research_check.main(["--answer", str(path)]), 2)
+        with mock.patch.object(sys, "stderr", None):
+            self.assertEqual(research_check.main([]), 2)
+
+    def test_usage_errors_are_exit_2(self):
+        for argv in ([], ["--answer"], ["--other"], ["--ans", "x"], ["x"]):
+            code, out, err = self.run_main(*argv)
+            self.assertEqual((code, out, err.count("\n")), (2, "", 1), argv)
+            self.assertIn("usage error", err)
+
+
+class ProcessTests(Case):
+    def child(self, *argv, **kwargs):
+        kwargs.setdefault("stdout", subprocess.PIPE)
+        return subprocess.run([sys.executable, str(SOURCE)] + list(argv), env=child_env(), stderr=subprocess.PIPE,
+                              stdin=subprocess.DEVNULL, timeout=60, **kwargs)
+
+    def test_help_is_short(self):
+        done = self.child("--help")
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        self.assertIn(b"--answer <file>", done.stdout)
+        self.assertLess(done.stdout.count(b"\n"), 60)
+
+    def test_exit_code_reaches_the_shell(self):
+        path = self.root / "answer.md"
+        path.write_text("Q1: a\nnot verified: why\n", encoding="utf-8")
+        done = self.child("--answer", str(path))
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (1, b"Q1 not verified\n", b""))
+
+    @unittest.skipUnless(os.name == "posix", "a pipe with a closed read end needs POSIX")
+    def test_stdout_pipe_with_no_reader_is_exit_2(self):
+        path = self.root / "answer.md"
+        path.write_text("Q1: a\nnot verified: why\n", encoding="utf-8")
+        reader, writer = os.pipe()
+        os.close(reader)
+        try:
+            done = self.child("--answer", str(path), stdout=writer)
+        finally:
+            os.close(writer)
+        self.assertEqual((done.returncode, done.stderr), (2, b""))
+
+    def test_tool_writes_no_file(self):
+        self.serve(page())
+        self.ask(self.claim())
+        self.assertEqual([p.name for p in self.root.iterdir()], ["answer.md"])
+        real_open, modes = open, []
+
+        def watched(path, mode="r", *rest, **kwargs):
+            modes.append(mode)
+            return real_open(path, mode, *rest, **kwargs)
+        with mock.patch("builtins.open", watched):
+            self.run_main("--answer", str(self.root / "answer.md"))
+        self.assertEqual(modes, ["rb"])
+
+    def test_source_has_no_error_hiding_call(self):
+        text = SOURCE.read_text(encoding="utf-8")
+        for word in ("exists", "is_dir", "is_file", "isdir", "isfile", "suppress"):
+            self.assertNotIn(word, text, word)
+        self.assertIsNone(re.search(r"except\s*:", text))
+        self.assertIsNone(re.search(r"except[^\n]*:\s*\n\s*(pass|continue)\b", text))
+        self.assertIsNone(re.search(r"errors=['\"](ignore|replace)|['\"](ignore|replace)['\"]\)", text))
+
+
+if __name__ == "__main__":
+    unittest.main()

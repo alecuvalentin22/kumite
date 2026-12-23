@@ -1,0 +1,695 @@
+#!/usr/bin/env python3
+"""Source check for a research answer (standard library only, writes no file).
+
+  research_check.py --answer <file>
+
+It reads each source of the answer again and looks for the quote and the version. It
+proves that both are on the page, not that the quote supports the claim: read that.
+
+The answer file (UTF-8):
+
+  Q1: <the question>
+  - claim: <one sentence>
+    label: fetched | snippet
+    url: https://docs.example.org/tool/1.25/flags
+    version: <version or date as the page writes it> | undated
+    quote: <text copied from the page, on one line, 12 characters or more>
+    kind: absent          (optional: the claim says that something is not there)
+  Q2: <the question>
+  not verified: <why>
+
+A page is read only for a `fetched` claim with all fields: https, port 443, a host name
+whose addresses are all public, no proxy, redirects only on the same host (5 at most),
+2,000,000 bytes and 20 seconds at most. A URL with a space, a backslash, a non-ASCII
+character or a `.` or `..` path part is refused; write it percent-encoded, without dots.
+A page that is too short, needs a script, or is a login or consent page is not judged.
+Any page whose title or first heading names cookies or consent counts as a consent page.
+The text of `title` and `noscript` is page text; `script`, `style`, `template` and
+comments are not.
+
+Output: `Q<n>.<m> pass|not verified|not checked|lead only: <reason>` for each claim, then
+`Q<n> pass|not verified|not checked` for each question. Page text is never printed.
+
+Exit codes: 0 every question passes, 1 a question is not verified, 2 none of those but
+one is not checked; also 2 for a usage error, an answer file that cannot be judged, an
+unexpected error, or a line that cannot be written.
+"""
+import argparse
+import collections
+import html
+import http.client
+import ipaddress
+import os
+import re
+import socket
+import ssl
+import sys
+import threading
+import time
+from urllib.parse import unquote, urljoin, urlsplit
+
+PASS, NOT_VERIFIED, NOT_CHECKED, LEAD = "pass", "not verified", "not checked", "lead only"
+
+# The answer file
+QUESTION = re.compile(r"Q([0-9]+): +\S.*")
+CLAIM = re.compile(r"- claim:(?: (.*))?")
+FIELD = re.compile(r"[ \t]+(label|url|version|quote|kind):(?:[ \t](.*))?")
+OPEN_END = re.compile(r"not verified: +\S.*")
+MIN_QUOTE = 12
+
+# Reading
+MAX_BYTES = 2000000
+SECONDS = 20
+MAX_REDIRECTS = 5
+HEADERS = {"User-Agent": "source-check/1.0", "Accept": "text/html, text/plain, */*;q=0.5",
+           "Accept-Encoding": "identity"}
+URL_TEXT = re.compile(r"[!-\[\]-~]+")      # printable ASCII without the space and the backslash
+LABEL = r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?"
+# A host name (its last part starts with a letter, so an IP address is none) and port 443 or none.
+NETLOC = re.compile(r"((?:%s\.)*(?=[A-Za-z])%s)(?::(?:443)?)?" % (LABEL, LABEL))
+# IPv6 ranges that carry an IPv4 address (mapped, 6to4, Teredo, NAT64 twice), and the old site-local range.
+REFUSED_V6 = [ipaddress.ip_network(net) for net in
+              ("::ffff:0:0/96", "2002::/16", "2001::/32", "64:ff9b::/96", "64:ff9b:1::/48", "fec0::/10")]
+HTML_TYPES = ("text/html", "application/xhtml+xml")
+TEXT_TYPES = ("text/plain", "text/markdown", "text/x-markdown", "application/json")
+
+# Judging a page
+MIN_VISIBLE = 200
+MIN_VISIBLE_SCRIPT = 1000
+NEEDS_SCRIPT = re.compile(
+    r"\b(?:enabl(?:e|ing)|activate|allow|turn on|switch on|requires?|needs?) (?:\w+ ){0,2}javascript\b"
+    r"|\bjavascript (?:\w+ ){0,3}(?:required|disabled|enabled|needed|necessary|turned off|switched off)\b",
+    re.IGNORECASE)
+LOGIN = re.compile(r"sign[ -]in|log[ -]?in", re.IGNORECASE)
+LOGIN_PARTS = ("login", "signin", "sign-in", "sso", "auth")
+CONSENT = re.compile(
+    r"\bconsent\b|\bcookies?\b|\bbefore you continue\b|\bprivacy (?:choices|preferences|settings|options)\b"
+    r"|\b(?:value|respect|care about) your privacy\b", re.IGNORECASE)
+
+# HTML
+WS = " \t\n\r\f"
+TAG_NAME = re.compile(r"[A-Za-z][^%s/>]*" % WS)
+TAG_GAP = re.compile(r"[%s/]*" % WS)
+ATTRIBUTE = re.compile(
+    r"(=?[^{0}/>=]*)(?:[{0}]*=[{0}]*(?:\"([^\"]*)\"|'([^']*)'|(?![{0}\"'])([^{0}>]*)))?".format(WS))
+OPEN_QUOTE = re.compile("[%s]*=" % WS)
+COMMENT_END = re.compile(r"--!?>")
+RAW_TAGS = ("script", "style")
+RAW_TEXT_TAGS = ("title", "textarea")      # character references count in these, tags do not
+HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
+BLOCK_TAGS = frozenset((
+    "address article aside blockquote body br caption center dd details dialog dir div dl dt fieldset figcaption "
+    "figure footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html legend li main menu nav ol optgroup option p "
+    "pre search section summary table tbody td textarea tfoot th thead title tr ul").split())
+
+Page = collections.namedtuple("Page", "text path")
+
+
+class Usage(Exception):
+    pass
+
+
+class BadAnswer(Exception):
+    """An answer file that the tool cannot judge."""
+
+
+class Unchecked(Exception):
+    """A page that cannot be read or judged; the text is the reason."""
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise Usage(message)
+
+
+def squeeze(text):
+    """Every run of white space, the no-break space included, as one space."""
+    return " ".join(text.split())
+
+
+# ---- the answer file
+
+
+class Question:
+    def __init__(self, line):
+        self.line = line
+        self.claims = []
+        self.open_end = False
+
+
+def read_answer(path):
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read()
+    except OSError as err:
+        raise BadAnswer("answer file: %s" % type(err).__name__)
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as err:
+        raise BadAnswer("answer file: line %d: not UTF-8" % (raw.count(b"\n", 0, err.start) + 1))
+
+
+def parse_answer(text):
+    questions = []
+    claim = None
+
+    def bad(number, why):
+        raise BadAnswer("answer file: line %d: %s" % (number, why))
+
+    def close():
+        if questions and not questions[-1].claims and not questions[-1].open_end:
+            bad(questions[-1].line, "a question with no claim and no `not verified:`")
+
+    for number, line in enumerate(text.split("\n"), 1):
+        line = line.rstrip()
+        if not line:
+            continue
+        found = QUESTION.fullmatch(line)
+        if found:
+            close()
+            if found.group(1) != str(len(questions) + 1):
+                bad(number, "question number out of order")
+            questions.append(Question(number))
+            claim = None
+            continue
+        if not questions:
+            bad(number, "text before the first question")
+        question = questions[-1]
+        found = CLAIM.fullmatch(line)
+        if found:
+            if question.open_end:
+                bad(number, "a claim beside `not verified:`")
+            claim = {"claim": (found.group(1) or "").strip()}
+            question.claims.append(claim)
+            continue
+        if OPEN_END.fullmatch(line):
+            if question.claims or question.open_end:
+                bad(number, "`not verified:` beside a claim or repeated")
+            question.open_end = True
+            continue
+        found = FIELD.fullmatch(line)
+        if not found:
+            bad(number, "a line of no known form")
+        name = found.group(1)
+        if claim is None:
+            bad(number, "a field outside a claim")
+        if name in claim:
+            bad(number, "repeated field %s" % name)
+        claim[name] = (found.group(2) or "").strip()
+    if not questions:
+        bad(1, "no question")
+    close()
+    return questions
+
+
+# ---- reading a page
+
+
+def lookup(host):
+    return [info[4][0] for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)]
+
+
+def connect(address, host, seconds):
+    """A TLS connection to that address, with the certificate checked against the host name."""
+    # Not ssl.create_default_context: it can write a key log file that the environment names.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_default_certs()
+    plain_sock = socket.create_connection((address, 443), timeout=seconds)
+    try:
+        return context.wrap_socket(plain_sock, server_hostname=host)
+    except Exception:
+        plain_sock.close()
+        raise
+
+
+def public(address):
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    if ip.version == 6 and any(ip in net for net in REFUSED_V6):
+        return False
+    return ip.is_global and not ip.is_multicast and not ip.is_reserved
+
+
+def allowed(url):
+    """(host, path, request target) of a URL that may be read."""
+    refused = Unchecked("url not allowed")
+    if not URL_TEXT.fullmatch(url):
+        raise refused
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        raise refused
+    found = NETLOC.fullmatch(parts.netloc)
+    if parts.scheme != "https" or not found:
+        raise refused
+    path = parts.path or "/"
+    # A server drops dot parts, so a version could stand in the URL and not in the page's real path.
+    if any(part in (".", "..") for part in unquote(path).split("/")):
+        raise refused
+    return found.group(1).lower(), path, path + ("?" + parts.query if parts.query else "")
+
+
+def over_time():
+    return Unchecked("over %s seconds" % SECONDS)
+
+
+def left(deadline):
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise over_time()
+    return seconds
+
+
+def open_socket(host, deadline):
+    addresses = lookup(host)
+    if not addresses or not all(public(address) for address in addresses):
+        raise Unchecked("host address not public")
+    failure = None
+    for address in addresses:
+        try:
+            return connect(address, host, left(deadline))
+        except OSError as err:
+            failure = err
+    raise failure
+
+
+def redirect_url(url, host, location):
+    location = location.strip()
+    if not URL_TEXT.fullmatch(location):
+        raise Unchecked("url not allowed")
+    try:
+        target = urljoin(url, location)
+        name = urlsplit(target).hostname
+    except ValueError:
+        raise Unchecked("url not allowed")
+    if name != host:
+        raise Unchecked("redirect to another host")
+    return target
+
+
+def read_body(response):
+    headers = response.headers
+    encodings = headers.get_all("Content-Encoding", []) + headers.get_all("Transfer-Encoding", [])
+    if any(value.strip().lower() not in ("", "identity", "chunked") for value in encodings):
+        raise Unchecked("compressed body")
+    lengths = set(headers.get_all("Content-Length", []))
+    if len(lengths) > 1 or not all(re.fullmatch(r"[0-9]{1,18}", value) for value in lengths):
+        raise Unchecked("bad Content-Length")
+    body = bytearray()
+    while len(body) <= MAX_BYTES:
+        block = response.read(65536)
+        if not block:
+            break
+        body += block
+    if len(body) > MAX_BYTES:
+        raise Unchecked("over %d bytes" % MAX_BYTES)
+    if any(len(body) < int(value) for value in lengths):
+        raise Unchecked("body shorter than its Content-Length")
+    if body.startswith(b"\x1f\x8b"):
+        raise Unchecked("compressed body")
+    return bytes(body)
+
+
+def load(url, deadline, socks):
+    """The page at the URL, after its redirects."""
+    for _ in range(MAX_REDIRECTS + 1):
+        host, path, target = allowed(url)
+        sock = open_socket(host, deadline)
+        socks.append(sock)
+        response = None
+        try:
+            sock.settimeout(left(deadline))
+            connection = http.client.HTTPConnection(host, 443)
+            connection.sock = sock      # the checked connection; http.client opens none of its own
+            connection.request("GET", target, headers=dict(HEADERS, Host=host))
+            response = connection.getresponse()
+            location = response.headers.get("Location")
+            if response.status in (301, 302, 303, 307, 308) and location:
+                url = redirect_url(url, host, location)
+                continue
+            if response.status != 200:
+                raise Unchecked("status %d" % response.status)
+            kinds = [value.split(";")[0].strip().lower() for value in response.headers.get_all("Content-Type", [])]
+            if len(kinds) != 1 or kinds[0] not in HTML_TYPES + TEXT_TYPES:
+                raise Unchecked("content type not allowed")
+            body = read_body(response)
+            return judge_page(body, kinds[0], response.headers.get_content_charset(), path)
+        finally:
+            if response is not None:
+                response.close()
+            sock.close()
+    raise Unchecked("more than %d redirects" % MAX_REDIRECTS)
+
+
+def read_url(url):
+    """(page, None) or (None, reason).
+
+    The read runs in its own thread: no socket timeout covers a name lookup, or a server
+    that sends one byte at a time.
+    """
+    result, socks = [], []
+    deadline = time.monotonic() + SECONDS
+
+    def run():
+        try:
+            result.append((load(url, deadline, socks), None, None))
+        except Unchecked as err:
+            result.append((None, str(err), None))
+        except socket.timeout:
+            result.append((None, str(over_time()), None))
+        except (OSError, http.client.HTTPException) as err:
+            result.append((None, "read failed: %s" % type(err).__name__, None))
+        except Exception as err:
+            result.append((None, None, err))
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(SECONDS)
+    if not result:
+        for sock in list(socks):
+            hang_up(sock)
+        return None, str(over_time())
+    page, reason, failure = result[0]
+    if failure is not None:
+        raise failure
+    return page, reason
+
+
+def hang_up(sock):
+    """End the wait of a read that is over its time; True if the socket was still open."""
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        return False
+    return True
+
+
+# ---- the text of a page
+
+
+class Document:
+    """The text of an HTML page, read in one pass with the comment, tag and raw text ends that a browser uses."""
+
+    def __init__(self, source, xhtml=False):
+        self.source = source
+        self.xhtml = xhtml
+        self.page, self.shown, self.unscripted = [], [], []
+        self.title = self.heading = ""
+        self.open_heading = None
+        self.charset = None
+        self.password = False
+        self.templates = 0
+        self.in_noscript = False
+        self.walk()
+        self.end_heading()
+        self.text = squeeze("".join(self.page))
+        self.visible = squeeze("".join(self.shown))
+        self.noscript = squeeze("".join(self.unscripted))
+
+    def walk(self):
+        source, at = self.source, 0
+        while at < len(source):
+            start = source.find("<", at)
+            if start < 0:
+                start = len(source)
+            self.data(source[at:start])
+            at = start
+            if source.startswith("<!--", at):
+                at = self.comment_end(at)
+            elif source.startswith(("<!", "<?"), at):
+                at = self.after(">", at)
+            elif source.startswith("</", at):
+                name = TAG_NAME.match(source, at + 2)
+                if name:
+                    at = self.attributes(name.end())[1]
+                    self.end(name.group().lower())
+                else:
+                    at = self.after(">", at)
+            elif at < len(source):
+                name = TAG_NAME.match(source, at + 1)
+                if name:
+                    at = self.tag(name.group().lower(), name.end())
+                else:
+                    self.data("<")
+                    at += 1
+
+    def after(self, mark, at):
+        found = self.source.find(mark, at)
+        return len(self.source) if found < 0 else found + len(mark)
+
+    def comment_end(self, at):
+        for short in ("<!-->", "<!--->"):
+            if self.source.startswith(short, at):
+                return at + len(short)
+        found = COMMENT_END.search(self.source, at + 4)
+        return found.end() if found else len(self.source)
+
+    def attributes(self, at):
+        """(attributes, the place after the tag, closed by `/>`); an unclosed tag takes the rest of the page."""
+        source, found = self.source, {}
+        while True:
+            gap = TAG_GAP.match(source, at)
+            at = gap.end()
+            if at >= len(source):
+                return found, at, False
+            if source[at] == ">":
+                return found, at + 1, gap.group().endswith("/")
+            match = ATTRIBUTE.match(source, at)
+            value = match.group(2) or match.group(3) or match.group(4) or ""
+            found.setdefault(match.group(1).lower(), html.unescape(value))
+            if match.lastindex == 1 and OPEN_QUOTE.match(source, match.end()):
+                return found, len(source), False        # a quote that never closes
+            at = match.end()
+
+    def tag(self, name, at):
+        attributes, at, closed = self.attributes(at)
+        self.start(name, attributes)
+        if closed and self.xhtml:
+            self.end(name)
+        elif name in RAW_TAGS + RAW_TEXT_TAGS:
+            stop = re.compile("</%s(?=[%s/>])" % (name, WS), re.IGNORECASE).search(self.source, at)
+            stop = stop.start() if stop else len(self.source)
+            if name in RAW_TEXT_TAGS:
+                self.data(self.source[at:stop], name)
+            at = stop
+        return at
+
+    def start(self, name, attributes):
+        if name == "meta" and self.charset is None:
+            self.charset = meta_charset(attributes)
+        if name == "input" and attributes.get("type", "").strip().lower() == "password":
+            self.password = True
+        if name == "template":
+            self.templates += 1
+        if name == "noscript":
+            self.in_noscript = True
+        if name in HEADINGS:
+            self.end_heading()
+            self.open_heading = []
+        self.gap(name)
+
+    def end(self, name):
+        if name == "template" and self.templates:
+            self.templates -= 1
+        if name == "noscript":
+            self.in_noscript = False
+        if name in HEADINGS:
+            self.end_heading()
+        self.gap(name)
+
+    def gap(self, name):
+        if name in BLOCK_TAGS:
+            for pieces in (self.page, self.shown, self.unscripted):
+                pieces.append(" ")
+
+    def end_heading(self):
+        """Keep the first heading that has text."""
+        if self.open_heading is not None and not self.heading:
+            self.heading = squeeze("".join(self.open_heading))
+        self.open_heading = None
+
+    def data(self, text, inside=None):
+        if self.templates:
+            return
+        text = html.unescape(text)
+        self.page.append(text)
+        if inside == "title":
+            self.title = self.title or squeeze(text)
+        elif self.in_noscript:
+            self.unscripted.append(text)
+        else:
+            # A head holds no text of its own but the title: a browser shows any other text in the body.
+            self.shown.append(text)
+            if self.open_heading is not None:
+                self.open_heading.append(text)
+
+
+def meta_charset(attributes):
+    if attributes.get("charset"):
+        return attributes["charset"].strip()
+    if attributes.get("http-equiv", "").strip().lower() == "content-type":
+        found = re.search(r"charset\s*=\s*[\"']?([^\s;\"']+)", attributes.get("content", ""), re.IGNORECASE)
+        return found.group(1) if found else None
+    return None
+
+
+def decode(body, charset):
+    try:
+        return body.decode(charset)
+    except (LookupError, ValueError):
+        raise Unchecked("text does not decode with its charset")
+
+
+def judge_page(body, kind, charset, path):
+    """The page, or Unchecked for one that shows too little or is a login or consent page."""
+    title = heading = noscript = ""
+    password = False
+    if kind in HTML_TYPES:
+        xhtml = kind != "text/html"
+        charset = charset or Document(body.decode("latin-1"), xhtml).charset
+        document = Document(decode(body, charset or "utf-8"), xhtml)
+        text, visible, noscript = document.text, document.visible, document.noscript
+        title, heading, password = document.title, document.heading, document.password
+    else:
+        text = visible = squeeze(decode(body, charset or "utf-8"))
+    path = unquote(path)
+    parts = path.lower().split("/")
+    if password or LOGIN.match(title) or LOGIN.match(heading) or any(part in LOGIN_PARTS for part in parts):
+        raise Unchecked("login page")
+    if CONSENT.search(title) or CONSENT.search(heading) or "consent" in parts:
+        raise Unchecked("consent page")
+    if len(visible) < MIN_VISIBLE:
+        raise Unchecked("under %d characters of visible text" % MIN_VISIBLE)
+    if len(visible) < MIN_VISIBLE_SCRIPT and (NEEDS_SCRIPT.search(visible) or NEEDS_SCRIPT.search(noscript)):
+        raise Unchecked("page needs a script to show its text")
+    return Page(text, path)
+
+
+# ---- judging a claim
+
+
+def bad_field(claim):
+    """The name of the first missing or bad field, or None."""
+    for name in ("claim", "label", "url", "version", "quote"):
+        if not claim.get(name):
+            return name
+        if name == "label" and claim[name] not in ("fetched", "snippet"):
+            return name
+        if name == "version" and claim[name] != "undated" and not re.search(r"\d", claim[name]):
+            return name
+    return "kind" if claim.get("kind", "absent") != "absent" else None
+
+
+def holds_version(text, version):
+    """The version as a whole token: `1.2` is not in `1.25`, `11.2`, `1.2.5` or `3.1.2`."""
+    return re.search(r"(?<!\d)(?<!\d\.)%s(?!\d)(?!\.\d)" % re.escape(version), text) is not None
+
+
+def judge_claim(claim, pages):
+    """(status, reason) of one claim; `pages` keeps each URL that was read."""
+    if claim.get("kind") == "absent":
+        return NOT_CHECKED, "absence cannot be shown by a quote"
+    name = bad_field(claim)
+    if name:
+        return NOT_VERIFIED, "missing or bad field %s" % name
+    quote, version = squeeze(claim["quote"]), squeeze(claim["version"])
+    if len(quote) < MIN_QUOTE:
+        return NOT_VERIFIED, "quote too short"
+    if claim["label"] == "snippet":
+        return LEAD, "snippet"
+    url = claim["url"].split("#")[0]
+    if url not in pages:
+        pages[url] = read_url(url)
+    page, reason = pages[url]
+    if page is None:
+        return NOT_CHECKED, reason
+    if quote not in page.text:
+        return NOT_VERIFIED, "quote not on the page"
+    if version == "undated":
+        return PASS, "undated"
+    if holds_version(page.text, version):
+        return PASS, "version %s in page text" % version
+    if holds_version(page.path, version):
+        return PASS, "version %s in url path" % version
+    return NOT_VERIFIED, "version not on the page"
+
+
+def judge_question(question, statuses):
+    """(status, reason or None) of a question from the statuses of its claims."""
+    if question.open_end or NOT_VERIFIED in statuses:
+        return NOT_VERIFIED, None
+    if NOT_CHECKED in statuses:
+        return NOT_CHECKED, None
+    if PASS in statuses:
+        return PASS, None
+    return NOT_VERIFIED, "only snippets"
+
+
+def work(path):
+    """(output lines, exit code)"""
+    questions = parse_answer(read_answer(path))
+    pages, claim_lines, question_lines, results = {}, [], [], []
+    for n, question in enumerate(questions, 1):
+        statuses = []
+        for m, claim in enumerate(question.claims, 1):
+            status, reason = judge_claim(claim, pages)
+            statuses.append(status)
+            claim_lines.append("Q%d.%d %s: %s" % (n, m, status, reason))
+        status, reason = judge_question(question, statuses)
+        results.append(status)
+        question_lines.append("Q%d %s%s" % (n, status, ": " + reason if reason else ""))
+    code = 1 if NOT_VERIFIED in results else 2 if NOT_CHECKED in results else 0
+    return claim_lines + question_lines, code
+
+
+# ---- command line
+
+
+def parse(argv):
+    parser = Parser(prog="research_check.py", description=__doc__, allow_abbrev=False,
+                    formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--answer", required=True, metavar="<file>", help="the saved answer")
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    try:
+        args = parse(sys.argv[1:] if argv is None else argv)
+    except Usage as err:
+        put(sys.stderr, "usage error: %s" % err)
+        return 2
+    try:
+        lines, code = work(args.answer)
+    except BadAnswer as err:
+        put(sys.stderr, "error: %s" % err)
+        return 2
+    except Exception as err:
+        put(sys.stderr, "error: internal: %s" % type(err).__name__)
+        return 2
+    written = True
+    for line in lines:
+        written = put(sys.stdout, line) and written
+    return code if written else 2
+
+
+def plain(line):
+    """The line with each control and non-ASCII character escaped, so that no output encoding can refuse it."""
+    line = re.sub(r"[\x00-\x1f\x7f]", lambda found: "\\x%02x" % ord(found.group()), line)
+    return line.encode("ascii", "backslashreplace").decode("ascii")
+
+
+def put(stream, line):
+    """Write one line; False if the stream refuses it (an encoding, a closed or missing stream)."""
+    try:
+        stream.write(plain(line) + "\n")
+        stream.flush()
+    except (OSError, ValueError, AttributeError):
+        return False
+    return True
+
+
+if __name__ == "__main__":
+    # put() has flushed every line; a second flush at shutdown could change the exit code
+    os._exit(main())
