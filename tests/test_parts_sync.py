@@ -41,6 +41,11 @@ class PartsSync(unittest.TestCase):
         self.assertEqual(missing_entries(["tools/research_check.py"], text), [])
         self.assertTrue((ROOT / "tools" / "research_check.py").is_file())
 
+    def test_parts_names_the_lead_handover_tool(self):
+        text = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")
+        self.assertEqual(missing_entries(["tools/lead_handover.py"], text), [])
+        self.assertTrue((ROOT / "tools" / "lead_handover.py").is_file())
+
     def test_missing_entry_is_found(self):
         text = "`kit/skills/a.md` and `kit/agents/b.md`"
         paths = ["kit/skills/a.md", "kit/skills/c.md", "kit/agents/b.md"]

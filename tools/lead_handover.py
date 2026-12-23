@@ -118,6 +118,8 @@ LATE_RANGE = re.compile(r"- Late lines: ([0-9]{1,18})-([0-9]{1,18})")
 SETTLE = re.compile(r"- (?:Settling: resume (?P<resume>%s)|Settled: (?:(?:not )?resumed (?P<state>%s): \S(?:.*\S)?"
                     r"|run stopped at hand-back, no result: (?P<none>%s))) \(stop line (?P<k>[1-9][0-9]*)\)"
                     % (ID_WORD, ID_WORD, ID_WORD))
+# The text of an `.exit` file of a run with no result: 124 or a number above 128.
+NO_RESULT_EXIT = re.compile(r"0*(124|129|1[3-9][0-9]|[2-9][0-9]{2}|[1-9][0-9]{3,})")
 STOP_AND_TELL = "stop and tell the main session"
 WAIT_ACTION = "it keeps its row in next.md and its wait; start nothing in its place"
 CORRECT_ACTION = "log it in one correction entry by its lines below, if there are any; never edit or remove it"
@@ -645,6 +647,15 @@ class View:
             raise Unreadable(path, "not a regular file")
         return next((i.st_mtime_ns for i in infos if i.st_size), None)
 
+    def no_result(self, agent):
+        """The exit code of an agent whose `.exit` file shows a run with no result, else None."""
+        for path in spellings(self.folder, agent.answer + ".exit"):
+            info = look(path)
+            if info is not None and info.st_size:
+                found = NO_RESULT_EXIT.fullmatch(read_text(path).strip())
+                return found.group(1) if found else None
+        return None
+
     def cancelled(self, name):
         return any(CANCELLED % name in e.lines for e in self.log.entries)
 
@@ -713,8 +724,11 @@ class View:
 
     def left(self, marker, agent):
         """The kind of what is left of an agent with an answer file. Once a stop line shows it
-        ended, only an `.exit` older than the time of the first such line lets its answer count."""
+        ended, only an `.exit` older than the time of the first such line lets its answer count.
+        An `.exit` that shows a run with no result comes first, whatever the answer file holds."""
         wrote = self.filled(agent.answer + ".exit")
+        if self.no_result(agent):
+            return "recover"
         shown = [(line.time, state) for line in self.stops(marker) for i, state in line.agents if i == agent.id]
         ended = [when for when, state in shown if state in ENDED]
         if wrote is not None and (not ended or (ended[0] is not None and wrote < ended[0])):
@@ -745,7 +759,9 @@ class View:
                 wait.append(Reason("running", "agent %s: no state given and no .exit file" % agent.id, agent.id))
             kind = self.left(marker, agent)
             if kind != "saved" and (state == "ended" or closed or kind == "recover"):
-                recover.append(Reason(kind, "recover: %s ended with no valid answer" % agent.id, agent.id,
+                code = self.no_result(agent)
+                what = "no result (exit %s)" % code if code else "no valid answer"
+                recover.append(Reason(kind, "recover: %s ended with %s" % (agent.id, what), agent.id,
                                       write=self.recover_lines(marker, kind, agent.id)))
         stops = self.stops(marker)
         if stops and stops[-1].problem(marker) is None:

@@ -678,6 +678,32 @@ class StopTheOldLead(Base):
         self.inbox.write_text(self.inbox.read_text().replace("10:20", "10:18", 1))
         self.assertEqual(self.stop()[1][1:], [recover])     # the first line that shows it ended decides
 
+    def test_an_exit_of_124_or_above_128_is_a_run_with_no_result(self):
+        self.agent()
+        done = "stop line 1 of marker 12 is a success"
+        for code in ("124", "137", "143", "0", "1", "128"):
+            with self.subTest(code=code):
+                if self.inbox.exists():
+                    self.inbox.unlink()
+                none = code in ("124", "137", "143")
+                recover = ["recover: a1 ended with no result (exit %s)" % code] if none else []
+                self.write("out/a1.txt", "answer")
+                self.at("out/a1.txt.exit", code + "\n", "10:19")
+                self.assertEqual(self.stop(), ("YES", recover))
+                self.assertEqual(self.stop("--task", "a1=ended"), ("YES", recover))
+                self.stop_line("a1 finished before the stop")
+                self.assertEqual(self.stop(), ("DONE", [done] + recover))
+                self.write("out/a1.txt", "")
+                self.assertEqual(self.stop(), ("DONE", [done] + (recover or ["recover: a1 ended with no valid answer"])))
+
+    def test_an_exit_whose_text_cannot_be_read_is_exit_2(self):
+        self.agent()
+        self.write("out/a1.txt", "answer")
+        self.write("out/a1.txt.exit", "").write_bytes(b"\xff")
+        code, _, out, err = self.check()
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("a1.txt.exit", err)
+
     def test_an_answer_that_cannot_be_read_is_exit_2(self):
         self.agent()
         (self.focus / "out/a1.txt.exit").mkdir(parents=True)
@@ -1686,6 +1712,25 @@ class Brief(Base):
                 self.assertEqual(code, 1)
                 self.assertEqual({l.split(" -> ")[1] for l in lines if " -> " in l}, {lead_handover.ACTIONS[kind]})
 
+    def test_the_brief_never_says_that_an_answer_with_no_result_counts(self):
+        self.put_marker(agents=["agents:", "- agent a2: a2.txt"])
+        self.write("a2.txt", "answer")
+        for state in ("interrupted", "unknown before, running after", "unknown before and after"):
+            for code in ("124", "137", "143", "0", "1", "128"):
+                with self.subTest(state=state, code=code):
+                    if self.inbox.exists():
+                        self.inbox.unlink()
+                    self.at("a2.txt.exit", code + "\n", "10:19")
+                    self.stop_line("a2 " + state)
+                    exit_code, lines, _ = self.brief()
+                    none = code in ("124", "137", "143")
+                    kind = "recover" if none else "saved"
+                    want = "run stopped at hand-back, no result: a2" if none else "not resumed a2: its answer counts"
+                    self.assertEqual(exit_code, 1)
+                    self.assertEqual({l.split(" -> ")[1] for l in lines if " -> " in l}, {lead_handover.ACTIONS[kind]})
+                    self.assertEqual(self.to_write("\n".join(lines)), ["- Settled: %s (stop line 1)" % want])
+                    self.assertEqual("its answer counts" in "\n".join(lines), not none)
+
     def test_the_brief_prints_the_lines_of_check(self):
         self.put_marker(agents=["agents:", "- agent a1: a1.txt", "- agent a2: no file"])
         self.stop_line("a1 finished before the stop", "a2 interrupted")
@@ -1867,14 +1912,6 @@ class WholeWay(Base):
         self.write("log.md", before + "\n" + fix(13))
         self.append(entry(14, "- Done: more"))
         self.assertEqual(self.check()[:2], (0, ("DONE", "YES")))
-
-
-class Parts(unittest.TestCase):
-    def test_parts_names_the_tool(self):
-        rows = [l for l in (ROOT / "docs" / "parts.md").read_text(encoding="utf-8").splitlines()
-                if "`tools/lead_handover.py`" in l]
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0].count("|"), 5)
 
 
 if __name__ == "__main__":
