@@ -30,6 +30,7 @@ WRAPPER = ("import sys; sys.path.insert(0, %r); import run_limited; run_limited.
 # Code of the child processes. D is the test's folder; mark(name) leaves a file there with this pid.
 HEAD = """
 import os, sys, time, signal, subprocess
+signal.alarm(60)                       # whatever the test does, this child ends by itself
 D = sys.argv[1]
 def mark(name, text=None):
     path = os.path.join(D, name)
@@ -558,6 +559,19 @@ class CleanupTests(Case):
             with self.subTest(line=line):
                 tool.err = bytearray(line)
                 self.assertIsNone(tool.group())
+
+    def test_a_child_ends_by_itself_with_the_alarm_of_its_text(self):
+        # The alarm of HEAD set to one second; nothing signals the child and the tool is not used.
+        code = HEAD.replace("signal.alarm(60)", "signal.alarm(1)") + "mark('pid-a'); time.sleep(60)"
+        child = subprocess.Popen(self.cmd(code), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        try:
+            status = child.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            self.fail("the child did not end by itself")
+        self.assertEqual(status, -signal.SIGALRM)
 
 
 class TextTests(Case):
