@@ -759,22 +759,28 @@ class PageKindTests(Case):
         for head in ("<head><title>Flags</title></head>", "<head/>"):
             self.expect_page("pass: undated", "<html>%s<body>%s%s</body></html>" % (head, body, "y" * 300), kind=kind)
 
-    def check_prefixed_xhtml(self, prefix, head, body):
-        thin, kind = "not checked: under 200 characters of visible text", "application/xhtml+xml"
-        source = ('<html xmlns="http://www.w3.org/1999/xhtml" xmlns:%s="http://www.w3.org/1999/xhtml">%s<body>%s<p>%s</p>%%s'
-                  '</body></html>' % (prefix, head, body, QUOTE.ljust(76, "x")))
-        self.expect_page(thin, source % "", kind=kind)
-        self.expect_page("pass: undated", source % ("<p>%s</p>" % ("y" * 300)), kind=kind)
+    def check_prefix(self, prefix, source):
+        """The page is refused as XHTML; it passes with no prefix, and as HTML."""
+        kind, space = "application/xhtml+xml", "http://www.w3.org/1999/xhtml"
+        source = source.replace("<html>", '<html xmlns="%s" xmlns:%s="%s">' % (space, prefix, space))
+        self.expect_page("not checked: names with a prefix are not read", source, kind=kind)
+        plain = source.replace("<%s:" % prefix, "<").replace("</%s:" % prefix, "</")
+        self.expect_page("pass: undated", plain, kind=kind)
+        self.expect_page("pass: undated", source)
 
-    def test_an_xhtml_head_with_a_prefix_is_not_visible(self):
+    def test_an_xhtml_page_with_a_prefixed_start_tag_is_refused(self):
         for prefix in ("x", "_x", "\u00e9"):
-            head = "<{0}:head><{0}:title>Flags</{0}:title>{1}</{0}:head>".format(prefix, "y" * 300)
-            self.check_prefixed_xhtml(prefix, head, "")
+            self.check_prefix(prefix, page().replace("head>", prefix + ":head>"))
+        for prefix, tag in (("x", "<x:script>var a = 1;</x:script>"), ("x", "a<x:br/>b"), ("o", "<o:p>a</o:p>"),
+                            ("svg", '<svg:path d="M0 0"/>')):
+            self.check_prefix(prefix, page("<p>%s</p><div>%s</div>" % (QUOTE, tag)))
 
-    def test_other_unseen_xhtml_tags_with_a_prefix_are_not_visible(self):
-        for tag in ("script", "style", "template", "noscript", "title"):
-            hidden = "<x:{0}>{1}</x:{0}>".format(tag, "y" * 300)
-            self.check_prefixed_xhtml("x", "<head><title>Flags</title></head>", hidden)
+    def test_a_prefixed_start_tag_in_xhtml_raw_text_is_refused(self):
+        for tag in ("title", "script", "style", "textarea"):
+            source = page("<p>%s</p><%s>a <x:b>c</x:b></%s>" % (QUOTE, tag, tag))
+            self.check_prefix("x", source)
+            for hidden in ("<!-- <x:b> -->", "<![CDATA[ <x:b> ]]>"):      # no tag there
+                self.expect_page("pass: undated", source.replace("<x:b>c</x:b>", hidden), kind="application/xhtml+xml")
 
     def test_no_phrase_is_made_up_out_of_two_noscript_texts(self):
         hidden = "<noscript>Enable</noscript><noscript>JavaScript</noscript>"

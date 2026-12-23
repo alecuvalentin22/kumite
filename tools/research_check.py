@@ -80,6 +80,7 @@ TEXT_TYPES = ("text/plain", "text/markdown", "text/x-markdown", "application/jso
 CODECS = {"utf-8": "utf-8", "utf8": "utf-8", "us-ascii": "ascii", "ascii": "ascii", "iso-8859-15": "iso-8859-15",
           "iso-8859-1": "cp1252", "latin-1": "cp1252", "latin1": "cp1252", "windows-1252": "cp1252", "cp1252": "cp1252"}
 BAD_CHARSET = "bad charset declaration"
+PREFIXED = "names with a prefix are not read"
 
 # Judging a page
 MIN_VISIBLE = 200
@@ -97,7 +98,8 @@ CONSENT = re.compile(
 # HTML
 WS = " \t\n\r\f"
 TAG_NAME = re.compile(r"[A-Za-z][^%s/>]*" % WS)
-XML_TAG_NAME = re.compile(r"(?:[A-Za-z_]|[^\x00-\x7f])[^%s/>]*" % WS)      # a prefix may start with more than a letter
+XML_TAG_NAME = re.compile(r"(?:[A-Za-z_]|[^\x00-\x7f])[^%s/>]*" % WS)      # an XML name may start with more than a letter
+PREFIXED_TAG = re.compile(r"<[^%s<>/:!?]*:" % WS)
 TAG_GAP = re.compile(r"[%s/]*" % WS)
 ATTRIBUTE = re.compile(
     r"(=?[^{0}/>=]*)(?:[{0}]*=[{0}]*(?:\"([^\"]*)\"|'([^']*)'|(?![{0}\"'])([^{0}>]*)))?".format(WS))
@@ -105,11 +107,11 @@ OPEN_QUOTE = re.compile("[%s]*=" % WS)
 COMMENT_END = re.compile(r"--!?>")
 # In XHTML an end tag in a CDATA section, a comment or a processing instruction is none.
 XML_HIDDEN = r"<!\[CDATA\[.*?(?:\]\]>|\Z)|<!--.*?(?:-->|\Z)|<\?.*?(?:\?>|\Z)|"
+XML_HIDDEN_PART = re.compile(XML_HIDDEN[:-1], re.DOTALL)
 # An XHTML doctype with no subset; a `>` in a quoted part does not end it.
 XML_DOCTYPE = re.compile(r"<!DOCTYPE[^\"'\[>]*(?:(?:\"[^\"]*\"|'[^']*')[^\"'\[>]*)*>")
 RAW_TAGS = ("script", "style")
 RAW_TEXT_TAGS = ("title", "textarea")      # character references count in these, tags do not
-UNSEEN_TAGS = ("head", "script", "style", "template", "noscript", "title")      # in XHTML with any prefix too
 HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
 BLOCK_TAGS = frozenset((
     "address article aside blockquote body br caption center dd details dialog dir div dl dt fieldset figcaption "
@@ -488,10 +490,12 @@ class Document:
                 name = tag_name.match(source, at + 2)
                 if name:
                     at = self.attributes(name.end())[1]
-                    self.end(self.local(name.group().lower()))
+                    self.end(name.group().lower())
                 else:
                     at = self.after(">", at)
             elif at < len(source):
+                if self.xhtml and PREFIXED_TAG.match(source, at):
+                    raise Unchecked(PREFIXED)
                 name = tag_name.match(source, at + 1)
                 if name:
                     at = self.tag(name.group().lower(), name.end())
@@ -529,22 +533,17 @@ class Document:
                 return found, len(source), False        # a quote that never closes
             at = match.end()
 
-    def local(self, name):
-        """The name with no prefix, for a tag of an XHTML page whose text is not visible."""
-        local = name.rpartition(":")[2]
-        return local if self.xhtml and local in UNSEEN_TAGS else name
-
-    def tag(self, full_name, at):
-        name = self.local(full_name)
+    def tag(self, name, at):
         attributes, at, closed = self.attributes(at)
         self.start(name, attributes)
         if closed and self.xhtml:
             self.end(name)
         elif name in RAW_TAGS + RAW_TEXT_TAGS:
-            before, prefix = (XML_HIDDEN, "(?:[^%s/>:]*:)?" % WS) if self.xhtml else ("", "")
-            ends = re.compile(before + "</(%s%s)(?=[%s/>])" % (prefix, name, WS), re.IGNORECASE | re.DOTALL)
-            stop = next((end.start() for end in ends.finditer(self.source, at)
-                         if (end.group(1) or "").lower() == full_name), len(self.source))
+            ends = re.compile((XML_HIDDEN if self.xhtml else "") + "(</%s)(?=[%s/>])" % (name, WS),
+                              re.IGNORECASE | re.DOTALL)
+            stop = next((end.start() for end in ends.finditer(self.source, at) if end.group(1)), len(self.source))
+            if self.xhtml and PREFIXED_TAG.search(XML_HIDDEN_PART.sub("", self.source[at:stop])):
+                raise Unchecked(PREFIXED)
             if name == "title" and not self.templates:
                 self.title = self.title or squeeze(html.unescape(self.spaced(at, stop)))
             if name in RAW_TEXT_TAGS:
