@@ -242,6 +242,7 @@ class ClaudeTests(Case):
         # one id twice on one line is two calls; the id joins only the blocks of different lines
         same = [two[0], two[0]]
         self.assertEqual(calls(answer(content=same)), "advisor_calls=2")
+        self.assertEqual(calls(answer(content=same + [no_id])), "advisor_calls=3")
         self.assertEqual(calls(answer(content=same), answer(content=two[:1])), "advisor_calls=2")
         self.assertEqual(calls(answer(content=same), answer(content=two[1:])), "advisor_calls=3")
         for other in (dict(ADVISOR_BLOCK, name="web_search"), dict(ADVISOR_BLOCK, type="tool_use")):
