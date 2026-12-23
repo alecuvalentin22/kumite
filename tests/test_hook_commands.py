@@ -2,7 +2,6 @@
 import importlib.util
 import json
 import os
-import re
 import shlex
 import subprocess
 import sys
@@ -17,16 +16,32 @@ install = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(install)
 
 END = " || exit 0"
-# The one form of a hook command: python3, plain or double-quoted words, then END. No comment, open quote, second
-# command, exec or exit can stand before END; a command of another form fails until its form is added here.
-COMMAND = re.compile(r'python3(?: (?:"(?:\$\{\w+\}|[\w./ -])+"|[\w./{}-]+))+' + re.escape(END))
-HOOK_FILES = {
-    "claude-code": "harnesses/claude-code/hooks.json",
-    "codex": "harnesses/codex/hooks.json",
-    "copilot": "harnesses/copilot/hooks.json",
-    "copilot-plugin": "harnesses/copilot/plugin-hooks.json",
-    "copilot-composed": "harnesses/copilot/composed/.github/hooks/kumite-guard.json",
+# Each hook file has one command, used for every event. The expected command stands here in full, with its end, and
+# the test builds the whole expected ``hooks`` value from it: name -> (file, command, events, extra keys of a handler).
+# Claude Code and Codex nest the handlers under an entry; Copilot (key ``bash``) does not.
+HOOK_TABLE = {
+    "claude-code": ("harnesses/claude-code/hooks.json",
+                    'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/guard_hook.py" --harness claude-code || exit 0',
+                    ("UserPromptSubmit", "PostToolUse"), {}),
+    "codex": ("harnesses/codex/hooks.json",
+              "python3 {guard_hook} --harness codex || exit 0",
+              ("UserPromptSubmit", "PostToolUse"), {"timeout": 10, "statusMessage": "kumite guard"}),
+    "copilot": ("harnesses/copilot/hooks.json",
+                "python3 .github/kumite/hooks/guard_hook.py --harness copilot || exit 0",
+                ("userPromptSubmitted", "postToolUse"), {}),
+    "copilot-plugin": ("harnesses/copilot/plugin-hooks.json",
+                       'python3 "${PLUGIN_ROOT}/hooks/guard_hook.py" --harness copilot || exit 0',
+                       ("userPromptSubmitted", "postToolUse"), {}),
+    "copilot-composed": ("harnesses/copilot/composed/.github/hooks/kumite-guard.json",
+                         "python3 .github/kumite/hooks/guard_hook.py --harness copilot || exit 0",
+                         ("userPromptSubmitted", "postToolUse"), {}),
 }
+# The two plugin manifests, with their exact ``hooks`` value (a path to a hook file).
+MANIFEST_TABLE = {
+    ".claude-plugin/plugin.json": "./harnesses/claude-code/hooks.json",
+    ".github/plugin/plugin.json": "harnesses/copilot/plugin-hooks.json",
+}
+HOOK_FILES = {name: spec[0] for name, spec in HOOK_TABLE.items()}
 PROMPT = "UserPromptSubmit"
 
 
@@ -56,39 +71,30 @@ def cases(kit, only=None):
     return out
 
 
-def refuse(error):
-    """For os.walk, which else leaves out a folder that it cannot list."""
-    raise error
+def expected_hooks(name):
+    """The whole ``hooks`` value that the file of this table row must hold."""
+    _, command, events, extra = HOOK_TABLE[name]
+    if name.startswith("copilot"):
+        return {event: [{"type": "command", "bash": command}] for event in events}
+    return {event: [{"hooks": [dict({"type": "command", "command": command}, **extra)]}] for event in events}
 
 
-def hook_files(root=ROOT):
-    """Every json file under the root with a ``hooks`` table, whatever its name or place.
+def unlisted(root=ROOT):
+    """Relative paths of the ``.json`` files under root that hold ``guard_hook`` or ``"hooks"`` and are not in a table.
 
-    A folder that cannot be listed or a json file that cannot be read or parsed is an error, never left out."""
-    for folder, dirs, names in os.walk(root, onerror=refuse):
+    The bytes are read as they are, so a file that is no valid JSON is reported too."""
+    known = {spec[0] for spec in HOOK_TABLE.values()} | set(MANIFEST_TABLE)
+    found = []
+    for folder, dirs, names in os.walk(root):
         dirs[:] = [d for d in dirs if d not in (".git", ".kumite", "__pycache__")]
         for name in names:
             path = Path(folder) / name
-            if name.endswith(".json"):
-                data = json.loads(path.read_text(encoding="utf-8"))
-                if isinstance(data, dict) and isinstance(data.get("hooks"), dict):
-                    yield path, data["hooks"]
-
-
-NOT_COMMANDS = ("type", "matcher", "statusMessage")
-
-
-def command_texts(node):
-    """Every string at any depth, except under a key of NOT_COMMANDS: a key not known here counts as a command."""
-    if isinstance(node, str):
-        yield node
-    elif isinstance(node, dict):
-        for key, value in node.items():
-            if not (key in NOT_COMMANDS and isinstance(value, str)):
-                yield from command_texts(value)
-    elif isinstance(node, list):
-        for item in node:
-            yield from command_texts(item)
+            rel = path.relative_to(root).as_posix()
+            if name.endswith(".json") and rel not in known:
+                data = path.read_bytes()
+                if b"guard_hook" in data or b'"hooks"' in data:
+                    found.append(rel)
+    return sorted(found)
 
 
 class HookCommands(unittest.TestCase):
@@ -168,12 +174,6 @@ class HookCommands(unittest.TestCase):
             with self.subTest("missing " + case[0]):
                 self.assertEqual(self.execute(case, path).returncode, 0)
 
-    def test_a_string_under_any_other_key_counts_as_a_command(self):
-        handler = {"type": "command", "matcher": "*", "timeout": 10, "statusMessage": "s",
-                   "command": "a", "bash": "b", "powershell": "c", "windows": "d", "args": ["e"]}
-        self.assertEqual(list(command_texts({"NewEvent": [{"matcher": "*", "hooks": [handler]}]})),
-                         ["a", "b", "c", "d", "e"])
-
     def test_a_real_block_still_blocks_through_the_command(self):
         path = self.path_with_python()
         for name, transcript in (
@@ -195,35 +195,33 @@ class HookCommands(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(json.loads(r.stdout)["decision"], "block")
 
-    def test_a_json_file_that_cannot_be_parsed_is_an_error(self):
-        for body in (b'{"hooks": {', b'{"hooks": {"\xff": []}}'):
-            with self.subTest(body=body):
-                root = self.tmp()
-                (root / "new.json").write_bytes(body)
-                with self.assertRaises(ValueError):
-                    list(hook_files(root))
+    def test_each_hook_file_holds_exactly_its_hooks_from_the_table(self):
+        for name, (rel, _, _, _) in HOOK_TABLE.items():
+            with self.subTest(name):
+                data = json.loads((ROOT / rel).read_text(encoding="utf-8"))
+                self.assertEqual(data["hooks"], expected_hooks(name))
 
-    def test_a_folder_that_cannot_be_listed_is_an_error(self):
-        with self.assertRaises(FileNotFoundError):
-            list(hook_files(self.tmp() / "gone"))
+    def test_every_command_of_the_table_ends_with_0(self):
+        self.assertEqual([c for _, c, _, _ in HOOK_TABLE.values() if not c.endswith(END)], [])
 
-    def test_every_hook_command_of_every_hook_file_ends_with_0(self):
-        found = {path.relative_to(ROOT).as_posix(): hooks for path, hooks in hook_files()}
-        self.assertTrue(set(HOOK_FILES.values()) <= set(found), sorted(found))
-        for rel, hooks in found.items():
-            texts = list(command_texts(hooks))
-            self.assertTrue(texts, rel)
-            for text in texts:
-                with self.subTest(rel, command=text):
-                    self.assertTrue(COMMAND.fullmatch(text), text)
+    def test_each_plugin_manifest_holds_its_exact_hooks_value(self):
+        for rel, hooks in MANIFEST_TABLE.items():
+            with self.subTest(rel):
+                self.assertEqual(json.loads((ROOT / rel).read_text(encoding="utf-8"))["hooks"], hooks)
 
-    def test_an_end_that_the_shell_does_not_reach_is_not_accepted(self):
-        self.assertTrue(COMMAND.fullmatch('python3 "${ROOT}/a b.py" --harness x || exit 0'))
-        for text in ("python3 a.py", "python3 a.py # || exit 0", "python3 'a.py || exit 0", 'python3 "a.py || exit 0',
-                     "python3 a.py; exit 2 || exit 0", "exec python3 a.py || exit 0", "exit 2 || exit 0",
-                     'python3 "${ROOT:?}/a.py" || exit 0', "python3 a.py || exit 0\n"):
-            with self.subTest(command=text):
-                self.assertIsNone(COMMAND.fullmatch(text))
+    def test_no_json_file_of_the_repo_with_hooks_is_missing_from_the_tables(self):
+        self.assertEqual(unlisted(), [], "add it to the table")
+
+    def test_a_new_json_file_with_hooks_is_reported_also_one_that_is_no_valid_json(self):
+        root = self.tmp()
+        files = {"new.json": b'{"hooks": {}}', "sub/broken.json": b'{"x": guard_hook', "sub/bad.json": b'\xff"hooks"',
+                 "plain.json": b'{"x": 1}', "note.txt": b'"hooks"',
+                 ".git/a.json": b'"hooks"', ".kumite/a.json": b'"hooks"', "sub/__pycache__/a.json": b'"hooks"',
+                 ".claude-plugin/plugin.json": b'"hooks"'}
+        for rel, body in files.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_bytes(body)
+        self.assertEqual(unlisted(root), ["new.json", "sub/bad.json", "sub/broken.json"])
 
 
 if __name__ == "__main__":
