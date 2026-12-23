@@ -1083,6 +1083,38 @@ class ADoubtNeverStopsALead(Base):
                 self.assertEqual(self.stop("--task", "a1=running"), ("STOP NOW", [
                     "log.md: newer than the marker, and field line count unreadable: late lines cannot be told"]))
 
+    def test_rule_3_a_short_count_in_a_marker_with_an_empty_heading_never_stops_the_lead(self):
+        agent, pid = ["agents:", "- agent a1: no file"], ["processes:", "- pid 7: c | o"]
+        for name, lists, given, runs in (
+                ("processes", {"agents": agent, "processes": ["processes:"]}, ["--task", "a1=running"], ["agent a1 runs"]),
+                ("agents", {"agents": ["agents:"], "processes": pid}, [], ["pid 7 runs: x | in the marker: c"])):
+            text = self.mark_text(count=1, **lists)
+            for where, new in (("in its place", text), ("last", text.replace(name + ":\n", "") + name + ":\n")):
+                with self.subTest(name=name, where=where):
+                    self.pids = {"7": ("running", "x")}
+                    self.put_marker(new)
+                    self.write("log.md", LOG, -100)
+                    self.assertEqual(self.stop(*given), ("WAIT", runs + [field(name, "unreadable")]))
+                    self.assertEqual(self.unread(*given), [name + ":"])
+                    self.write("log.md", LOG)
+                    self.assertEqual(self.stop(*given), ("STOP NOW", [
+                        "log.md: newer than the marker, and field line count unreadable: late lines cannot be told"]))
+
+    def test_rule_3_the_count_of_a_whole_marker_is_that_of_its_log_line_only(self):
+        for zone in (" LINES", " LINE"):        # the older parser reads `11 LINES` as a second count
+            with self.subTest(zone=zone):
+                self.write("log.md", LOG)
+                self.put_marker(self.mark_text().replace("10:11", "10:11" + zone))
+                self.assertIsNone(self.read(self.marker.read_text(encoding="utf-8")).count)
+                self.assertEqual(self.stop(), ("YES", []))
+                self.append("late words\n")
+                code, answers, out, err = self.check()
+                self.assertEqual((code, answers, err), (1, ("STOP NOW", "NO"), ""))
+                self.assertEqual(self.reasons(out, "stop"), [
+                    "log.md: 1 lines after the marker's count: lines %d-%d" % (COUNT + 1, COUNT + 1)])
+                self.assertEqual(self.to_write(out), [
+                    "- Correction: written after hand-back 12, writer not known", late(COUNT + 1, COUNT + 1)])
+
     def test_rule_4_a_time_with_a_zone_is_read(self):
         for zone, state in ((" EET", "older"), ("Z", "older"), (" Z", "older"), ("+02:00", "older"), (" -03:30", "older"),
                             (" +14:59", "older"), (" +00:00", "older"), (" -0330", "unreadable"), (" +02", "unreadable"),

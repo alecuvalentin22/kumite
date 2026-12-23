@@ -31,6 +31,7 @@ mark: 0 printed, 1 refused. check: 0 when the answers are YES or DONE, then YES;
 stopline: 0 written, 1 no marker. brief: 0 normal, 1 recovery.
 """
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -310,27 +311,36 @@ class Marker:
 
     def check_form(self):
         """(the lines that `mark` does not print or that stand out of their place; if there is none and none is
-        missing: the line count of its `Log:` line, else None). For the first answer only: it changes no field."""
+        missing: this marker with the entry number, the line count, the agents and the processes of just these lines,
+        else None). For the first answer only: it changes no field."""
         unread, at, below, places, seen = [], -1, None, 0, set()    # below: the list whose items may stand here
-        count = None
-        for line in (plain(raw) if not ODD.search(raw) else raw for raw in self.lines if raw.strip()):
-            place = next((k for k, form in enumerate(FORMS) if form.fullmatch(line)), None)
+        whole = copy.copy(self)
+        whole.agents, whole.processes = [], []
+        whole.state = dict(self.state, **{f: "ok" for f in ("entry number", "line count", "agents", "processes")})
+        lines = [plain(raw) if not ODD.search(raw) else raw for raw in self.lines if raw.strip()]
+        found = [next((k for k, form in enumerate(FORMS) if form.fullmatch(line)), None) for line in lines]
+        for line, place, after in zip(lines, found, found[1:] + [len(FORMS)]):
             item = parse_item(below, line) if below and place is None else None
             if ODD.search(line) or line != line.strip():
                 good = False
             elif place is None:
                 good = item is not None and item[0] not in seen and printable(line, item)
                 seen.update(item[:1] if item else ())
+                if good:
+                    getattr(whole, below).append(item)
+            elif line in ("agents:", "processes:") and after is not None:
+                good = False        # a heading with no item below it
             else:
                 good = place > at and (place in (3, 4) or printable(line))
                 if good:
                     at, places, seen = place, places + 1, set()
                     log = LOG_NOW.fullmatch(line)
-                    count = int(log.group(2)) if log else count
+                    if log:
+                        whole.number, whole.count = int(log.group(1)), int(log.group(2))
                     below = line[:-1] if line.endswith("s:") and place in (3, 4) else None
             if not good:
                 unread.append(line)
-        return unread, count if not unread and places == len(FORMS) else None
+        return unread, whole if not unread and places == len(FORMS) else None
 
     def read(self, lines):
         block, run = None, False    # run: in the `- ` lines right below an older line of agents
@@ -698,13 +708,14 @@ class View:
         self.unread = []        # pids that `ps` could not read
         if self.marker is None:
             return
-        self.not_read, self.count = self.marker.check_form()
+        self.not_read, self.whole = self.marker.check_form()
+        self.first = self.whole or self.marker      # what the first answer reads
         inbox = os.path.join(self.folder, "inbox.md")
         self.inbox = read_text(inbox) if present(inbox) else ""
-        for path in named_files(self.marker):
+        for path in named_files(self.first):
             self.look(path)
         scanned = scan_folder(self.folder)
-        self.newer = newer_files(self.folder, self.marker, scanned)
+        self.newer = newer_files(self.folder, self.first, scanned)
         self.others = [open_marker(self.folder, name) for name in list_folder(self.folder)
                        if MARKER_FILE.fullmatch(name) and name not in ("HANDED-BACK", self.marker.name)
                        and not self.cancelled(name)]
@@ -744,11 +755,10 @@ class View:
     def stops(self, marker):
         return stop_lines(self.inbox, marker.number) if marker.number is not None else []
 
-    def late(self, marker, count=None):
-        """The lines after the marker's count, or after `count`, less the resume entries for an agent of the marker or
-        its stop lines."""
+    def late(self, marker):
+        """The lines after the marker's count, less the resume entries for an agent of the marker or its stop lines."""
         ids = marker.ids() + [agent for line in self.stops(marker) for agent, _ in line.agents]
-        return self.log.foreign(marker.count if count is None else count, lambda e: e.resumes(ids))
+        return self.log.foreign(marker.count, lambda e: e.resumes(ids))
 
     def corrections(self, marker):
         if marker.number is None or marker.count is None:
@@ -818,7 +828,7 @@ class View:
 
     def stop_old(self):
         """(answer, its reasons, the agents to recover, the notes on running pids)."""
-        marker = self.marker
+        marker = self.first
         stop, wait, recover, notes = [], [], [], []
         unseen = False      # something that may still run can have written a file that the marker does not name
         for agent in marker.agents:
@@ -857,8 +867,8 @@ class View:
                 text = "pid %s runs: %s | in the marker: %s" % (process.pid, command, process.command)
                 wait.append(Reason("running", text))
                 notes.append("note: " + text)
-        if self.count is not None:      # only a marker that is whole in the form of `mark` gives a count here
-            lines = self.late(marker, self.count)
+        if self.whole:      # only a marker that is whole in the form of `mark` gives a count here
+            lines = self.late(marker)
             if lines:
                 stop.append(Reason("after", "log.md: %d lines after the marker's count: lines %s"
                                    % (len(lines), self.log.spans(lines)), write=self.correct_lines(marker)))
@@ -870,7 +880,7 @@ class View:
             state = marker.state[field]
             if state == "unreadable" or (state == "missing" and not (field == "processes" and marker.older_processes)):
                 named.append("field %s %s" % (field, state))
-        if not named and self.count is None:
+        if not named and not self.whole:
             named = ["not in the form of `mark`"]
         wait += [Reason("marker", "marker: %s: %s" % (what, READ_MARKER)) for what in named]
         late = wait if unseen or named else stop
