@@ -234,22 +234,6 @@ class AnswerFileTests(Case):
             code, out, err = self.run_main("--answer", str(path))
             self.assertEqual((code, out, err), (2, "", "error: answer file: line 1: %s\n" % why))
 
-    @unittest.skipUnless(hasattr(os, "mkfifo"), "a FIFO needs POSIX")
-    def test_fifo_is_refused_without_a_wait(self):
-        path = self.root / "fifo"
-        os.mkfifo(path)
-        found = []
-
-        def run():
-            try:
-                research_check.read_answer(str(path))
-            except research_check.BadAnswer as err:
-                found.append(str(err))
-        thread = threading.Thread(target=run, daemon=True)
-        thread.start()
-        thread.join(5)
-        self.assertEqual(found, ["answer file: line 1: not a regular file"])
-
 
 class ClaimFieldTests(Case):
     def test_missing_or_empty_field_reads_no_page(self):
@@ -311,7 +295,7 @@ class AddressTests(Case):
 
     def test_each_claim_has_its_whole_url_checked(self):
         self.serve(page())
-        for end in ("#a b", "#\u00e9"):
+        for end in ("#a b", "#\u00e9", "#\u00a0", "\u00a0", "#\u3000"):
             self.assertEqual(self.ask(self.claim(), self.claim(url=URL + end)), (
                 2, "Q1.1 pass: undated\nQ1.2 not checked: url not allowed\nQ1 not checked\n", ""))
 
@@ -462,7 +446,9 @@ class RedirectTests(Case):
 
     def test_same_host_under_the_url_rules_again(self):
         for location in ("http://docs.example.org/a", "https://docs.example.org:8443/a", "https://u@" + HOST + "/a",
-                         "/a b", "/a\tb", "https://[/a", "/%ff"):
+                         "/a b", "/a\tb", "https://[/a", "/%ff", "/%ff/../b", "/b\u00a0",
+                         "https://%s/a" % ".".join(["a" * 63] * 3 + ["a" * 62]), "https://%s.example.org/a" % ("a" * 64),
+                         "https://x[::1]/a", "https://[::1]x/a"):
             self.serve(redirect(location))
             self.expect("not checked: url not allowed", 2)
 
@@ -543,6 +529,25 @@ class LimitTests(Case):
                 mock.patch.object(research_check, "time", mock.Mock(monotonic=lambda: now[0])):
             self.expect("not checked: over 20 seconds", 2)
 
+    def test_page_that_is_taken_only_after_the_deadline_does_not_count(self):
+        """The page is ready in time; the clock passes the deadline between that and its acceptance."""
+        self.serve(page())
+        now, given = [0], []
+
+        class Late(threading.Thread):
+            def start(self):
+                now[0] = 5
+                super().start()
+
+            def join(self, timeout=None):
+                given.append(timeout)
+                super().join(5)
+                now[0] = research_check.SECONDS
+        with mock.patch.object(research_check, "threading", mock.Mock(Thread=Late)), \
+                mock.patch.object(research_check, "time", mock.Mock(monotonic=lambda: now[0])):
+            self.expect("not checked: over 20 seconds", 2)
+        self.assertEqual(given, [15])
+
     def test_connection_gets_only_the_time_left(self):
         self.serve(page())
         with mock.patch.object(research_check, "lookup", lambda host: time.sleep(0.1) or [PUBLIC]):
@@ -611,13 +616,15 @@ class LimitTests(Case):
     def test_charset_from_header_then_meta_then_utf8(self):
         quote = "caf\u00e9 is a place to sit"
         metas = ('<meta charset="latin-1">',
-                 '<meta http-equiv="Content-Type" content="text/html; charset=latin-1">')
+                 '<meta http-equiv="Content-Type" content="text/html; charset=latin-1">',
+                 '<meta http-equiv="Content-Type" content=\'text/html; charset="latin-1"\'>')
         bad = "not checked: text does not decode with its charset"
 
         def check(line, code, encoding, kind, head=""):
             self.serve(response(page(quote, head=head).encode(encoding), kind=kind))
             self.expect(line, code, quote=quote)
         check("pass: undated", 0, "latin-1", "text/html; charset=latin-1")
+        check("pass: undated", 0, "latin-1", "text/html; charset*=us-ascii'en'latin-1")
         check("pass: undated", 0, "utf-8", "text/html; charset=utf-8", metas[0])
         for meta in metas:
             check("pass: undated", 0, "latin-1", "text/html", meta)
@@ -627,12 +634,14 @@ class LimitTests(Case):
         check(bad, 2, "latin-1", "text/html", "<!-- %s -->" % metas[0])
         check(bad, 2, "utf-8", "text/html; charset=no-such-set")
         check(bad, 2, "latin-1", "text/plain")
-        for declared in ("; charset=", "; charset", "; charset=\u00e9"):
+        for declared in ("; charset=", "; charset", "; charset=\u00e9", "; charset*=no-such-set'en'utf-8"):
             check(bad, 2, "utf-8", "text/plain" + declared)
             check(bad, 2, "utf-8", "text/html" + declared)
             check(bad, 2, "utf-8", "text/html" + declared, '<meta charset="utf-8">')
         for meta in ('<meta charset="">', '<meta http-equiv="Content-Type" content="text/html; charset=">',
-                     '<meta charset="no-such-set">'):
+                     '<meta charset="no-such-set">', '<meta charset="utf-8 invalid">',
+                     '<meta http-equiv="Content-Type" content=\'text/html; charset="utf-8 invalid"\'>',
+                     '<meta http-equiv="Content-Type" content="text/html; charset=\'utf-8">'):
             check(bad, 2, "utf-8", "text/html", meta)
             check(bad, 2, "utf-8", "text/html", meta + '<meta charset="utf-8">')
 
@@ -681,7 +690,7 @@ class PageKindTests(Case):
         for words in ("Sign in", "Log in to read", "LOGIN", "Sign-in - Example"):
             self.expect_page(login, page(title=words))
             self.expect_page(login, page().replace("Flags</h1>", words + "</h1>"))
-        self.expect_page(login, page().replace("Flags</h1>", "<img></h1><h2>Sign <b>in</b></h2>"))
+        self.expect_page(login, page().replace("Flags</h1>", "Sign <b>in</b></h1>"))
         self.expect_page(login, page().replace("<h1>Flags</h1>", "") + "<h1>Sign in")
         self.expect_page(login, page("<p>%s</p><svg><title>Logo</title></svg>" % QUOTE, title="Sign in"))
         for field in ("<INPUT TYPE=password>", "<input type=password type=text>", "<input type='&#112;assword'>"):
@@ -693,13 +702,23 @@ class PageKindTests(Case):
     def test_a_block_tag_in_a_title_or_heading_is_a_space(self):
         for words, line in (("Sign%sin", "not checked: login page"),
                             ("Before you%scontinue", "not checked: consent page")):
-            for gap in ("<br>", "<br/>", "</div><div>", "<p>"):
+            for gap in ("<br>", "<br/>", "</div><div>", "<p>", '<br title="a>b">', "<br title='a>b'>", '<br title="a<b">',
+                        "<br title=it's>"):
                 self.expect_page(line, page(title=words % gap))
                 self.expect_page(line, page().replace("Flags</h1>", words % gap + "</h1>"))
 
     def test_first_h1_comes_before_any_lower_heading(self):
         self.expect_page("not checked: login page", page().replace("<h1>Flags", "<h2>Menu</h2><h1>Sign in"))
         self.expect_page("pass: undated", page().replace("<h1>Flags", "<h2>Sign in</h2><h1>Flags"))
+
+    def test_an_empty_first_heading_is_still_the_first(self):
+        for headings in ("<h1><img></h1><h2>Sign in</h2>", "<h1></h1><h1>Sign in</h1>", "<h2></h2><h3>Sign in</h3>"):
+            self.expect_page("pass: undated", page().replace("<h1>Flags</h1>", headings))
+
+    def test_a_heading_in_a_template_or_noscript_is_not_the_first(self):
+        for tag in ("template", "noscript"):
+            hidden = "<%s><h1>Menu</h1></%s>" % (tag, tag)
+            self.expect_page("not checked: login page", page().replace("<h1>Flags", hidden + "<h1>Sign in"))
 
     def test_login_path(self):
         for part in ("login", "signin", "sign-in", "sso", "auth", "Login"):
@@ -755,7 +774,8 @@ class PageTextTests(Case):
 
     def test_end_tag_in_cdata_or_a_comment_ends_no_xhtml_script(self):
         for hidden in ("<script><![CDATA[ a = '</script>%s';\n ]]></script>", "<style><!-- </style>\n%s --></style>",
-                       "<script><![CDATA[ </script>%s", "<script><!-- </script>%s"):
+                       "<script><![CDATA[ </script>%s", "<script><!-- </script>%s",
+                       "<script><?x a > b </script>%s ?></script>", "<script><?x </script>%s"):
             self.assertEqual(self.text("a" + hidden % "hid", xhtml=True), "a", hidden)
             self.expect_page("not verified: quote not on the page", page().replace(QUOTE, "") + hidden % QUOTE,
                              kind="application/xhtml+xml")
@@ -912,6 +932,19 @@ class OutputTests(Case):
             self.assertEqual(self.ask(self.claim(), self.claim(url=other)), (
                 2, "Q1.1 not checked: read failed: KeyError\nQ1.2 pass: undated\nQ1 not checked\n", ""))
 
+    def test_read_thread_that_cannot_start_leaves_the_other_claims_judged(self):
+        other = "https://docs.example.org/b"
+        self.serve(page(), url=other)
+        real_start, failures = threading.Thread.start, [RuntimeError("secret")]
+
+        def start(thread):
+            if failures:
+                raise failures.pop()
+            real_start(thread)
+        with mock.patch.object(threading.Thread, "start", start):
+            self.assertEqual(self.ask(self.claim(), self.claim(url=other)), (
+                2, "Q1.1 not checked: read failed: RuntimeError\nQ1.2 pass: undated\nQ1 not checked\n", ""))
+
     def test_line_that_cannot_be_written_is_exit_2(self):
         self.serve(page())
         path = self.root / "answer.md"
@@ -956,6 +989,14 @@ class ProcessTests(Case):
         path.write_text("Q1: a\nnot verified: why\n", encoding="utf-8")
         done = self.child("--answer", str(path))
         self.assertEqual((done.returncode, done.stdout, done.stderr), (1, b"Q1 not verified\n", b""))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no FIFO on this system")
+    def test_fifo_is_refused_without_a_wait(self):
+        path = self.root / "fifo"
+        os.mkfifo(str(path))
+        done = self.child("--answer", str(path))
+        self.assertEqual((done.returncode, done.stdout, done.stderr),
+                         (2, b"", b"error: answer file: line 1: not a regular file\n"))
 
     @unittest.skipUnless(os.name == "posix", "a pipe with a closed read end needs POSIX")
     def test_stdout_pipe_with_no_reader_is_exit_2(self):

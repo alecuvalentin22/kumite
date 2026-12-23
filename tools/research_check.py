@@ -76,6 +76,8 @@ REFUSED_V6 = [ipaddress.ip_network(net) for net in
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 TEXT_TYPES = ("text/plain", "text/markdown", "text/x-markdown", "application/json")
 
+CHARSET = re.compile(r"[A-Za-z0-9._:+-]+")      # Python's own lookup skips other characters around a name
+
 # Judging a page
 MIN_VISIBLE = 200
 MIN_VISIBLE_SCRIPT = 1000
@@ -97,7 +99,8 @@ ATTRIBUTE = re.compile(
     r"(=?[^{0}/>=]*)(?:[{0}]*=[{0}]*(?:\"([^\"]*)\"|'([^']*)'|(?![{0}\"'])([^{0}>]*)))?".format(WS))
 OPEN_QUOTE = re.compile("[%s]*=" % WS)
 COMMENT_END = re.compile(r"--!?>")
-XML_HIDDEN = r"<!\[CDATA\[.*?(?:\]\]>|\Z)|<!--.*?(?:-->|\Z)|"      # in XHTML an end tag in these is none
+# In XHTML an end tag in a CDATA section, a comment or a processing instruction is none.
+XML_HIDDEN = r"<!\[CDATA\[.*?(?:\]\]>|\Z)|<!--.*?(?:-->|\Z)|<\?.*?(?:\?>|\Z)|"
 RAW_TAGS = ("script", "style")
 RAW_TEXT_TAGS = ("title", "textarea")      # character references count in these, tags do not
 HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
@@ -106,7 +109,7 @@ BLOCK_TAGS = frozenset((
     "figure footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html legend li main menu nav ol optgroup option p "
     "pre search section summary table tbody td textarea tfoot th thead title tr ul").split())
 
-BLOCK_TAG = re.compile(r"</?(?:%s)(?=[%s/>])[^<>]*>" % ("|".join(BLOCK_TAGS), WS), re.IGNORECASE)
+BLOCK_TAG = re.compile(r"</?(?:%s)(?=[%s/>])" % ("|".join(BLOCK_TAGS), WS), re.IGNORECASE)      # not its attributes
 
 Page = collections.namedtuple("Page", "text path")
 
@@ -177,8 +180,8 @@ def parse_answer(text):
             bad(questions[-1].line, "a question with no claim and no `not verified:`")
 
     for number, line in enumerate(text.split("\n"), 1):
-        line = line.rstrip()
-        if not line:
+        line = line.rstrip(" \t\r")      # other white space stays: in a URL it is refused
+        if not line.strip():
             continue
         found = QUESTION.fullmatch(line)
         if found:
@@ -211,7 +214,7 @@ def parse_answer(text):
             bad(number, "a field outside a claim")
         if name in claim:
             bad(number, "repeated field %s" % name)
-        claim[name] = (found.group(2) or "").strip()
+        claim[name] = (found.group(2) or "").strip(" \t\r" if name == "url" else None)
     if not questions:
         bad(1, "no question")
     close()
@@ -251,18 +254,30 @@ def public(address):
     return ip.is_global and not ip.is_multicast and not ip.is_reserved
 
 
-def allowed(url):
-    """(host, decoded path, request target) of a URL that may be read."""
+def split_url(url):
+    """(parts, decoded path) of a URL or a `Location`, under the rules that hold whatever host it names."""
     refused = Unchecked("url not allowed")
     if not URL_TEXT.fullmatch(url):
         raise refused
     try:
         parts = urlsplit(url)
+        name = parts.hostname or ""
         path = unquote(parts.path or "/", errors="strict")
     except ValueError:
         raise refused
+    if len(name) > 253 or any(len(label) > 63 for label in name.split(".")):
+        raise refused
+    if re.search(r"[^@]\[|\][^:]", parts.netloc):      # text around a bracketed host
+        raise refused
+    return parts, path
+
+
+def allowed(url):
+    """(host, decoded path, request target) of a URL that may be read."""
+    refused = Unchecked("url not allowed")
+    parts, path = split_url(url)
     found = NETLOC.fullmatch(parts.netloc)
-    if parts.scheme != "https" or not found or len(found.group(1)) > 253:
+    if parts.scheme != "https" or not found:
         raise refused
     # A server drops dot parts, so a version could stand in the URL and not in the page's real path.
     if any(part in (".", "..") for part in path.split("/")):
@@ -295,9 +310,8 @@ def open_socket(host, deadline):
 
 
 def redirect_url(url, host, location):
-    location = location.strip()
-    if not URL_TEXT.fullmatch(location):
-        raise Unchecked("url not allowed")
+    location = location.strip(" \t")
+    split_url(location)      # before urljoin, which drops a path part that a `..` follows
     try:
         target = urljoin(url, location)
         name = urlsplit(target).hostname
@@ -358,9 +372,9 @@ def load(url, deadline, socks):
             if len(kinds) != 1 or kinds[0] not in HTML_TYPES + TEXT_TYPES:
                 raise Unchecked("content type not allowed")
             body = read_body(response)
-            # None only if the header names no charset; an empty or non-ASCII one is "", which no codec has.
-            declared = response.headers.get_param("charset") is not None
-            charset = response.headers.get_content_charset("") if declared else None
+            charset = response.headers.get_param("charset")      # None only if the header names no charset
+            if isinstance(charset, tuple):      # an extended value: (its own charset, language, value)
+                charset = decode(charset[2].encode("latin-1"), charset[0] or "ascii")
             return judge_page(body, kinds[0], charset, path)
         finally:
             if response is not None:
@@ -380,9 +394,7 @@ def read_url(url):
 
     def run():
         try:
-            page = load(url, deadline, socks)
-            left(deadline)      # a page that is ready only after the deadline does not count
-            result.append((page, None))
+            result.append((load(url, deadline, socks), None))
         except Unchecked as err:
             result.append((None, str(err)))
         except socket.timeout:
@@ -391,9 +403,12 @@ def read_url(url):
             result.append((None, "read failed: %s" % type(err).__name__))
 
     thread = threading.Thread(target=run, daemon=True)
-    thread.start()
-    thread.join(SECONDS)
-    if not result:
+    try:
+        thread.start()
+    except Exception as err:
+        return None, "read failed: %s" % type(err).__name__
+    thread.join(max(0, deadline - time.monotonic()))
+    if not result or time.monotonic() >= deadline:      # a result that is taken only after the deadline does not count
         for sock in list(socks):
             hang_up(sock)
         return None, str(over_time())
@@ -420,7 +435,7 @@ class Document:
         self.xhtml = xhtml
         self.page, self.shown, self.unscripted = [], [], []
         self.title = ""
-        self.headings = {True: "", False: ""}      # the first h1 with text, the first h2 to h6 with text
+        self.headings = {}      # True: the first h1, False: the first h2 to h6; an empty one counts
         self.open_heading = None
         self.in_h1 = False
         self.charset = None
@@ -429,7 +444,7 @@ class Document:
         self.in_noscript = False
         self.walk()
         self.end_heading()
-        self.heading = self.headings[True] or self.headings[False]
+        self.heading = self.headings.get(True, self.headings.get(False, ""))
         self.text = squeeze("".join(self.page))
         self.visible = squeeze("".join(self.shown))
         self.noscript = squeeze("".join(self.unscripted))
@@ -498,10 +513,21 @@ class Document:
             ends = re.compile((XML_HIDDEN if self.xhtml else "") + "(</%s)(?=[%s/>])" % (name, WS),
                               re.IGNORECASE | re.DOTALL)
             stop = next((end.start() for end in ends.finditer(self.source, at) if end.group(1)), len(self.source))
+            if name == "title" and not self.templates:
+                self.title = self.title or squeeze(html.unescape(self.spaced(at, stop)))
             if name in RAW_TEXT_TAGS:
                 self.data(self.source[at:stop], name)
             at = stop
         return at
+
+    def spaced(self, at, stop):
+        """The source of a title with each block tag, its attributes included, as a space."""
+        text, found = "", BLOCK_TAG.search(self.source, at, stop)
+        while found:
+            text += self.source[at:found.start()] + " "
+            at = self.attributes(found.end())[1]
+            found = BLOCK_TAG.search(self.source, at, stop)
+        return text + self.source[at:stop]
 
     def start(self, name, attributes):
         if name == "meta" and self.charset is None:
@@ -512,7 +538,7 @@ class Document:
             self.templates += 1
         if name == "noscript":
             self.in_noscript = True
-        if name in HEADINGS:
+        if name in HEADINGS and not self.templates and not self.in_noscript:
             self.end_heading()
             self.open_heading = []
             self.in_h1 = name == "h1"
@@ -523,7 +549,7 @@ class Document:
             self.templates -= 1
         if name == "noscript":
             self.in_noscript = False
-        if name in HEADINGS:
+        if name in HEADINGS and not self.templates and not self.in_noscript:
             self.end_heading()
         self.gap(name)
 
@@ -535,9 +561,9 @@ class Document:
                 self.open_heading.append(" ")
 
     def end_heading(self):
-        """Keep the first h1 that has text, and the first h2 to h6 that has text."""
-        if self.open_heading is not None and not self.headings[self.in_h1]:
-            self.headings[self.in_h1] = squeeze("".join(self.open_heading))
+        """Keep the first h1, and the first h2 to h6."""
+        if self.open_heading is not None:
+            self.headings.setdefault(self.in_h1, squeeze("".join(self.open_heading)))
         self.open_heading = None
 
     def data(self, text, inside=None):
@@ -546,8 +572,8 @@ class Document:
         text = html.unescape(text)
         self.page.append(text)
         if inside == "title":
-            self.title = self.title or squeeze(BLOCK_TAG.sub(" ", text))
-        elif self.in_noscript:
+            return      # not visible text; tag() keeps the title itself
+        if self.in_noscript:
             self.unscripted.append(text)
         else:
             # A head holds no text of its own but the title: a browser shows any other text in the body.
@@ -558,17 +584,22 @@ class Document:
 
 def meta_charset(attributes):
     if "charset" in attributes:
-        return attributes["charset"].strip()
+        return attributes["charset"].strip(WS)
     if attributes.get("http-equiv", "").strip().lower() == "content-type":
-        found = re.search(r"charset\s*=\s*[\"']?([^\s;\"']*)", attributes.get("content", ""), re.IGNORECASE)
-        return found.group(1) if found else None
+        found = re.search(r"charset\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s;]*))", attributes.get("content", ""),
+                          re.IGNORECASE)
+        return found.group(found.lastindex).strip(WS) if found else None
     return None
 
 
 def decode(body, charset):
     """The text in its declared charset; None, no declaration, is UTF-8."""
+    if charset is None:
+        charset = "utf-8"
     try:
-        return body.decode("utf-8" if charset is None else charset)
+        if not CHARSET.fullmatch(charset):
+            raise LookupError(charset)
+        return body.decode(charset)
     except (LookupError, ValueError):
         raise Unchecked("text does not decode with its charset")
 
