@@ -6,7 +6,7 @@ When a spar ends `merge: no`, one fresh agent sorts every open finding into four
 
 - A spar (`spar.md`) ended `merge: no` because a blocker or important finding is open.
 
-The lead takes this route at once. It does not stop to ask the owner first. The owner is asked only for a design choice (kind c) or when a cap of the charter is reached.
+The lead takes this route at once, unless it asks for `accepted-residual` (`quick-lane.md`, "Rounds"). The owner is asked only for that, for a design choice (kind c) or when a cap of the charter is reached.
 
 ## Roles
 

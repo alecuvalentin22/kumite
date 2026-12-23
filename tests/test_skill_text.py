@@ -1205,10 +1205,18 @@ class AcceptedResidualTests(unittest.TestCase):
         step8 = self.with_start("kit/skills/quick-lane.md", "8. **Merge.**")
         self.assertEqual(missing_phrases(step8, ["`accepted-residual`", "finished review"]), [])
         step1 = self.with_start("kit/skills/integrate.md", "1. **Start only when ready.**")
-        self.assertEqual(missing_phrases(step1, ["The one exception is an `accepted-residual`", "`merge: yes`",
-                                                 "a finished review is still needed"]), [])
+        # after the two-family sentence, so that it covers that gate too
+        self.assertTrue(step1.endswith(
+            "one side's PASS is not enough. The one exception is an `accepted-residual` on that sha "
+            "(`quick-lane.md`, \"Rounds\"): it stands in for each `PASS` above, `merge: yes` and a closed finding; "
+            "a finished review (for two families: that spar or confirm) is still needed."), step1[-300:])
+        step2 = self.with_start("kit/skills/integrate.md", "2. **Check the heads.**")
+        self.assertIn("with the sha its review passed or its `accepted-residual` names.", step2)
         step9 = self.with_start("kit/skills/integrate.md", "9. **Review the result.**")
-        self.assertEqual(missing_phrases(step9, ["the same exception on that sha"]), [])
+        self.assertEqual(missing_phrases(step9, [
+            "An `accepted-residual` on that sha stands in for the `PASS`, the passing spar and a closed finding; "
+            "the review or spar must be finished.",
+            "An incomplete review, or one with open findings not accepted, is not a pass: fix and review again."]), [])
 
     def test_spar_keeps_an_accepted_finding_open(self):
         rules = section(read_kit("kit/skills/spar.md"), "## Rules")
@@ -1222,7 +1230,9 @@ class AcceptedResidualTests(unittest.TestCase):
         for ln in said:
             self.assertRegex(ln, r"accepted residual|wrong", ln[:60])
         self.assertIn("is wrong or no longer applies", self.with_start("kit/skills/spar.md", "8. **After the spar.**"))
-        self.assertIn("accepted residual", self.with_start("kit/skills/spar.md", "| P1 "))
+        status = self.with_start("kit/skills/spar.md", "| P1 ").rstrip(" |").split(" | ")[-1]
+        self.assertEqual(status.split(" / "), ["open", "withdrawn", "owner decided: wrong or no longer applies",
+                                               "accepted residual"])
 
     def test_arbiter_points_to_the_rule_and_sets_nothing(self):
         text = read_kit("kit/skills/arbiter.md")
@@ -1231,7 +1241,14 @@ class AcceptedResidualTests(unittest.TestCase):
         for ln in text.splitlines():
             if re.search(r"owner (has already decided|decision)|owner's decision", ln) and "(c)" not in ln[:20] and "Merge rule" not in ln:
                 self.assertIn("accepted residual", ln, ln[:60])
-        self.assertEqual(text.count("`quick-lane.md`, \"Rounds\""), 4)
+        self.assertEqual(text.count("`quick-lane.md`, \"Rounds\""), 5)
+
+    def test_both_route_lines_let_the_lead_ask_for_an_accepted_residual(self):
+        unless = "at once, unless it asks for `accepted-residual` (`quick-lane.md`, \"Rounds\")."
+        route = self.with_start("kit/skills/arbiter.md", "The lead takes this route")
+        self.assertEqual(missing_phrases(route, [unless, "The owner is asked only for that, for a design choice (kind c) "
+                                                         "or when a cap of the charter is reached."]), [])
+        self.assertIn(unless, self.with_start("kit/skills/spar.md", "8. **After the spar.**"))
 
     def test_split_states_hold_the_merged_with_residual_state(self):
         states = self.with_start("kit/skills/split.md", "States:")
@@ -1239,7 +1256,7 @@ class AcceptedResidualTests(unittest.TestCase):
                                                   "counts as merged for units that depend on it"]), [])
 
     def test_reviewer_gives_each_blocker_and_important_line_a_reach(self):
-        text = read_kit("kit/agents/reviewer.md")
+        text = section(read_kit("kit/agents/reviewer.md"), "## Answer format")
         self.assertEqual(missing_phrases(text, [
             "Before its class, a `blocker` or `important` line has its reach: `observed` (seen with the real tool or data), "
             "`reachable` (real inputs can cause it, not reproduced) or `synthetic` (only a made-up input does).",
@@ -1253,8 +1270,8 @@ class AcceptedResidualTests(unittest.TestCase):
             "When every open blocker or important finding is `synthetic`, the lead may stop adding rounds and list them; "
             "they stay open, so it asks the owner for `accepted-residual`.",
             "A missing reach counts as `reachable` and does not void the answer; "
-            "the strongest reach that any review gave a finding counts",
-            "`observed`, `reachable`, `synthetic`"]), [])
+            "the strongest reach that any review gave a finding counts.",
+            "The order is `observed`, `reachable`, `synthetic`, strongest first."]), [])
 
     def test_spar_does_not_void_an_answer_for_a_missing_reach(self):
         line = self.with_start("kit/skills/spar.md", "- An answer that breaks the reviewer's answer format")
@@ -1279,6 +1296,10 @@ class AcceptedResidualTests(unittest.TestCase):
         step = self.with_start("kit/skills/quick-lane.md", "1. **Brief.**")
         self.assertIn("the CI and deploy files that apply the change or the search that shows there are none", step)
 
+    def test_quick_lane_keeps_both_launch_routes(self):
+        self.assertIn("Run the lane in the current session or an interactive one the user starts: a headless `claude -p` lead",
+                      section(read_kit("kit/skills/quick-lane.md"), "## Roles"))
+
     def test_review_labels_point_to_the_reviewer_and_keep_the_nit_rule(self):
         body = section(read_kit("kit/skills/quick-lane.md"), "## Review labels")
         self.assertEqual(missing_phrases(body, ["`kit/agents/reviewer.md`, \"Answer format\"",
@@ -1291,7 +1312,9 @@ class AcceptedResidualTests(unittest.TestCase):
         body = section(read_kit("kit/skills/quick-lane.md"), NOT_VERIFIED)
         for name in ("focus_check.py", "kit_version_check.py"):
             self.assertNotIn(name, body)
-        self.assertIn("focus_check.py", section(read_kit("kit/skills/handover.md"), NOT_VERIFIED))
+        handover = section(read_kit("kit/skills/handover.md"), NOT_VERIFIED)
+        named = [s for s in re.split(r"(?<=\.)\s+", handover) if "focus_check.py" in s]
+        self.assertTrue(any(re.search(r"\bform\b.*\bnot\b.*\btruth\b", s) for s in named), named)
 
     def test_only_the_owner_sets_accepted_residual_and_it_names_numbers_and_sha(self):
         for path in sorted((ROOT / "kit").rglob("*.md")):
