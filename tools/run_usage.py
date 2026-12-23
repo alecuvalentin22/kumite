@@ -413,7 +413,10 @@ def main(argv=None):
     except Exception as err:               # fail closed: no traceback, no partial figures
         reason = "%s: internal: %s" % (path, type(err).__name__)
     else:
-        return 0 if all(put(sys.stdout, line) for line in lines) else 2
+        written = True
+        for line in lines:
+            written = put(sys.stdout, line) and written
+        return 0 if written else 2
     put(sys.stdout, "unknown")
     put(sys.stderr, "run_usage: " + reason)
     return 2

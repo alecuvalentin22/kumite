@@ -552,6 +552,16 @@ class CommandTests(Case):
         self.assertEqual(stream.mock_calls, [step for line in self.lines([answer()])
                                              for step in (mock.call.write(line + "\n"), mock.call.flush())])
 
+    def test_b9_a_failure_after_a_good_line_is_exit_2(self):
+        path = self.file([answer()])
+        count = len(self.lines([answer()]))
+        self.assertGreater(count, 2)
+        stream = mock.Mock()
+        stream.write.side_effect = [None, OSError()] + [None] * (count - 2)
+        with mock.patch.object(sys, "stdout", stream):
+            self.assertEqual(run_usage.main([str(path)]), 2)
+        self.assertEqual(stream.write.call_count, count)
+
     def test_b9_help_is_under_60_lines(self):
         done = self.command("--help")
         self.assertEqual(done.returncode, 0)
