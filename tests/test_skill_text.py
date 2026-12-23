@@ -816,9 +816,27 @@ class RoundRuleTests(unittest.TestCase):
         step = [l for l in spar.splitlines() if l.startswith("8. **After the spar.**")][0]
         self.assertEqual(missing_phrases(step, [
             "A fix outside that route is a new head sha and needs a new spar.",
-            "A side that a hand-back left with no result once the 6 sessions are used up "
-            "needs a new spar too, after the arbiter route if one runs, on the head sha that then stands.",
+            "If a hand-back left a side with no result when the 6 sessions ran out, the lead runs a new spar "
+            "on the head to be merged. The unit does not merge until both sides give valid answers in its last round.",
             'When the lead starts one: `quick-lane.md`, "Rounds".']), [])
+        for old in ("after the arbiter route if one runs", "on the head sha that then stands", "needs a new spar too"):
+            self.assertNotIn(old, step)
+
+    def test_stall_signs_are_per_round_and_a_later_fix_round_is_none(self):
+        line = [l for l in read_kit("kit/skills/conduct.md").splitlines() if l.startswith("Stall signs")][0]
+        self.assertEqual(missing_phrases(line, [
+            'Stall signs, within one round (`quick-lane.md`, "Rounds"): the same failure output twice, '
+            "the same file changed again and again, or a run far slower than the others.",
+            "A later round that changes a file again to answer an open finding is no stall sign.",
+            "Mark the unit `blocked` and name the sign."]), [])
+        self.assertLess(line.index("within one round"), line.index("A later round"))
+
+    def test_arbiter_merge_rule_never_waives_the_replacement_spar(self):
+        step = [l for l in read_kit("kit/skills/arbiter.md").splitlines() if l.startswith("6. **Merge rule.**")][0]
+        self.assertEqual(missing_phrases(step, [
+            "The owner merges on their own word, as `spar.md` says.",
+            "A passing or skipped confirm and an owner decision never waive the replacement spar of `spar.md` step 8."]), [])
+        self.assertTrue(step.endswith("step 8."))
 
     def test_caps_stay_and_ask_the_owner(self):
         self.assertIn("the unit stops with its findings open and the owner is asked", self.rounds())
@@ -835,8 +853,9 @@ class RoundRuleTests(unittest.TestCase):
             "a finding that cannot be fixed inside the brief",
             "a check that fails for a reason outside the unit",
             "In the review rounds a piece is `blocked`",
-            "`conduct.md` and `oversee.md` block for their own reasons (a second agent failure, a stall sign inside "
-            "one round, an orphaned or stopped unit). Splitting a unit"]), [])
+            "`conduct.md` and `oversee.md` block for their own reasons (a second agent failure, a stall sign, "
+            "an orphaned or stopped unit). Splitting a unit"]), [])
+        self.assertNotIn("stall sign inside one round", self.rounds())
         doc = " ".join(read_kit("docs/quick-lane.md").split())
         self.assertEqual(missing_phrases(doc, [
             "In the review rounds a piece is blocked, with the reason, only for no progress",

@@ -44,7 +44,7 @@ If an implementer cannot run the check or commit because its tool is denied, do 
 
 A check that fails only on a test outside the unit's files gets one rerun; that rerun is not a stall sign. If the same test fails again, run the check on the base. If the base run finishes and the same test fails there too, log it as already present, naming the test; it does not block, and for the merge the check counts as passing when no other test and no other part of the check fails. Otherwise the unit is `blocked`.
 
-Stall signs: the same failure output twice, the same file changed again and again, or a run far slower than the others. Mark the unit `blocked` and name the sign.
+Stall signs, within one round (`quick-lane.md`, "Rounds"): the same failure output twice, the same file changed again and again, or a run far slower than the others. A later round that changes a file again to answer an open finding is no stall sign. Mark the unit `blocked` and name the sign.
 
 ## Around every action
 
