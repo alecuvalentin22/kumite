@@ -51,7 +51,9 @@ class SharedClauseTests(unittest.TestCase):
         third = [l for l in questions.splitlines() if l.startswith("- Keep the other units moving")]
         self.assertEqual(len(third), 1)
         self.assertIn("post each as one Agora decision", third[0])
-        self.assertIn("only a `decided` thread as an answer", third[0])
+        # The rule that only a decided thread is an answer stands in oversee.md, "Questions"; conduct.md points there.
+        self.assertNotIn("decided", third[0])
+        self.assertIn("Only a thread in state `decided` is an answer.", skill("oversee"))
 
     def test_remote_endpoint_clause_is_in_kumite_step_7_and_conduct(self):
         clause = "A call to an endpoint with the owner's recorded approval (`oversee.md`"
@@ -67,9 +69,12 @@ class SharedClauseTests(unittest.TestCase):
     def test_handover_several_features_reads_the_oversee_set(self):
         several = skill("handover").split("### Several features at once")[1].split("## Not verified")[0]
         last = [l for l in several.splitlines() if l.startswith("- ")][-1]
-        self.assertIn("read set in `oversee.md`", last)
-        self.assertIn("without reading the work or a log line", last)
+        # The read set and the rule that the main session reads no log line stand in oversee.md; the bullet that said so here is cut.
+        self.assertNotIn("read set", last)
         self.assertNotIn("from its last log entry", last)
+        oversee = skill("oversee")
+        self.assertIn("without reading their work", oversee)
+        self.assertIn("Two commands touch the log, and neither prints a log line", oversee)
 
     def test_split_states_line_counts_blocked_reason(self):
         states = step(skill("split"), "States:")
@@ -77,10 +82,13 @@ class SharedClauseTests(unittest.TestCase):
         self.assertIn("counts toward the cap (`oversee.md`)", states)
 
     def test_split_and_quick_lane_name_reuse(self):
+        # The reuse rule stands in oversee.md and conduct.md; split.md and quick-lane.md no longer repeat it.
         split = step(skill("split"), "4. **Order them.**")
         lane = step(skill("quick-lane"), "2. **Worktree and baseline.**")
-        self.assertIn("After a `restart` ruling the old worktree and branch are reused and no `git worktree add` runs, once the old agent has ended", split)
-        self.assertIn("one reused after a `restart` ruling with no `git worktree add` once the old agent has ended", lane)
+        self.assertNotIn("`restart`", split)
+        self.assertNotIn("`restart`", lane)
+        self.assertIn("Its worktree and branch are reused: no `git worktree add` runs once the old agent has ended", skill("oversee"))
+        self.assertIn("after a `restart` ruling, reuse the old worktree and branch and run no `git worktree add`", skill("conduct"))
 
     def test_arbiter_step_5_points_to_questions(self):
         five = step(skill("arbiter"), "5. **Route the rest.**")

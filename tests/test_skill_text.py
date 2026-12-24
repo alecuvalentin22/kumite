@@ -351,8 +351,11 @@ class IntentLineTests(unittest.TestCase):
 
     def test_lane_and_start_text(self):
         quick = read_kit("kit/skills/quick-lane.md")
-        phrases = ["the base sha and the path of the agent's record", ".kumite/lane/<branch>/", "under an Intent that names that sha"]
+        phrases = ["the base sha and the path of the agent's record", ".kumite/lane/<branch>/", "`git merge --ff-only <reviewed sha>` (`conduct.md`, \"Around every action\")"]
         self.assertEqual(missing_phrases(quick, phrases), [])
+        # Where the merge runs and that its Intent names the sha stand in conduct.md, "Around every action".
+        self.assertIn("A merge runs in the checkout that holds the target branch (`git -C <path> branch --show-current`); "
+                      "`at:` is its tip and `run:` names the reviewed head sha of the unit.", read_kit("kit/skills/conduct.md"))
         kumite = read_kit("kit/skills/kumite.md")
         self.assertEqual(missing_phrases(kumite, ["`start.md`", "`start.stamp`", "- Copied from: start.md"]), [])
         self.assertNotIn("or the merger it starts", kumite)
@@ -541,7 +544,7 @@ class KitVersionTests(unittest.TestCase):
         self.assertIn("\nKit: ", read_kit("examples/focus/charter.md"))
 
     def test_edited_skills_keep_their_line_counts(self):
-        counts = {"handover": 84, "conduct": 74, "kumite": 50, "quick-lane": 63, "budget": 69, "oversee": 87}
+        counts = {"handover": 83, "conduct": 74, "kumite": 50, "quick-lane": 63, "budget": 69, "oversee": 87}
         for name, count in counts.items():
             self.assertEqual(len(read_kit("kit/skills/%s.md" % name).splitlines()), count, name)
 
@@ -897,11 +900,12 @@ class RoundRuleTests(unittest.TestCase):
     def test_splitting_is_the_leads_choice(self):
         self.assertIn("Splitting a unit is the lead's choice, never an automatic stop", self.rounds())
         split = read_kit("kit/skills/split.md")
-        self.assertIn("is the lead's choice, not a stop", split)
+        self.assertNotIn("is the lead's choice, not a stop", split)       # the rule stands in quick-lane.md, "Rounds"
         self.assertNotIn("the unit is too big: stop it", split)
 
     def test_one_spar_keeps_two_rounds_and_six_sessions(self):
-        self.assertIn("One spar has at most 2 rounds and 6 sessions; an extension is a new spar or a confirm", self.rounds())
+        self.assertIn("An extension of a spar is a new spar or a confirm", self.rounds())
+        self.assertNotIn("at most 2 rounds and 6 sessions", self.rounds())       # the limits stand in spar.md, "Rules"
         spar = read_kit("kit/skills/spar.md")
         self.assertEqual(missing_phrases(section(spar, "## Rules"), [
             "One spar has at most 2 rounds", "at most 6 reviewer sessions",
@@ -911,7 +915,7 @@ class RoundRuleTests(unittest.TestCase):
         self.assertEqual(missing_phrases(step, [
             "A fix outside that route is a new head sha and needs a new spar.",
             "If a hand-back left a side with no result when the 6 sessions ran out, the lead runs a new spar "
-            "on the head to be merged. The unit does not merge until both sides give valid answers in its last round.",
+            "on the head to be merged.",
             'When the lead starts one: `quick-lane.md`, "Rounds".']), [])
         for old in ("after the arbiter route if one runs", "on the head sha that then stands", "needs a new spar too"):
             self.assertNotIn(old, step)
@@ -953,14 +957,15 @@ class RoundRuleTests(unittest.TestCase):
 
     def test_one_count_stops_nothing_and_blocked_has_three_reasons(self):
         self.assertEqual(missing_phrases(self.rounds(), [
-            "The chain keeps one count of its reviews in `log.md`", "stops nothing by itself",
-            "`blocked`, with the reason, only for no progress (an unchanged tree with no finding answered)",
+            "`blocked`, with the reason, only for no progress, a finding",
             "a finding that cannot be fixed inside the brief",
             "a check that fails for a reason outside the unit",
             "In the review rounds a piece is `blocked`",
             "`conduct.md` and `oversee.md` block for their own reasons (a second agent failure, a stall sign, "
             "an orphaned or stopped unit). Splitting a unit"]), [])
         self.assertNotIn("stall sign inside one round", self.rounds())
+        self.assertNotIn("The chain keeps one count", self.rounds())     # the count stands in split.md, "Chain count"
+        self.assertIn("If nothing changed and no finding was answered, stop: the piece is blocked, no progress.", read_kit("kit/skills/quick-lane.md"))
         doc = " ".join(read_kit("docs/quick-lane.md").split())
         self.assertEqual(missing_phrases(doc, [
             "In the review rounds a piece is blocked, with the reason, only for no progress",
@@ -1299,8 +1304,7 @@ class AcceptedResidualTests(unittest.TestCase):
         self.assertIn("with the sha its review passed or its `accepted-residual` names.", step2)
         step9 = self.with_start("kit/skills/integrate.md", "9. **Review the result.**")
         self.assertEqual(missing_phrases(step9, [
-            "An `accepted-residual` on that sha stands in for the `PASS`, the passing spar and a closed finding; "
-            "the review or spar must be finished.",
+            "An `accepted-residual` on that sha counts as in step 1.",
             "An incomplete review, or one with open findings not accepted, is not a pass: fix and review again."]), [])
 
     def test_integrate_lands_an_accepted_residual_only_on_the_owners_word(self):
@@ -1318,28 +1322,34 @@ class AcceptedResidualTests(unittest.TestCase):
     def test_no_spar_line_says_an_owner_decision_closes_a_finding_without_the_exception(self):
         text = read_kit("kit/skills/spar.md")
         said = [ln for ln in text.splitlines() if re.search(r"owner (decid|decision)", ln)]
-        self.assertGreaterEqual(len(said), 4)                      # rules, step 8, the table, its last paragraph
+        self.assertGreaterEqual(len(said), 2)                      # the rules bullet and the table row; step 8 and the last paragraph point there
         for ln in said:
             self.assertRegex(ln, r"accepted residual|wrong", ln[:60])
-        self.assertIn("is wrong or no longer applies", self.with_start("kit/skills/spar.md", "8. **After the spar.**"))
+        self.assertIn("is wrong or no longer applies", section(text, "## Rules"))
+        self.assertIn('A carried finding stays open as "Rules" says.', self.with_start("kit/skills/spar.md", "8. **After the spar.**"))
         status = self.with_start("kit/skills/spar.md", "| P1 ").rstrip(" |").split(" | ")[-1]
         self.assertEqual(status.split(" / "), ["open", "withdrawn", "owner decided: wrong or no longer applies",
                                                "accepted residual"])
 
     def test_arbiter_points_to_the_rule_and_sets_nothing(self):
         text = read_kit("kit/skills/arbiter.md")
-        self.assertIn("No arbiter answer and no lead decision sets `accepted-residual`", text)
+        # That only the owner's word sets it stands in quick-lane.md, "Rounds"; arbiter.md no longer repeats it.
+        self.assertNotIn("No arbiter answer", text)
+        self.assertIn("Only the owner's recorded word (who, when, which finding numbers, which sha) sets `accepted-residual`, never a lead or a reviewer.",
+                      read_kit("kit/skills/quick-lane.md"))
         self.assertIn("accepted residual", self.with_start("kit/skills/arbiter.md", "6. **Merge rule.**"))
         for ln in text.splitlines():
             if re.search(r"owner (has already decided|decision)|owner's decision", ln) and "(c)" not in ln[:20] and "Merge rule" not in ln:
                 self.assertIn("accepted residual", ln, ln[:60])
-        self.assertEqual(text.count("`quick-lane.md`, \"Rounds\""), 5)
+        self.assertEqual(text.count("`quick-lane.md`, \"Rounds\""), 3)
 
     def test_both_route_lines_let_the_lead_ask_for_an_accepted_residual(self):
+        # The route line stands in spar.md, step 8; arbiter.md keeps only whom the owner is asked.
         unless = "at once, unless it asks for `accepted-residual` (`quick-lane.md`, \"Rounds\")."
-        route = self.with_start("kit/skills/arbiter.md", "The lead takes this route")
-        self.assertEqual(missing_phrases(route, [unless, "The owner is asked only for that, for a design choice (kind c) "
-                                                         "or when a cap of the charter is reached."]), [])
+        route = self.with_start("kit/skills/arbiter.md", "The owner is asked only for")
+        self.assertEqual(missing_phrases(route, ["The owner is asked only for `accepted-residual`, for a design choice (kind c) "
+                                                 "or when a cap of the charter is reached."]), [])
+        self.assertNotIn("The lead takes this route", read_kit("kit/skills/arbiter.md"))
         self.assertIn(unless, self.with_start("kit/skills/spar.md", "8. **After the spar.**"))
 
     def test_split_states_hold_the_merged_with_residual_state(self):
@@ -1391,6 +1401,19 @@ class AcceptedResidualTests(unittest.TestCase):
     def test_quick_lane_keeps_both_launch_routes(self):
         self.assertIn("Run the lane in the current session or an interactive one the user starts: a headless `claude -p` lead",
                       section(read_kit("kit/skills/quick-lane.md"), "## Roles"))
+
+    def test_a_reviewer_that_declines_gave_no_review_and_the_brief_goes_once_to_another_model(self):
+        # Wrong version: the sentence missing, placed elsewhere, or weakened (the brief reworded, the model family free, no `blocked`).
+        body = section(read_kit("kit/skills/quick-lane.md"), "## Review labels")
+        asked = "the review is asked again."
+        sentence = ("A reviewer that declines or is stopped by a safeguard gave no review: give the unchanged brief once to another permitted model, "
+                    "another family first, and log it; never reword it to get past the safeguard. With no answer then, the unit is `blocked`.")
+        self.assertEqual(body.count(sentence), 1)
+        paragraph = [p for p in body.split("\n\n") if asked in p]
+        self.assertEqual(len(paragraph), 1)
+        self.assertTrue(paragraph[0].strip().endswith(asked + " " + sentence), paragraph[0][-300:])
+        self.assertEqual(missing_phrases(sentence, ["gave no review", "the unchanged brief once", "another permitted model", "another family first",
+                                                    "and log it", "never reword it to get past the safeguard", "the unit is `blocked`"]), [])
 
     def test_review_labels_point_to_the_reviewer_and_keep_the_nit_rule(self):
         body = section(read_kit("kit/skills/quick-lane.md"), "## Review labels")
@@ -1835,8 +1858,10 @@ class CleanUpAndLimitsTests(unittest.TestCase):
             "Remove only this unit's temp folders; the feature's scratch folder stays until it is closed.",
             "Log what you keep and why.",
             "Never delete a lock, a log or raw output to make a tree look clean."]), [])
-        self.assertIn("kept with a reason (step 12). Never delete locks, logs or raw output to make a tree look clean.",
-                      section(read_kit("kit/skills/integrate.md"), "## Close-out"))
+        # The rule stands in step 12; the close-out no longer repeats it.
+        close = section(read_kit("kit/skills/integrate.md"), "## Close-out")
+        self.assertIn("kept with a reason (step 12).", close)
+        self.assertNotIn("Never delete", close)
 
     def test_clean_up_only_lists_what_others_made(self):
         self.assertIn("Only list what another unit, lead or person made.", self.clean_up())
@@ -1844,7 +1869,9 @@ class CleanUpAndLimitsTests(unittest.TestCase):
     def test_the_integration_worktree_is_a_sibling_folder(self):
         step = [ln for ln in read_kit("kit/skills/integrate.md").splitlines() if ln.startswith("4. **Make one integration worktree**")]
         self.assertEqual(len(step), 1)
-        self.assertIn("as a sibling folder beside the checkout like the other worktrees", step[0])
+        # The sibling-folder rule stands in quick-lane.md, step 2; the integrate step points there.
+        self.assertIn("the lead makes it, as in `quick-lane.md`, step 2", step[0])
+        self.assertIn("beside the project checkout (a sibling folder, never inside it", read_kit("kit/skills/quick-lane.md"))
 
     def test_experiments_start_through_the_limited_tool_with_a_limit_read_back(self):
         step = self.conduct_step("5. Do not change tooling")
@@ -2060,7 +2087,7 @@ class FinishedReviewRuleTests(unittest.TestCase):
     def test_spar_points_to_step_8_in_both_places_and_holds_no_old_rule(self):
         text = read_kit("kit/skills/spar.md")
         self.assertEqual(missing_phrases(section(text, "## Steps"), [
-            "4. **Stop early** if both answers are valid, say `VERDICT: PASS` and are finished (`quick-lane.md`, step 8), and no finding carried in (step 8) is open"]), [])
+            "4. **Stop early** if round 1 already meets the `merge: yes` rule below."]), [])
         self.assertEqual(missing_phrases(section(text, "## Table for the owner"), [
             "`merge: yes` only when, in the last round held on this head sha, both sides gave a valid answer that says `VERDICT: PASS`, "
             "is finished (`quick-lane.md`, step 8), answered every number open"]), [])

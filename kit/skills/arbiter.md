@@ -6,12 +6,12 @@ When a spar ends `merge: no`, one fresh agent sorts every open finding into four
 
 - A spar (`spar.md`) ended `merge: no` because a blocker or important finding is open.
 
-The lead takes this route at once, unless it asks for `accepted-residual` (`quick-lane.md`, "Rounds"). The owner is asked only for that, for a design choice (kind c) or when a cap of the charter is reached.
+The owner is asked only for `accepted-residual`, for a design choice (kind c) or when a cap of the charter is reached.
 
 ## Roles
 
 - **Lead**: starts the arbiter, hands it the input, applies the sort, keeps `units.md` and the budget line.
-- **Arbiter**: a fresh agent run. It is not the author and not a side of the spar. It is read-only and edits nothing: it runs no command that is not a read, a test run included, and uses `could not check` as the reviewer does; its brief says "write no files", and the lead runs the after-run compare of `conduct.md` after the run against its dispatch Intent's `files:`, as `spar.md` does for a side. Prefer a model family that is not the author's, where one is available.
+- **Arbiter**: a fresh agent run. It is not the author and not a side of the spar. It is read-only and edits nothing: it runs no command that is not a read, a test run included, and uses `could not check` as the reviewer does; its brief and the after-run compare are those of a side (`spar.md`, "Roles"). Prefer a model family that is not the author's, where one is available.
 - **Author**: applies the replacement text. It is the same author as before, or a fresh run.
 - **Confirmer**: one fresh reviewer, one side of the spar, not both.
 
@@ -43,7 +43,7 @@ One exception: under a `Pn (a)` line, the replacement text may follow as a fence
 
 ## Steps
 
-1. **Pin and brief.** Start the arbiter with the input above and this answer form. Save its answer to a file and note its cost (see "Cost").
+1. **Pin and brief.** Start the arbiter with the input above and this answer form. Save its answer to a file and note its cost (`budget.md`).
 2. **Check the answer.** One line per open number, every number answered once. A missing number means the arbiter runs again with the missing ones.
 3. **Apply.** If there is any (a), the author (its brief, a fresh author's too, carries the "Intent lines" section of `kit/agents/implementer.md` and names its record) applies every (a) text unchanged, as a new commit; for a spec draft, as a new pinned copy (`spar.md` step 1). It changes nothing else.
 4. **Confirm.** One fresh reviewer, one side only, reads the new diff only, plus the line each (d) quote names, and answers: each applied `Pn` closed or not closed, each (d) quote `holds` or `disputed`, plus new findings limited to the delta's lines. For the pattern question alone the confirmer may read examples beyond the delta; its findings stay on the delta's lines. A new contradiction with base text counts as a finding. With no (a), it answers the (d) quotes only, not the four questions; with no (a) and no (d), skip this step.
@@ -58,12 +58,8 @@ One arbiter may cover several sibling units of one chain at once. It then says w
 
 - **Confirms.** What follows a failed confirm is in `quick-lane.md`, "Rounds"; a further arbiter pass takes the new open findings. A confirm answer must end with one `VERDICT:` line. A confirm that ends `VERDICT: PASS` on the new head is that head's review for the merge rule in `quick-lane.md`. Each confirm, a quote-only one too, counts in the chain's count of reviews (`split.md`, "Chain count").
 - A finding that comes back each round with moving numbers, such as a hand-counted sum, is not fixed with new arithmetic. Replace it with a computed check or a test.
-- The arbiter never overrules the owner and never starts a spar. No arbiter answer and no lead decision sets `accepted-residual` (`quick-lane.md`, "Rounds").
+- The arbiter never overrules the owner and never starts a spar.
 - Silence on a number is "no answer", never agreement.
-
-## Cost
-
-Record each arbiter run and each confirm run with its figure as `conduct.md`'s budget line says: "unknown" where the harness shows none.
 
 ## Not for
 
