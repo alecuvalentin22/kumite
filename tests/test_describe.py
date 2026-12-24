@@ -360,7 +360,8 @@ class SectionTests(Case):
                 code, out, err = self.check(self.data, "".join(parts[:k] + parts[k + 1:]))
                 self.assertEqual((code, out, err), (1, "", ["the heading `%s` is missing" % heading]))
                 body = "".join(parts[:k] + [heading + "\n\n"] + parts[k + 1:])
-                self.fails(self.data, body, ["body line %d: nothing stands under `%s`" % (number(body, heading), heading)])
+                self.fails(self.data, body, ["body line %d: nothing stands under `%s`"
+                                             % (number(body, heading), heading)])
                 body = self.good + "\n" + part
                 again = len(self.good.split("\n")) + 1
                 self.fails(self.data, body, ["body line %d: the heading `%s` is there again" % (again, heading)])
