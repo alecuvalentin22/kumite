@@ -81,7 +81,7 @@ WORD = re.compile(r'[^",]*[^",\s][^",]*, ' + DAY + ", " + QUOTE)
 TASK_WORD = re.compile("- Word: " + DAY + r' (?P<where>\S+) (?P<acts>[^:"]+): ' + QUOTE)
 LOGIN = r"[A-Za-z0-9._-]+(?:\[bot\])?"
 JOB = r"(?!none$)\S(?:.*\S)?"
-FIRST_TREE = re.compile(r"worktree (/[^\n]*)\n(?:(bare)|HEAD [0-9a-f]{40,64})\n(?:.*\n)?\n", re.DOTALL)
+FIRST_TREE = re.compile(r"worktree ((?:[A-Za-z]:)?/[^\n]*)\n(?:(bare)|HEAD [0-9a-f]{40,64})\n(?:.*\n)?\n", re.DOTALL)
 REF = re.compile(r"[0-9a-f]{40,64} (?:commit|tag|tree|blob)\t\S+")
 # What argparse says without the value that it was given: a value can be an address with a password.
 SAID = re.compile(r"(?:argument [\w/-]+: )?(?:unrecognized arguments|invalid choice|invalid number value|"

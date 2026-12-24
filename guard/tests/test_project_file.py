@@ -192,7 +192,8 @@ class Files(unittest.TestCase):
         return body if harness == "copilot" else dict(body, transcript_path=str(path))
 
     def env(self, extra=None):
-        env = {"HOME": str(self.tmp), "KUMITE_STATE_DIR": str(self.state_dir), "PATH": os.environ.get("PATH", "")}
+        env = {"HOME": str(self.tmp), "USERPROFILE": str(self.tmp), "KUMITE_STATE_DIR": str(self.state_dir),
+               "PATH": os.environ.get("PATH", "")}
         if self.user_file.exists():
             env["KUMITE_USER_CONFIG"] = str(self.user_file)
         return dict(env, **(extra or {}))

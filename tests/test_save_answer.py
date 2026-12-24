@@ -60,7 +60,8 @@ class Case(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         # a printed path is escaped (S18): no test may expect the path of its folder as it is
-        self.root = Path(tmp.name).resolve() / "caf\u00e9\x1b"
+        # Windows refuses the escape character in every file name, so there the name goes without it
+        self.root = Path(tmp.name).resolve() / ("caf\u00e9" if os.name == "nt" else "caf\u00e9\x1b")
         self.root.mkdir()
         self.target = self.root / "saved.md"
 
@@ -504,7 +505,8 @@ class SourceTests(Case):
 class HeadTests(Case):
     def setUp(self):
         super().setUp()
-        env = {"HOME": str(self.root), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        env = {"HOME": str(self.root), "USERPROFILE": str(self.root), "GIT_CONFIG_GLOBAL": os.devnull,
+               "GIT_CONFIG_NOSYSTEM": "1"}
         patcher = mock.patch.dict(os.environ, env)
         patcher.start()
         self.addCleanup(patcher.stop)

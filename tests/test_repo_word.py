@@ -660,6 +660,15 @@ class RepositoryTests(Base):
                 self.assertEqual(answer[0], 2, answer)
                 self.assertIn(name + " is set", answer[2])
 
+    def test_the_forms_of_the_first_path_that_git_lists(self):
+        head, more = "HEAD " + self.sha + "\nbranch refs/heads/main\n\n", "worktree /other\nHEAD " + self.sha + "\ndetached\n\n"
+        for path, good in (("/a/b", True), ("C:/a b", True), ("z:/a", True), ("//server/share", True), ("a/b", False),
+                           ("C:x", False), ("C:\\x", False), ("CC:/x", False), ("1:/x", False), (":/x", False)):
+            for rest, bare in ((head, None), ("bare\n\n", "bare")):
+                with self.subTest(path=path, bare=bare):
+                    first = repo_word.FIRST_TREE.fullmatch("worktree " + path + "\n" + rest + more)
+                    self.assertEqual(first and first.groups(), (path, bare) if good else None)
+
 
 class BranchTests(Base):
     def test_names(self):
