@@ -26,7 +26,7 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument("--harness", required=True, help="a registered harness name (see: harnesses)")
         p.add_argument("--config-dir", help="the folder that holds the project file %s, which can only lower "
                                               "the warning limit" % config.FILE_NAME)
-        p.add_argument("--user-config", help="the user's own settings file, with every setting (optional)")
+        p.add_argument("--user-config", help="the absolute path of the user's own settings file, with every setting (optional)")
         if state_too:
             p.add_argument("--state-dir", help="where per-session state lives (default: <config-dir>/state)")
 
@@ -88,7 +88,7 @@ def _hook(args) -> int:
 
 
 def _check(args) -> int:
-    from . import PROJECT_REFUSED
+    from . import PROJECT_REFUSED, _decide
     entry = registry.get(args.harness)
     payload = {"transcript_path": args.path, "rollout_path": args.path, "copilot_events": args.path,
                "session_id": "check"}
@@ -96,19 +96,18 @@ def _check(args) -> int:
         payload["model"] = args.model
     reading = entry.read(payload, _environ())
     model = reading.model or args.model
-    project, fault = config.load_project(args.config_dir)
-    if fault is not None:
+    settled = config.settle(entry.name, model, args.user_config, args.config_dir, os.environ)
+    settings = settled.settings
+    if settled.fault is not None:
         sys.stderr.write(PROJECT_REFUSED + "\n")
-    try:
-        settings = config.resolve(entry.name, model, [config.load_file(args.user_config, config.LAYER_USER), project],
-                                  os.environ)
-    except config.ConfigError as exc:
-        sys.stderr.write("fillguard: settings refused: %s\n" % exc)
+    if settled.problem is not None:
+        sys.stderr.write("fillguard: settings refused: %s\n" % settled.problem)
         return 2
-    scratch = {"anchor": None, "blind": False}
     fields = decide.fields_for(reading, settings, entry, "<snooze command>", "<extend command>")
-    action, text = decide.decide(reading, settings, scratch, harness=entry,
-                                 event_name="UserPromptSubmit", fields=fields)
+    action = decide.NONE
+    if settings["enabled"]:
+        action, _text = _decide(reading, settings, state.load(None, "")[0], harness=entry,
+                                event_name="UserPromptSubmit", fields=fields)
     info = {"harness": entry.name, "status": reading.kind, "figure": reading.tokens,
             "source": reading.source, "model": model, "note": reading.note,
             "warn_tokens": settings["warn_tokens"], "block_tokens": settings["block_tokens"],
@@ -150,52 +149,80 @@ def _candidates(layers) -> list:
     return [(h, m) for h in sorted(harnesses) for m in [None] + sorted(models)]
 
 
-def _printable(text: str) -> str:
-    """``text`` on one line, with no control character: it may quote the project's file."""
-    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in text)
+def _printable(text: str, encoding=None) -> str:
+    """``text`` on one line, with control characters and what the output cannot encode escaped: it may quote
+    the project's file."""
+    def shown(c):
+        try:
+            c.encode(encoding or "utf-8")
+        except UnicodeEncodeError:
+            return False
+        return c.isprintable()
+    return "".join(c if shown(c) else c.encode("unicode_escape").decode("ascii") for c in text)
+
+
+def _line(stream, text: str) -> None:
+    stream.write(_printable(text, getattr(stream, "encoding", None)) + "\n")
 
 
 def _config(args) -> int:
     entry_name = registry.canonical(args.harness)
-    project, fault = config.load_project(args.config_dir)
-    refused = None if fault is None else _printable(str(fault))
-    if refused:
-        sys.stderr.write("fillguard: settings refused: %s\n" % refused)
-    try:
-        layers = [layer for layer in (config.load_file(args.user_config, config.LAYER_USER), project) if layer]
-        session = state.read_snooze(args.state_dir, args.key) \
-            if args.state_dir and args.key and ids.KEY.fullmatch(args.key) else None
-        settings = config.resolve(entry_name, args.model, layers, os.environ, session)
-        if args.validate:
-            for harness, model in _candidates(layers):
-                config.resolve(harness, model if model and not config.has_wildcard(model) else None,
-                               layers, os.environ)
-    except config.ConfigError as exc:
-        sys.stderr.write("fillguard: settings refused: %s\n" % exc)
-        return 2
+    session = state.read_snooze(args.state_dir, args.key) \
+        if args.state_dir and args.key and ids.KEY.fullmatch(args.key) else None
+    settings, problem, fault, layers = config.settle(entry_name, args.model, args.user_config, args.config_dir,
+                                                     os.environ, session)
+    if args.validate and problem is None:
+        problem, found = _validate(layers)
+        fault = fault or found
+        if found:
+            settings = settings.own         # refused for one model is refused for each
+    if fault:
+        _line(sys.stderr, "fillguard: settings refused: %s" % fault)
+    if problem:
+        _line(sys.stderr, "fillguard: settings refused: %s" % problem)
     rows, unused = settings.describe(), settings.without_effect
-    code = 2 if refused else 0
+    code = 2 if fault or problem else 0
     if args.json:
         sys.stdout.write(json.dumps({"harness": entry_name, "model": args.model,
                                      "settings": {k: {"value": v, "from": o} for k, v, o in rows},
-                                     "project_file": {"refused": refused, "without_effect": unused}},
+                                     "user_settings": {"refused": _printable(str(problem)) if problem else None},
+                                     "project_file": {"refused": _printable(str(fault)) if fault else None,
+                                                      "without_effect": unused}},
                                     sort_keys=True) + "\n")
         return code
-    sys.stdout.write("harness: %s   model: %s\n" % (entry_name, args.model or "(none)"))
-    sys.stdout.write("order, lowest to highest: built-in, the user file by scope (settings, harnesses, models, "
-                     "harness_models), a lower warn_tokens of the project file, env, session\n")
+    if problem:
+        return code
+    _line(sys.stdout, "harness: %s   model: %s" % (entry_name, args.model or "(none)"))
+    _line(sys.stdout, "order, lowest to highest: built-in, the user file by scope (settings, harnesses, models, "
+                      "harness_models), a lower warn_tokens of the project file, env, session")
     width = max(len(k) for k, _v, _o in rows)
     for key, value, origin in rows:
         shown = json.dumps(value)
         if len(shown) > 40:
             shown = shown[:37] + "..."
-        sys.stdout.write("  %-*s  %-42s  %s\n" % (width, key, shown, _printable(origin)))
-    if refused:
-        sys.stdout.write("project file refused, it does not count: %s\n" % refused)
+        _line(sys.stdout, "  %-*s  %-42s  %s" % (width, key, shown, origin))
+    if fault:
+        _line(sys.stdout, "project file refused, it does not count: %s" % fault)
     if unused:
-        sys.stdout.write("project file without effect: warn_tokens %d (%s): %s\n"
-                         % (unused["value"], _printable(unused["from"]), unused["why"]))
+        _line(sys.stdout, "project file without effect: warn_tokens %d (%s): %s"
+              % (unused["value"], unused["from"], unused["why"]))
     return code
+
+
+def _validate(layers):
+    """``(problem, fault)``: the first fault of the user's settings and of the project file, over every harness
+    and model that the files name."""
+    users, problem, fault = [layer for layer in layers if layer.name != config.LAYER_PROJECT], None, None
+    for harness, model in _candidates(layers):
+        model = model if model and not config.has_wildcard(model) else None
+        try:
+            own = config.resolve(harness, model, users, os.environ)
+        except config.ConfigError as exc:
+            problem = problem or exc
+            continue
+        for project in layers[len(users):]:
+            fault = fault or config.with_project(own, project, harness, model, users, os.environ)[1]
+    return problem, fault
 
 
 def _harnesses(_args) -> int:

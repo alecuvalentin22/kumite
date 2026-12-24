@@ -644,24 +644,66 @@ class InstallTests(unittest.TestCase):
             self.assertEqual((bad.returncode, bad.stdout), (0, ""))
 
     def tree(self, folder):
-        """Every path below the folder, with a link's target or a file's bytes; links are not followed."""
-        found = {}
-        for here, folders, names in os.walk(str(folder)):
-            for name in folders + names:
-                path = os.path.join(here, name)
-                found[path] = os.readlink(path) if os.path.islink(path) else \
-                    None if os.path.isdir(path) else Path(path).read_bytes()
+        """{path: (content, modification time)} of the folder and every entry below it: a file's bytes, a link's target
+        (links are not followed), None for a folder. As in `files`, what cannot be read is an error."""
+        found, todo = {str(folder): (None, os.lstat(str(folder)).st_mtime_ns)}, [str(folder)]
+        while todo:
+            with os.scandir(todo.pop()) as entries:
+                for entry in entries:
+                    info = entry.stat(follow_symlinks=False)
+                    if stat.S_ISDIR(info.st_mode):
+                        todo.append(entry.path)
+                        content = None
+                    elif stat.S_ISLNK(info.st_mode):
+                        content = os.readlink(entry.path)
+                    elif stat.S_ISREG(info.st_mode):
+                        content = Path(entry.path).read_bytes()
+                    else:
+                        raise AssertionError("%s is not a regular file, a link or a folder" % entry.path)
+                    found[entry.path] = (content, info.st_mtime_ns)
         return found
 
-    def refused_unwritten(self, base, harness, target, line):
-        """The dry run and the forced run both print the line alone, exit 1 and change nothing."""
-        before = self.tree(base)
+    def test_the_tree_sees_a_changed_time_and_fails_on_what_it_cannot_look_at(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sub, file, link = Path(tmp) / "sub", Path(tmp) / "sub" / "a", Path(tmp) / "link"
+            sub.mkdir()
+            file.write_text("a", encoding="utf-8")
+            os.symlink("sub", str(link))
+            before = self.tree(tmp)
+            self.assertEqual(sorted(before), sorted(map(str, (tmp, sub, file, link))))
+            for path in (file, sub, tmp):
+                times = os.stat(str(path))
+                os.utime(str(path), ns=(times.st_atime_ns, times.st_mtime_ns + 10 ** 9))
+                self.assertNotEqual(self.tree(tmp), before, path)
+                os.utime(str(path), ns=(times.st_atime_ns, times.st_mtime_ns))
+                self.assertEqual(self.tree(tmp), before)
+            real = os.scandir
+            with mock.patch("os.scandir", lambda path: real(path if str(path) == tmp else str(path) + "-gone")), \
+                    self.assertRaises(OSError):
+                self.tree(tmp)                      # a folder that cannot be listed
+            if hasattr(os, "mkfifo"):
+                os.mkfifo(str(sub / "pipe"))
+                with self.assertRaises(AssertionError), mock.patch.object(Path, "read_bytes", return_value=b""):
+                    self.tree(tmp)
+
+    def refused_unwritten(self, base, harness, target, line, locked=None):
+        """The dry run and the forced run both print the line alone, exit 1 and change nothing. The folder `locked` is
+        opened only for the looks: what is below it is compared too."""
+        def look():
+            if locked is None:
+                return self.tree(base)
+            locked.chmod(0o700)
+            try:
+                return self.tree(base)
+            finally:
+                locked.chmod(0)
+        before = look()
         for flags in ([], ["--apply"], ["--apply", "--force"]):
             r = run("install.py", "--harness", harness, "--target", str(target), *flags)
             self.assertEqual((r.returncode, r.stderr), (1, line + "\n"), flags)
             self.assertNotIn("would write", r.stdout)
             self.assertNotIn("wrote", r.stdout)
-            self.assertEqual(self.tree(base), before)
+            self.assertEqual(look(), before)
 
     def test_a_link_below_the_target_is_never_written_through(self):
         for harness, _ in self.CASES:
@@ -707,7 +749,7 @@ class InstallTests(unittest.TestCase):
             locked.chmod(0)
             try:
                 self.refused_unwritten(tmp, "codex", tmp,
-                                       "cannot look at %s (PermissionError): nothing is written" % (locked / "guard"))
+                                       "cannot look at %s (PermissionError): nothing is written" % (locked / "guard"), locked)
             finally:
                 locked.chmod(0o700)
             self.assertEqual(files(tmp), [])

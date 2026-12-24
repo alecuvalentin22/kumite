@@ -102,9 +102,18 @@ def _decide(reading, settings, saved: dict, *, harness, event_name, fields: dict
     The own settings are followed with an anchor of their own, so a limit of the project file moves neither
     a block nor the note that a harness without blocks adds to its warning."""
     own = settings.own
-    followed = {"anchor": saved["own_anchor"]}
+    followed = {"anchor": saved["own_anchor"], "blind": saved["blind"]}
     action, text = decide.decide(reading, own, followed, harness=harness, event_name=event_name, fields=fields)
-    saved["own_anchor"] = followed["anchor"]
+    before, saved["own_anchor"] = saved["own_anchor"], followed["anchor"]
+    if settings is own:                     # no project limit in use: the own answer is the answer
+        lower = min(own["warn_tokens"], config.PROJECT_WARN_FLOOR)
+        if saved["anchor"] == before or (reading.kind == measure.OK and reading.tokens < lower):
+            saved["anchor"] = followed["anchor"]
+        elif followed["anchor"] not in (None, before):
+            saved["anchor"] = followed["anchor"]
+        # else the anchor of a project's warning stays, so that it is not said again on the way back
+        saved["blind"] = followed["blind"]
+        return action, text
     over_block = own.block_active and reading.kind == measure.OK and reading.tokens >= own["block_tokens"]
     if action == BLOCK or (action == WARN and over_block and not harness.can_block):
         saved["anchor"] = reading.tokens
@@ -121,9 +130,10 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
     that names no session (no id, no usable absolute path) keeps none either, and a payload with a NUL
     in any session path gets no warning, keeps no state and is not read. ``harness`` names a registered reader; ``config_dir`` holds the project file
     ``fillguard.json``, which can only lower the warning limit and whose refusal is told in the fixed
-    words of ``PROJECT_REFUSED``; ``state_dir`` holds the per-session state (default ``<config_dir>/state``,
+    words of ``PROJECT_REFUSED``. Its limit counts only while the state of the session can be read and
+    written, or the guard would repeat its warning; ``state_dir`` holds the per-session state (default ``<config_dir>/state``,
     and with neither the state is not kept). ``user_file`` is the optional settings file of the user,
-    with every setting. ``environ`` is the environment mapping for ``FILLGUARD_*`` and the
+    with every setting; its path must be absolute. ``environ`` is the environment mapping for ``FILLGUARD_*`` and the
     harness's own home folder; it defaults to empty, so the library never reads the real one.
     Raises ``registry.UnknownHarness`` for a name nobody registered; never ``ConfigError``.
     """
@@ -151,39 +161,39 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
         state_dir = Path(config_dir) / "state"
     reading = entry.read(payload, environ)
     model = reading.model or (payload["model"] if isinstance(payload.get("model"), str) else None)
-    saved = state.load(state_dir, key) if state_dir is not None else \
-        {"anchor": None, "blind": False, "config": None, "own_anchor": None, "project": False}
-    before = dict(saved)
+    before, known = state.load(state_dir, key)
     session = state.read_snooze(state_dir, key) if state_dir is not None else None
-    problem = None
-    project, fault = config.load_project(config_dir)
-    try:
-        settings = config.resolve(entry.name, model, [config.load_file(user_file, config.LAYER_USER), project],
-                                  environ, session)
-    except ConfigError as exc:
-        problem = str(exc)
-        settings = config.apply_session(config.defaults(), session)
-    package = __package__ or "fillguard"
-    command = decide.snooze_command(package, state_dir, key, "--off")
-    extend = decide.snooze_command(package, state_dir, key, "--extend", str(settings["snooze_extend_tokens"]))
-    if not keep_state:
-        command = extend = "(not possible: the guard keeps no state here; set FILLGUARD_OFF=1 to silence it)"
-    fields = decide.fields_for(reading, settings, entry, command, extend)
-    action, text = NONE, None
-    if problem is None:
-        saved["config"] = None              # fixed: a later breakage is news again
-    if problem is not None and saved["config"] != _digest(problem):
-        saved["config"] = _digest(problem)
-        action, text = CONFIG, "[fillguard] settings refused: %s. Using the built-in defaults until it is fixed." \
-            % " ".join(problem.split())[:500]
-    elif settings["enabled"]:
-        action, text = _decide(reading, settings, saved, harness=entry, event_name=event, fields=fields)
-    if fault is not None and settings["enabled"] and not saved["project"]:
-        saved["project"] = True             # once per session, and beside what else is due, never instead of it
-        action, text = (CONFIG, PROJECT_REFUSED) if text is None else (action, "%s\n%s" % (PROJECT_REFUSED, text))
+    settled = config.settle(entry.name, model, user_file, config_dir, environ, session)
+    settings = settled.settings if known else settled.settings.own
+
+    def answer(settings):
+        """(action, text, the state after it) with these settings."""
+        package, saved = __package__ or "fillguard", dict(before)
+        command = decide.snooze_command(package, state_dir, key, "--off")
+        extend = decide.snooze_command(package, state_dir, key, "--extend", str(settings["snooze_extend_tokens"]))
+        if not keep_state:
+            command = extend = "(not possible: the guard keeps no state here; set FILLGUARD_OFF=1 to silence it)"
+        fields = decide.fields_for(reading, settings, entry, command, extend)
+        problem = None if settled.problem is None else str(settled.problem)
+        action, text = NONE, None
+        if problem is None:
+            saved["config"] = None          # fixed: a later breakage is news again
+        if problem is not None and saved["config"] != _digest(problem):
+            saved["config"] = _digest(problem)
+            action, text = CONFIG, "[fillguard] settings refused: %s. Using the built-in defaults until it is fixed." \
+                % " ".join(problem.split())[:500]
+        elif settings["enabled"]:
+            action, text = _decide(reading, settings, saved, harness=entry, event_name=event, fields=fields)
+        if settled.fault is not None and settings["enabled"] and not saved["project"]:
+            saved["project"] = True         # once per session, and beside what else is due, never instead of it
+            action, text = (CONFIG, PROJECT_REFUSED) if text is None else \
+                (action, "%s\n%s" % (PROJECT_REFUSED, text))
+        return action, text, saved
+
+    action, text, saved = answer(settings)
     if saved != before and state_dir is not None:
         try:
             state.save(state_dir, key, saved)
-        except OSError:
-            pass                            # no state means a repeat notice, never a failed hook
+        except OSError:                     # no state means a repeat notice, never a failed hook
+            action, text, _ = answer(settings.own)          # and no limit of the project, which could repeat it
     return Result(action, text, reading.tokens, reading.source, key, entry.name, model)

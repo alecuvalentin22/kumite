@@ -4,7 +4,7 @@ The file name is ``fillguard-<key>.json`` where ``key`` is ``ids.session_key``: 
 never becomes a path. The hook writes the state file; the ``snooze`` command writes its own
 file next to it, so the two never overwrite each other. Writes are atomic (a temp file in the
 same folder, then ``os.replace``); there is no lock: two hooks racing may both notify once.
-A file that cannot be read is an empty state.
+A file that cannot be read is an empty state, and ``load`` says so.
 """
 
 from __future__ import annotations
@@ -30,13 +30,16 @@ def _path(state_dir, key: str, suffix: str) -> Path:
     return Path(state_dir) / ("%s%s%s" % (PREFIX, key, suffix))
 
 
-def _read(path: Path) -> dict:
+def _read(path: Path):
+    """The data of a file, ``{}`` when it is not there, ``None`` when it cannot be read or used."""
     try:
         with open(path, "rb") as handle:
             data = json.loads(handle.read(65536).decode("utf-8"))
-    except (OSError, ValueError, RecursionError):
+    except FileNotFoundError:
         return {}
-    return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _write(path: Path, data: dict) -> None:
@@ -72,18 +75,25 @@ def _prune(folder: Path) -> None:
         pass
 
 
-def load(state_dir, key: str) -> dict:
-    """The saved state, cleaned to the fields the guard uses.
+def load(state_dir, key: str):
+    """``(state, known)``: the saved state, cleaned to the fields the guard uses, and whether it can be
+    trusted. ``known`` is false without a ``state_dir`` and for a file that cannot be read or holds a bad
+    anchor: the guard then cannot tell what it has said already.
 
-    ``own_anchor`` is the anchor that the user's own limits alone would have. ``config`` marks the last
-    refusal of the user's settings that was told; ``project`` that a refused project file was told."""
-    raw = _read(_path(state_dir, key, ".json"))
-    anchor, own = raw.get("anchor"), raw.get("own_anchor")
+    ``own_anchor`` is the anchor that the user's own limits alone would have; in a file of the older form,
+    which has no such field, it is ``anchor``. ``config`` marks the last refusal of the user's settings that
+    was told; ``project`` that a refused project file was told."""
+    raw = _read(_path(state_dir, key, ".json")) if state_dir is not None else None
+    known = raw is not None
+    raw = raw or {}
+    anchor = raw.get("anchor")
+    own = raw.get("own_anchor", anchor)
+    known = known and all(value is None or measure.is_count(value) for value in (anchor, own))
     return {"anchor": anchor if measure.is_count(anchor) else None,
             "blind": raw.get("blind") is True,
             "config": raw.get("config") if isinstance(raw.get("config"), str) else None,
             "own_anchor": own if measure.is_count(own) else None,
-            "project": raw.get("project") is True}
+            "project": raw.get("project") is True}, known
 
 
 def save(state_dir, key: str, state: dict) -> None:
@@ -91,7 +101,7 @@ def save(state_dir, key: str, state: dict) -> None:
 
 
 def read_snooze(state_dir, key: str) -> dict:
-    raw = _read(_path(state_dir, key, ".snooze.json"))
+    raw = _read(_path(state_dir, key, ".snooze.json")) or {}
     extend = raw.get("extend")
     return {"off": raw.get("off") is True,
             "extend": extend if measure.is_count(extend) and extend > 0 else 0}

@@ -9,12 +9,13 @@ Resolution order, lowest to highest (a later step overrides an earlier one, key 
      ``FILLGUARD_BLOCK_TOKENS``)
   4. the session (the ``snooze`` command): ``--off`` and ``--extend``
 
-These are the user's own settings. They are resolved and checked without the project file.
+These are the user's own settings. They are resolved and checked, all four steps, before the project file is
+looked at (``settle``).
 
 The project file comes with the repository. It may hold only ``warn_tokens`` (``PROJECT_KEYS``), in the
 same scopes, and can only lower the limit: its value, taken as at least ``PROJECT_WARN_FLOOR``, counts
-where it is below the one of steps 1 and 2; steps 3 and 4 then apply as they do without it. Any fault in
-it refuses that whole file (``load_project``) and changes nothing else.
+where it is below the one of steps 1 and 2; steps 3 and 4 then apply as they do without it. Whatever goes
+wrong while it is read or applied refuses that whole file and changes nothing else.
 
 The most specific scope wins. Inside a ``models`` table an exact id beats a glob or alias, and a glob with more literal
 characters beats one with fewer. An unknown key, a value out of range and a ``warn_tokens`` that
@@ -38,6 +39,8 @@ from . import registry
 FILE_NAME = "fillguard.json"
 MAX_FILE_BYTES = 256 * 1024
 MAX_PROJECT_BYTES = 16 * 1024               # so that matching its globs stays far below the hook's time limit
+# The open of the project file must not wait for a writer (a FIFO) or take a terminal.
+_OPEN_FLAGS = os.O_RDONLY | (os.O_NONBLOCK | os.O_NOCTTY if os.name != "nt" else os.O_BINARY)
 LAYER_BUILTIN, LAYER_USER, LAYER_PROJECT, LAYER_ENV, LAYER_SESSION = (
     "built-in", "user file", "project file", "env", "session")
 
@@ -202,30 +205,19 @@ def _no_duplicates(pairs):
 def load_file(path, name: str):
     """The validated layer in ``path``, or ``None`` when the file does not exist.
 
-    Only a missing file counts as not there. Something else than a file in its place is a fault in
-    the project file and no layer for the user file."""
+    The two files differ in what counts as not there: see ``_user_bytes`` and ``_project_bytes``."""
     if path is None:
         return None
     path = Path(path)
     where = "%s (%s)" % (name, path)
-    limit = MAX_PROJECT_BYTES if name == LAYER_PROJECT else MAX_FILE_BYTES
-    raw = None
     try:
-        if stat.S_ISREG(os.stat(path).st_mode):
-            with open(path, "rb") as handle:
-                raw = handle.read(limit + 1)
-    except (FileNotFoundError, NotADirectoryError):
-        return None
-    except ValueError:
-        return None                         # a path that no file can have (a NUL in it)
+        raw = _project_bytes(path) if name == LAYER_PROJECT else _user_bytes(path)
+    except ConfigError as exc:
+        raise ConfigError(exc.problem, where=where) from None
     except OSError as exc:
         raise ConfigError("cannot be read (%s)" % exc.__class__.__name__, where=where) from None
     if raw is None:
-        if name == LAYER_PROJECT:
-            raise ConfigError("is not a file", where=where)
         return None
-    if len(raw) > limit:
-        raise ConfigError("is larger than %d bytes" % limit, where=where)
     try:
         data = json.loads(raw.decode("utf-8"), object_pairs_hook=_no_duplicates)
     except ConfigError as exc:
@@ -233,6 +225,64 @@ def load_file(path, name: str):
     except (ValueError, RecursionError):
         raise ConfigError("is not valid JSON", where=where) from None
     return parse_layer(data, name, str(path))
+
+
+def _user_bytes(path: Path):
+    """The content of the user file, or ``None`` when there is no such file."""
+    if not path.is_file():
+        return None
+    with open(path, "rb") as handle:
+        raw = handle.read(MAX_FILE_BYTES + 1)
+    if len(raw) > MAX_FILE_BYTES:
+        raise ConfigError("is larger than %d bytes" % MAX_FILE_BYTES)
+    return raw
+
+
+def _project_bytes(path: Path):
+    """The content of the project file, or ``None`` when nothing is at its path.
+
+    The checks are made on the thing opened, not on the path, and no more than the limit is read."""
+    try:
+        fd = os.open(path, _OPEN_FLAGS)
+    except (FileNotFoundError, NotADirectoryError):
+        link = _broken_link(path)
+        if link is not None:
+            raise ConfigError("%s is a link that leads nowhere" % link) from None
+        return None
+    except ValueError:
+        raise ConfigError("is at a path that cannot be looked at") from None      # a NUL in it
+    try:
+        found = os.fstat(fd)
+        if not stat.S_ISREG(found.st_mode):
+            raise ConfigError("is not a file")
+        if found.st_size > MAX_PROJECT_BYTES:
+            raise ConfigError("is larger than %d bytes" % MAX_PROJECT_BYTES)
+        raw = b""
+        while len(raw) < MAX_PROJECT_BYTES:
+            chunk = os.read(fd, MAX_PROJECT_BYTES - len(raw))
+            if not chunk:
+                break
+            raw += chunk
+    finally:
+        os.close(fd)
+    if len(raw) != found.st_size:
+        raise ConfigError("does not have the size that the system states")
+    return raw
+
+
+def _broken_link(path: Path):
+    """The first part of ``path``, from the top, that is a link to nothing; ``None`` when the path is only not
+    there, a file in the place of a folder above it included. Any other error is raised as it is."""
+    for part in [*reversed(path.parents), path]:
+        try:
+            os.stat(part)
+        except (FileNotFoundError, NotADirectoryError):
+            try:
+                os.lstat(part)
+            except (FileNotFoundError, NotADirectoryError):
+                return None
+            return part
+    raise ConfigError("cannot be opened, and nothing on the way to it is missing")
 
 
 def parse_layer(data, name: str, path: str = "") -> Layer:
@@ -374,22 +424,35 @@ def _groups(layer: Layer, harness: str, model, aliases: dict) -> list:
 def resolve(harness: str, model, layers=(), environ=None, session=None) -> Settings:
     """The settings for ``harness`` and ``model`` (``None`` when unknown), with their origins.
 
-    A ``ConfigError`` is about the user's own settings; a project layer in ``layers`` never causes one."""
+    A project layer in ``layers`` is applied last, to a complete result of the others. ``settle`` tells an
+    error of the user's own settings from one of the project file."""
+    users = [layer for layer in layers if layer is not None and layer.name != LAYER_PROJECT]
+    base = _without_project(harness, model, users, environ)
+    settings = apply_session(base, session)
+    for project in layers:
+        if project is not None and project.name == LAYER_PROJECT:
+            aliases = {}
+            for layer in [*users, project]:
+                aliases.update(layer.aliases)
+            keys = [*project.models, *(key for table in project.harness_models.values() for key in table)]
+            # whatever the model of this session is: the file is refused for each or for none
+            _check_globs([aliases.get(key, key) for key in keys], "%s (%s)" % (project.name, project.path))
+            lowered = _lowered(base, _groups(project, harness, model, aliases), environ)
+            settings = apply_session(lowered, session)
+    return settings
+
+
+def _without_project(harness: str, model, layers, environ) -> Settings:
+    """Steps 1 to 3 of the order: the built-in defaults, the user file and the environment, checked."""
     values = {key: spec.default for key, spec in SPECS.items()}
     origins = {key: LAYER_BUILTIN for key in SPECS}
-    aliases, project = {}, None
+    aliases = {}
     for layer in layers:
-        if layer is None:
-            continue
-        if layer.name == LAYER_PROJECT:
-            project = layer
-            continue
         aliases.update(layer.aliases)
         for group, origin in _groups(layer, harness, model, aliases):
             for key, value in group.items():
                 values[key], origins[key] = value, origin
-    overrides = env_overrides(environ)
-    for key, (value, origin) in overrides.items():
+    for key, (value, origin) in env_overrides(environ).items():
         values[key], origins[key] = value, origin
     warn, block = values["warn_tokens"], values["block_tokens"]
     if block is not None and warn >= block:
@@ -399,18 +462,15 @@ def resolve(harness: str, model, layers=(), environ=None, session=None) -> Setti
     if values["block"] is True and block is None:
         raise ConfigError("block is true (%s) but block_tokens is not set" % origins["block"],
                           where=origins["block"], key="block")
-    settings = Settings(values, origins)
-    if project is not None:
-        groups = _groups(project, harness, model, {**aliases, **project.aliases})
-        settings = _lowered(settings, groups, "warn_tokens" in overrides)
-    return apply_session(settings, session)
+    return Settings(values, origins)
 
 
-def _lowered(own: Settings, groups: list, from_env: bool) -> Settings:
+def _lowered(own: Settings, groups: list, environ) -> Settings:
     """``own`` with the limit of the project file where that is the lower one; nothing else changes."""
     limits = [(group["warn_tokens"], origin) for group, origin in groups if "warn_tokens" in group]
     if not limits:
         return own
+    from_env = "warn_tokens" in env_overrides(environ)
     value, origin = limits[-1]
     counted, note = value, ""
     if value < PROJECT_WARN_FLOOR:
@@ -441,15 +501,53 @@ def apply_session(settings: Settings, session) -> Settings:
     return Settings(values, origins, own, settings.without_effect)
 
 
+class Settled(NamedTuple):
+    """``settle``'s answer. Each fault is a ``ConfigError`` or ``None``."""
+    settings: Settings
+    problem: object             # the fault of the user's own settings; built-in defaults then stand for them
+    fault: object               # the fault of the project file, which then does not count
+    layers: list                # what was read and not refused, the user file first
+
+
+def settle(harness: str, model, user_file, config_dir, environ=None, session=None) -> Settled:
+    """The settings in effect. The user's own result is complete before the project file is looked at."""
+    layers, problem = [], None
+    if user_file is not None and not os.path.isabs(user_file):
+        # it would be looked up in the current folder, which can be the one of the repository
+        problem = ConfigError("the path must be absolute; the file is not read", where="%s (%s)" % (LAYER_USER, user_file))
+        user_file = None
+    try:
+        layers = [layer for layer in [load_file(user_file, LAYER_USER)] if layer is not None]
+        own = resolve(harness, model, layers, environ, session)
+    except ConfigError as exc:
+        problem, layers = problem or exc, []
+        own = apply_session(defaults(), session)
+    project, fault = load_project(config_dir)
+    if project is None or problem is not None:
+        return Settled(own, problem, fault, layers)
+    settings, fault = with_project(own, project, harness, model, layers, environ, session)
+    return Settled(settings, None, fault, layers if fault else [*layers, project])
+
+
+def with_project(own: Settings, project: Layer, harness: str, model, layers, environ=None, session=None):
+    """``(settings, fault)``: the project layer applied, or ``own`` and why it was refused. It never raises."""
+    settings, fault = _refusing(lambda: resolve(harness, model, [*layers, project], environ, session))
+    return (own if fault else settings), fault
+
+
 def load_project(config_dir):
     """``(layer, fault)`` for the project file ``<config_dir>/fillguard.json``; one of them is ``None``,
-    both when there is no file.
+    both when there is no file. It never raises."""
+    return _refusing(lambda: load_file(Path(config_dir) / FILE_NAME, LAYER_PROJECT) if config_dir else None)
 
-    It never raises: whatever is wrong with that file, the user's own settings count. The fault quotes the
-    file, so only the ``config`` command, which the user runs by hand, may print it."""
+
+def _refusing(step):
+    """``(step(), None)``, or ``(None, fault)``: whatever goes wrong with the project file, the user's own
+    settings count. The fault quotes the file, so only the ``config`` command, which the user runs by hand,
+    may print it."""
     try:
-        return (load_file(Path(config_dir) / FILE_NAME, LAYER_PROJECT) if config_dir else None), None
+        return step(), None
     except ConfigError as exc:
         return None, exc
     except Exception as exc:  # noqa: BLE001 - an error nobody foresaw refuses the file too
-        return None, ConfigError("cannot be used (%s)" % exc.__class__.__name__, where=LAYER_PROJECT)
+        return None, ConfigError("cannot be used (%s: %s)" % (exc.__class__.__name__, exc), where=LAYER_PROJECT)

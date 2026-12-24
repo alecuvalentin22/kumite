@@ -41,7 +41,7 @@ python3 -m guard hook --harness claude-code --config-dir <folder> --state-dir <f
 | Command | Use |
 |---|---|
 | `hook` | what the harness runs; `--harness` names a registered reader |
-| `check --harness H --path FILE` | print the figure, its source and the decision for one transcript, rollout or events file; writes nothing |
+| `check --harness H --path FILE` | print the figure, its source and the decision for one transcript, rollout or events file, as the hook decides with an empty state; writes nothing |
 | `snooze --key K --state-dir D (--off \| --extend N \| --clear)` | silence or raise the limits for one session; the warning prints the exact command |
 | `config --harness H [--model M]` | print every setting in effect and which layer set it; `--validate` also resolves every harness and model the files name |
 | `harnesses` | list the registered harnesses |
@@ -75,7 +75,9 @@ only `warn_tokens` in a project file.
 threshold: the guard compares absolute tokens, so one setting means the same thing on every tool.
 
 Your own settings live in the user file (`--user-config`; with a wired install, the file that `KUMITE_USER_CONFIG`
-names, best as an absolute path). It holds every setting:
+names). The path must be absolute, because a relative one would be looked up in the folder of the repository. A relative
+one is refused as a fault of your settings and the file is not read: the built-in defaults, the environment and the session
+then count. The file holds every setting:
 
 ```json
 {
@@ -109,8 +111,10 @@ Resolution, in this order. A later step overrides an earlier one, key by key, ex
 4. the environment: `FILLGUARD_OFF=1`, `FILLGUARD_WARN_TOKENS`, `FILLGUARD_BLOCK_TOKENS`
 5. the session: the `snooze` command
 
-Steps 1, 2, 4 and 5 are first resolved and checked without the project file, and every block comes from that
-result alone. The most specific scope wins. In a `models` table an exact id beats a glob or an alias, and a glob with
+Steps 1, 2, 4 and 5 are first resolved and checked without the project file, before it is read, and every block comes
+from that result alone. The project's limit counts only where the guard keeps state: with `--no-state`, with no session id,
+or with a state file that cannot be read or written it has no effect, because the guard could not tell that it has warned
+already. The most specific scope wins. In a `models` table an exact id beats a glob or an alias, and a glob with
 more literal characters beats one with fewer. The aliases of the project file resolve only its own model keys, never
 those of the user file. The model is the one the harness's own record names. Any harness name is allowed as a key,
 including one you register yourself.
@@ -123,10 +127,12 @@ drops a key silently: it prints one `settings refused` line per session and uses
 defaults until the fault is fixed.
 
 Any fault in the project file refuses that whole file: a key or section it may not hold, a bad value, a duplicate key,
-a glob that cannot be used, no valid JSON, more than 16,384 bytes, or a file that cannot be read. Your own settings then
-count as if it were not there. The hook says so once per session, in one fixed sentence that is the same for each fault
+a glob that cannot be used, no valid JSON, more than 16,384 bytes, a link that leads nowhere, or a file that cannot be
+read. Only a path with nothing there is no project file. Your own settings then count as if it were not there. The hook
+says so once per session, also when the file changes later, in one fixed sentence that is the same for each fault
 and holds no text of the project, beside a warning or a block that is due. The `config` command, which you run by hand,
-shows the fault, and a project limit that has no effect. These details quote the project's file.
+shows the fault, and a project limit that has no effect; with a refused file it ends with 2. `--json` prints the faults
+of your settings and of the project file. These details quote the project's file; control characters in them are escaped.
 
 Show what is in effect:
 
@@ -260,4 +266,4 @@ show what the hook prints, not what the live tool does with it.
 - How a harness merges `additionalContext` from several hooks that answer the same event was not
   tested.
 - Concurrency: two hook processes racing on one session may both print the same notice once; state
-  writes are atomic but there is no lock.
+  writes are atomic but there is no lock. So the sentence about a refused project file may also come twice.
