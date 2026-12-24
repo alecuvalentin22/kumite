@@ -25,6 +25,20 @@ FIELDS = {"Remote": REPO, "Word": 'Sam, 2026-01-15, "push it"', "Allowed": ", ".
 NOT_READ = "default branch: not read here, the caller must ask the remote"
 
 
+def table_rows(text):
+    """The rows of the parts table, cut in cells: the lines from the one below its separator to the first that is no
+    row. Without the separator right below the heading there is no table, and so no row."""
+    lines = text.partition("\n| Part | What it is | Read first | Works alone |\n")[2].splitlines()
+    if not lines or not re.fullmatch(r"\|(?: *:?-+:? *\|){4}", lines[0]):
+        return []
+    return [line.split("|") for line in itertools.takewhile(lambda line: line.startswith("|"), lines[1:])]
+
+
+def list_items(section):
+    """The items of the list in a section, each with its own line ends."""
+    return [item.rstrip("\n") for item in re.split(r"^(?=- )", section, flags=re.MULTILINE)[1:]]
+
+
 class Base(unittest.TestCase):
     """A main checkout with a remote, a commit and a good standing word; each test breaks one thing."""
 
@@ -544,7 +558,7 @@ class RepositoryTests(Base):
                 self.assertNotIn("hidden", answer[1] + answer[2])
 
     def test_no_option_shows_a_password(self):
-        for start in ("https://sam:hidden", "sam:hidden", "https://sam:hid hidden"):
+        for start in ("https://sam:hidden", "sam:hidden", "https://sam:hid hidden", "sam:hid hidden", "sam:hid\nhidden"):
             secret = start + AT[-1] + REPO
             standing = ("ask", "--checkout", str(self.main), "--standing")
             for answer in (self.ask("read", at=secret), self.ask(branch=secret), self.ask(sha=secret), self.ask(secret),
@@ -835,12 +849,50 @@ class TextTests(Base):
             self.assertIn(word, page.partition("## What it does not show")[2])
         for name in repo_word.ELSEWHERE:
             self.assertIn("`%s`" % name, page)
-        # the table alone: the lines from its heading to the first that is no row
-        table = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8").partition("\n| Part | What it is |")[2].partition("\n")[2]
-        rows = [line.split("|") for line in itertools.takewhile(lambda line: line.startswith("|"), table.splitlines())
-                if line.startswith("| Repo word |")]
-        self.assertEqual([(len(row), row[3].strip()) for row in rows],
-                         [(6, "`tools/repo_word.py` (use page: `docs/repo-word.md`)")])
+
+    def test_docs_name_what_is_checked(self):
+        """What the page says of the addresses is what test_an_address_with_a_line_feed shows of the tool."""
+        page = (ROOT / "docs" / "repo-word.md").read_text(encoding="utf-8")
+        items = [" ".join(item.split()) for item in list_items(page.partition("## What is checked\n")[2].partition("\n\nAfter ")[0])]
+        for words in (("Each line that `git remote get-url --all` prints", "the same with `--push`", "judged by itself as one address",
+                       "line feed in it, each printed line is judged; the configured value is not looked at"),
+                      ("Known forms of such a line:", "A line with `?`, `#`, a backslash, white space or a square bracket in it"),
+                      ("(a task word sets none)", "For `push-branch` the sha is a commit"),
+                      ["`%s`" % name for name in repo_word.ELSEWHERE] + ["the answer is exit 2"]):
+            self.assertEqual(len([item for item in items if all(word in item for word in words)]), 1, words)
+
+    def test_docs_name_each_exception_in_one_line_of_its_own(self):
+        page = (ROOT / "docs" / "repo-word.md").read_text(encoding="utf-8")
+        items = list_items(page.partition("## What it does not show\n")[2])
+        named = []
+        for word, says in (("`trace2.*`", "git still writes it"), ("`GIT_NO_LAZY_FETCH`", "it may fetch a missing object")):
+            found = [item for item in items if word in item]
+            self.assertEqual(len(found), 1, word)
+            self.assertIn(says, found[0])
+            self.assertNotIn("\n", found[0], "more than one line")
+            named += found
+        self.assertNotEqual(*named, "one line for both")
+        together = [item for item in items if all(word in item for word in (
+            "remote.<name>.vcs", "ssh setting", "push option", "hooks"))]
+        self.assertEqual(len(together), 1)
+        self.assertIn("none of them is looked at", " ".join(together[0].split()))
+
+    def test_the_parts_table_has_the_row(self):
+        text = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")
+
+        def found(text):
+            return [(len(row), row[3].strip()) for row in table_rows(text) if row[1].strip() == "Repo word"]
+        self.assertEqual(found(text), [(6, "`tools/repo_word.py` (use page: `docs/repo-word.md`)")])
+        # the same row at each place outside the table, and a table that is none, are not taken
+        row = next(line for line in text.splitlines(True) if line.startswith("| Repo word |"))
+        rest = text.replace(row, "")
+        heading, separator = "| Part | What it is | Read first | Works alone |\n", "|---|---|---|---|\n"
+        last = rest[rest.index(heading):].partition("\n\n")[0].splitlines(True)[-1] + "\n"
+        for old, new in ((heading, row + heading), (separator, row + separator), (last, last + "\n" + row)):
+            self.assertEqual(rest.count(old), 1)
+            self.assertEqual(found(rest.replace(old, new)), [], old)
+        self.assertEqual(found(text.replace(separator, "")), [])
+        self.assertEqual(len(found(rest.replace(separator, separator + row))), 1)
 
     def test_nothing_is_changed(self):
         def state():

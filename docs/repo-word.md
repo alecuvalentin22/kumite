@@ -34,14 +34,17 @@ Ask with `--task-log <log.md> --word-line <n>`. Only line `<n>` counts, because 
 
 ## What is checked
 
-- Every fetch and push address of the remote, after the rewrite rules of git, is the recorded repository. Known forms:
-  `https://`, `ssh://` and `user@host:owner/repo`, with no password. A port belongs to the host, also in `Remote:`
-  (`<host>:<port>/<owner>/<repo>`); 443 with `https` and 22 with `ssh` are left out. An address with `?`, `#`, a
-  backslash, white space or a bracket in it, or with a port that begins with 0, is no known form.
+- Each line that `git remote get-url --all` prints for the remote, and the same with `--push`, is judged by itself as
+  one address, after the rewrite rules of git, and must be the recorded repository. Of a configured address with a
+  line feed in it, each printed line is judged; the configured value is not looked at.
+- Known forms of such a line: `https://`, `ssh://` and `user@host:owner/repo`, with no password. A port belongs to the
+  host, also in `Remote:` (`<host>:<port>/<owner>/<repo>`); 443 with `https` and 22 with `ssh` are left out. A line with
+  `?`, `#`, a backslash, white space or a square bracket in it, or with a port that begins with 0, is no known form.
 - `--remote` is a name, never an address, and no group of remotes (`remotes.<name>`) has that name.
 - `GH_REPO` and `GH_HOST` name no other repository or host. With `GIT_DIR`, `GIT_COMMON_DIR`, `GIT_WORK_TREE`,
   `GIT_INDEX_FILE` or `GIT_CONFIG` set the answer is exit 2, since git then looks elsewhere.
-- The branch has the prefix of the standing word and is no default branch. The sha is a commit that the checkout has.
+- The branch has the prefix of the standing word (a task word sets none) and is no default branch. For `push-branch`
+  the sha is a commit that the checkout has.
 
 After exit 0 for a push, ask the remote for its default branch and whether it is a fork, then run the command as it is.
 
