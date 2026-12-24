@@ -4,6 +4,7 @@ argparse colours its help and its usage errors from Python 3.14 on. On an older 
 tests pass by nature; they are skipped on no version.
 """
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import lead_handover  # noqa: E402
+
 BAD = "--no-such-option"
 # (file with the parser, the arguments behind python3, what to add for a usage error).
 # A subcommand is called with nothing more: its own parser then misses an option that it needs.
@@ -61,6 +65,17 @@ class ParserColourTests(unittest.TestCase):
                     if "Parser(" in file.read():
                         found.add(rel)
         self.assertEqual(found, {rel for rel, _, _ in COMMANDS} | {NOT_A_TOOL})
+
+    def test_the_table_names_each_subcommand_of_a_parser(self):
+        for rel in sorted({rel for rel, _, _ in COMMANDS}):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            calls = re.findall(r"""\.add_parser\(\s*(?:["']([\w-]+)["'])?""", text)
+            named = list(lead_handover.PART_HELP) if rel == "tools/lead_handover.py" else calls      # there: in a loop
+            base = [command for file, command, error in COMMANDS if file == rel and error == BAD]
+            with self.subTest(file=rel):
+                self.assertEqual(len(base), 1)
+                self.assertEqual(sorted(command for file, command, _ in COMMANDS if file == rel),
+                                 sorted(base + ["%s %s" % (base[0], name) for name in named]))
 
     def test_help_and_usage_errors_hold_no_escape_byte(self):
         env = {name: value for name, value in os.environ.items()

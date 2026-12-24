@@ -59,17 +59,20 @@ NEEDS = {"read": ("scope",), "push-branch": ("branch", "sha"), "open-draft-pr": 
          "update-own-pr-body": ("branch", "pr")}
 DEFAULTS = ("main", "master", "develop", "trunk")
 STANDING = (".kumite", "remote.md")
-# With one of these set, git looks at another repository or index than those of the checkout.
-ELSEWHERE = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+# With one of these set, git looks at another repository or index than those of the checkout, or `git config` (and no
+# other git command) at another file.
+ELSEWHERE = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CONFIG")
 
+# A `?`, a `#` or a bracket in front of the `@` can make another word than the one behind it the host.
+USER = r"[^/@:?#\\\[\]\s]+@"
 HOST = r"(?P<host>[A-Za-z0-9][A-Za-z0-9.-]*)"
 PORT = r"(?P<port>:[1-9][0-9]{0,4})?"
 PATH = r"(?P<owner>(?!\.\.?/)[A-Za-z0-9._-]+)/(?P<repo>(?!\.\.?$)[A-Za-z0-9._-]+?)"
 RECORDED = re.compile(HOST + PORT + "/" + PATH + r"(?<!\.git)")
 # Each known form of an address, with the port that is left out because the form has it anyway.
 ADDRESSES = [(re.compile(start + PATH + r"(?:\.git)?"), usual) for start, usual in (
-    (r"https://(?:[^/@:\s]+@)?" + HOST + PORT + "/", ":443"), (r"ssh://(?:[^/@:\s]+@)?" + HOST + PORT + "/", ":22"),
-    (r"[^/@:\s]+@" + HOST + ":", None))]
+    ("https://(?:" + USER + ")?" + HOST + PORT + "/", ":443"), ("ssh://(?:" + USER + ")?" + HOST + PORT + "/", ":22"),
+    (USER + HOST + ":", None))]
 PASSWORD = re.compile(r"(?:[^/:]+://)?[^/]*:[^/]*@")
 FIELD = re.compile(r"(Remote|Word|Allowed|Branch prefix|Review bots|Deploys):(.*)", re.DOTALL)
 QUOTE = r'"(?=.*[^\s"])[^\x00-\x1f\x7f]+"'
@@ -77,7 +80,7 @@ DAY = r"(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2})"
 WORD = re.compile(r'[^",]*[^",\s][^",]*, ' + DAY + ", " + QUOTE)
 TASK_WORD = re.compile("- Word: " + DAY + r' (?P<where>\S+) (?P<acts>[^:"]+): ' + QUOTE)
 LOGIN = r"[A-Za-z0-9._-]+(?:\[bot\])?"
-JOB = r"(?!none(?:,|$))[^,\s](?:[^,]*[^,\s])?"
+JOB = r"(?!none$)\S(?:.*\S)?"
 FIRST_TREE = re.compile(r"worktree (/[^\n]*)\n(?:(bare)|HEAD [0-9a-f]{40,64})\n(?:.*\n)?\n", re.DOTALL)
 REF = re.compile(r"[0-9a-f]{40,64} (?:commit|tag|tree|blob)\t\S+")
 # What argparse says without the value that it was given: a value can be an address with a password.
@@ -164,10 +167,15 @@ def real_day(text):
         return False
 
 
+def parts_of(text, form):
+    """The parts of a list, with or without spaces around each comma; None if one has not the form."""
+    parts = [part.strip(" ") for part in text.split(",")]
+    return parts if all(re.fullmatch(form, part) for part in parts) else None
+
+
 def acts_in(text):
     """The acts of a list; None if a word in it is none of the five."""
-    acts = [part.strip(" ") for part in text.split(",")]
-    return acts if set(acts) <= set(ACTS) else None
+    return parts_of(text, "|".join(ACTS))
 
 
 def main_checkout(checkout):
@@ -239,8 +247,8 @@ class Ask:
                 found.setdefault(match[1], []).append((number, match[2]))
         forms = {"Remote": recorded, "Allowed": acts_in, "Branch prefix": str,
                  "Word": lambda text: WORD.fullmatch(text) and real_day(WORD.fullmatch(text)["day"]),
-                 "Review bots": re.compile(LOGIN + "(?:, " + LOGIN + ")*").fullmatch,
-                 "Deploys": re.compile("none|" + JOB + "(?:, " + JOB + ")*").fullmatch}
+                 "Review bots": lambda text: parts_of(text, LOGIN),
+                 "Deploys": lambda text: text == "none" or parts_of(text, JOB)}
         good = {}
         for name, form in forms.items():
             lines = found.get(name, [])
@@ -287,24 +295,20 @@ class Ask:
 
     def addresses(self):
         remote, folder = self.args.remote, self.args.checkout
-        settings = [entry.partition("\n")[::2] for entry in git_records(folder, "\0", "config", "-z", "--list")]
+        keys = {entry.partition("\n")[0].lower() for entry in git_records(folder, "\0", "config", "-z", "--list")}
         if not re.fullmatch(r"[!-,.-~][!-~]*", remote):      # it stands in the command; no `-` in front
             return self.no("the name of the remote is not usable")
-        if any(key.lower() == "remotes." + remote.lower() for key, _ in settings):
+        if "remotes." + remote.lower() in keys:
             self.no("`%s` is also a group of remotes, and a push would go to each member" % remote)
         name = re.escape(remote)
         found = [(kind, git_records(folder, "\n", "remote", "get-url", "--all", *option, "--", remote, refusals={
             2: "error: No such remote '%s'\n" % name, 128: "fatal: No such remote '%s'\n" % name}))
             for kind, option in (("fetch", ()), ("push", ("--push",)))]
+        if [] in (lines for _, lines in found):
+            raise Unreadable(folder, "git remote get-url has another form")
         if None in (lines for _, lines in found):
             return self.no("there is no remote `%s`" % remote)
-        # `get-url` prints such an address as if it were two
-        own = ("remote.%s.url" % remote, "remote.%s.pushurl" % remote)
-        if any("\n" in value for key, value in settings if key in own):
-            return self.no("an address of `%s` has a form that is not known here" % remote)
         for kind, lines in found:
-            if not lines:
-                raise Unreadable(folder, "git remote get-url has another form")
             for number, address in enumerate(lines, 1):
                 named = next((repository(form.fullmatch(address), usual) for form, usual in ADDRESSES
                               if form.fullmatch(address)), None)

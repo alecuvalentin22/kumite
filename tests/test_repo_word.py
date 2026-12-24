@@ -1,5 +1,6 @@
 import contextlib
 import io
+import itertools
 import os
 import re
 import shutil
@@ -188,9 +189,9 @@ class StandingTests(Base):
                 (dict(Review_bots="a, "), "`Review bots:` has another form"),
                 (dict(Review_bots="a, , b"), "`Review bots:` has another form"),
                 (dict(Review_bots="a, b c"), "`Review bots:` has another form"),
-                (dict(Review_bots="a,b"), "`Review bots:` has another form"),
-                (dict(Review_bots="a,  b"), "`Review bots:` has another form"),
-                (dict(Deploys="site,b"), "`Deploys:` has another form"), (dict(Deploys="site,  b"), "`Deploys:` has another form"),
+                (dict(Review_bots="a,b c"), "`Review bots:` has another form"), (dict(Review_bots="a,,b"), "`Review bots:` has another form"),
+                (dict(Allowed="push-branch,,read"), "none of the five"), (dict(Allowed=",push-branch"), "none of the five"),
+                (dict(Deploys="site,none"), "`Deploys:` has another form"), (dict(Deploys="none , site"), "`Deploys:` has another form"),
                 (dict(Deploys="site, "), "`Deploys:` has another form"), (dict(Deploys=", site"), "`Deploys:` has another form"),
                 (dict(Review_bots="a b"), "`Review bots:` has another form"),
                 (dict(Deploys="site, none"), "`Deploys:` has another form"),
@@ -206,6 +207,25 @@ class StandingTests(Base):
         self.allowed(self.ask())
         self.save(Deploys="none")
         self.allowed(self.ask())
+
+    def test_a_comma_separates_with_or_without_spaces(self):
+        for comma in (",", ", ", " ,", "  ,  "):
+            with self.subTest(comma=comma):
+                self.save(Allowed=comma.join(("read", "push-branch")), Review_bots=comma.join(("a", "b[bot]", "c")),
+                          Deploys=comma.join(("site one", "nonesuch", "b")))
+                self.allowed(self.ask())
+                self.refused(self.ask("open-pr"), "does not name `open-pr`, only: read, push-branch")
+                task = self.log('- Word: 2026-01-15 %s read%spush-branch: "go"' % (REPO, comma))
+                self.allowed(self.ask(word=task))
+                self.refused(self.ask("open-pr", word=task), "does not name `open-pr`, only: read, push-branch")
+
+    def test_line_ends_with_a_carriage_return(self):
+        self.save("Review bots: a, b\nDeploys: site\n")
+        self.file.write_bytes(self.file.read_bytes().replace(b"\n", b"\r\n"))
+        self.assertIn('Word: Sam, 2026-01-15, "push it"\n', self.allowed(self.ask()))
+        self.save(Deploys="")
+        self.file.write_bytes(self.file.read_bytes().replace(b"\n", b"\r\n"))
+        self.refused(self.ask(), "`Deploys:` is empty")
 
     def test_each_reason_has_a_line(self):
         self.save(Word="x", Allowed="read")
@@ -383,10 +403,16 @@ class TaskTests(Base):
         task = self.log("a\x0cb\u2028c", self.GOOD)
         self.allowed(self.ask(word=task[:3] + ("2",)))
 
+    def test_lines_of_a_log_may_end_with_a_carriage_return(self):
+        task = self.log("# Log\r", self.GOOD + "\r", "- Done: x\r")
+        out = self.allowed(self.ask(word=task[:3] + ("2",)))
+        self.assertIn("log.md:2: %s\n" % self.GOOD, out)
+
     def test_a_line_of_another_form_anywhere_is_exit_2(self):
         for bad in ("- Word:", "- Word: x", self.GOOD.replace("2026-01-15", "2026-02-30"), self.GOOD[:-1],
                     self.GOOD.replace("open-pr", "merge"), self.GOOD.replace("open-pr", "fly"),
                     self.GOOD.replace("code.example/", ""), self.GOOD.replace("demo/app", "demo/app/x"),
+                    self.GOOD.replace(", open-pr", ",, open-pr"), self.GOOD.replace(", open-pr", ","),
                     '- Word: 2026-01-15 %s : "x"' % REPO, '- Word: 2026-01-15 %s read: ""' % REPO, self.GOOD + " x"):
             with self.subTest(bad=bad):
                 self.refused(self.ask(word=self.log(self.GOOD, bad)), "line 2 is a `- Word:` line of another form", code=2)
@@ -437,10 +463,23 @@ class RepositoryTests(Base):
     def test_a_form_that_is_not_known(self):
         for url in ("http://" + REPO, "git://" + REPO, "file:///demo/app", "/demo/app", "../app", "code.example:demo/app",
                     URL + "/x", "https://code.example:/demo/app", "https://code.example:08/demo/app", AT + "code.example:/demo/app", "ext::sh -c x",
-                    URL + "?x", "https://code.example//demo/app", "https://code.example/demo/%61pp"):
+                    "https://code.example:0443/demo/app", "ssh://" + AT + "code.example:022/demo/app", "https://code.example:0/demo/app",
+                    "https://[::1]/demo/app", "ssh://" + AT + "[::1]:22/demo/app", "git" + AT[-1] + "[::1]:demo/app",
+                    URL + "?x", URL + "#x", URL + "\\x", URL + " ", URL + "\r", "https://code.example//demo/app", "https://code.example/demo/%61pp"):
             with self.subTest(url=url):
                 self.urls(url)
                 self.refused(self.ask(), *["has a form that is not known here"] * 2)
+
+    def test_a_sign_before_the_at_that_can_name_another_host(self):
+        """With `?` or `#` there, git goes to the host before the sign; with `[other]x` there, to the host `other`."""
+        for sign in ("?", "#", "\\", " ", "\t", "[", "]"):
+            for start, end in (("https://", "/"), ("ssh://", "/"), ("", ":")):
+                url = start + "other.example" + sign + "x" + AT[-1] + "code.example" + end + "demo/app"
+                with self.subTest(url=url):
+                    self.urls(url)
+                    self.refused(self.ask(), *["has a form that is not known here"] * 2)
+                    self.urls(URL, push=[url])
+                    self.refused(self.ask(), "push address 1 of `origin` has a form that is not known here")
 
     def test_a_port_belongs_to_the_host(self):
         for url, host in (("https://code.example:8443/demo/app", "code.example:8443"),
@@ -462,9 +501,16 @@ class RepositoryTests(Base):
         self.assertIn("\nRemote: code.example:8443/demo/app\n", self.run_tool("text", "--remote", "code.example:8443/demo/app")[1])
 
     def test_an_address_with_a_line_feed(self):
-        for fetch, push in ((URL + "\n" + URL, ()), (URL, [URL + "\n" + URL])):
-            self.urls(fetch, push=push)
-            self.refused(self.ask(), "an address of `origin` has a form that is not known here")
+        """Each line that `git remote get-url` prints is judged by itself; it is not compared with the settings."""
+        for rest, reason in (("x", "form that is not known here"), ("", "form that is not known here"),
+                             ("https://code.example/demo/other", "is code.example/demo/other")):
+            self.urls(URL + "\n" + rest)
+            self.refused(self.ask(), "fetch address 2 of `origin` ", "push address 2 of `origin` ")
+            self.assertEqual(self.ask()[2].count(reason), 2)
+            self.urls(URL, push=[URL + "\n" + rest])
+            self.refused(self.ask(), "push address 2 of `origin` ")
+        self.urls(URL + "\n" + URL)
+        self.allowed(self.ask())
         self.urls(URL)
         self.git("config", "remote.other.url", URL + "\n" + URL)
         self.allowed(self.ask())
@@ -477,6 +523,16 @@ class RepositoryTests(Base):
         self.allowed(self.ask())
         self.git("remote", "rename", "origin", "Others")
         self.refused(self.ask("push-branch", "--remote", "Others"), "`Others` is also a group of remotes")
+
+    def test_a_config_file_for_the_check_alone_hides_no_group(self):
+        """GIT_CONFIG sends `git config` to another file, and no other git command: the push would not follow."""
+        self.git("config", "remotes.origin", "origin other")
+        for value in (str(self.tmp / "gitconfig"), ""):
+            with mock.patch.dict(os.environ, {"GIT_CONFIG": value}):
+                code, out, err = self.ask()
+            self.assertEqual(code, 2, err)
+            self.assertIn("GIT_CONFIG is set, so git looks elsewhere", err)
+            self.assertNotIn("allowed, run", out)
 
     def test_an_address_in_place_of_a_name_is_a_usage_error_and_not_shown(self):
         for name in ("https://sam:hidden" + AT[-1] + REPO, "sam:hidden" + AT[-1] + "code.example:demo/app", "hidden" + AT[-1] + "x",
@@ -584,7 +640,7 @@ class RepositoryTests(Base):
 
     def test_a_variable_that_sends_git_elsewhere_is_exit_2(self):
         for name, value in (("GIT_DIR", ".git"), ("GIT_COMMON_DIR", ".git"), ("GIT_WORK_TREE", "."),
-                            ("GIT_INDEX_FILE", str(self.tmp / "index"))):
+                            ("GIT_INDEX_FILE", str(self.tmp / "index")), ("GIT_CONFIG", str(self.tmp / "gitconfig"))):
             with mock.patch.dict(os.environ, {name: str(self.main / value)}):
                 answer = self.ask()
                 self.assertEqual(answer[0], 2, answer)
@@ -677,6 +733,7 @@ class BranchTests(Base):
 
         def run(argv, **kwargs):
             seen.append((argv[0], kwargs["env"]))
+            self.assertEqual(argv[1:3], ["-c", "core.fsmonitor=false"])
             return real(argv, **kwargs)
         with mock.patch.dict(os.environ, {"LC_ALL": "xx", "SOME_NAME": "kept", "GIT_SSH_COMMAND": "kept"}), \
                 mock.patch.object(repo_word.subprocess, "run", run):
@@ -774,9 +831,13 @@ class TextTests(Base):
     def test_docs(self):
         page = (ROOT / "docs" / "repo-word.md").read_text(encoding="utf-8")
         self.assertLessEqual(len(page.splitlines()), 60)
-        for word in ("remote.<name>.vcs", "ssh setting", "push option", "hooks"):
+        for word in ("remote.<name>.vcs", "ssh setting", "push option", "hooks", "`trace2.*`", "`GIT_NO_LAZY_FETCH`"):
             self.assertIn(word, page.partition("## What it does not show")[2])
-        rows = [line.split("|") for line in (ROOT / "docs" / "parts.md").read_text(encoding="utf-8").splitlines()
+        for name in repo_word.ELSEWHERE:
+            self.assertIn("`%s`" % name, page)
+        # the table alone: the lines from its heading to the first that is no row
+        table = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8").partition("\n| Part | What it is |")[2].partition("\n")[2]
+        rows = [line.split("|") for line in itertools.takewhile(lambda line: line.startswith("|"), table.splitlines())
                 if line.startswith("| Repo word |")]
         self.assertEqual([(len(row), row[3].strip()) for row in rows],
                          [(6, "`tools/repo_word.py` (use page: `docs/repo-word.md`)")])
@@ -891,6 +952,15 @@ class TextTests(Base):
                     self.assertTrue(seen)
                     for answer, _ in seen:
                         self.assertEqual(answer[0], 2, answer)
+
+    def test_an_empty_answer_for_one_kind_of_address_is_not_hidden(self):
+        def empty(done):
+            return subprocess.CompletedProcess(done.args, 0, b"", b"")
+        self.git("remote", "set-url", "origin", "https://code.example/demo/other")
+        for remote in ("origin", "up"):
+            self.assertEqual(self.ask(remote=remote)[0], 1)
+            hit = [found for found in (self.faulty(n, empty, {}, remote=remote) for n in range(16)) if found and "get-url" in found[1]]
+            self.assertEqual([answer[0] for answer, _ in hit], [2, 2])
 
     def test_a_missing_remote_hides_no_error(self):
         def failed(done):
