@@ -237,6 +237,15 @@ class HandBackRuleTests(unittest.TestCase):
             "`next.md` lists every running agent",
             'A hand-back: `handover.md`, "Hand-back".']), [])
 
+    def test_final_messages_are_saved_with_the_tool_before_the_word_scan(self):
+        _, running = self.sections()
+        bullet, = [ln for ln in running.splitlines() if "Before you write an agent's output into the focus folder" in ln]
+        self.assertTrue(bullet.startswith(
+            "- Save each agent's final message with `python3 <kit>/tools/save_answer.py` into the scratch folder, never by hand "
+            "(if the tool cannot start: by hand, logged `saved by hand`); a brief never asks a read-only agent for a file. "
+            "Before you write an agent's output into the focus folder or a commit, "), bullet)
+        self.assertTrue(bullet.endswith("Keep that list outside the repo and never print it. Mask each hit."), bullet)
+
     def test_stop_waits_for_tasks(self):
         hand_back, _ = self.sections()
         self.assertEqual(missing_phrases(hand_back, [
@@ -653,6 +662,14 @@ class LoadedKitRuleTests(unittest.TestCase):
             self.assertIn("the `Loaded kit:` lines of its loaded skills are compared (`quick-lane.md`, \"Roles\")", text, rel)
             self.assertNotIn("not compared with anything", text, rel)
 
+    def test_copilot_snoozes_the_guard_only_when_the_user_asks(self):
+        for rel in ("harnesses/copilot/instructions.md", "harnesses/copilot/composed/.github/copilot-instructions.md"):
+            text = read_kit(rel)
+            self.assertIn("- Only if the user asks to silence the guard, run the snooze command printed by the guard from the "
+                          "folder that holds `guard/`: the plugin root for a plugin install, `.github/kumite/` for a project "
+                          "install. Its state folder is per user, not in the project.", text.splitlines(), rel)
+            self.assertNotIn("Run the snooze command that the guard prints", text, rel)
+
     def test_no_base_rule_went_out_to_make_room(self):
         self.assertIn("A table written at planning shows every unit `planned`.",
                       self.one_line("kit/skills/conduct.md", "## Launch", "2. "))
@@ -669,6 +686,19 @@ class LoadedKitRuleTests(unittest.TestCase):
             "a running session is not updated"]), [])
         self.assertEqual(missing_phrases(flat("docs/models.md"), [
             "`command kit <version>`", "`command kit unknown`", "It is not the version of the kit that a session loaded."]), [])
+
+    def test_harness_doc_says_what_the_plugin_install_fetches(self):
+        self.assertIn("The plugin install commands fetch the repository's default branch. By this project's rule that branch "
+                      "moves only with a release.", flat("docs/harnesses.md"))
+
+    def test_models_doc_says_that_a_model_can_decline_a_review_and_points_to_the_rule(self):
+        self.assertIn("A model can decline a review: in one test (2026-12-24, a made-up agent configuration with planted faults) "
+                      "the provider's safeguard stopped `claude-fable-5-2` in 6 of 6 reviews of the change, while it answered all "
+                      "4 reviews of versions with no planted fault. The lead then gives the unchanged brief to another permitted "
+                      "model, or the unit is `blocked` (`kit/skills/quick-lane.md`, \"Review labels\").",
+                      flat_section("docs/models.md", "## Defaults"))
+        self.assertIn("A reviewer that declines or is stopped by a safeguard gave no review",
+                      section(read_kit("kit/skills/quick-lane.md"), "## Review labels"))
 
 
 class KitCheckTextTests(unittest.TestCase):

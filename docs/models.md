@@ -25,6 +25,11 @@ read. It is not the version of the kit that a session loaded. It never changes t
 The copilot lead default is the `harness_roles` entry in `kit/models.default.json`, which replaces the lead
 value above when the harness is `copilot`.
 
+A model can decline a review: in one test (2026-12-24, a made-up agent configuration with planted faults) the
+provider's safeguard stopped `claude-fable-5-2` in 6 of 6 reviews of the change, while it answered all 4 reviews of
+versions with no planted fault. The lead then gives the unchanged brief to another permitted model, or the unit is
+`blocked` (`kit/skills/quick-lane.md`, "Review labels").
+
 ## Layers
 
 From lowest to highest; a later layer overrides an earlier one:

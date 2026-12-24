@@ -16,6 +16,9 @@
   claude plugin marketplace add alecuvalentin22/kumite && claude plugin install kumite@kumite
   ```
 
+  The plugin install commands fetch the repository's default branch. By this project's rule that branch moves only
+  with a release.
+
 - Install into a project instead, from a kit checkout:
 
   ```
