@@ -1,11 +1,13 @@
 """Content rules for kit/skills/*.md and kit/agents/*.md.
 
 Each rule is a pure function: it takes the text and returns a list of problems.
-An empty list means the text passes. Files are found by glob at run time, so a
-new skill is covered without editing this file.
+An empty list means the text passes. Files are found by os.listdir at run time,
+but the number of skills and agents is fixed (KIT_SKILL_COUNT, KIT_AGENT_COUNT),
+so a new skill needs its count raised in this file.
 """
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1424,6 +1426,7 @@ KIT_WORD_LIMIT = 22200                          # kit/skills and kit/agents toge
 KIT_LINE_LIMIT = 846                            # the same, in lines
 KIT_LOCATION_WORD_LIMIT, KIT_LOCATION_LINE_LIMIT = 622, 22     # harnesses/*/kit-location.md together, as at the v0.1.10 tag
 KIT_SKILL_COUNT, KIT_AGENT_COUNT = 11, 3        # the .md files in kit/skills and in kit/agents
+KIT_LOCATION_COUNT = 2                          # the harnesses/*/kit-location.md files (the Codex harness has none)
 
 
 def listed(folder):
@@ -1436,6 +1439,23 @@ def kit_listing(folder, count):
     found = listed(folder)
     if len(found) != count:
         raise AssertionError("%s holds %d .md files, expected %d" % (folder, len(found), count))
+    return found
+
+
+def kit_location_files(harnesses, count):
+    """The harnesses/*/kit-location.md files that are regular files, and the number they must be. Only a missing file means "not there";
+    any other error (a loop of links, no access) raises, and Path.is_file would show it as False."""
+    found = []
+    for name in sorted(os.listdir(str(harnesses))):
+        place = Path(harnesses) / name / "kit-location.md"
+        try:
+            mode = os.stat(str(place)).st_mode
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(mode):
+            found.append(place)
+    if len(found) != count:
+        raise AssertionError("%s holds %d kit-location.md files, expected %d" % (harnesses, len(found), count))
     return found
 
 
@@ -1622,9 +1642,7 @@ class SizeGateTests(unittest.TestCase):
     def test_the_kit_text_and_the_kit_locations_stay_within_the_size_of_the_tag_each_limit_alone(self):
         # Wrong version: one more word in a kit file, or one more line in a kit location, passes a test that adds the limits.
         kit = kit_listing(ROOT / "kit" / "skills", KIT_SKILL_COUNT) + kit_listing(ROOT / "kit" / "agents", KIT_AGENT_COUNT)
-        places = [ROOT / "harnesses" / name / "kit-location.md" for name in sorted(os.listdir(str(ROOT / "harnesses")))]
-        places = [p for p in places if p.is_file()]
-        self.assertEqual(len(places), 2)
+        places = kit_location_files(ROOT / "harnesses", KIT_LOCATION_COUNT)
         counts = (("kit words", sum(len(p.read_text(encoding="utf-8").split()) for p in kit), KIT_WORD_LIMIT),
                   ("kit lines", sum(len(p.read_text(encoding="utf-8").splitlines()) for p in kit), KIT_LINE_LIMIT),
                   ("kit-location words", sum(len(p.read_text(encoding="utf-8").split()) for p in places), KIT_LOCATION_WORD_LIMIT),
@@ -1653,7 +1671,33 @@ class SizeGateTests(unittest.TestCase):
                 folder.chmod(0o700)
 
 
-NOT_VERIFIED_URL = "https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md"
+class KitLocationListingTests(unittest.TestCase):
+    def test_a_loop_of_links_raises_a_missing_file_is_skipped_and_a_wrong_count_fails(self):
+        # Wrong version: Path.is_file, which shows a loop of links (or a folder it cannot enter) as False, so the size gate counts fewer files.
+        if os.name != "posix":
+            self.skipTest("links are not made here")
+        with tempfile.TemporaryDirectory() as base:
+            harnesses = Path(base)
+            (harnesses / "a").mkdir()
+            (harnesses / "a" / "kit-location.md").write_text("a\n", encoding="utf-8")
+            (harnesses / "b").mkdir()                                  # no kit-location.md: not there
+            (harnesses / "c").mkdir()
+            (harnesses / "c" / "kit-location.md").mkdir()              # a folder, not a regular file
+            self.assertEqual([p.parent.name for p in kit_location_files(harnesses, 1)], ["a"])
+            with self.assertRaises(AssertionError):
+                kit_location_files(harnesses, 2)
+            (harnesses / "c" / "kit-location.md").rmdir()
+            os.symlink("kit-location.md", str(harnesses / "c" / "kit-location.md"))   # a link to itself
+            with self.assertRaises(OSError) as caught:
+                kit_location_files(harnesses, 1)
+            self.assertNotIsInstance(caught.exception, FileNotFoundError)
+
+    def test_the_harnesses_hold_two_kit_locations(self):
+        # Wrong version: a filter that drops a kit-location.md it cannot read, so the limits count fewer words.
+        self.assertEqual([p.parent.name for p in kit_location_files(ROOT / "harnesses", KIT_LOCATION_COUNT)], ["claude-code", "copilot"])
+
+
+NOT_VERIFIED_URL ="https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md"
 
 
 def skill_names():
