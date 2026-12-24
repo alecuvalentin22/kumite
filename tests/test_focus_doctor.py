@@ -228,9 +228,11 @@ class CommandLine(Base):
         self.assertFalse(self.focus.exists())
 
     def test_a_line_that_cannot_be_written_is_exit_two(self):
-        out = io.StringIO()
-        out.close()
-        with contextlib.redirect_stdout(out):
+        class Full(io.StringIO):  # open, so Python 3.14.10 can ask it for colour; no write works
+            def write(self, text):
+                raise OSError(28, "No space left on device")
+
+        with contextlib.redirect_stdout(Full()):
             self.assertEqual(focus_doctor.main([str(self.focus), "--kit-root", str(self.kit)]), 2)
             self.assertEqual(focus_doctor.main(["--help"]), 2)
 
