@@ -856,7 +856,8 @@ class TextTests(Base):
         items = [" ".join(item.split()) for item in list_items(page.partition("## What is checked\n")[2].partition("\n\nAfter ")[0])]
         for words in (("Each line that `git remote get-url --all` prints", "the same with `--push`", "judged by itself as one address",
                        "line feed in it, each printed line is judged; the configured value is not looked at"),
-                      ("Known forms of such a line:", "A line with `?`, `#`, a backslash, white space or a square bracket in it"),
+                      ("Known forms of such a line:", "A line with `?`, `#`, a backslash, white space or a square bracket in it, "
+                       "or with a port that begins with 0, is no known form."),
                       ("(a task word sets none)", "For `push-branch` the sha is a commit"),
                       ["`%s`" % name for name in repo_word.ELSEWHERE] + ["the answer is exit 2"]):
             self.assertEqual(len([item for item in items if all(word in item for word in words)]), 1, words)
@@ -865,7 +866,8 @@ class TextTests(Base):
         page = (ROOT / "docs" / "repo-word.md").read_text(encoding="utf-8")
         items = list_items(page.partition("## What it does not show\n")[2])
         named = []
-        for word, says in (("`trace2.*`", "git still writes it"), ("`GIT_NO_LAZY_FETCH`", "it may fetch a missing object")):
+        for word, says in (("`trace2.*`", "git still writes it"), (
+                "`GIT_NO_LAZY_FETCH`", "A git that does not know `GIT_NO_LAZY_FETCH`: in a partial clone it may fetch a missing object.")):
             found = [item for item in items if word in item]
             self.assertEqual(len(found), 1, word)
             self.assertIn(says, found[0])
