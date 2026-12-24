@@ -25,8 +25,9 @@ A line looks like this:
 response). Consider finishing the step and starting a fresh session. Silence for this session: <command>
 ```
 
-It always names the figure and where the figure came from. A figure below `warn_tokens` clears the
-count, so a session that falls (after a reset or a compaction) is warned again when it grows back.
+It always names the figure and where the figure came from. A figure below your own `warn_tokens` clears the
+count, so a session that falls (after a reset or a compaction) is warned again when it grows back. The notices of
+a project file's lower limit count in another way, see "Settings, scopes and layers".
 An unknown reading is never 0 and never resets anything.
 
 ## Running it
@@ -114,7 +115,9 @@ Resolution, in this order. A later step overrides an earlier one, key by key, ex
 
 Steps 1, 2, 4 and 5 are first resolved and checked without the project file, before it is read, and every block comes
 from that result alone. From your own warning limit on, the notices come at the same calls as without the project file:
-the project's limit only adds notices below it, each `renotice_tokens` of growth after the one before. It counts only
+a fall below your limit clears your count, so the next figure at or above it warns again. The project's limit only adds
+notices below yours, each no earlier than `renotice_tokens` above the last warning of either kind. No fall moves that
+count, and only a figure below 50,000 clears it. The project's limit counts only
 where the guard keeps state: with `--no-state`, with neither a session id nor an absolute path of the session's record,
 or with a state file that cannot be read or written it has no effect, because the guard could not tell that it has warned
 already. The most specific scope wins. In a `models` table an exact id beats a glob or an alias, and a glob with

@@ -839,8 +839,8 @@ class Lowers(Files):
                   {"settings": {"warn_text": "at {figure}", "renotice_tokens": 5_000, "reset_margin_tokens": 1_000}})
         for harness in HARNESSES:
             sid = self.new()
-            self.assertEqual([self.said(harness, fill, sid) for fill in (60_000, 64_999, 65_000, 63_999, 68_998, 68_999)],
-                             ["at 60,000", "", "at 65,000", "", "", "at 68,999"])
+            self.assertEqual([self.said(harness, fill, sid) for fill in (60_000, 64_999, 65_000, 63_999, 68_999, 69_999, 70_000)],
+                             ["at 60,000", "", "at 65,000", "", "", "", "at 70,000"])
         self.only({"settings": {"warn_tokens": 60_000}}, {"settings": {"warn_action": "none"}})
         self.assertEqual([self.said(h, 200_000) for h in HARNESSES], ["", "", ""])
 
@@ -922,12 +922,27 @@ class FloorAndBlock(Files):
                      ("", "", "", "", "", "", "warn", "", "warn"), ("warn", "", "warn", "", "warn", "", "warn", "", "warn")),
                     ((90_000, 89_000, 90_000, 91_000), ("warn", "", "warn", ""), ("warn", "", "warn", "")),
                     ((120_000, 80_000, 89_999), ("warn", "", ""), ("warn", "", "")),
-                    ((120_000, 75_000, 85_000), ("warn", "", ""), ("warn", "", "warn")),
+                    # a fall moves no count of the project's notices, and only one below 50,000 clears it
+                    ((120_000, 75_000, 85_000), ("warn", "", ""), ("warn", "", "")),
                     ((120_000, 95_000, 89_000), ("warn", "", ""), ("warn", "", "")),
-                    ((85_000, 90_000, 59_999, 60_000), ("", "warn", "", ""), ("warn", "warn", "", "warn"))):
+                    ((120_000, 90_000, 60_000, 80_000, 89_999), ("warn", "", "", "", ""), ("warn", "", "", "", "")),
+                    ((85_000, 90_000, 59_999, 60_000), ("", "warn", "", ""), ("warn", "warn", "", "")),
+                    ((85_000, 90_000, 50_000, 60_000), ("", "warn", "", ""), ("warn", "warn", "", "")),
+                    ((85_000, 90_000, 49_999, 60_000), ("", "warn", "", ""), ("warn", "warn", "", "warn"))):
                 with self.subTest(harness=harness, fills=fills):
                     self.assertEqual(self.steps(harness, fills, None, user), list(plain))
                     self.assertEqual(self.steps(harness, fills, project, user), list(lowered))
+
+    def test_a_figure_that_moves_around_a_limit_repeats_the_users_warning_and_not_the_projects(self):
+        for harness in HARNESSES:
+            self.assertEqual(self.steps(harness, (60_000, 59_999, 60_000), {"settings": {"warn_tokens": 60_000}}, None), ["warn", "", ""])
+            for project in (None, {"settings": {"warn_tokens": 60_000}}):
+                self.assertEqual(self.steps(harness, (100_000, 99_999, 100_000), project, None), ["warn", "", "warn"])
+        doc = " ".join((HOOK.parent.parent / "docs" / "context-guard.md").read_text(encoding="utf-8").split())
+        for told in ("a fall below your limit clears your count, so the next figure at or above it warns again.",
+                     "each no earlier than `renotice_tokens` above the last warning of either kind. No fall moves that count, and only "
+                     "a figure below 50,000 clears it."):
+            self.assertIn(told, doc)
 
     def test_from_the_users_limit_on_nothing_depends_on_the_project_file_whatever_the_figures_are(self):
         user = {"settings": {"block_tokens": 100_000, "warn_tokens": 70_000, "renotice_tokens": 10_000, "reset_margin_tokens": 5_000}}

@@ -100,7 +100,8 @@ def _decide(reading, settings, saved: dict, *, harness, event_name, fields: dict
     """``decide.decide`` for the limit in use, which never changes what the user's own settings give.
 
     The own settings are followed with an anchor of their own. From their warning limit on (every block lies
-    above it) the answer is theirs alone; a limit of the project file only adds notices below it."""
+    above it) the answer is theirs alone; a limit of the project file only adds notices below it. These count from
+    ``anchor``, the last warning of either kind: no fall moves it, and only one below the floor clears it."""
     own = settings.own
     followed = {"anchor": saved["own_anchor"], "blind": saved["blind"]}
     action, text = decide.decide(reading, own, followed, harness=harness, event_name=event_name, fields=fields)
@@ -108,13 +109,15 @@ def _decide(reading, settings, saved: dict, *, harness, event_name, fields: dict
     if reading.kind != measure.OK:
         return action, text
     if reading.tokens >= own["warn_tokens"]:
-        saved["anchor"] = followed["anchor"]        # the notices below the limit count from the last one above it
-        return action, text
-    if settings is not own:
-        return decide.decide(reading, settings, saved, harness=harness, event_name=event_name, fields=fields)
-    if reading.tokens < config.PROJECT_WARN_FLOOR:
+        if action != NONE:                  # an anchor that only followed a fall is no warning
+            saved["anchor"] = followed["anchor"]
+    elif reading.tokens < config.PROJECT_WARN_FLOOR:
         saved["anchor"] = None
-    # else the anchor of a project's warning stays, so that it is not said again on the way back
+    elif settings is not own:
+        counted = {"anchor": saved["anchor"], "blind": saved["blind"]}
+        action, text = decide.decide(reading, settings, counted, harness=harness, event_name=event_name, fields=fields)
+        if action != NONE:                  # what a fall does to the count is for the user's own rhythm alone
+            saved["anchor"] = counted["anchor"]
     return action, text
 
 
