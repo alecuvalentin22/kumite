@@ -1754,16 +1754,17 @@ class ConfigCommand(Files):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.tmp)
         self.only({"settings": {"warn_tokens": 60_000}})
-        loads, snoozes, load, read_snooze = [], [], state.load, state.read_snooze
         for folder in (str(self.state_dir), ""):
             with self.subTest(folder=folder), \
-                    mock.patch.object(cli.state, "load", lambda *args: (loads.append(args), load(*args))[1]), \
-                    mock.patch.object(cli.state, "read_snooze", lambda *args: (snoozes.append(args), read_snooze(*args))[1]):
+                    mock.patch.object(cli.state, "load", wraps=state.load) as load, \
+                    mock.patch.object(cli.state, "read_snooze", wraps=state.read_snooze) as read_snooze:
                 try:
                     code, out, err = self.config_command("--harness", "codex", "--state-dir", folder)
                     again = self.config_command("--harness", "codex", "--state-dir", folder, "--json")
                 except TypeError as exc:
                     self.fail("the missing key was looked at: %s" % exc)
+                load.assert_not_called()
+                read_snooze.assert_not_called()
                 self.assertEqual((code, err), (0, ""))
                 self.assertRegex(out, r"warn_tokens +60000 +project file: settings\n")
                 self.assertNotIn("without effect", out)
@@ -1771,7 +1772,6 @@ class ConfigCommand(Files):
                 shown = json.loads(again[1])
                 self.assertEqual(shown["settings"]["warn_tokens"], {"value": 60_000, "from": "project file: settings"})
                 self.assertEqual(shown["project_file"], {"refused": None, "without_effect": None})
-        self.assertEqual((loads, snoozes), ([], []))
 
     def test_a_limit_in_use_says_where_it_came_from(self):
         for limit, value, origin in ((60_000, 60_000, "project file: settings"),
