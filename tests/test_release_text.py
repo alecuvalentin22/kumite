@@ -6,6 +6,7 @@ import html
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -383,33 +384,36 @@ class Release0111Tests(unittest.TestCase):
                 ("4", ["A Copilot project install and a Codex install hold a copy of the guard.", "This replaces each file whole", "and merges nothing",
                        "copy your own entries back from there", "If it refuses because of an earlier backup, move that backup away and run it again.",
                        "Then restart running sessions, on every tool."]),
-                ("5", ["Check it in that same environment", "Add `--model <id>` after `--validate`",
+                ("5", ["Check it in that same environment.", "if it prints nothing, the variable is not set or not exported", "Add `--model <id>` to see",
                        "A setting of yours shows `user file` beside it. Two others are right too: `env` where one of the three variables sets it, and "
                        "`project file` for a lower `warn_tokens`.", "The command ends with 2 when a file is refused."])):
             with self.subTest(step=number):
                 self.assertEqual(missing(steps[number], phrases), [])
 
     def test_the_check_of_the_last_step_shows_whether_the_steps_before_it_were_done(self):
-        # Wrong version: a command that takes the path by hand, or a variable that is not exported, and so passes where the hook gets nothing.
-        command = "sh -c " + self.steps()["5"].split("`sh -c ", 1)[1].split("`", 1)[0]
+        # Wrong version: a command that takes the path by hand or drops a line end of it, or no look at what is exported: it passes where the hook gets nothing.
+        step = self.steps()["5"]
+        look = re.search(r"`(printenv [^`]*)` must print the path of your file", step).group(1)
+        command = re.search(r"`python3 (-m guard config [^`]*)`", step).group(1)
         own = json.dumps({"version": 1, "settings": {"warn_tokens": 150000, "block_tokens": 300000}, "models": {"m-1": {"warn_tokens": 120000}}})
-        lower = '{"version": 1, "settings": {"warn_tokens": 80000}}'
+        lower = '{"version": 1, "settings": {"warn_tokens": 60000}}'
         unset = r"block_tokens +null +built-in"
         with tempfile.TemporaryDirectory() as tmp:
-            project, path = Path(tmp) / "a project", str(Path(tmp) / "own.json")
+            project, path = Path(tmp) / "it's a $HOME project", str(Path(tmp) / "own.json")
             (project / ".kumite").mkdir(parents=True)
             Path(path).write_text(own, encoding="utf-8")
-            line = command.replace("<name>", "claude-code").replace("<project>", str(project)).replace("python3", '"%s"' % sys.executable)
-            model = line.replace("--validate", "--validate --model m-1")
-            for name, run, env, body, code, rows in (
-                    ("done", line, {"KUMITE_USER_CONFIG": path}, lower, 0, (r"block_tokens +300000 +user file", r"warn_tokens +80000 +project file")),
-                    ("a variable sets the limit", line, {"KUMITE_USER_CONFIG": path, "FILLGUARD_WARN_TOKENS": "70000"}, lower, 0, (r"warn_tokens +70000 +env",)),
-                    ("a model", model, {"KUMITE_USER_CONFIG": path}, None, 0, (r"warn_tokens +120000 +user file: models",)),
-                    ("the old project file is still there", line, {"KUMITE_USER_CONFIG": path}, own, 2, (r"block_tokens +300000 +user file",)),
-                    ("the variable is not set", line, {}, None, 0, (unset,)),
-                    ("set in the shell and not exported", "KUMITE_USER_CONFIG='%s'; %s" % (path, line), {}, None, 0, (unset,)),
-                    ("no file at the path", line, {"KUMITE_USER_CONFIG": path + ".none"}, None, 0, (unset,)),
-                    ("a relative path", line, {"KUMITE_USER_CONFIG": "own.json"}, None, 2, ())):
+            Path(path + "\n").write_text(own.replace("300000", "310000"), encoding="utf-8")      # another file, whose name ends with a line end
+            line = shlex.quote(sys.executable) + " " + command.replace("<name>", "claude-code").replace("<project>", shlex.quote(str(project)))
+            for name, before, env, body, after, shown, code, rows in (
+                    ("done", "", {"KUMITE_USER_CONFIG": path}, lower, "", path, 0, (r"block_tokens +300000 +user file", r"warn_tokens +60000 +project file")),
+                    ("a variable sets the limit", "", {"KUMITE_USER_CONFIG": path, "FILLGUARD_WARN_TOKENS": "70000"}, lower, "", path, 0, (r"warn_tokens +70000 +env",)),
+                    ("a model", "", {"KUMITE_USER_CONFIG": path}, None, " --model m-1", path, 0, (r"warn_tokens +120000 +user file: models",)),
+                    ("the old project file is still there", "", {"KUMITE_USER_CONFIG": path}, own, "", path, 2, (r"block_tokens +300000 +user file",)),
+                    ("a line end in the path", "", {"KUMITE_USER_CONFIG": path + "\n"}, None, "", path + "\n", 0, (r"block_tokens +310000 +user file",)),
+                    ("the variable is not set", "", {}, None, "", None, 0, (unset,)),
+                    ("set in the shell and not exported", "KUMITE_USER_CONFIG=%s; " % shlex.quote(path), {}, None, "", None, 0, ()),
+                    ("no file at the path", "", {"KUMITE_USER_CONFIG": path + ".none"}, None, "", path + ".none", 0, (unset,)),
+                    ("a relative path", "", {"KUMITE_USER_CONFIG": "own.json"}, None, "", "own.json", 2, ())):
                 with self.subTest(case=name):
                     held = project / ".kumite" / "fillguard.json"
                     if held.exists():
@@ -417,13 +421,15 @@ class Release0111Tests(unittest.TestCase):
                     if body is not None:
                         held.write_text(body, encoding="utf-8")
                     clean = {k: v for k, v in os.environ.items() if not k.startswith(("FILLGUARD_", "KUMITE_"))}
-                    done = subprocess.run(["sh", "-c", run], cwd=str(ROOT), env=dict(clean, **env), stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+                    looked, done = (subprocess.run(["sh", "-c", before + run], cwd=str(ROOT), env=dict(clean, **env), stdout=subprocess.PIPE,
+                                                   stderr=subprocess.PIPE, universal_newlines=True) for run in (look, line + after))
+                    self.assertEqual(looked.stdout, "" if shown is None else shown + "\n")
                     self.assertEqual(done.returncode, code, done.stderr)
                     for row in rows:
                         self.assertRegex(done.stdout, row)
 
     def test_the_install_commands_of_step_4_run_and_keep_the_old_file(self):
-        # Wrong version: a command without --harness, or the Copilot one without --target. Each runs with an empty folder as current folder, HOME and Codex home: a lost --target writes there.
+        # Wrong version: a command without --harness, or the Copilot one without --target. Each runs with a temporary folder as current folder, HOME and Codex home: a lost --target writes there.
         commands = re.findall(r"`python3 install\.py ([^`]*)`", self.steps()["4"])
         self.assertEqual(len(commands), 2)
         self.assertIn("--target <project>", commands[0])
