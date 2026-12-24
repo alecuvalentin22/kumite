@@ -594,6 +594,21 @@ class ValueTests(Case):
                 self.judge(text % name, ["an email address"], allow=["mail.example"])
         self.judge("//" + name, ["an email address"], allow=[name])
 
+    def test_marks_before_an_email_address_are_left_out_only_with_their_partners(self):
+        name = "name" + AT + "mail.example"
+        for mark in "'`*":
+            for before, behind in ((1, 1), (2, 2), (3, 3), (1, 0), (2, 0), (2, 1), (1, 2), (3, 2)):
+                text = mark * before + name + mark * behind
+                with self.subTest(text=text):
+                    self.judge("See %s now" % text, ["an email address"] * (before != behind), allow=[name])
+                    if before != behind:
+                        self.judge("See %s now" % text, [], allow=[mark * before + name])
+        for text in ("'%s`", "*%s'", "'*%s*'", "'%s.'", "'%s x'"):
+            with self.subTest(text=text):
+                self.judge(text % name, ["an email address"], allow=[name])
+        self.judge("%s' and %s*" % (name, name), [], allow=[name])
+        self.judge("'%s' and `%s` and *%s" % (name, name, name), ["an email address"], allow=[name])
+
     def test_an_allowed_home_path_before_other_text(self):
         for text in ("%s/notes.txt", "%s and more", "%s/a, %s/b"):
             self.judge(text.replace("%s", HOME + "jo"), [], allow=[HOME + "jo"])

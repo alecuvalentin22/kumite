@@ -94,8 +94,10 @@ SECRETS = tuple(re.compile(pattern) for pattern in (
 HOME = re.compile(r"/(?:Use[r]s|hom[e])/[^/\s]+")
 # An address is read whole: a shorter one that is allowed does not free it. What RFC 5322 allows before the `@`:
 ATOM = r".!#$%&'*+/=?^_`{|}~-"
-EMAIL = re.compile(r"(?<![\w%s])(?:(?<=:)//|[`'*]*)"           # the end of `://`, or marks around the address
-                   r"((?![`'*])[A-Za-z0-9%s]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]+)(?![\w-]|[.?#]\w)" % (ATOM, ATOM))
+# Marks before the address are left out only when the same ones, in the same number, stand directly behind it.
+EMAIL = re.compile(r"(?<![\w%s])(?:(?<=:)//|((['`*])\2*)(?!\2))?"      # the end of `://`, or the marks
+                   r"([A-Za-z0-9%s]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]+)"
+                   r"(?(1)\1(?!\2))(?![\w-]|[.?#]\w)" % (ATOM, ATOM))
 HOST = re.compile(r"""(?:(?<=://)|(?<=@))(?=([^/:\s"'`]+))""")
 GROUPS = r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}"
 # What makes it a host: a dot and a letter, or four groups and something more.
@@ -449,7 +451,7 @@ def values_in(line):
     rest = line                             # with a NUL for each character that was read
     for kind, pattern in VALUES:
         for match in pattern.finditer(line if pattern is HOST else rest):
-            start, end = match.span(pattern.groups)             # the value is group 1 where there is one
+            start, end = match.span(pattern.groups)             # the value is the last group, if any
             if pattern is HOST and not NAMED.match(rest[start:end].rstrip(CLOSING)):
                 continue
             yield kind, line[start:end]
