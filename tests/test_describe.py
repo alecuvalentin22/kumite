@@ -1,3 +1,4 @@
+import ast
 import contextlib
 import hashlib
 import io
@@ -981,40 +982,69 @@ class CommandTests(Case):
             return subprocess.run([sys.executable, str(tools / "describe.py")] + list(argv), env=env, timeout=60,
                                   cwd=str(self.dir), input=DiffTests.DIFF.encode("utf-8"), stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE)
+
+        def files():
+            return {path: path.read_bytes() for path in self.dir.rglob("*") if path.is_file()}
         source = self.file(evidence())
-        before = set(self.dir.rglob("*"))
+        before, inputs = set(self.dir.rglob("*")), files()
         done = program("write", "--evidence", source, "--out", str(out))
         self.assertEqual((done.returncode, done.stdout, done.stderr), (0, b"", b""))
         self.assertEqual(set(self.dir.rglob("*")) - before, {out})
-        files = {path: path.read_bytes() for path in self.dir.rglob("*") if path.is_file()}
+        written = {**inputs, out: out.read_bytes()}
+        self.assertEqual(files(), written)
         done = program("check", "--evidence", source, "--body", str(out), "--diff", "-")
         self.assertEqual((done.returncode, done.stdout[:6], done.stderr), (0, b"token ", b""))
         self.assertEqual(program("check", "--evidence", source, "--body", source).returncode, 1)
         self.assertEqual(set(self.dir.rglob("*")) - before, {out})
-        self.assertEqual({path: path.read_bytes() for path in self.dir.rglob("*") if path.is_file()}, files)
+        self.assertEqual(files(), written)
+
+    def test_the_source_imports_and_calls_nothing_that_starts_a_program_or_connects(self):
+        tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
+        modules, names = set(), set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                modules.update(a.name.split(".")[0] for a in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                modules.add(node.module.split(".")[0])
+                names.update(a.name for a in node.names)
+            elif isinstance(node, ast.Attribute):
+                names.add(node.attr)
+            elif isinstance(node, ast.Name):
+                names.add(node.id)
+        self.assertIn("os", modules)
+        self.assertIn("unlink", names)
+        self.assertFalse(modules & {"socket", "urllib", "http", "requests", "ssl", "ftplib", "smtplib", "subprocess",
+                                    "multiprocessing", "asyncio", "pty", "ctypes", "importlib", "runpy"}, modules)
+        starts = ("system", "popen", "exec", "spawn", "posix_spawn", "fork", "startfile", "eval", "__import__")
+        self.assertEqual([name for name in sorted(names) if name.startswith(starts)], [])
 
     def test_no_program_is_started_and_no_connection_opened(self):
         watch = ("import os, runpy, sys\n"
                  "events = ('subprocess.Popen', 'os.system', 'os.exec', 'os.posix_spawn', 'os.fork',"
-                 " 'socket.connect')\n"
+                 " 'socket.connect', 'socket.getaddrinfo', 'socket.sendto')\n"
                  "sys.addaudithook(lambda event, args: event in events and os._exit(9))\n"
                  "sys.argv = sys.argv[1:]\n"
                  "runpy.run_path(sys.argv[0], run_name='__main__')\n")
 
-        def watched(*argv):
-            return subprocess.run([sys.executable, "-B", "-c", watch] + list(argv), timeout=60, input=b"",
+        def watched(*argv, given=b""):
+            return subprocess.run([sys.executable, "-B", "-c", watch] + list(argv), timeout=60, input=given,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE).returncode
         for line in ("import subprocess, sys; subprocess.Popen([sys.executable, '-V'])",
                      "import os; os.system('true')",
                      "import os; os.execv('/nowhere', ['x'])",
                      "import os; os.posix_spawn('/nowhere', ['x'], {})",
-                     "import os; os.fork()", "import socket; socket.socket().connect(('127.0.0.1', 9))"):
+                     "import os; os.fork()", "import socket; socket.socket().connect(('127.0.0.1', 9))",
+                     "import socket; socket.getaddrinfo('127.0.0.1', 9)",
+                     "import socket; socket.socket(type=socket.SOCK_DGRAM).sendto(b'', ('127.0.0.1', 9))"):
             with self.subTest(line=line):          # the watch sees each of them
                 self.assertEqual(watched(self.file(line)), 9)
         source, out, diff = self.file(evidence()), str(self.dir / "body"), self.file(DiffTests.DIFF)
         self.assertEqual(watched(str(SOURCE), "write", "--evidence", source, "--out", out), 0)
-        self.assertEqual(watched(str(SOURCE), "check", "--evidence", source, "--body", out, "--diff", diff), 0)
-        self.assertEqual(watched(str(SOURCE), "check", "--evidence", source, "--body", source, "--diff", diff), 1)
+        for where, given in ((diff, b""), ("-", DiffTests.DIFF.encode("utf-8"))):
+            for body, code in ((out, 0), (source, 1)):
+                with self.subTest(diff=where, code=code):
+                    self.assertEqual(watched(str(SOURCE), "check", "--evidence", source, "--body", body,
+                                             "--diff", where, given=given), code)
 
 
 class DocsTests(Case):
