@@ -1224,6 +1224,17 @@ class State(Files):
                 if (sub / "b").exists():
                     (sub / "b").unlink()
                 self.assertEqual(fresh(), before)
+        with self.subTest("a link to a folder"):
+            if os.name == "nt" or not hasattr(os, "symlink"):
+                self.skipTest("no symbolic link on this system")
+            target, link = self.tmp / "target", sub / "link"
+            target.mkdir()
+            self.write(target / "inner", "")
+            link.symlink_to(target)
+            found = self.tree(self.state_dir)
+            self.assertEqual(sorted(found), sorted(list(before) + [str(link)]))             # nothing below its target
+            self.assertTrue(stat.S_ISLNK(found[str(link)][0]))
+            link.unlink()
         with self.subTest("kind"):
             self.write(path, "")
             os.utime(str(path), (1_000_000_000, 1_000_000_000))
@@ -1246,18 +1257,26 @@ class State(Files):
 
     def test_config_does_not_try_whether_the_state_can_be_written_and_the_docs_say_so(self):
         self.state_dir.mkdir()
+        usual = stat.S_IMODE(os.stat(str(self.state_dir)).st_mode)
         for harness in HARNESSES:
             sid = self.new()
             key = ids.session_key(sid)
             path = self.state_dir / ("fillguard-%s.json" % key)
             self.write(path, {"anchor": None})                  # it can be read
             with self.subTest(harness=harness), mock.patch.object(state, "save", side_effect=OSError(MARK)) as save:
-                for more in ((), ("--json",)):
-                    with self.subTest(more=more):
+                shown_as = {}
+                # Mode 0555: no guess from the folder's mode either, for a user who may write everywhere too.
+                for mode, more in ((usual, ()), (usual, ("--json",)), (0o555, ()), (0o555, ("--json",))):
+                    with self.subTest(mode=oct(mode), more=more):
                         for each in (path, self.state_dir):     # old times: a file made and removed again shows in the folder's
                             os.utime(str(each), (1_000_000_000, 1_000_000_000))
                         before = self.tree(self.state_dir)
-                        code, out, err = self.config_command("--harness", harness, "--state-dir", str(self.state_dir), "--key", key, *more)
+                        self.state_dir.chmod(mode)
+                        try:
+                            code, out, err = self.config_command("--harness", harness, "--state-dir", str(self.state_dir), "--key", key, *more)
+                        finally:
+                            self.state_dir.chmod(usual)
+                        self.assertEqual((code, out, err), shown_as.setdefault(more, (code, out, err)))     # as with the usual mode
                         self.assertEqual(self.tree(self.state_dir), before)
                         save.assert_not_called()
                         self.assertEqual((code, err), (0, ""))

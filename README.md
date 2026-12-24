@@ -67,7 +67,7 @@ existing file is saved as `<name>.kumite-bak` before it is replaced.
    `~/.copilot/config.json`, or pass `--trust-folder` for one session. The guard warns from the second tool call on.
 5. To choose models or guard limits, see `docs/models.md` and `docs/context-guard.md`. The user file for the models
    reader is named by `KUMITE_MODELS_CONFIG`; the guard's is named by `KUMITE_USER_CONFIG`; they are different files.
-6. The guard keeps its state per user, in `~/.local/state/kumite/guard` (see `docs/context-guard.md` for `KUMITE_STATE_DIR` and `XDG_STATE_HOME`). A project's `fillguard.json` stays in `<project>/.kumite/` and can only lower the warning limit; every other setting goes in the file that `KUMITE_USER_CONFIG` names (an absolute path). Add `.kumite/` to your project's `.gitignore`.
+6. The guard keeps its state per user, in `~/.local/state/kumite/guard` (see `docs/context-guard.md` for `KUMITE_STATE_DIR` and `XDG_STATE_HOME`). A project's `fillguard.json` stays in `<project>/.kumite/` and can only lower the warning limit; every other setting goes in the file that `KUMITE_USER_CONFIG` names (an absolute path), or in the environment: `FILLGUARD_OFF`, `FILLGUARD_WARN_TOKENS`, `FILLGUARD_BLOCK_TOKENS`. Add `.kumite/` to your project's `.gitignore`.
 7. To remove an install, delete the paths that `install.py` listed in its dry run (restore any `.kumite-bak`), or run
    `claude plugin uninstall kumite@kumite`.
 
