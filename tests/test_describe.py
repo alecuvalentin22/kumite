@@ -643,8 +643,8 @@ class ValueTests(Case):
                 self.judge(text, [])
         for text in ("127.0.0.2", "https://GIT.example.org/x", "https://git.example.org_/x",
                      "https://git.example.org.example.net", "https://me%sgit.example.org/x", "name%sgit.example.org",
-                     "http://127.0.0.1.example.net/", "http://127.0.0.1,www.example.net/", "https://node-127.0.0.1/", "https://1-127.0.0.1",
-                     "https://127.0.0.1-1", "name%s127.0.0.1", "http://127.0.0.1?q=a", "http://127.0.0.1#a"):
+                     "http://127.0.0.1.example.net/", "http://127.0.0.1,www.example.net/", "https://node-127.0.0.1/",
+                     "https://1-127.0.0.1", "https://127.0.0.1-1", "name%s127.0.0.1", "http://127.0.0.1?q=a", "http://127.0.0.1#a"):
             with self.subTest(text=text):
                 self.judge(text.replace("%s", AT), [HOST])
         self.judge("https://me:pw%sa_b.example.net/" % AT, [HOST], allow=["a_b.example.net", "me"])
@@ -722,12 +722,11 @@ class DiffTests(Case):
             "@@ -9 +9,2 @@\n-nine\n+9\n+ten\n\\ No newline at end of file\n"
             "diff --git a/y b/y\n--- /dev/null\n+++ b/y\n@@ -0,0 +1,2 @@\n+a\r\n+\x0cb\n")
 
-    SHORT = "diff line %d: the diff ends inside a file: this hunk is shorter than its header says"
-    BARE = "diff line %d: what belongs behind this file header is not there, or its `index` line is of another form"
-    UNKNOWN = "diff line %d: a hunk header that is not of the known form, or not behind a file header"
-    STRAY = ("diff line %d: a line behind a whole hunk that is no hunk or file, "
-             "or a `+++` that is not behind its `---`")
-    NO_DIFF = "--diff: no file header, so this is no diff"
+    COUNT = "diff line %d: the lines of this hunk are not those that its header counts"
+    UNKNOWN = "diff line %d: a hunk header that is not of the known form"
+    NO_END = "--diff: no line feed at the end, so it was cut"
+    NO_DIFF = "--diff: no line that begins with `diff --git `, so this is no diff"
+    FILE = "diff --git a/x b/x\n"
 
     def judge(self, diff, reasons):
         body = self.body(evidence())
@@ -735,151 +734,83 @@ class DiffTests(Case):
                                                  "--diff", self.file(diff))
 
     def test_a_whole_diff_passes(self):
-        for diff in (self.DIFF, self.DIFF.replace("\n one\n", "\n\n"), self.DIFF.rstrip("\n"),
-                     "A message.\n" + self.DIFF,
-                     self.DIFF.replace("\r", "").replace("\n", "\r\n"),
-                     self.DIFF.replace("diff --git a/x b/x\n", "").replace("diff --git a/y b/y\n", "")):
+        for diff in (self.DIFF, self.DIFF.replace("\n one\n", "\n\n"), self.DIFF.replace("\n one\n", "\n\r\n"),
+                     "A message.\n" + self.DIFF, self.FILE):
             self.judge(diff, [])
 
-    def test_an_empty_context_line_in_a_diff_with_other_line_ends(self):
-        for line in ("", " "):
-            self.judge("--- a/x\r\n+++ b/x\r\n@@ -1,3 +1,3 @@\r\n a\r\n%s\r\n-b\r\n+c\r\n" % line, [])
-        self.judge("--- a/x\r\n+++ b/x\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n\r\n", [self.STRAY % 6])
-
-    def test_the_two_names_of_a_file_need_a_path(self):
-        hunk = "@@ -1 +1 @@\n-a\n+b\n"
-        for blank in ("", " ", "\t", "\r"):
-            with self.subTest(blank=blank):
-                self.judge("--- %s\n+++ b/x\n%s" % (blank, hunk), [self.STRAY % 2])
-                self.judge("--- a/x\n+++ %s\n%s" % (blank, hunk), [self.UNKNOWN % 3])
-                self.judge("--- %s\n+++ %s\n%s" % (blank, blank, hunk), [self.STRAY % 2])
-        self.judge("diff --git a/x b/x\n--- \n--- a/x\n+++ b/x\n" + hunk, [self.BARE % 1])
-
-    def test_the_index_line_of_a_file_header(self):
-        rest = "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-index 1\n+b\n"
-        binary = "Binary files a/x and b/x differ\n"
-        for index, good in (("1234..abcd", True), ("1234567..89abcde 100644", True), ("a" * 64 + ".." + "b" * 64, True),
-                            ("123..4567 100644", False), ("1234..567 100644", False), ("123..456 100644", False),
-                            ("1234.5678", False), ("1234..567g", False), ("1234..5678 10064", False),
-                            ("1234..5678 1006444", False), ("1234..5678 ", False), ("1234..5678 100644 x", False),
-                            ("1234,5678..9abc", False), ("", False)):
-            for behind in (rest, rest.replace("\n", "\r\n"), binary):
-                with self.subTest(index=index, behind=behind):
-                    self.judge("diff --git a/x b/x\nindex %s\n%s" % (index, behind), [] if good else [self.BARE % 1])
-        moved = "similarity index 100%\nrename from z\nrename to y\n"
-        self.judge("diff --git a/z b/y\n" + moved + "\nindex of a message\n" + self.DIFF, [])
+    def test_the_end_of_the_input_and_the_line_of_a_file(self):
+        self.judge(self.DIFF[:-1], [self.NO_END])
+        self.judge(self.DIFF[:-1] + "\r", [self.NO_END])
+        self.judge("", [self.NO_END, self.NO_DIFF])
+        self.judge("diff --git ", [self.NO_END])
+        for text in ("\n", "fatal: bad revision\n", "+++ b/x\n", " " + self.FILE, "diff --git\n", "diff --cc x\n",
+                     "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n", "x\r" + self.FILE, "Diff --git a/x b/x\n"):
+            with self.subTest(text=text):
+                self.judge(text, [self.NO_DIFF])
 
     def test_a_diff_cut_at_each_line(self):
         lines = [line + "\n" for line in self.DIFF.split("\n")[:-1]]
-        want = {0: self.NO_DIFF}
-        want.update((n, self.BARE % 1) for n in (1, 2, 3))
-        want.update((n, self.SHORT % 4) for n in (4, 5, 6, 7))
-        want.update((n, self.SHORT % 9) for n in (9, 10, 11))
-        want.update((n, self.BARE % 14) for n in (14, 15, 16))
-        want.update((n, self.SHORT % 17) for n in (17, 18))
         self.assertEqual(len(lines), 19)
+        want = {0: [self.NO_END, self.NO_DIFF]}
+        want.update((n, [self.COUNT % 4]) for n in (4, 5, 6, 7))
+        want.update((n, [self.COUNT % 9]) for n in (9, 10, 11))
+        want.update((n, [self.COUNT % 17]) for n in (17, 18))
         for n in range(len(lines) + 1):
-            with self.subTest(lines=n):
-                self.judge("".join(lines[:n]), [want[n]] if n in want else [])
-        plain = lines[1:13] + lines[14:]            # no `diff --git` lines
-        for n, line in ((1, 1), (2, 1), (13, 13), (14, 13)):
-            with self.subTest(plain=n):
-                self.judge("".join(plain[:n]), [self.BARE % line])
+            with self.subTest(lines=n):             # a cut elsewhere is not seen
+                self.judge("".join(lines[:n]), want.get(n, []))
 
-    def test_a_short_hunk_before_another_file_and_a_cut_header(self):
-        self.judge(self.DIFF.replace("+ten\n\\ No newline at end of file\n", ""), [self.SHORT % 9])
-        self.judge(self.DIFF.replace(" three\n", "").replace("+a\r\n", ""), [self.SHORT % 4, self.SHORT % 16])
-        self.judge("--- a/x\n+++ b/x\n@@ -1,3 +1", [self.UNKNOWN % 3])
-        self.judge("@@ a line of a message\n" + self.DIFF, [self.UNKNOWN % 1])
-
-    def test_the_two_names_of_a_file_come_only_as_a_pair_before_its_hunk(self):
-        hunk = "@@ -1 +1 @@\n-a\n+b\n"
-        for text, reasons in (("+++ b/x\n" + hunk, [self.STRAY % 2]),
-                              ("--- a/x\n" + hunk, [self.UNKNOWN % 3]),
-                              ("+++ b/x\n--- a/x\n" + hunk, [self.STRAY % 2, self.BARE % 1, self.UNKNOWN % 4]),
-                              ("--- a/x\nx\n+++ b/x\n" + hunk, [self.STRAY % 4]),
-                              ("--- a/x\n+++ b/x\nx\n" + hunk, [self.UNKNOWN % 5]),
-                              ("--- a/x\n+++ b/x\n+++ b/x\n" + hunk, [self.STRAY % 4])):
-            with self.subTest(text=text):
-                self.judge("diff --git a/x b/x\n" + text, sorted(reasons))
-        self.judge("+++ b/x\n" + self.DIFF, [self.STRAY % 1])
-        modes = "diff --git a/z b/z\nold mode 100644\nnew mode 100755\n"
-        self.judge(modes + "--- a/z\n+++ b/z\n" + hunk, [])
-        self.judge(modes + "--- a/z\n+++ b/z\n", [self.BARE % 1])
-        for text, reason in (("--- a/x\n", self.BARE), ("--- a/x\n+++ b/x\n", self.BARE), ("+++ b/x\n", self.STRAY)):
-            with self.subTest(text=text):
-                self.judge(modes + "\ncommit 1\n" + text, [reason % 6])
-
-    def test_what_may_stand_behind_a_whole_hunk(self):
-        for line in ("+++ b/x", "x", "+x", "-x", " x", "", "-- ", "\\ No newline at end of file"):
-            with self.subTest(line=line):          # DIFF ends with a whole hunk; the mark has its place there once
-                first = "\\ No newline at end of file\n" * line.startswith("\\")
-                self.judge(self.DIFF + first + line + "\n", [self.STRAY % (21 if first else 20)])
-                self.judge(self.DIFF + first + line + "\n" + self.DIFF, [self.STRAY % (21 if first else 20)])
-        hunk = "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"
-        for behind in ("-- \n2.0\n\n", "-- \n-more\n+more\n", "-- \n"):
-            with self.subTest(behind=behind):
-                self.judge(hunk + behind, [self.STRAY % 6])
-
-    def test_the_mark_of_a_missing_line_end(self):
-        head, mark = "--- a/x\n+++ b/x\n@@ -1 +1 @@\n", "\\ No newline at end of file\n"
-        self.judge(head + "-a\n" + mark + "+b\n" + mark, [])
-        for text in (mark + "-a\n+b\n", "-a\n" + mark * 2 + "+b\n", "-a\n\\No newline\n+b\n", "-a\n\\\n+b\n",
-                     "-a\n\\ \n+b\n"):
-            with self.subTest(text=text):
-                self.judge(head + text, [self.SHORT % 3])
+    def test_the_form_of_a_hunk_header(self):
+        for header in ("@@ -1 +1 @@", "@@ -1,1 +1 @@", "@@ -1 +1,1 @@", "@@ -10,1 +20,1 @@ def f @@",
+                       "@@ -1 +1 @@ x\r"):
+            with self.subTest(header=header):
+                self.judge(self.FILE + header + "\n-a\n+b\n", [])
+        for header in ("@@", "@@ -1 @@", "@@ -1,x +1 @@", "@@ -1 +1,x @@", "@@ -1, +1 @@", "@@ -1 +1", "@@ -1 +1 @@@",
+                       "@@ -1 +1 @@x", "@@ -1 +1 @@ ", "@@ -1 +1 @@\r", "@@@ -1 -1 +1 @@@", "@@ +1 -1 @@", "@@-1 +1 @@",
+                       "@@ -\u0661 +1 @@", "@@ a line of a message"):
+            with self.subTest(header=header):       # it opens no hunk, so what follows is not judged
+                self.judge(self.FILE + header + "\n-a\n+b\n", [self.UNKNOWN % 2])
+                self.judge(self.DIFF + header + "\n" + self.DIFF, [self.UNKNOWN % 20])
+        self.judge(self.FILE + " @@ -1\n", [])
 
     def test_the_counts_of_a_hunk_that_are_left_out_are_one(self):
-        for header, body in (("@@ -1 +1,2 @@", "-a\n+b\n+c\n"), ("@@ -1,2 +1 @@", "-a\n-b\n+c\n")):
+        for header, body in (("@@ -1 +1,2 @@", "-a\n+b\n+c\n"), ("@@ -1,2 +1 @@", "-a\n-b\n+c\n"),
+                             ("@@ -1 +1 @@", " a\n"), ("@@ -1,0 +1 @@", "+a\n"), ("@@ -1 +0,0 @@", "-a\n"), ("@@ -0,0 +0,0 @@", "")):
             with self.subTest(header=header):
-                self.judge("--- a/x\n+++ b/x\n%s\n%s" % (header, body), [])
+                self.judge(self.FILE + header + "\n" + body, [])
+                self.judge(self.FILE + header + "\n" + body + "@@ x\n", [self.UNKNOWN % (3 + body.count("\n"))])
+                if body:
+                    self.judge(self.FILE + header + "\n" + "".join(body.splitlines(True)[:-1]),
+                               [self.COUNT % 2])
 
-    def test_a_text_that_is_no_diff(self):
-        for text in ("", "\n", "fatal: bad revision\n", "+++ b/x\n"):
-            with self.subTest(text=text):
-                self.judge(text, [self.NO_DIFF])
-        self.judge("@@ -1 +1 @@\n-a\n+b\n", [self.UNKNOWN % 1, self.NO_DIFF])
+    def test_which_side_each_line_of_a_hunk_counts_on(self):
+        mark = "\\ No newline at end of file"
+        for line, old, new in (("", 1, 1), ("\r", 1, 1), (" ", 1, 1), (" a", 1, 1), (" \r", 1, 1), ("-", 1, 0),
+                               ("--- a", 1, 0), ("-a", 1, 0), ("+", 0, 1), ("+++ b", 0, 1), ("+a\r", 0, 1), (mark, 0, 0), ("\\", 0, 0)):
+            with self.subTest(line=line):
+                self.judge(self.FILE + "@@ -1,%d +1,%d @@\n%s\n-z\n" % (old + 1, new, line), [])
+                self.judge(self.FILE + "@@ -1,%d +1,%d @@\n%s\n+z\n" % (old, new + 1, line), [])
+                if old:                             # one less than the line needs
+                    self.judge(self.FILE + "@@ -1,0 +1,2 @@\n%s\n+z\n+z\n" % line, [self.COUNT % 2])
+                if new:
+                    self.judge(self.FILE + "@@ -1,2 +1,0 @@\n%s\n-z\n-z\n" % line, [self.COUNT % 2])
+        for line in ("x", "\r\r", "\ra", "\t", "\x0c", "\u00a0", "\u2028", "@", "#", "diff --git a/y b/y",
+                     "index 1234..5678"):
+            with self.subTest(line=line):
+                self.judge(self.FILE + "@@ -1,2 +1,2 @@\n-a\n%s\n+b\n c\n" % line, [self.COUNT % 2])
 
-    def test_a_hunk_header_that_is_not_known(self):
-        self.judge(self.DIFF.replace("@@ -1,3 +1,3 @@ def f", "@@ -1,3 @@"), [self.UNKNOWN % 4])
-        self.judge(self.DIFF.replace("@@ -9 +9,2 @@", "@@ -9 +9,x @@"), [self.UNKNOWN % 9])
-        for header in ("@@ -9 +9,2 @@@", "@@ -9 +9,2 @@x", "@@ -9 +9,2 @@ "):
-            with self.subTest(header=header):
-                self.judge(self.DIFF.replace("@@ -9 +9,2 @@", header), [self.UNKNOWN % 9])
-        self.judge("diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\n", [self.UNKNOWN % 2])
-        combined = "diff --cc x\nindex 1,2..3\n--- a/x\n+++ b/x\n@@@ -1,2 -1,2 +1,2 @@@\n  one\n"
-        self.judge(combined, [self.BARE % 1, self.UNKNOWN % 5])
-        self.judge(combined.replace("1,2..3", "1234..5678"), [self.UNKNOWN % 5])
-        self.judge(self.DIFF + "diff --cc x\nindex 1,2..3\n", [self.BARE % 20])
+    def test_a_hunk_that_is_too_short_is_named_and_the_next_ones_are_read(self):
+        self.judge(self.DIFF.replace("+ten\n\\ No newline at end of file\n", ""), [self.COUNT % 9])
+        self.judge(self.DIFF.replace(" three\n", "").replace("+a\r\n", ""), [self.COUNT % 4, self.COUNT % 16])
+        self.judge(self.DIFF.replace(" three\n@@ -9 +9,2 @@", "@@ -9 @@"), [self.COUNT % 4, self.UNKNOWN % 8])
 
-    def test_a_file_without_a_hunk(self):
-        head = "diff --git a/z b/z\n"
-        modes = "old mode 100644\nnew mode 100755\n"
-        moved = "similarity index 100%\nrename from z\nrename to y\n"
-        blob = "index 0000000..1234567\n"
-        patch = "GIT binary patch\nliteral 3\nKcmZQzWMT#Y01f~L\n\nliteral 0\nHcmV?d00001\n\n"
-        whole = (modes, moved, modes + moved, moved.replace("rename", "copy"),
-                 "new file mode 100644\nindex 0000000..e69de29\n", "deleted file mode 100644\nindex e69de29..0000000\n",
-                 "new file mode 100644\nindex 0000000..473a0f4c\n", "new file mode 100644\nindex 0000..e69d\n",
-                 "deleted file mode 100644\nindex 473a0..00000\n",
-                 "new file mode 100644\n" + blob + "Binary files /dev/null and b/z differ\n",
-                 "index 1234567..89abcde 100644\n" + patch)
-        cut = ("", "old mode 100644\n", "old mode 100644\nnew mode 10\n", moved.replace("rename to y\n", ""),
-               moved.replace("100%", "90%"), modes + "index 1234567..89abcde\n", "new file mode 100644\n",
-               "new file mode 100644\n" + blob, "new file mode 100644\nindex 0000..e69\n",
-               "new file mode 100644\nindex 0000000..e69d123\n", "new file mode 100644\nindex 000..e69d\n",
-               "deleted file mode 100644\nindex 473a..000\n", "deleted file mode 100644\nindex 473a123..0000\n",
-               "index 1234567..89abcde 100644\n",
-               blob + "Binary files a/z and\n", blob + patch[:-1], blob + patch[:patch.index("literal 0")])
-        for text in whole + tuple(text.replace("\n", "\r\n") for text in whole):
-            for behind in ("", self.DIFF, "\ncommit 1\n"):
-                with self.subTest(text=text, behind=behind):
-                    self.judge(self.DIFF + head + text + behind, [])
-            self.judge(self.DIFF + head + text + "-- \n2.0\n", [self.BARE % 20])
-        for text in cut:
-            for behind in ("", self.DIFF):
-                with self.subTest(text=text, behind=behind):
-                    self.judge(self.DIFF + head + text + behind, [self.BARE % 20])
+    def test_no_other_line_is_judged(self):                                    # P63: the first ones
+        for line in ("index 1234..5678\r\r", "index 123..456 100644", "index", "", "x", "+x", "-x", " x", "\r", "-- ",
+                     "--- ", "+++ b/x", "--- a/x", "\\ No newline at end of file", "old mode 100644",
+                     "Binary files a and", "similarity index 90%", "GIT binary patch"):
+            for before in (self.FILE, self.DIFF):
+                with self.subTest(line=line, before=before):
+                    self.judge(before + line + "\n", [])
+                    self.judge(before + line + "\n" + self.DIFF, [])
 
     def test_a_diff_from_standard_input(self):
         body = self.body(evidence())
@@ -981,8 +912,9 @@ class CommandTests(Case):
             words = " ".join(out.split())
             self.assertIn("The check does not show that the prose is right", words)
             self.assertIn("Nothing is published", words)
-            self.assertIn("a cut exactly between two whole files or two whole hunks cannot be seen", words)
-            self.assertIn("(that of `git format-patch` is not)", words)
+            self.assertIn("a cut inside a file header, between two hunks or between two files is not seen", words)
+            self.assertIn("a version such as `name@1.5.0` too", words)
+            self.assertIn("Nothing else of it is judged", words)
             self.assertIn("a line that begins with `## ` is a heading wherever it stands", words)
 
     def test_help_as_the_value_of_an_option_is_a_file(self):
@@ -1080,7 +1012,7 @@ class DocsTests(Case):
         named = [(len(row), row[3].strip()) for row in rows if len(row) > 3 and "tools/describe.py" in row[3]]
         self.assertEqual(named, [(6, "`tools/describe.py`")])
         row = next(row for row in rows if "tools/describe.py" in row[3])
-        self.assertIn("a cut exactly between two whole files or hunks cannot be seen", row[2])
+        self.assertIn("a cut inside a file header, between two hunks or between two files is not seen", row[2])
         self.assertTrue(any("Example inputs:" in line for line in lines))
         self.assertIn("`examples/evidence.json`", "\n".join(lines[start + len(rows):]))
 

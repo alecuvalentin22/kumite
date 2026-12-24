@@ -16,17 +16,16 @@ check fails, with one line for each reason, on:
   - a record section that is not what write makes, compared line by line in order; white space
     at the end of a line, line ends and empty lines do not count
   - the form of a secret; a home path that is not word for word in `allow`
-  - an address or host name: a piece of a line (cut at white space, brackets, `"` and the
-    backquote, without the marks at its ends) with a dot somewhere behind `@` or `://`, or
+  - an address or host name: a piece of a line (cut at white space, `()[]<>"` and the
+    backquote, without `.,;:!?'*{}` at its ends) with a dot somewhere behind `@` or `://`, or
     with four groups of digits as in an IP address. It is free when the piece, or its host
     with no such thing in the path, stands word for word in `allow` or is the host of `repo`,
     127.0.0.1 or 0.0.0.0. Anything else fails, a version such as `name@1.5.0` too: put the
     piece into `allow`
-  - with --diff (- is standard input): a text that is no output of `git diff` (that of
-    `git format-patch` is not), a hunk header not of the two-sided form, `---` and `+++` that
-    are no pair of paths, another form of `index` line, a line behind a whole hunk that is no
-    hunk or file, an end inside a file; a cut exactly between two whole files or two whole
-    hunks cannot be seen
+  - with --diff (- is standard input), the output of `git diff`: no line feed at the end, no
+    line that begins with `diff --git `, a hunk header not of the form `@@ -a,b +c,d @@`, a
+    hunk whose lines are not those that its header counts. Nothing else of it is judged: a
+    cut inside a file header, between two hunks or between two files is not seen
   - a mention of reviewers, agents or tools that made the change; a name in `subject_tools`
     frees the listed word that it equals
 A `note:` line (a section over 1,500 characters, another heading) changes no exit code.
@@ -119,18 +118,8 @@ FENCE = re.compile(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})")
 COMMENT = re.compile(r" {0,3}<!--")
 
 HUNK = re.compile(r"@@ -[0-9]+(?:,([0-9]+))? \+[0-9]+(?:,([0-9]+))? @@(?: .+)?")
-# A file header, which ends at an empty line, with an `index` line that is not of the form of `git diff`.
-BAD_INDEX = re.compile(r"(?:.+\n)*?index\b(?! [0-9a-f]{4,}\.\.[0-9a-f]{4,}(?: [0-7]{6})?\n)")
-NO_LINE_END = re.compile(r"\\ \S")          # "\ No newline at end of file", in any language
-# A file of a diff that is whole without a hunk: a new mode, a rename or copy, an empty file, a binary file.
-MODES = r"old mode [0-7]{6}\nnew mode [0-7]{6}\n"
-SAME = r"similarity index 100%\n(?:rename from .+\nrename to|copy from .+\ncopy to) .+\n"
-# How git names an empty file, by sha1 and by sha256, in four digits or more.
-NOTHING = r"(?:e69d(?:e(?:2(?:9[0-9a-f]*)?)?)?|473a(?:0(?:f(?:4[0-9a-f]*)?)?)?)"
-EMPTY = r"(?:new|deleted) file mode [0-7]{6}\nindex (?:0{4,}\.\.%s|%s\.\.0{4,})\n" % (NOTHING, NOTHING)
-PATCH = r"GIT binary patch\n(?:(?:literal|delta) [0-9]+\n(?:\S+\n)+\n){2}"
-BINARY = r"(?:[a-z].*\n)+(?:Binary files .+ differ\n|%s)" % PATCH
-NO_HUNK = re.compile(r"diff --git .+\n(?:%s(?:%s)?|%s|%s|%s)(?=\n|\Z)" % (MODES, SAME, SAME, EMPTY, BINARY))
+# How many lines of the old and of the new file a line of a hunk stands for, by how it begins.
+SIDES = {"": (1, 1), " ": (1, 1), "-": (1, 0), "+": (0, 1), "\\": (0, 0)}
 
 # The messages of argparse that hold no value of the command line.
 OWN_WORDS = re.compile(r"the following arguments are required: |argument --[a-z]+: expected one argument$")
@@ -468,59 +457,34 @@ def mention_reasons(lines, data):
                 yield "body line %d: a mention of `%s`" % (text.count("\n", 0, match.start()) + 1, word)
 
 
-SHORT = "the diff ends inside a file: this hunk is shorter than its header says"
-STRAY = "a line behind a whole hunk that is no hunk or file, or a `+++` that is not behind its `---`"
+MISCOUNTED = "diff line %d: the lines of this hunk are not those that its header counts"
 
 
 def diff_reasons(text):
-    """A reason for each thing that shows that this is no whole diff."""
-    lines = text.split("\n")
+    """A reason for each thing that shows that this is no whole output of `git diff`; only hunks are counted."""
+    lines, out = text.split("\n"), []
     if lines[-1] == "":
         lines.pop()
-    out, files, start, old, new = [], [], 0, 0, 0
-    place = "text"                          # or "header" of a file, "hunks", "broken": a reason was given
-    signed = False                          # the line before is one of a hunk
+    if not text.endswith("\n"):
+        out.append("--diff: no line feed at the end, so it was cut")
+    if not any(line.startswith("diff --git ") for line in lines):
+        out.append("--diff: no line that begins with `diff --git `, so this is no diff")
+    start = old = new = 0
     for n, line in enumerate(lines, 1):
-        line = line.rstrip("\r")
-        if signed and NO_LINE_END.match(line):
-            signed = False
-            continue
-        sign = line[:1] or " "              # an empty line that lost its blank
-        signed = bool((sign == " " and old and new) or (sign == "-" and old) or (sign == "+" and new))
-        if signed:
-            old -= sign != "+"
-            new -= sign != "-"
-            continue
         if old or new:
-            out.append((start, SHORT))
-            old, new, place = 0, 0, "broken"
-        held = files[-1][1] if place == "header" else [""]      # the lines of this file header so far
-        if line.startswith("diff --") or (line.startswith("--- ") and (
-                place != "header" or any(one.startswith("--- ") for one in held))):
-            files.append((n, []))
-            place = "header"
-        elif line.startswith("@@"):
+            less = SIDES.get("" if line == "\r" else line[:1], (old + 1, new + 1))     # any other line: too many
+            if less[0] <= old and less[1] <= new:
+                old, new = old - less[0], new - less[1]
+                continue
+            out.append(MISCOUNTED % start)
+            old = new = 0
+        if line.startswith("@@"):
             match = HUNK.fullmatch(line)
-            if match and (place in ("hunks", "broken") or re.match(r"\+\+\+ .*\S", held[-1])):
-                start, old, new, place = n, int(match.group(1) or 1), int(match.group(2) or 1), "hunks"
+            if match:
+                start, old, new = n, int(match.group(1) or 1), int(match.group(2) or 1)
             else:
-                out.append((n, "a hunk header that is not of the known form, or not behind a file header"))
-                place = "broken"
-        elif line == "" and place == "header":                  # the end of a header
-            place = "text"
-        elif place == "hunks" or (line.startswith("+++ ") and not re.match(r"--- .*\S", held[-1])):
-            out.append((n, STRAY))
-            place = "broken"
-        if files:
-            files[-1][1].append(line + "\n")
-    if old or new:
-        out.append((start, SHORT))
-    for n, held in files:
-        header = "".join(held)
-        if BAD_INDEX.match(header) or not ("\n@@" in header or NO_HUNK.match(header)):
-            out.append((n, "what belongs behind this file header is not there, or its `index` line is of another form"))
-    return (["diff line %d: %s" % reason for reason in sorted(out) if files or reason[1] != STRAY]
-            + ([] if files else ["--diff: no file header, so this is no diff"]))
+                out.append("diff line %d: a hunk header that is not of the known form" % n)
+    return out + [MISCOUNTED % start] * bool(old or new)
 
 
 def notes(sections, text):
