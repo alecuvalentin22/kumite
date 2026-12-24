@@ -343,9 +343,11 @@ class Decisions(Base):
         self.assertIsNone(copilot._locate({"session_id": SID}, None))
 
     def test_the_window_is_shown_never_decisive(self):
-        self.write_config({"settings": {"window_tokens": 200_000, "warn_text": "{figure} of {window}"}})
-        self.assertEqual(self.say(99_999).action, "none")
-        self.assertEqual(self.say(100_000).text, "100,000 of 200,000")
+        user = self.write_config({"settings": {"window_tokens": 200_000, "warn_text": "{figure} of {window}"}}, "user.json")
+        for fill, want in ((99_999, None), (100_000, "100,000 of 200,000")):
+            lines(self.transcript, [cases.claude(fill)])
+            body = {"hook_event_name": "PostToolUse", "session_id": SID, "transcript_path": str(self.transcript)}
+            self.assertEqual(guard.evaluate(body, "claude-code", self.cfg, state_dir=self.state_dir, user_file=user).text, want)
 
     def test_warn_action_none_keeps_the_state_but_says_nothing(self):
         self.write_config({"settings": {"warn_action": "none"}})
@@ -361,7 +363,7 @@ class Decisions(Base):
         self.write_config({"models": {"m-*": {"warn_tokenz": 1}}})
         first = self.say(120_000)
         self.assertEqual(first.action, "config")
-        for part in ("settings refused", "models.m-*", "warn_tokenz"):
+        for part in ("settings refused", str(self.cfg / config.FILE_NAME), ": models: unknown setting"):
             self.assertIn(part, first.text)
         self.assertEqual(self.say(121_000).action, "warn")          # the defaults, 100,000
         self.assertEqual(self.say(122_000).action, "none")
@@ -609,7 +611,7 @@ class Settings(Base):
 
     def refused(self, data, *needles):
         with self.assertRaises(config.ConfigError) as caught:
-            config.parse_layer(data, "project file", "/p/fillguard.json")
+            config.parse_layer(data, "user file", "/p/fillguard.json")
         for needle in needles:
             self.assertIn(needle, str(caught.exception))
 
@@ -631,8 +633,8 @@ class Settings(Base):
         self.refused([], "one JSON object")
 
     def test_a_pair_split_across_scopes_is_refused_at_resolution_naming_both_sources(self):
-        layers = self.layers(**{"project file": {"settings": {"warn_tokens": 120_000},
-                                                  "models": {"m": {"block_tokens": 110_000}}}})
+        layers = self.layers(**{"user file": {"settings": {"warn_tokens": 120_000},
+                                               "models": {"m": {"block_tokens": 110_000}}}})
         self.assertEqual(config.resolve("x", "other", layers)["block_tokens"], None)
         with self.assertRaises(config.ConfigError) as caught:
             config.resolve("x", "m", layers)

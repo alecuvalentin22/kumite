@@ -4,11 +4,13 @@
 Usage: python3 install.py --harness {claude-code,copilot,codex} [--target DIR] [--apply] [--force]
 
 For codex the target is the Codex home (default: $CODEX_HOME, else ~/.codex), not a project folder.
+A link below the target is never written through, also with --force: the run stops before any write.
 """
 import argparse
 import json
 import os
 import shlex
+import stat
 import sys
 from pathlib import Path
 
@@ -53,6 +55,26 @@ def plan(harness, target=None):
     return m
 
 
+def blocked(target, files):
+    """Why nothing may be written, or None: a link among the paths below the target, or one that cannot be looked at."""
+    seen = set()
+    for rel in sorted(files):
+        dest = target / rel
+        folders = [target / p for p in reversed(Path(rel).parents) if p.parts]
+        for path in folders + [dest, dest.with_name(dest.name + ".kumite-bak")]:
+            if path in seen:
+                continue
+            seen.add(path)
+            try:
+                if stat.S_ISLNK(os.lstat(str(path)).st_mode):
+                    return "refusing to write through the link %s -> %s" % (path, os.readlink(str(path)))
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                return "cannot look at %s (%s): nothing is written" % (path, exc.__class__.__name__)
+    return None
+
+
 class Parser(argparse.ArgumentParser):
     def __init__(self, **kwargs):
         if sys.version_info >= (3, 14):      # from here on argparse colours its text in a terminal
@@ -81,6 +103,10 @@ def main(argv=None):
     target = Path(args.target)
     if args.harness == "codex":
         print("target: " + str(target))
+    problem = blocked(target, files)
+    if problem:
+        print(problem, file=sys.stderr)
+        return 1
     if not args.apply:
         for rel in sorted(files):
             print("would write " + rel)

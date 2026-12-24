@@ -643,6 +643,75 @@ class InstallTests(unittest.TestCase):
                                  input="{not json", env=env, capture_output=True, text=True)
             self.assertEqual((bad.returncode, bad.stdout), (0, ""))
 
+    def tree(self, folder):
+        """Every path below the folder, with a link's target or a file's bytes; links are not followed."""
+        found = {}
+        for here, folders, names in os.walk(str(folder)):
+            for name in folders + names:
+                path = os.path.join(here, name)
+                found[path] = os.readlink(path) if os.path.islink(path) else \
+                    None if os.path.isdir(path) else Path(path).read_bytes()
+        return found
+
+    def refused_unwritten(self, base, harness, target, line):
+        """The dry run and the forced run both print the line alone, exit 1 and change nothing."""
+        before = self.tree(base)
+        for flags in ([], ["--apply"], ["--apply", "--force"]):
+            r = run("install.py", "--harness", harness, "--target", str(target), *flags)
+            self.assertEqual((r.returncode, r.stderr), (1, line + "\n"), flags)
+            self.assertNotIn("would write", r.stdout)
+            self.assertNotIn("wrote", r.stdout)
+            self.assertEqual(self.tree(base), before)
+
+    def test_a_link_below_the_target_is_never_written_through(self):
+        for harness, _ in self.CASES:
+            last = self.expected(harness)[-1]                       # the last to be written: all are looked at before a write
+            folder = last.split("/")[0]
+            parent = last.rsplit("/", 1)[0]
+            for what, rel, kind in (("folder", folder, "folder"), ("nested folder", parent, "folder"), ("file", last, "file"),
+                                    ("backup", last + ".kumite-bak", "file"), ("dangling folder", folder, None),
+                                    ("dangling file", last, None), ("dangling backup", last + ".kumite-bak", None)):
+                with self.subTest(harness=harness, what=what), tempfile.TemporaryDirectory() as tmp:
+                    target, outside, link = Path(tmp) / "target", Path(tmp) / "outside", Path(tmp) / "target" / rel
+                    link.parent.mkdir(parents=True)
+                    if kind == "folder":
+                        outside.mkdir()
+                    elif kind == "file":
+                        outside.write_text("mine\n", encoding="utf-8")
+                    os.symlink(str(outside), str(link))
+                    self.refused_unwritten(tmp, harness, target,
+                                           "refusing to write through the link %s -> %s" % (link, outside))
+
+    def test_a_linked_target_and_a_link_above_it_are_allowed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            real, link = Path(tmp) / "real", Path(tmp) / "link"
+            (real / "inner").mkdir(parents=True)
+            os.symlink(str(real), str(link))
+            for target, written in ((link, real), (link / "inner", real / "inner")):
+                for harness, flags in (("codex", []), ("codex", ["--apply", "--force"])):
+                    r = run("install.py", "--harness", harness, "--target", str(target), *flags)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertTrue((written / "kumite" / "hooks" / "guard_hook.py").is_file())
+
+    def test_a_path_that_cannot_be_looked_at_stops_before_any_write(self):
+        with tempfile.TemporaryDirectory() as tmp:                  # a file where a folder must be: not "does not exist"
+            (Path(tmp) / "kumite").write_text("mine\n", encoding="utf-8")
+            path = Path(tmp) / "kumite" / "guard"
+            self.refused_unwritten(tmp, "codex", tmp, "cannot look at %s (NotADirectoryError): nothing is written" % path)
+
+    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "a folder is never unreadable here")
+    def test_an_unreadable_folder_stops_before_any_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            locked = Path(tmp) / "kumite"
+            locked.mkdir()
+            locked.chmod(0)
+            try:
+                self.refused_unwritten(tmp, "codex", tmp,
+                                       "cannot look at %s (PermissionError): nothing is written" % (locked / "guard"))
+            finally:
+                locked.chmod(0o700)
+            self.assertEqual(files(tmp), [])
+
 
 if __name__ == "__main__":
     unittest.main()

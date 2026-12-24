@@ -68,13 +68,14 @@ Every number and switch is a setting. The defaults above are only defaults.
 | `window_tokens` | integer or null | 1,000 to 100,000,000 | null |
 | `snooze_extend_tokens` | integer | 1,000 to 10,000,000 | 50,000 |
 | `warn_action` | `warn` or `none` | `none` keeps the count and says nothing | `warn` |
-| `warn_text`, `block_text`, `blind_text` | text | placeholders below | see the messages |
+| `warn_text`, `block_text`, `blind_text` | text, only in the user file | placeholders below | see the messages |
 
 `window_tokens` (and a window a tool states) is shown through `{window}` only. It never moves a
 threshold: the guard compares absolute tokens, so one setting means the same thing on every tool.
 
 A project file `fillguard.json` (in the folder you pass as `--config-dir`) and an optional user file
-(`--user-config`) hold the settings:
+(`--user-config`) hold the settings. `warn_text`, `block_text` and `blind_text` count only in the user file;
+in the project file, at every scope, they are refused like an unknown key:
 
 ```json
 {
@@ -104,9 +105,15 @@ including one you register yourself.
 Refused, with the file, the scope and the key named: an unknown key or top-level section, a value
 out of range or of the wrong type (a boolean is not an integer), a duplicate key, a template with a
 placeholder that is not listed, `warn_tokens` not below `block_tokens` (also when the two come from
-different scopes: both sources are named), `block: true` with no `block_tokens`. The hook never
+different scopes: both sources are named), `block: true` with no `block_tokens`, and one of the three
+message texts in the project file. For a fault in the project file the hook and `check` name only the
+path, the section, a known setting and the kind of fault, never text of the file. The `config` command,
+which you run by hand, prints every fault of both files with its details. The hook never
 drops a key silently: it prints one `settings refused` line per session and uses the built-in
 defaults until the file is fixed.
+
+A project file can still switch the guard off for that project (`enabled: false`), and on Claude Code and
+Codex it can block prompts with low limits. Look at it before you work in a repository of someone else.
 
 Show what is in effect:
 
@@ -149,7 +156,8 @@ and a session id never becomes a path of its own or part of a command: state liv
 
 ## Messages
 
-`warn_text`, `block_text` and `blind_text` are templates. Allowed placeholders, plain names only:
+`warn_text`, `block_text` and `blind_text` are templates. They count only in the user file: a project file
+that holds one is refused. Allowed placeholders, plain names only:
 `{figure}`, `{source}`, `{harness}`, `{model}`, `{warn_tokens}`, `{block_tokens}`, `{window}`,
 `{command}` (silence this session), `{extend_command}` (raise this session's limits), `{note}`.
 `warn_action: none` keeps the count and prints nothing.

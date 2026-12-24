@@ -45,7 +45,10 @@ def _parser() -> argparse.ArgumentParser:
     mode.add_argument("--off", action="store_true", help="silence the guard for this session")
     mode.add_argument("--extend", type=int, metavar="TOKENS", help="raise this session's limits by TOKENS")
     mode.add_argument("--clear", action="store_true", help="remove this session's snooze")
-    show = sub.add_parser("config", help="print the settings in effect and where each came from")
+    show = sub.add_parser("config", help="print the settings in effect and where each came from",
+                          description="Print the settings in effect and where each came from. A fault in the user "
+                                      "or the project file is printed with its details, text of the file included; "
+                                      "the hook and check print no text of the project file.")
     common(show, state_too=False)
     show.add_argument("--model", help="a model id (matches exact ids, globs and aliases)")
     show.add_argument("--state-dir")
@@ -154,7 +157,7 @@ def _config(args) -> int:
                 config.resolve(harness, model if model and not config.has_wildcard(model) else None,
                                layers, os.environ)
     except config.ConfigError as exc:
-        sys.stderr.write("fillguard: settings refused: %s\n" % exc)
+        sys.stderr.write("fillguard: settings refused: %s\n" % exc.full)   # run by hand: with the details
         return 2
     rows = settings.describe()
     if args.json:
