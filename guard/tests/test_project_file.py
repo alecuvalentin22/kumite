@@ -1178,6 +1178,22 @@ class UserFile(Files):
                             self.assertTrue(self.said(harness, 86_000, sid, env).startswith("[fillguard] context at 86,000"))
                             self.assertEqual(self.said(harness, 87_000, sid, env), "")
 
+    def test_a_snoozed_session_gets_the_message_on_a_fault_of_the_users_settings_and_nothing_else(self):
+        relative = {"KUMITE_USER_CONFIG": "user.json", "FILLGUARD_BLOCK_TOKENS": "120000"}
+        for user, env, words in (({"settings": {"nope": 1}}, {}, "key nope"), (None, relative, "the path must be absolute")):
+            self.only({"settings": {MARK: 1}}, user)
+            for harness in HARNESSES:
+                with self.subTest(words=words, harness=harness):
+                    sid = self.new()
+                    state.write_snooze(self.state_dir, ids.session_key(sid), off=True)
+                    told = self.said(harness, 500_000, sid, env)
+                    self.assertTrue(told.startswith("[fillguard] settings refused: user file ("), told)
+                    self.assertIn(words, told)
+                    self.assertTrue(told.endswith(" until it is fixed."), told)
+                    self.assertEqual(self.said(harness, 500_000, sid, env), "")
+        doc = " ".join((HOOK.parent.parent / "docs" / "context-guard.md").read_text(encoding="utf-8").split())
+        self.assertIn("A snoozed session still gets the line, with no warning and no block beside it.", doc)
+
     def test_a_fault_that_was_mended_is_told_again_when_it_comes_back(self):
         for harness in HARNESSES:
             sid = self.new()

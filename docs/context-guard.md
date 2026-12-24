@@ -131,7 +131,7 @@ placeholder that is not listed, `warn_tokens` not below `block_tokens` (also whe
 different scopes: both sources are named), and `block: true` with no `block_tokens`. The hook never
 drops a key silently: it prints one `settings refused` line per session and uses the built-in
 defaults until the fault is fixed. The environment and the project file then change no limit; `FILLGUARD_OFF=1` and the
-session's snooze still count. Only for a relative path in `KUMITE_USER_CONFIG` does the environment count as well, and the
+session's snooze still count. A snoozed session still gets the line, with no warning and no block beside it. Only for a relative path in `KUMITE_USER_CONFIG` does the environment count as well, and the
 line says so. A block that is then in force comes in the same answer as the line; a warning waits for the next call.
 `check` and `config` say the same words, and `config` shows that a limit of the project file has no effect.
 
