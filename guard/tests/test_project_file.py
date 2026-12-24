@@ -592,6 +592,14 @@ class Refused(Files):
                      "repository. A relative one is refused as a fault of your settings and the file is not read: the built-in "
                      "defaults, the environment and the session then count."):
             self.assertIn(told, doc)
+        self.assertIn("Resolution, in this order. A later step overrides an earlier one, key by key, except that step 3 only lowers: "
+                      "1. built-in defaults "
+                      "2. the user file, scope by scope: `settings` (every harness), `harnesses.<name>`, "
+                      "`models.<id, glob or alias>`, `harness_models.<name>.<id, glob or alias>` "
+                      "3. the project file: its most specific `warn_tokens` for this harness and model, where it is lower than the value "
+                      "so far. A value below 50,000 counts as 50,000. A higher value is no fault and has no effect. "
+                      "4. the environment: `FILLGUARD_OFF=1`, `FILLGUARD_WARN_TOKENS`, `FILLGUARD_BLOCK_TOKENS` "
+                      "5. the session: the `snooze` command ", doc)
         for told in ("A project's `.kumite/fillguard.json` can only lower the guard's warning limit, to 50,000 tokens at the lowest. It "
                      "cannot switch the guard off, block a prompt or give the guard words to print.",
                      "Every other setting belongs in your own file (named by `KUMITE_USER_CONFIG`, an absolute path) or in "
@@ -894,6 +902,22 @@ class Lowers(Files):
             self.assertEqual([self.said(harness, fill, sid) for fill in (120_000, 95_000)], ["at 120,000", ""])
             state.write_snooze(self.state_dir, ids.session_key(sid), extend=50_000)     # the limits are 140,000 and 110,000 now
             self.assertEqual([self.said(harness, fill, sid) for fill in (110_000, 129_999, 130_000)], ["", "", "at 130,000"])
+
+    def test_a_block_does_not_move_the_count_of_the_projects_notices(self):
+        self.only({"settings": {"warn_tokens": 60_000}}, {"settings": {
+            "warn_tokens": 90_000, "block_tokens": 100_000, "warn_text": "at {figure}", "block_text": "stop {figure}",
+            "renotice_tokens": 10_000}})
+        for warned, blocked, later in ((140_000, 100_000, ((120_000, ""), (149_999, ""), (150_000, "at 150,000"))),
+                                       (90_000, 135_000, ((120_000, "at 120,000"), (129_999, ""), (130_000, "at 130,000")))):
+            for harness in BLOCKERS:                            # copilot: no block form, the same figure is a warning
+                with self.subTest(harness=harness, warned=warned):
+                    sid = self.new()
+                    self.assertEqual(self.said(harness, warned, sid, event="PostToolUse"), "at {:,}".format(warned))
+                    self.assertEqual(self.run_hook(harness, self.payload(harness, blocked, sid)),
+                                     {"decision": "block", "reason": "stop {:,}".format(blocked)})
+                    state.write_snooze(self.state_dir, ids.session_key(sid), extend=60_000)     # the limits are 150,000 and 120,000 now
+                    for fill, want in later:
+                        self.assertEqual(self.said(harness, fill, sid), want, fill)
 
     def test_every_other_setting_stays_the_users(self):
         self.only({"settings": {"warn_tokens": 60_000}},
@@ -1579,15 +1603,17 @@ class ConfigCommand(Files):
         argv = ("--harness", "codex", "--state-dir", str(self.state_dir), "--key", key)
         path = self.state_dir / ("fillguard-%s.json" % key)
         state.write_snooze(self.state_dir, key, extend=20_000)
-        for limit, user, value, origin in ((60_000, None, 120_000, "built-in"), (1_000, USER, 90_000, "user file: settings")):
-            self.only({"models": {"mine": {"warn_tokens": limit}}, "aliases": {"mine": "*"}}, user)
+        alias = {"aliases": {"mine": "*"}}
+        for limit, user, value, origin, own in ((60_000, None, 120_000, "built-in", alias), (1_000, USER, 90_000, "user file: settings", alias),
+                                                (60_000, dict(USER, **alias), 90_000, "user file: settings", {})):  # only the user file has it
+            self.only(dict(own, models={"mine": {"warn_tokens": limit}}), user)
             counted = max(limit, 50_000) + 20_000
             for text in (None, '{"anchor": 60000}', "{not json", "[]", '{"anchor": "x"}'):
                 path.unlink() if path.exists() else None
                 if text is not None:
                     self.write(path, text)
                 known = text is None or "60000" in text         # no state yet is no fault
-                with self.subTest(limit=limit, text=text):
+                with self.subTest(limit=limit, text=text, own=own):
                     told = self.said("codex", counted, sid)     # as the hook: it warns, or its warning came at 60,000
                     self.assertEqual(told != "", text is None)
                     if text is not None:
@@ -1611,6 +1637,44 @@ class ConfigCommand(Files):
         self.assertIn("project file refused, it does not count", self.config_command(*argv)[1])
         doc = " ".join((HOOK.parent.parent / "docs" / "context-guard.md").read_text(encoding="utf-8").split())
         self.assertIn("also one that has none because the state of that session cannot be read.", doc)
+
+    def test_validate_keeps_the_reason_of_the_session_beside_a_fault_for_another_model(self):
+        key = ids.session_key(self.new())
+        self.state_dir.mkdir()
+        path = self.state_dir / ("fillguard-%s.json" % key)
+        argv = ("--harness", "codex", "--model", MODEL, "--state-dir", str(self.state_dir), "--key", key, "--validate")
+        lost, refused = "the state of the session cannot be read", "the user's settings are refused (harness claude-code, model other)"
+        for text, project, limit, origin, why in (
+                ("{not json", {"settings": {"warn_tokens": 60_000}}, 60_000, "settings", lost),
+                ("{}", {"settings": {"warn_tokens": 150_000}}, 150_000, "settings", "it is not below 100000 (built-in)"),
+                # the session asked for has no reason of its own: the one for the other model is told
+                ("{}", {"settings": {"warn_tokens": 60_000}}, 60_000, "settings", refused),
+                ("{not json", {"models": {"other": {"warn_tokens": 60_000}}}, 60_000, "models.other", refused)):
+            self.only(project, {"models": {"other": {"block_tokens": 50_000}}})
+            self.write(path, text)
+            with self.subTest(text=text, project=project):
+                code, out, err = self.config_command(*argv)
+                self.assertEqual((code, out), (2, "project file without effect: warn_tokens %d (project file: %s): %s\n" % (limit, origin, why)))
+                self.assertIn("block_tokens=50000", err)
+                code, out, err = self.config_command(*argv, "--json")
+                self.assertEqual(code, 2)
+                self.assertIn("block_tokens=50000", err)
+                self.assertEqual(json.loads(out)["project_file"], {"refused": None, "without_effect": {
+                    "value": limit, "from": "project file: " + origin, "why": why}})
+
+    def test_a_key_that_is_no_session_key_is_a_usage_error_as_for_snooze(self):
+        self.only({"settings": {"warn_tokens": 60_000}})
+        folder, good = ("--state-dir", str(self.state_dir)), ids.session_key("a")
+        for key in ("", "xyz", good[:-1], good + "0", good + "\n", "g" * 16):
+            with self.subTest(key=key):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertEqual(cli.main(["snooze", "--off", "--key", key, *folder]), 2)
+                self.assertIn("--key must be 16 hex digits", err.getvalue())
+                for more in ((), ("--json",), ("--validate",)):
+                    self.assertEqual(self.config_command("--harness", "codex", *folder, "--key", key, *more), (2, "", err.getvalue()))
+                self.assertEqual(self.config_command("--harness", "codex", "--key", key)[0], 0)     # no folder: no session is looked up
+        self.assertEqual(self.config_command("--harness", "codex", *folder, "--key", good)[0], 0)
 
     def test_a_limit_in_use_says_where_it_came_from(self):
         for limit, value, origin in ((60_000, 60_000, "project file: settings"),

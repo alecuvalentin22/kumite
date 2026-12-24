@@ -101,7 +101,8 @@ def _decide(reading, settings, saved: dict, *, harness, event_name, fields: dict
 
     The own settings are followed with an anchor of their own. From their warning limit on (every block lies
     above it) the answer is theirs alone; a limit of the project file only adds notices below it. These count from
-    ``anchor``, the last warning of either kind: no fall moves it, and only one below the floor clears it."""
+    ``anchor``, the last warning of either kind: no block and no fall moves it, and only a figure below the floor
+    clears it."""
     own = settings.own
     followed = {"anchor": saved["own_anchor"], "blind": saved["blind"]}
     action, text = decide.decide(reading, own, followed, harness=harness, event_name=event_name, fields=fields)
@@ -109,7 +110,7 @@ def _decide(reading, settings, saved: dict, *, harness, event_name, fields: dict
     if reading.kind != measure.OK:
         return action, text
     if reading.tokens >= own["warn_tokens"]:
-        if action != NONE:                  # an anchor that only followed a fall is no warning
+        if action == WARN:                  # an anchor that followed a fall or a block is no warning
             saved["anchor"] = followed["anchor"]
     elif reading.tokens < config.PROJECT_WARN_FLOOR:
         saved["anchor"] = None

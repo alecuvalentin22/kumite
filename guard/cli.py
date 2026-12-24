@@ -137,9 +137,16 @@ def _check(args) -> int:
     return 2 if settled.problem is not None else 0
 
 
+def _bad_key(key: str) -> bool:
+    """Whether ``key`` is no session key; if so, says it."""
+    if ids.KEY.fullmatch(key):
+        return False
+    sys.stderr.write("fillguard: --key must be 16 hex digits, as printed in the warning\n")
+    return True
+
+
 def _snooze(args) -> int:
-    if not ids.KEY.fullmatch(args.key):
-        sys.stderr.write("fillguard: --key must be 16 hex digits, as printed in the warning\n")
+    if _bad_key(args.key):
         return 2
     try:
         current = state.write_snooze(args.state_dir, args.key, off=True if args.off else None,
@@ -183,8 +190,10 @@ def _line(stream, text: str) -> None:
 
 def _config(args) -> int:
     entry_name = registry.canonical(args.harness)
+    if args.state_dir is not None and args.key is not None and _bad_key(args.key):
+        return 2
     session, known = None, True
-    if args.state_dir and args.key and ids.KEY.fullmatch(args.key):
+    if args.state_dir and args.key:
         session, known = state.read_snooze(args.state_dir, args.key), state.load(args.state_dir, args.key)[1]
     users, pair = config.settle_user(entry_name, args.model, args.user_config, os.environ, session), None
     if args.validate and users.problem is None:     # the user's settings are checked before the project file is read
@@ -201,7 +210,7 @@ def _config(args) -> int:
         if pair:                            # told as the hook tells it for that harness and model
             other = config.add_project(other, *pair, args.config_dir, os.environ)
             problem, in_force, where = other.problem, other.in_force, " (harness %s, model %s)" % (pair[0], pair[1] or "(none)")
-            if other.settings.without_effect and not fault:
+            if other.settings.without_effect and not fault and not unused:      # the session asked for keeps its own reason
                 unused = dict(other.settings.without_effect, why=other.settings.without_effect["why"] + where)
     if fault:
         _line(sys.stderr, "fillguard: settings refused: %s" % fault)
