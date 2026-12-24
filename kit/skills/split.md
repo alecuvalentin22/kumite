@@ -1,6 +1,6 @@
 # Split
 
-Before any spec or lane, the lead splits a task into small units. Small units review in one round, merge alone, and can run side by side. Split a piece too when its reviews keep finding new important problems.
+Before any spec or lane, the lead splits a task that is more than one short brief can hold into small units. Small units review in one round, merge alone, and can run side by side. Split a piece too when its reviews keep finding new important problems.
 
 ## What a unit is
 

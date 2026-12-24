@@ -4,6 +4,7 @@ Each rule is a pure function: it takes the text and returns a list of problems.
 An empty list means the text passes. Files are found by glob at run time, so a
 new skill is covered without editing this file.
 """
+import os
 import re
 import subprocess
 import sys
@@ -1422,6 +1423,20 @@ class AcceptedResidualTests(unittest.TestCase):
 KIT_WORD_LIMIT = 22200                          # kit/skills and kit/agents together, as at the v0.1.10 tag
 KIT_LINE_LIMIT = 846                            # the same, in lines
 KIT_LOCATION_WORD_LIMIT, KIT_LOCATION_LINE_LIMIT = 622, 22     # harnesses/*/kit-location.md together, as at the v0.1.10 tag
+KIT_SKILL_COUNT, KIT_AGENT_COUNT = 11, 3        # the .md files in kit/skills and in kit/agents
+
+
+def listed(folder):
+    """The .md files of a folder, sorted. os.listdir raises on a folder that cannot be read; Path.glob on Python 3.9 shows it empty."""
+    return [Path(folder) / name for name in sorted(os.listdir(str(folder))) if name.endswith(".md")]
+
+
+def kit_listing(folder, count):
+    """listed(), and the number of files it must find: a folder that lost a file or shows fewer fails here, not by a smaller total."""
+    found = listed(folder)
+    if len(found) != count:
+        raise AssertionError("%s holds %d .md files, expected %d" % (folder, len(found), count))
+    return found
 
 
 def flat(rel):
@@ -1606,9 +1621,9 @@ class SizeGateTests(unittest.TestCase):
 
     def test_the_kit_text_and_the_kit_locations_stay_within_the_size_of_the_tag_each_limit_alone(self):
         # Wrong version: one more word in a kit file, or one more line in a kit location, passes a test that adds the limits.
-        kit = sorted((ROOT / "kit" / "skills").glob("*.md")) + sorted((ROOT / "kit" / "agents").glob("*.md"))
-        places = sorted((ROOT / "harnesses").glob("*/kit-location.md"))
-        self.assertTrue(kit)
+        kit = kit_listing(ROOT / "kit" / "skills", KIT_SKILL_COUNT) + kit_listing(ROOT / "kit" / "agents", KIT_AGENT_COUNT)
+        places = [ROOT / "harnesses" / name / "kit-location.md" for name in sorted(os.listdir(str(ROOT / "harnesses")))]
+        places = [p for p in places if p.is_file()]
         self.assertEqual(len(places), 2)
         counts = (("kit words", sum(len(p.read_text(encoding="utf-8").split()) for p in kit), KIT_WORD_LIMIT),
                   ("kit lines", sum(len(p.read_text(encoding="utf-8").splitlines()) for p in kit), KIT_LINE_LIMIT),
@@ -1618,12 +1633,43 @@ class SizeGateTests(unittest.TestCase):
             with self.subTest(limit=label):
                 self.assertLessEqual(count, limit)
 
+    def test_a_folder_that_cannot_be_read_raises_and_a_wrong_count_fails(self):
+        # Wrong version: Path.glob, which on Python 3.9 shows a folder it cannot read as empty, so the size gate counts less and passes.
+        if os.name != "posix" or os.geteuid() == 0:
+            self.skipTest("a folder cannot be made unreadable here")
+        with tempfile.TemporaryDirectory() as base:
+            folder = Path(base) / "closed"
+            folder.mkdir()
+            (folder / "a.md").write_text("# A\n", encoding="utf-8")
+            (folder / "b.txt").write_text("b\n", encoding="utf-8")
+            self.assertEqual([p.name for p in kit_listing(folder, 1)], ["a.md"])
+            with self.assertRaises(AssertionError):
+                kit_listing(folder, 2)
+            folder.chmod(0o000)
+            try:
+                with self.assertRaises(PermissionError):
+                    kit_listing(folder, 1)
+            finally:
+                folder.chmod(0o700)
+
 
 NOT_VERIFIED_URL = "https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md"
 
 
 def skill_names():
-    return [p.stem for p in sorted((ROOT / "kit" / "skills").glob("*.md"))]
+    return [p.stem for p in kit_listing(ROOT / "kit" / "skills", KIT_SKILL_COUNT)]
+
+
+# For each limit: its name and a pattern for the statement. The statement must stand in the skill and on the page, each in its own words.
+LIMIT_STATEMENTS = (
+    ("conduct", "`-cnewer`", r"a file whose ctime equals the stamp's time(?:(?!\b(?:is|are)\b)[^.;])*\bare not (?:shown|listed)\b"),
+    ("oversee", "the two-leads case", r"The holder check narrows the two-leads case but does not close it\."),
+    ("quick-lane", "the merge gate", r"Nothing enforces(?:(?!\b(?:except|but)\b)[^.])*\bthe merge gate\b"),
+)
+
+
+def one_line(text):
+    return " ".join(text.split())
 
 
 class NotVerifiedPageTests(unittest.TestCase):
@@ -1644,12 +1690,33 @@ class NotVerifiedPageTests(unittest.TestCase):
             self.assertEqual(body.count("More: "), 1, name)
 
     def test_three_limits_stand_in_the_skill_and_on_the_page(self):
-        # Wrong version: a limit that only the page holds, or only the skill.
-        for name, limit in (("conduct", "`-cnewer`"), ("oversee", "The holder check narrows the two-leads case but does not close it."),
-                            ("quick-lane", "the merge gate")):
-            with self.subTest(skill=name):
-                self.assertIn(limit, section(read_kit("kit/skills/%s.md" % name), NOT_VERIFIED))
-                self.assertIn(limit, not_verified_page(name))
+        # Wrong version: a limit that only the page holds, or only the skill; or a place that keeps the name and drops the statement.
+        for name, limit, statement in LIMIT_STATEMENTS:
+            places = (("skill", section(read_kit("kit/skills/%s.md" % name), NOT_VERIFIED)), ("page", not_verified_page(name)))
+            for place, text in places:
+                with self.subTest(skill=name, place=place):
+                    self.assertIn(limit, text)
+                    self.assertRegex(one_line(text), statement)
+
+    def test_a_text_that_keeps_the_name_and_drops_the_statement_fails_the_limits(self):
+        # Wrong version: a check on the names alone, which these made-up texts pass.
+        statements = {name: statement for name, _, statement in LIMIT_STATEMENTS}
+        for name, text in (
+                ("conduct", "The compare uses `-cnewer`. The old files of a folder moved whole with `mv` are not shown."),
+                ("conduct", "a file whose ctime equals the stamp's time is shown, and the old files moved with `mv` are not shown."),
+                ("oversee", "The holder check closes the two-leads case."),
+                ("oversee", "The two-leads case is covered by the holder check."),
+                ("quick-lane", "Nothing enforces the round rule. The merge gate is checked."),
+                ("quick-lane", "Nothing enforces the round rule, but the merge gate is checked.")):
+            with self.subTest(skill=name, text=text):
+                self.assertNotRegex(text, statements[name])
+        for name, text in (
+                ("conduct", "a file whose ctime equals the stamp's time, and the old files moved whole with `mv`, are not listed;"),
+                ("conduct", "a file whose ctime equals the stamp's time, the old files of a folder, and two runs of one name are not shown."),
+                ("oversee", "Nothing was run. The holder check narrows the two-leads case but does not close it. More"),
+                ("quick-lane", "Nothing enforces the round rule, the merge gate or the read-only rule.")):
+            with self.subTest(skill=name, text=text):
+                self.assertRegex(text, statements[name])
 
     def test_the_parts_cut_from_the_skills_are_gone_and_the_others_keep_theirs(self):
         # Wrong version: a "When to use" part left in a skill that lost it, or taken from one that keeps it.
@@ -1664,6 +1731,14 @@ class NotVerifiedPageTests(unittest.TestCase):
         self.assertNotIn("The lead follows it by hand; no command checks it.", read_kit("kit/skills/conduct.md"))
         self.assertNotIn("The lead follows this by hand", read_kit("kit/skills/budget.md"))
         self.assertIn(" Only `cost_table.py` computes.", read_kit("kit/skills/budget.md"))
+
+    def test_the_first_sentences_of_conduct_and_split_keep_the_condition_of_the_cut_part(self):
+        # Wrong version: the sentences before the cut, which say when to use the skill but not under what condition.
+        conduct = read_kit("kit/skills/conduct.md").split("\n\n")[1]
+        self.assertEqual(conduct, "Run the ready units of a feature at the same time (two or more in its unit table that do not depend on each other), "
+                                  "each as its own quick lane, and keep them moving without watching them.")
+        split = read_kit("kit/skills/split.md").split("\n\n")[1]
+        self.assertTrue(split.startswith("Before any spec or lane, the lead splits a task that is more than one short brief can hold into small units. "))
 
 
 class CleanUpAndLimitsTests(unittest.TestCase):

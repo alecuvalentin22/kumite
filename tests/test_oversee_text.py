@@ -359,6 +359,11 @@ class DocsAndTemplateTests(Base):
             self.assertIn(need, USE_PAGE)
         self.has(USE_PAGE, "component:<project>/<feature>")
 
+    def test_use_page_points_to_the_not_verified_page_and_not_to_the_skill(self):
+        # Wrong version: the old pointer, which sends the reader to a "Not verified" part that no longer holds the history.
+        self.has(" ".join(USE_PAGE.split()), "is in `docs/not-verified.md`, part `oversee`.")
+        self.assertNotRegex(" ".join(USE_PAGE.split()), r"under \"Not verified\" in `kit/skills/oversee\.md`")
+
     def test_readme_pins_data_olympus_version(self):
         for name, text in (("README.md", README), ("docs/oversee.md", USE_PAGE)):
             self.assertIn(LINK, text, name)

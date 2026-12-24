@@ -62,4 +62,4 @@ The next lead starts no new work before the second answer is `YES`; what it does
 ## Not verified
 
 - The skill ran live once, on 2026-12-23, without Agora (see the top of this page). No run with Agora. What was tried call
-  by call is under "Not verified" in `kit/skills/oversee.md`.
+  by call is in `docs/not-verified.md`, part `oversee`.

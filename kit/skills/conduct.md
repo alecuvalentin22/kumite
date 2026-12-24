@@ -1,6 +1,6 @@
 # Conduct
 
-Run the ready units of a feature at the same time, each as its own quick lane, and keep them moving without watching them.
+Run the ready units of a feature at the same time (two or more in its unit table that do not depend on each other), each as its own quick lane, and keep them moving without watching them.
 
 ## Before each launch
 
