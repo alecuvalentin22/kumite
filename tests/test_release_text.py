@@ -384,7 +384,7 @@ class Release0111Tests(unittest.TestCase):
                 ("4", ["A Copilot project install and a Codex install hold a copy of the guard.", "This replaces each file whole", "and merges nothing",
                        "copy your own entries back from there", "If it refuses because of an earlier backup, move that backup away and run it again.",
                        "Then restart running sessions, on every tool."]),
-                ("5", ["Check it in that same environment.", "if it prints nothing, the variable is not set or not exported", "Add `--model <id>` to see",
+                ("5", ["Check it in that same environment.", "if it prints nothing or an empty line, the variable is not set, empty or not exported", "Add `--model <id>` to see",
                        "A setting of yours shows `user file` beside it. Two others are right too: `env` where one of the three variables sets it, and "
                        "`project file` for a lower `warn_tokens`.", "The command ends with 2 when a file is refused."])):
             with self.subTest(step=number):
@@ -403,6 +403,7 @@ class Release0111Tests(unittest.TestCase):
             (project / ".kumite").mkdir(parents=True)
             Path(path).write_text(own, encoding="utf-8")
             Path(path + "\n").write_text(own.replace("300000", "310000"), encoding="utf-8")      # another file, whose name ends with a line end
+            Path(path + ".pair").write_text(own.replace('"warn_tokens": 120000', '"block_tokens": 110000'), encoding="utf-8")      # a block below the warning, for one model
             line = shlex.quote(sys.executable) + " " + command.replace("<name>", "claude-code").replace("<project>", shlex.quote(str(project)))
             for name, before, env, body, after, shown, code, rows in (
                     ("done", "", {"KUMITE_USER_CONFIG": path}, lower, "", path, 0, (r"block_tokens +300000 +user file", r"warn_tokens +60000 +project file")),
@@ -410,6 +411,8 @@ class Release0111Tests(unittest.TestCase):
                     ("a model", "", {"KUMITE_USER_CONFIG": path}, None, " --model m-1", path, 0, (r"warn_tokens +120000 +user file: models",)),
                     ("the old project file is still there", "", {"KUMITE_USER_CONFIG": path}, own, "", path, 2, (r"block_tokens +300000 +user file",)),
                     ("a line end in the path", "", {"KUMITE_USER_CONFIG": path + "\n"}, None, "", path + "\n", 0, (r"block_tokens +310000 +user file",)),
+                    ("a pair of limits that only --validate finds", "", {"KUMITE_USER_CONFIG": path + ".pair"}, None, "", path + ".pair", 2, ()),
+                    ("the variable is empty", "", {"KUMITE_USER_CONFIG": ""}, None, "", "", 0, (unset,)),
                     ("the variable is not set", "", {}, None, "", None, 0, (unset,)),
                     ("set in the shell and not exported", "KUMITE_USER_CONFIG=%s; " % shlex.quote(path), {}, None, "", None, 0, ()),
                     ("no file at the path", "", {"KUMITE_USER_CONFIG": path + ".none"}, None, "", path + ".none", 0, (unset,)),
