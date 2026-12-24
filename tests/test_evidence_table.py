@@ -374,6 +374,24 @@ class RunListTests(Case):
             w.save()
             self.broken(w, "runs.csv", "row 2 ", "E1", "`%s`" % column)
 
+    def test_each_row_of_the_list_is_checked(self):
+        for row in range(5):
+            for column, value in (("number", "7"), ("kind", "secret"), ("listed", "2026-02-30 09:10"),
+                                  ("count_before", "7"), ("sha256_before", "0" * 64), ("sha256_before", ""),
+                                  ("sha256_before", sha(b""))):
+                with self.subTest(row=row, column=column, value=value):
+                    w = World(self)
+                    w.listed[row][column] = value
+                    w.save()
+                    self.broken(w, "runs.csv", "row %d " % (row + 1), "E1", "`%s`" % column)
+
+    def test_a_listed_time_is_never_earlier_than_in_the_row_before(self):
+        for row in range(1, 5):
+            w = World(self)
+            w.listed[row]["listed"] = "2026-01-%02d 09:09" % (4 + row)       # a minute before the row before
+            w.save()
+            self.broken(w, "runs.csv", "row %d " % (row + 1), "E1", "`listed`")
+
     def test_the_same_time_twice_is_allowed(self):
         w = World(self)
         w.listed[1]["listed"] = w.listed[0]["listed"]
@@ -381,10 +399,11 @@ class RunListTests(Case):
         w.text()
 
     def test_a_pair_listed_twice_is_a_broken_rule(self):
-        w = World(self)
-        w.listed.append(dict(w.listed[4], listed="2026-01-20 09:10"))
-        w.save()
-        self.broken(w, "runs.csv", "row 6 ", "in the list already")
+        for row in range(5):
+            w = World(self)
+            w.listed.append(dict(w.listed[row], listed="2026-01-20 09:10"))
+            w.save()
+            self.broken(w, "runs.csv", "row 6 ", "in the list already")
 
     def test_a_changed_earlier_row_is_seen_by_the_list_and_by_kept(self):
         w = World(self)
@@ -478,6 +497,14 @@ class OutcomeTests(Case):
                 self.change(0, **{name: value}).text()
         self.assertEqual(set(evidence_table.NUMBERS), set(RESULTS[10:20]))
 
+    def test_a_number_is_checked_in_each_kind_of_row(self):
+        for row in (0, 1, 2, 11):           # L, H, shared, pair
+            for name in RESULTS[10:20]:
+                for value in ("", "-1", "about 3"):
+                    with self.subTest(row=row, name=name, value=value):
+                        self.broken(self.change(row, **{name: value}), "results.csv", "row %d " % (row + 1), "E2",
+                                    "`%s`" % name)
+
     def test_the_names_of_an_arm_are_never_empty(self):
         for name in ("implementer_model", "reviewer_models", "kit_version", "protocol_version"):
             for row in (0, 1):
@@ -552,11 +579,9 @@ class KeptTests(Case):
         whole = "evidence list: 5 %s" % sha(w.ends[5])
         for bad in ("evidence list: -1 " + value, "evidence list: +2 " + value, "evidence list: two " + value,
                     "evidence list: " + value, "evidence list: `2` " + value, "evidence list: 2, " + value,
-                    "evidence list: 2.0 " + value, "evidence list: 2 " + value.upper(), "evidence list : 2 " + value,
-                    "evidence list:  2 " + value, "evidence list: 1234567890 " + value, "Evidence List: 2 " + value,
-                    "evidence  list: 2 " + value, "evidence-list: 2 " + value, "evidence list 2 " + value,
-                    "evidence list 2 " + value.upper(), "evidence list : 2", "evidence list: 2",
-                    "evidence list: count 2 abc", "evidence list = 2 " + value, "evidence list: two abc",
+                    "evidence list: 2.0 " + value, "evidence list: 2 " + value.upper(),
+                    "evidence list:  2 " + value, "evidence list: 1234567890 " + value, "evidence list: 2",
+                    "evidence list: count 2 abc", "evidence list: two abc",
                     "evidence list:", "evidence list: ", "the evidence list: see below", "2026: evidence list: none",
                     "form: `evidence list: <count> <sha256>`"):
             for text, row in ((bad + "\n" + whole, 1), (whole + "\n" + bad, 2), (whole + "; " + bad, 1),
@@ -574,6 +599,25 @@ class KeptTests(Case):
         self.assertEqual(w.run("--write", *self.register(w, text=prose + "\n" + whole))[::2], (0, ""))
         for after in ("", "\r", ".", ", kept 2 times", "_", "|", "-x", " evidence", ": see the list"):
             self.assertEqual(w.run("--write", *self.register(w, text=whole + after + "\n"))[::2], (0, ""), after)
+
+    def test_a_register_line_without_the_exact_words_is_free(self):
+        w = World(self)
+        w.text()
+        value = sha(w.ends[2])
+        whole = "evidence list: 5 %s" % sha(w.ends[5])
+        for free in ("# Evidence list: values of 2026", "Evidence-list: 5 entries reviewed",
+                     "evidence list : 2 " + value, "Evidence List: 2 " + value, "EVIDENCE LIST: 2 " + value,
+                     "evidence  list: 2 " + value,
+                     "evidence\tlist: 2 " + value, "evidence-list: 2 " + value, "evidence_list: 2 " + value,
+                     "evidencelist: 2 " + value, "evidence list 2 " + value, "evidence list 2 " + value.upper(),
+                     "evidence list : 2", "evidence list = 2 " + value, "evidence lists: 2 " + "0" * 64,
+                     "list: 9 " + value, "2 " + value):
+            for text in (free + "\n" + whole, whole + "\n" + free, whole + "; " + free, free + "; " + whole):
+                with self.subTest(text=text):
+                    self.assertEqual(w.run(*self.register(w, text=text + "\n"))[::2], (0, ""))
+            with self.subTest(alone=free):                      # and it is no value of the list either
+                self.assertEqual(w.run(*self.register(w, text=free + "\n"))[::2], (
+                    1, "%s: C5: no value of the run list\n" % (w.root / "register.md")))
 
     def test_a_letter_or_digit_after_the_hash_is_a_broken_rule(self):
         w = World(self)
@@ -784,6 +828,12 @@ class BlockTests(Case):
         self.assertIn("Implementer of L: model-l, model-old. Implementer of H: model-h.", line)
         self.assertIn("Reviewers: reviewer-a, reviewer-b. Kit versions: 9.9.1, 9.9.0. Protocol versions: v4, v3.", line)
 
+    def test_the_opening_sentence_names_the_values_of_both_arms(self):
+        for column, start in (("reviewer_models", "Reviewers"), ("kit_version", "Kit versions"),
+                              ("protocol_version", "Protocol versions")):
+            w = World(self, [arm("a", "L", **{column: "value-1"}), arm("a", "H", **{column: "value-2"})])
+            self.assertIn(" %s: value-1, value-2." % start, w.text())
+
     def test_the_tool_never_says_proves(self):
         self.assertNotIn("proves", World(self).text() + SOURCE.read_text(encoding="utf-8"))
 
@@ -809,6 +859,11 @@ class BlockTests(Case):
         self.assertIn("Left out of the comparison (2 of 5 pairs):\n\n"
                       "- demo-3: L is void; H is void; L: another model answered one run\n"
                       "- demo-5: skipped: the unit was dropped\n", part)
+
+    def test_the_outcomes_have_the_order_of_the_list_not_of_the_names(self):
+        rows = [row for name in "cab" for row in (arm(name, "L"), arm(name, "H"))]
+        part = World(self, rows, pairs="bca").text().split("### Outcomes")[1].split("###")[0]
+        self.assertEqual(re.findall(r"^\| ([abc]) \|", part, re.M), ["b", "c", "a"])
 
     def test_only_h_and_neither_are_counted(self):
         rows = [arm("a", "L", "did not converge"), arm("a", "H"), arm("b", "L", "did not converge"),
@@ -838,6 +893,16 @@ class BlockTests(Case):
                 w.results[row]["deviation"] = text
                 w.save_results()
                 self.assertIn("(2 of 5 pairs)", w.text(), (text, row))
+
+    def test_what_follows_another_model_is_free(self):
+        for after in ("", ":", ": x", ", twice", ".", "-b", "s", " in round 2", "\nx"):
+            for row, name in enumerate(("L", "H", "shared")):
+                with self.subTest(after=after, name=name):
+                    w = World(self)
+                    w.results[row]["deviation"] = "another model" + after
+                    w.save_results()
+                    self.assertIn("(3 of 5 pairs):\n\n- demo-1: %s: another model%s\n" % (
+                        name, after.replace("\n", " ")), w.text())
 
     def test_the_deviation_and_the_note_of_each_row_are_shown(self):
         w = World(self)
@@ -979,6 +1044,28 @@ class BlockTests(Case):
         self.assertIn("\n- demo-5: skipped: p &lt;!-- evidence:end --> \\|q\n", w.text())
 
 
+    def test_a_backslash_before_a_pipe_ends_no_cell(self):
+        for size in range(5):
+            text = ("a" + "\\" * size + "|") * 2 + "b"
+            w = World(self, [arm(text, "L", note=text), arm(text, "H", deviation=text), shared(text)])
+            w.listed[0]["unit"] = text
+            w.save()
+            w.put("kept.csv", b"date,count,sha256\n" + w.row([text, "1", sha(w.ends[1])]))
+            tables = re.findall(r"(?:^\|.*\n)+", w.text(), re.M)
+            self.assertEqual(len(tables), 5)
+            for part in tables:
+                head, _, *rows = part.splitlines()
+                for row in rows:
+                    with self.subTest(row=row):
+                        # for a reader where one backslash is enough, and for one that takes them in pairs
+                        self.assertEqual(len(re.findall(r"(?<!\\)\|", row)), head.count("|"))
+                        pieces = re.findall(r"\\.|[^\\]", row)
+                        self.assertEqual(pieces.count("|"), head.count("|"))
+                        if not row.startswith("| all |"):
+                            first = "".join(pieces[2:pieces.index("|", 1) - 1])
+                            self.assertEqual(re.sub(r"\\(.)", r"\1", first), text)
+
+
 class ReadingTests(Case):
     def reading(self, *rows):
         return World(self, list(rows)).text().split("### Reading")[1].split("###")[0]
@@ -1011,6 +1098,20 @@ class ReadingTests(Case):
         text = self.reading(*self.pair("a", low_audit=("0", "0", "2"), high_audit=("1", "0", "0")))
         self.assertEqual(self.rules(text), ["yes", "no", "yes"])
         self.assertIn(NOT_WORTH, text)
+
+    def test_rule_2_compares_the_totals_not_each_pair(self):
+        for low, high, want in ((("2", "0"), ("0", "3"), "yes"), (("2", "0"), ("0", "2"), "yes"),
+                                (("0", "3"), ("2", "0"), "no")):
+            text = self.reading(*[row for n, name in enumerate("ab") for row in self.pair(
+                name, low_audit=("0", low[n], "0"), high_audit=("0", high[n], "0"))])
+            self.assertEqual(self.rules(text), ["yes", want, "yes"])
+            self.assertIn(WORTH if want == "yes" else NOT_WORTH, text)
+
+    def test_rule_3_compares_the_sums_not_each_pair(self):
+        for low, high, want in ((("6", "1"), ("5", "9"), "yes"), (("1", "9"), ("5", "2"), "no")):
+            text = self.reading(*[row for n, name in enumerate("ab") for row in self.pair(
+                name, low=(low[n], "0"), high=(high[n], "0"))])
+            self.assertEqual(self.rules(text), ["yes", "yes", want])
 
     def test_rule_2_counts_only_pairs_with_both_clean(self):
         text = self.reading(*self.pair("a") + self.pair("b", low_audit=("9", "9", "9"),
@@ -1057,6 +1158,28 @@ class ReadingTests(Case):
                 self.assertEqual(self.rules(text), ["yes", "unknown", "yes"])
                 self.assertIn(INCONCLUSIVE, text)
                 self.assertIn("Why: a lacks an audit figure.", text)
+
+    def test_inconclusive_on_each_figure_of_each_arm_in_each_pair(self):
+        for row in (0, 1, 3, 4):                # L and H of a, L and H of b
+            for name, why in [(name, "has an unknown cost") for name in ("impl_usd", "review_usd")] + [
+                    (name, "lacks an audit figure") for name in AUDIT]:
+                with self.subTest(row=row, name=name):
+                    rows = self.pair("a") + self.pair("b")
+                    rows[row][name] = "unknown"
+                    text = self.reading(*rows)
+                    self.assertIn(INCONCLUSIVE, text)
+                    self.assertIn("Why: %s %s." % ("ab"[row // 3], why), text)
+
+    def test_one_shared_figure_that_is_unknown_or_missing_is_enough(self):
+        for at in (2, 5):                       # shared of a, shared of b
+            for lead in ("unknown", "n/a", None):
+                rows = self.pair("a", lead="0") + self.pair("b", lead="0")
+                self.assertNotIn(SEPARATED, self.reading(*rows))
+                if lead is None:
+                    del rows[at]
+                else:
+                    rows[at]["review_usd"] = lead
+                self.assertIn(SEPARATED, self.reading(*rows), (at, lead))
 
     def test_inconclusive_with_no_pair_where_both_are_clean(self):
         text = self.reading(*self.pair("a", results=("clean", "did not converge")))

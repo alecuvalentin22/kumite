@@ -61,11 +61,7 @@ COUNT = re.compile(r"0|[1-9][0-9]{0,8}")
 SHA = re.compile(r"[0-9a-f]{64}")
 LISTED = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
 REGISTER = re.compile(r"evidence list: (%s) (%s)(?![^\W_])" % (COUNT.pattern, SHA.pattern))     # no letter, no digit
-# What REGISTER refuses is never skipped in silence: the exact words with their colon always count as an entry,
-# the words in another form when a colon and a digit, or a long hash, come after them.
-REGISTER_EXACT = "evidence list:"
-REGISTER_WORDS = re.compile(r"evidence[\s_-]*list", re.IGNORECASE)
-REGISTER_LOOSE = re.compile(r"[^\w:]*:.*[0-9]|.*[0-9a-f]{32}", re.IGNORECASE | re.DOTALL)
+REGISTER_WORDS = re.compile("evidence list:")    # these exact words make an entry; what REGISTER refuses is broken
 OTHER_MODEL = "another model"
 NO_REMARK = ("", "n/a", "unknown")              # a `deviation` or `note` that says nothing
 CENT = Decimal("0.01")
@@ -265,13 +261,11 @@ def check_kept(rows, prefixes):
 def check_register(text, prefixes, path):
     values, broken = [], []
     for number, line in enumerate(text.split("\n"), 1):
-        words = list(REGISTER_WORDS.finditer(line))
-        for this, after in zip(words, words[1:] + [None]):
-            end = after.start() if after else len(line)
-            entry = REGISTER.match(line, this.start())
+        for words in REGISTER_WORDS.finditer(line):
+            entry = REGISTER.match(line, words.start())
             if entry:
                 values.append(("row %d" % number,) + entry.groups())
-            elif line.startswith(REGISTER_EXACT, this.start()) or REGISTER_LOOSE.match(line[this.end():end]):
+            else:
                 values.append(("row %d" % number, None, None))
                 broken.append("%s: row %d: C5: not `evidence list: <count> <sha256>`" % (path, number))
     return broken + check_values(values, prefixes, path)
@@ -322,8 +316,12 @@ def shared_cost(pair):
 
 
 def cell(text):
-    """The text as part of one Markdown line: it ends no cell and no line, and opens no HTML."""
-    return re.sub(r"\r\n|\r|\n", " ", text).replace("|", "\\|").replace("<", "&lt;")
+    """The text as part of one Markdown line: it ends no cell and no line, and opens no HTML.
+
+    Backslashes before a `|` are doubled: a reader that takes them in pairs still finds the `|` escaped.
+    """
+    text = re.sub(r"\r\n|\r|\n", " ", text)
+    return re.sub(r"(\\*)\|", r"\1\1\\|", text).replace("<", "&lt;")
 
 
 def table(head, rows):
