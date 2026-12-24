@@ -27,6 +27,7 @@ NAMES = {"## Evidence": ["run 1", "run 2", "not run 1", "not run 2"],           
 # Put together here, so that no tracked line has the form of a private value.
 AT, HOME = "@", "/" + "Users/"
 ADDRESS = ".".join(("10", "1", "2", "3"))
+FOUR = ".".join("1234")
 EMAIL = "jo" + AT + "mail.example.net"
 NAME = "name" + AT + "mail.example"
 HOST = "an address or host name"            # the reason for each of them
@@ -601,8 +602,8 @@ class ValueTests(Case):
 
     def test_which_pieces_are_suspect(self):
         for text in ("jo%sb.c", "%s.x", "a%sb/c.d", "https://a.b", "x://a.b", "https://localhost/x.html", "1://2.3",
-                     "name%s1.5.0", "https://1-5.0.0/", "https://12.5/x", "1.2.3.4", "1.2.3.4.5", "1234.1.1.1",
-                     "999.999.999.9999", "x1.2.3.4y", "a/1.2.3.4/b", "v=1.2.3.4"):
+                     "name%s1.5.0", "https://1-5.0.0/", "https://12.5/x", FOUR, FOUR + ".5", "123" + FOUR,
+                     ".".join(["999"] * 4) + "9", "x" + FOUR + "y", "a/" + FOUR + "/b", "v=" + FOUR):
             text = text.replace("%s", AT)
             with self.subTest(text=text):
                 self.judge("See %s now" % text, [HOST])
@@ -629,7 +630,7 @@ class ValueTests(Case):
         for free in ("git.example.org", "127.0.0.1", "0.0.0.0", ADDRESS):
             for path, good in (("/a/b.c", True), ("/1.2.3", True), ("/a:b//c", True), ("/" + AT, False),
                                ("/a" + AT + "b.c", False), ("/" + AT + "x", False), ("/a://b", False),
-                               ("/https://www.example.net", False), ("/1.2.3.4", False), ("/x1.2.3.4y", False)):
+                               ("/https://www.example.net", False), ("/" + FOUR, False), ("/x" + FOUR + "y", False)):
                 with self.subTest(free=free, path=path):
                     text = "https://" + free + path
                     self.judge(text, [] if good else [HOST], allow=[ADDRESS])
@@ -641,7 +642,7 @@ class ValueTests(Case):
                      "Is it https://git.example.org?"):
             with self.subTest(text=text):
                 self.judge(text, [])
-        for text in ("127.0.0.2", "https://GIT.example.org/x", "https://git.example.org_/x",
+        for text in ("127.0.0." + "2", "https://GIT.example.org/x", "https://git.example.org_/x",
                      "https://git.example.org.example.net", "https://me%sgit.example.org/x", "name%sgit.example.org",
                      "http://127.0.0.1.example.net/", "http://127.0.0.1,www.example.net/", "https://node-127.0.0.1/",
                      "https://1-127.0.0.1", "https://127.0.0.1-1", "name%s127.0.0.1", "http://127.0.0.1?q=a",
