@@ -354,12 +354,15 @@ class StandingTests(Base):
         self.refused(self.ask(), "its main checkout is not found", code=2)
 
     def test_a_submodule_that_git_places_in_another_repository_is_exit_2(self):
-        self.git("submodule", "--quiet", "add", str(self.make_bare("bare")), "part")
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": "2001-01-01T00:00:00Z"}):
+            bare = self.make_bare("bare")
+        self.git("submodule", "--quiet", "add", str(bare), "part")
         other, part = self.tmp / "other", self.main / "part"
         self.make(other)
         shutil.copytree(str(self.file.parent), str(other / ".kumite"))
         self.git("remote", "set-url", "origin", URL, at=part)
         head = self.git("rev-parse", "HEAD", at=part)
+        self.assertNotEqual(head, self.sha)     # so the sha of the main checkout is no commit of the submodule
         self.git("config", "core.worktree", str(other), at=part)
         self.refused(self.ask(at=part, sha=head), "its main checkout is not found", code=2)
 
@@ -663,12 +666,16 @@ class RepositoryTests(Base):
 
     def test_the_forms_of_the_first_path_that_git_lists(self):
         head, more = "HEAD " + self.sha + "\nbranch refs/heads/main\n\n", "worktree /other\nHEAD " + self.sha + "\ndetached\n\n"
-        for path, good in (("/a/b", True), ("C:/a b", True), ("z:/a", True), ("//server/share", True), ("a/b", False),
-                           ("C:x", False), ("C:\\x", False), ("CC:/x", False), ("1:/x", False), (":/x", False)):
+        for path, good in (("/a/b", True), ("C:/a b", True), ("z:/a", True), ("//server/share", True), ("/", True),
+                           ("C:/", True), ("a/b", False), ("C:x", False), ("C:\\x", False), ("CC:/x", False), ("1:/x", False), (":/x", False)):
             for rest, bare in ((head, None), ("bare\n\n", "bare")):
                 with self.subTest(path=path, bare=bare):
                     first = repo_word.FIRST_TREE.fullmatch("worktree " + path + "\n" + rest + more)
                     self.assertEqual(first and first.groups(), (path, bare) if good else None)
+        for digits, good in ((40, True), (41, False), (63, False), (64, True)):
+            with self.subTest(digits=digits):
+                first = repo_word.FIRST_TREE.fullmatch("worktree /a\nHEAD " + "a" * digits + "\ndetached\n\n" + more)
+                self.assertEqual(first and first.groups(), ("/a", None) if good else None)
 
 
 class BranchTests(Base):

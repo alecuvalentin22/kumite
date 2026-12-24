@@ -1166,6 +1166,25 @@ class Left(Base):
         self.assertEqual(limits, {"git": {10}, "lsof": {60}})
         self.assertTrue(path.is_dir())
 
+    def test_the_forms_of_a_path_that_git_lists(self):
+        head = {"HEAD": "a" * 40, "branch": "refs/heads/main"}
+        for path, good in (("/a/b", True), ("C:/a b", True), ("z:/a", True), ("//server/share", True), ("/", True),
+                           ("C:/", True), ("a/b", False), ("C:x", False), ("C:\\x", False), ("CC:/x", False),
+                           ("1:/x", False), ("\u00e9:/x", False), (":/x", False)):
+            for rest in (head, {"bare": ""}):
+                one, other = dict(rest, worktree=path), dict(head, worktree="/other")
+                for trees in ([one, other], [other, one]):
+                    text = "".join("worktree %s\n%s\n" % (tree["worktree"], "".join(
+                        (name + " " + value).strip() + "\n" for name, value in tree.items() if name != "worktree")) for tree in trees)
+                    done = subprocess.CompletedProcess([], 0, os.fsencode(text), b"")
+                    with self.subTest(text=text), mock.patch.object(focus_doctor.subprocess, "run", return_value=done):
+                        try:
+                            found = focus_doctor.list_trees("/asked")
+                        except focus_doctor.Unreadable as exc:
+                            found = str(exc)
+                        self.assertEqual(found, trees if good else
+                                         "cannot read /asked: git worktree list failed or has another form")
+
     def test_a_failing_worktree_list_is_unreadable(self):
         self.name_repo()
         tree = "worktree /x\\nHEAD %s\\n\\n" % self.base
