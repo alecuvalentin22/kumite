@@ -24,7 +24,7 @@ import sys
 import tempfile
 from collections import namedtuple
 from datetime import datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import MAX_PREC, ROUND_HALF_UP, Decimal, localcontext
 from pathlib import Path
 
 _KEEP = sys.dont_write_bytecode
@@ -60,7 +60,9 @@ COUNT = re.compile(r"[0-9]{1,9}")
 SHA = re.compile(r"[0-9a-f]{64}")
 LISTED = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
 REGISTER = re.compile(r"evidence list: ([0-9]{1,9}) ([0-9a-f]{64})(?![0-9A-Za-z])")
-REGISTER_LOOSE = re.compile(r"evidence list:\s*[0-9]")      # a value that REGISTER may refuse: never skipped in silence
+# What REGISTER refuses is never skipped in silence: the words in any form, then a colon and a digit, or a long hash.
+REGISTER_WORDS = re.compile(r"evidence[\s_-]*list", re.IGNORECASE)
+REGISTER_LOOSE = re.compile(r"[^\w:]*:.*[0-9]|.*[0-9a-f]{32}", re.IGNORECASE | re.DOTALL)
 OTHER_MODEL = "another model"
 CENT = Decimal("0.01")
 KEPT_SENTENCE = ("The author keeps these values in a private register, so this shows only that the list "
@@ -216,41 +218,53 @@ def check_results(rows, runs):
 
 
 def check_values(values, prefixes, source):
-    """C5. values: (where, count, sha256), as text, of a file that holds values of the list."""
+    """C5. values: (where, count, sha256), as text, of a file that holds values of the list.
+
+    None stands for a part in a wrong form, which the caller names; the other parts are compared.
+    """
     broken, whole = [], len(prefixes) - 1
-    if not values:
+    if all(count is None for _, count, _ in values):
         return ["%s: C5: no value of the run list" % source]
     for where, count, value in values:
+        if count is None:
+            continue
         if int(count) > whole:
             broken.append("%s: %s: C5: the value is over %s rows, runs.csv has %d" % (source, where, count, whole))
-        elif sha(prefixes[int(count)]) != value:
+        elif value is not None and sha(prefixes[int(count)]) != value:
             broken.append("%s: %s: C5: the first %s rows of runs.csv have another sha256" % (source, where, count))
     where, count, _ = values[-1]
-    if int(count) < whole:
+    if count is not None and int(count) < whole:
         broken.append("%s: %s: C5: the last value is over %s rows, not over all %d of runs.csv"
                       % (source, where, count, whole))
     return broken
 
 
 def check_kept(rows, prefixes):
-    broken = []
+    values, broken = [], []
     for row in rows:
-        if not COUNT.fullmatch(row.cells["count"]):
-            broken.append("kept.csv: %s: E3: `count` is %r, not a number of rows" % (row.where, row.cells["count"]))
-        if not SHA.fullmatch(row.cells["sha256"]):
+        count, value = row.cells["count"], row.cells["sha256"]
+        if not COUNT.fullmatch(count):
+            broken.append("kept.csv: %s: E3: `count` is %r, not a number of rows" % (row.where, count))
+            count = None
+        if not SHA.fullmatch(value):
             broken.append("kept.csv: %s: E3: `sha256` is not 64 digits and letters a to f" % row.where)
-    if broken:
-        return broken
-    return check_values([(row.where, row.cells["count"], row.cells["sha256"]) for row in rows], prefixes, "kept.csv")
+            value = None
+        values.append((row.where, count, value))
+    return broken + check_values(values, prefixes, "kept.csv")
 
 
 def check_register(text, prefixes, path):
     values, broken = [], []
     for number, line in enumerate(text.split("\n"), 1):
-        found = REGISTER.findall(line)
-        values.extend(("row %d" % number, count, value) for count, value in found)
-        if len(REGISTER_LOOSE.findall(line)) != len(found):
-            broken.append("%s: row %d: C5: not `evidence list: <count> <sha256>`" % (path, number))
+        words = list(REGISTER_WORDS.finditer(line))
+        for this, after in zip(words, words[1:] + [None]):
+            end = after.start() if after else len(line)
+            entry = REGISTER.match(line, this.start())
+            if entry:
+                values.append(("row %d" % number,) + entry.groups())
+            elif REGISTER_LOOSE.match(line[this.end():end].replace("<sha256>", "")):    # the bare form is no value
+                values.append(("row %d" % number, None, None))
+                broken.append("%s: row %d: C5: not `evidence list: <count> <sha256>`" % (path, number))
     return broken + check_values(values, prefixes, path)
 
 
@@ -324,7 +338,7 @@ def left_out(arms):
 
 
 def clean(pair, arm):
-    return pair.arms[arm]["result"] == "clean"
+    return arm in pair.arms and pair.arms[arm]["result"] == "clean"
 
 
 def name_of(pair):
@@ -384,8 +398,8 @@ def audit(both):
     rows.append(["all"] + [number(total(figures(pair.arms[arm], names) for pair in both))
                            for arm in ("L", "H") for names in [(name,) for name in AUDIT] + [AUDIT]])
     head = ["%s %s" % (arm, name) for arm in ("L", "H") for name in ("blocker", "important", "nit", "sum")]
-    return ["### Audit", "", "Confirmed defects in the %d pairs of the comparison with both arms clean." % len(both),
-            ""] + table(["pair"] + head, rows)
+    return ["### Audit", "", "Confirmed defects in the %d pairs with both arms clean, also those left out of the "
+            "comparison." % len(both), ""] + table(["pair"] + head, rows)
 
 
 def cost(compared):
@@ -455,7 +469,8 @@ def reading(compared, both):
 
     lines = ["### Reading", "",
              "1. L is clean in every pair where H is (%d pairs): %s" % (len(of_h), answer(first)),
-             "2. Where both are clean, L has no more confirmed audit defects in total (L %s, H %s): %s"
+             "2. Where both are clean in the comparison, L has no more confirmed audit defects in total "
+             "(L %s, H %s): %s"
              % (number(defects[0]), number(defects[1]), answer(second)),
              "3. The cost sum of L is lower over all pairs of the comparison (L %s, H %s) and over the pairs where "
              "both are clean (L %s, H %s): %s" % (tuple(map(dollars, everywhere + where_both)) + (answer(third),)), "",
@@ -477,9 +492,9 @@ def reading(compared, both):
 def make_block(runs, results, kept):
     pairs = make_pairs(runs, results)
     compared = [pair for pair in pairs if not pair.reasons]
-    both = [pair for pair in compared if clean(pair, "L") and clean(pair, "H")]
+    both = [pair for pair in pairs if clean(pair, "L") and clean(pair, "H")]
     lines = [""] + opening(pairs) + outcomes(pairs, compared) + audit(both) + cost(compared) + rounds(compared)
-    lines += reading(compared, both) + ["### Kept values of the run list", ""]
+    lines += reading(compared, [pair for pair in both if not pair.reasons]) + ["### Kept values of the run list", ""]
     lines += table(["date", "count", "sha256"],
                    [[cell(row.cells[name]) for name in ("date", "count", "sha256")] for row in kept])
     return lines + [KEPT_SENTENCE, ""]
@@ -497,6 +512,15 @@ def first_difference(path, start, have, want):
     return None
 
 
+def remove(temp):
+    """Remove the temporary file; a text for the error line when it stays."""
+    try:
+        os.unlink(temp)
+    except OSError as err:
+        return "; %s is left behind: %s: %s" % (temp, type(err).__name__, err)
+    return ""
+
+
 def write_page(path, text):
     """A temporary file beside the page, renamed onto it; on any error the old page stays."""
     temp = None
@@ -509,12 +533,11 @@ def write_page(path, text):
             out.write(text.encode("utf-8"))
         os.chmod(temp, mode)
         os.replace(temp, str(real))
-        temp = None
-    except (OSError, RuntimeError) as err:
-        raise Unusable("%s: not written: %s: %s" % (path, type(err).__name__, err))
-    finally:
-        if temp is not None:
-            os.unlink(temp)
+    except BaseException as err:
+        left = "" if temp is None else remove(temp)
+        if not isinstance(err, (OSError, RuntimeError)):
+            raise
+        raise Unusable("%s: not written: %s: %s%s" % (path, type(err).__name__, err, left))
 
 
 def work(args):
@@ -542,7 +565,12 @@ def work(args):
     if args.write:
         if problems:
             return problems, "nothing written: a rule is broken"
-        write_page(args.page, "\n".join(before + want + after))
+        text = "\n".join(before + want + after)
+        if "register" in got and os.path.samefile(args.page, args.register):    # the write changes the register too
+            problems = check_register(text, prefixes, "%s, as the write would leave it" % args.register)
+            if problems:
+                return problems, "nothing written: the write would break a rule of the register"
+        write_page(args.page, text)
         return [], "written: %s, %d pairs" % (args.page, len(runs))
     if want is None:
         return problems, "the page was not compared: a rule of the records is broken"
@@ -552,15 +580,15 @@ def work(args):
     return problems, None if problems else "ok: %s is what the records give, %d pairs" % (args.page, len(runs))
 
 
-class Command(Parser):
+class HelpParser(Parser):
     def print_help(self, file=None):
         if not put(sys.stdout, self.format_help().rstrip("\n")):
             raise Usage("the help cannot be written")
 
 
 def parse(argv):
-    parser = Command(prog="evidence_table.py", description=__doc__, allow_abbrev=False,
-                     formatter_class=lambda prog: argparse.RawDescriptionHelpFormatter(prog, width=100))
+    parser = HelpParser(prog="evidence_table.py", description=__doc__, allow_abbrev=False,
+                        formatter_class=lambda prog: argparse.RawDescriptionHelpFormatter(prog, width=100))
     parser.add_argument("--records", required=True, metavar="<folder>", help="runs.csv, results.csv and kept.csv")
     parser.add_argument("--page", required=True, metavar="<file>", help="the Markdown page with the two marker lines")
     parser.add_argument("--register", metavar="<file>",
@@ -576,7 +604,9 @@ def main(argv=None):
         put(sys.stderr, "usage error: %s" % err)
         return 2
     try:
-        problems, note = work(args)
+        with localcontext() as context:
+            context.prec = MAX_PREC         # sums and differences are exact: no rounding at 28 digits
+            problems, note = work(args)
     except Unusable as err:
         for line in str(err).split("\n"):
             put(sys.stderr, "error: %s" % line)

@@ -18,8 +18,12 @@ import evidence_table  # noqa: E402
 
 SOURCE = ROOT / "tools" / "evidence_table.py"
 BEGIN, END = "<!-- evidence:begin -->", "<!-- evidence:end -->"
-RUNS = evidence_table.COLUMNS["runs.csv"].split(",")
-RESULTS = evidence_table.COLUMNS["results.csv"].split(",")
+# Written out, not taken from the tool: a changed schema in the tool must fail here.
+RUNS = "number,pair,unit,kind,listed,count_before,sha256_before".split(",")
+RESULTS = ("pair,arm,result,implementer_model,reviewer_models,kit_version,protocol_version,base,head,first_check,"
+           "review_rounds,findings_blocker,findings_important,audit_confirmed_blocker,audit_confirmed_important,"
+           "audit_confirmed_nit,audit_unconfirmed,impl_usd,review_usd,wall_minutes,deviation,note").split(",")
+AUDIT = ("audit_confirmed_blocker", "audit_confirmed_important", "audit_confirmed_nit")
 WORTH = "Verdict: the cheaper arm was worth it in these pairs"
 NOT_WORTH = "Verdict: the cheaper arm was not shown to be worth it in these pairs"
 INCONCLUSIVE = "Verdict: inconclusive"
@@ -39,7 +43,7 @@ def arm(pair, name, result="clean", usd=("1.00", "2.00"), audit=("0", "0", "0"),
                  reviewer_models="reviewer-a; reviewer-b", kit_version="9.9.1", protocol_version="v4",
                  base="aaaaaaa", head="bbbbbbb", first_check="pass", review_rounds="2", findings_blocker="0",
                  findings_important="1", audit_unconfirmed="0", impl_usd=usd[0], review_usd=usd[1], wall_minutes="30")
-    cells.update(zip(evidence_table.AUDIT, audit))
+    cells.update(zip(AUDIT, audit))
     cells.update(more)
     return cells
 
@@ -256,6 +260,28 @@ class PageTests(Case):
         self.assertEqual(w.page.read_bytes(), before)
         self.assertEqual(sorted(os.listdir(str(w.root))), ["page.md", "records"])
 
+    def test_a_temporary_file_that_cannot_be_removed_is_named(self):
+        w = World(self)
+        before = w.page.read_bytes()
+        with mock.patch.object(evidence_table.os, "replace", side_effect=OSError("no rename")), \
+                mock.patch.object(evidence_table.os, "unlink", side_effect=OSError("no removal")):
+            code, out, err = w.run("--write")
+        self.assertEqual((code, out), (2, ""))
+        left = [name for name in os.listdir(str(w.root)) if name.startswith(".evidence_table.")]
+        self.assertEqual(len(left), 1)
+        for part in ("page.md: not written", "no rename", "no removal", str(w.root / left[0])):
+            self.assertIn(part, err)
+        self.assertEqual(w.page.read_bytes(), before)
+
+    def test_an_interrupted_write_leaves_the_old_page_and_no_other_file(self):
+        w = World(self)
+        before = w.page.read_bytes()
+        with mock.patch.object(evidence_table.os, "replace", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                w.run("--write")
+        self.assertEqual(w.page.read_bytes(), before)
+        self.assertEqual(sorted(os.listdir(str(w.root))), ["page.md", "records"])
+
     def test_the_new_page_comes_from_a_file_beside_it(self):
         w = World(self)
         seen = []
@@ -276,7 +302,9 @@ class PageTests(Case):
             path = w.root / name
             self.addCleanup(os.chmod, str(w.root), 0o755)
             os.chmod(str(path), mode)
-            self.assertEqual(w.run("--write")[0], 2, name)
+            code, _, err = w.run("--write")
+            self.assertEqual(code, 2, name)
+            self.assertIn("page.md: not written: PermissionError", err)
             self.assertEqual(w.page.read_bytes(), before)
 
     @unittest.skipUnless(os.name == "posix", "needs POSIX modes and links")
@@ -399,7 +427,7 @@ class OutcomeTests(Case):
         self.assertEqual(self.change(11, result="interrupted").cells("Outcomes", "demo-5")[4:6], ["interrupted"] * 2)
 
     def test_a_number_is_digits_with_one_point_or_unknown_or_na(self):
-        for name in evidence_table.NUMBERS:
+        for name in RESULTS[10:20]:
             for value in ("", "-1", "1.2.3", "1,5", "1e3", ".", " 1", "\u0663", "NaN"):
                 self.broken(self.change(0, **{name: value}), "results.csv", "row 1 ", "E2", "`%s`" % name)
             for value in ("0", "12.50", "unknown", "n/a"):
@@ -469,6 +497,91 @@ class KeptTests(Case):
             self.broken(w, "register.md", "row 1", "C5", "not `evidence list", more=more)
         self.assertEqual(w.run("--write", *self.register(w, text="the evidence list: see below\n" + whole))[0], 0)
 
+    def test_a_register_entry_that_cannot_be_parsed_is_a_broken_rule(self):
+        w = World(self)
+        value = sha(w.ends[2])
+        whole = "evidence list: 5 %s" % sha(w.ends[5])
+        for bad in ("evidence list: -1 " + value, "evidence list: +2 " + value, "evidence list: two " + value,
+                    "evidence list: " + value, "evidence list: `2` " + value, "evidence list: 2, " + value,
+                    "evidence list: 2.0 " + value, "evidence list: 2 " + value.upper(), "evidence list : 2 " + value,
+                    "evidence list:  2 " + value, "evidence list: 1234567890 " + value, "Evidence List: 2 " + value,
+                    "evidence  list: 2 " + value, "evidence-list: 2 " + value, "evidence list 2 " + value,
+                    "evidence list 2 " + value.upper(), "evidence list : 2", "evidence list: 2",
+                    "evidence list: count 2 abc", "evidence list = 2 " + value):
+            for text, row in ((bad + "\n" + whole, 1), (whole + "\n" + bad, 2), (whole + "; " + bad, 1),
+                              (bad + "; " + whole, 1)):
+                with self.subTest(text=text):
+                    code, _, err = w.run("--write", *self.register(w, text=text + "\n"))
+                    self.assertEqual(code, 1)
+                    self.assertEqual(err, "%s: row %d: C5: not `evidence list: <count> <sha256>`\n"
+                                     % (w.root / "register.md", row))
+        self.broken(w, "register.md", "C5", "no value", more=self.register(w, text="evidence list: -1 %s\n" % value))
+        text = "evidence list: 2 %s\nevidence list: -5 %s\n" % (value, sha(w.ends[5]))
+        self.assertEqual(w.run("--write", *self.register(w, text=text))[2].count("C5"), 1)    # row 1 is not the last
+        self.assertEqual(w.run("--write", *self.register(w, text="my evidence list (%s)\n" % whole))[0], 0)
+        for prose in ("the evidence list has 5 rows", "form: `evidence list: <count> <sha256>`",
+                      "2026: evidence list: none"):
+            self.assertEqual(w.run("--write", *self.register(w, text=prose + "\n" + whole))[::2], (0, ""), prose)
+
+    def test_two_values_on_one_line_are_both_compared(self):
+        w = World(self)
+        text = "evidence list: 2 %s, evidence list: 5 %s\n" % ("0" * 64, sha(w.ends[5]))
+        self.broken(w, "register.md", "row 1", "first 2 rows", "another sha256", more=self.register(w, text=text))
+
+    def test_a_write_never_takes_the_value_out_of_its_register(self):
+        for link in (False, True):
+            w = World(self)
+            path = w.page
+            if link:
+                path = w.root / "register.md"
+                path.symlink_to(w.page)
+            more = ("--register", str(path))
+            line = "evidence list: 5 %s" % sha(w.ends[5])
+            w.swap("page", "old", line)
+            before = w.page.read_bytes()
+            code, out, err = w.run("--write", *more)
+            self.assertEqual(code, 1)
+            self.assertIn("as the write would leave it: C5: no value", err)
+            self.assertIn("nothing written", out)
+            self.assertEqual(w.page.read_bytes(), before)
+            w.swap("page", "tail", line + "\ntail")
+            self.assertEqual(w.run("--write", *more)[::2], (0, ""))
+            self.assertEqual(w.run(*more)[::2], (0, ""))
+
+    def test_a_write_never_puts_a_wrong_value_into_its_register(self):
+        w = World(self)
+        w.results[1]["note"] = "evidence list: 2 " + "0" * 64
+        w.save_results()
+        w.swap("page", "tail", "evidence list: 5 %s\ntail" % sha(w.ends[5]))
+        before = w.page.read_bytes()
+        code, _, err = w.run("--write", "--register", str(w.page))
+        self.assertEqual(code, 1)
+        self.assertIn("another sha256", err)
+        self.assertEqual(w.page.read_bytes(), before)
+        self.assertEqual(w.run("--write", *self.register(w, (5, sha(w.ends[5]))))[0], 0)     # another file: no matter
+
+    def test_a_malformed_row_of_kept_hides_no_other_row(self):
+        w = World(self)
+        good = sha(w.ends[5])
+        form = ["kept.csv: row 1 (line 2): E3: `count`", "kept.csv: row 1 (line 2): E3: `sha256`"]
+        other_sha, short = "C5: the first %d rows of runs.csv have another sha256", "C5: the last value is over 4 rows"
+        for rows, want in (
+                (["x,abc", "5," + "0" * 64], form + ["kept.csv: row 2 (line 3): " + other_sha % 5]),
+                (["x," + good, "4," + sha(w.ends[4])], form[:1] + ["kept.csv: row 2 (line 3): " + short]),
+                (["2,abc", "6," + good], form[1:] + ["kept.csv: row 2 (line 3): C5: the value is over 6 rows"]),
+                (["9,abc", "5," + good], form[1:] + ["kept.csv: row 1 (line 2): C5: the value is over 9 rows"]),
+                (["4,abc"], form[1:] + ["kept.csv: row 1 (line 2): " + short]),
+                (["2," + "0" * 64, "x," + good], ["kept.csv: row 2 (line 3): E3: `count`",
+                                                 "kept.csv: row 1 (line 2): " + other_sha % 2])):
+            with self.subTest(rows=rows):
+                w.put("kept.csv", "date,count,sha256\n" + "".join("2026-02-01,%s\n" % row for row in rows))
+                code, _, err = w.run("--write")
+                self.assertEqual(code, 1)
+                lines = err.splitlines()
+                self.assertEqual(len(lines), len(want), err)
+                for line, start in zip(lines, want):
+                    self.assertTrue(line.startswith(start), (line, start))
+
     def test_the_form_of_kept(self):
         w = World(self)
         for old, new, name in ((",5,", ",five,", "`count`"), (sha(w.ends[5]), "abc", "`sha256`")):
@@ -533,7 +646,9 @@ class BlockTests(Case):
                 w.save_results()
                 text = w.text()
                 self.assertRegex(text, r"\n- demo-1: %s" % "LH"[row])
-                self.assertEqual(text.count("| demo-1 |"), 1)        # in the outcomes only
+                titles = [part.split("\n")[0] for part in text.split("\n### ") if "\n| demo-1 |" in part]
+                self.assertEqual(titles, ["Outcomes"] + (["Audit"] if "deviation" in change else []))
+                self.assertEqual(text.count("| demo-1 |"), len(titles))
         w = World(self)
         w.results[0]["deviation"] = "not another model"
         w.save_results()
@@ -548,6 +663,19 @@ class BlockTests(Case):
         w.save_results()
         self.assertEqual(w.cells("Audit", "demo-1")[1:5], ["1", "2", "unknown", "unknown"])
         self.assertEqual(w.cells("Audit", "all")[1:], ["1", "2", "unknown", "unknown", "0", "2", "1", "3"])
+
+    def test_the_audit_holds_a_clean_pair_that_is_left_out(self):
+        w = World(self)
+        for row, name in ((0, "L"), (1, "H")):
+            w.results = demo()
+            w.results[row]["deviation"] = "another model in round 2"
+            w.save_results()
+            self.assertEqual(w.cells("Audit", "demo-1")[1:], ["1", "2", "3", "6", "0", "1", "1", "2"])
+            self.assertEqual(w.cells("Audit", "all")[1:], ["1", "2", "5", "8", "0", "2", "1", "3"])
+            text = w.text()
+            self.assertIn("in the 2 pairs with both arms clean", text)
+            self.assertIn("\n- demo-1: %s: another model" % name, text)
+            self.assertIn("in total (L 2, H 1): no", text)       # the reading counts demo-4 alone
 
     def test_cost(self):
         w = World(self)
@@ -586,6 +714,26 @@ class BlockTests(Case):
                          ["0.1", "0.205", "0.31", "0.3", "0.006", "0.31", "0.00", "0.5"])
         w = World(self, [arm("a", "L", usd=("0.1", "0.2")), arm("a", "H", usd=("0.3", "0"))])
         self.assertIn("L cost less in 0 of 1 comparable pairs.", w.text())      # with floats 0.1 + 0.2 is not 0.3
+
+    def test_dollars_are_exact_beyond_28_digits(self):
+        near = "1." + "0" * 30
+        w = World(self, [arm("a", "L", usd=(near + "1", "0")), arm("a", "H", usd=(near + "2", "0")), shared("a", "0")])
+        text = w.text()
+        self.assertIn("L cost less in 1 of 1 comparable pairs.", text)
+        self.assertRegex(text, r"\n3\. .*: yes\n")
+        self.assertIn(WORTH, text)
+        for digits in (27, 40):
+            much = "9" * digits
+            w = World(self, [arm("a", "L", usd=("0.01", "0")), arm("a", "H", usd=(much, "0.01")), shared("a", much)])
+            self.assertEqual(w.cells("Cost in dollars", "a")[3:8],
+                             ["0.01", much, "0.01", much + ".01", "-" + much + ".00"])
+            self.assertNotIn(SEPARATED, w.text())                # the gap is the shared figure, not less
+
+    def test_audit_sums_are_exact_beyond_28_digits(self):
+        much = "1" + "0" * 30
+        w = World(self, [arm("a", "L", audit=(much, "1", "0")), arm("a", "H", audit=(much, "0", "0"))])
+        self.assertEqual(w.cells("Audit", "all")[4::4], [much[:-1] + "1", much])
+        self.assertRegex(w.text(), r"\n2\. .*: no\n")
 
     def test_rounds_and_time(self):
         w = World(self)
@@ -715,6 +863,7 @@ class UnusableTests(Case):
             self.unusable(w, name)
         w = World(self)
         self.unusable(w, "no.md", more=("--register", str(w.root / "no.md")))
+        self.unusable(w, "null byte", more=("--register", "a\0b"))
         w.page.unlink()
         self.assertEqual(w.run("--write")[0], 2)
         self.assertEqual(sorted(os.listdir(str(w.root))), ["records"])
@@ -731,6 +880,23 @@ class UnusableTests(Case):
             self.fail("the tool waits for a writer")
         self.assertEqual(done.returncode, 2)
         self.assertIn(b"not a regular file", done.stderr)
+
+    def test_each_file_is_opened_with_no_wait_and_no_terminal(self):
+        w = World(self)
+        register = w.root / "register.md"
+        register.write_text("evidence list: 5 %s\n" % sha(w.ends[5]), encoding="utf-8")
+        seen, real = {}, os.open
+
+        def opened(path, flags, *more, **named):
+            seen[str(path)] = flags
+            return real(path, flags, *more, **named)
+        with mock.patch.object(evidence_table.os, "open", opened):
+            w.run("--register", str(register))
+        self.assertEqual(sorted(seen), sorted(map(str, [w.page, register] + [w.records / name for name in (
+            "runs.csv", "results.csv", "kept.csv")])))
+        for name in ("O_NOCTTY", "O_NONBLOCK"):
+            flag = getattr(os, name, 0)
+            self.assertEqual([path for path, flags in seen.items() if flags & flag != flag], [], name)
 
     def test_not_utf8(self):
         w = World(self)
@@ -755,6 +921,18 @@ class UnusableTests(Case):
                 w.put(name, bad)
                 self.unusable(w, name)
 
+    def test_the_columns_are_exactly_those_of_the_records(self):
+        for name, columns in (("runs.csv", RUNS), ("results.csv", RESULTS), ("kept.csv", ["date", "count", "sha256"])):
+            w = World(self)
+            w.text()                                             # the written-out columns are enough
+            rows = list(csv.reader(io.StringIO((w.records / name).read_text(encoding="utf-8"), newline="")))
+            self.assertEqual(rows[0], columns)
+            for at in range(len(columns)):                       # and each of them is needed
+                w.put(name, b"".join(w.row(row[:at] + row[at + 1:]) for row in rows))
+                self.unusable(w, name, "the columns are not")
+            w.put(name, b"".join(w.row(row + ["more"]) for row in rows))
+            self.unusable(w, name, "the columns are not")
+
     def test_the_columns_go_by_name(self):
         w = World(self)
         text = w.text()
@@ -771,7 +949,8 @@ class UnusableTests(Case):
         self.unusable(w, "kept.csv")
 
     def test_usage_errors(self):
-        for argv in ([], ["--records", "x"], ["--page", "x"], ["--records", "x", "--page", "y", "--force"]):
+        for argv in ([], ["--records", "x"], ["--page", "x"], ["--records", "x", "--page", "y", "--force"],
+                     ["--rec", "x", "--page", "y"]):
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
                 self.assertEqual(evidence_table.main(argv), 2)
@@ -798,6 +977,17 @@ class CommandTests(unittest.TestCase):
         self.assertNotIn(b"Traceback", done.stdout + done.stderr)
         return done
 
+    def test_the_tool_leaves_no_bytecode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("evidence_table.py", "kit_version_check.py"):
+                (Path(tmp) / name).write_bytes((ROOT / "tools" / name).read_bytes())
+            env = {name: value for name, value in os.environ.items() if not name.startswith("PYTHON")}
+            env["PYTHONPYCACHEPREFIX"] = str(Path(tmp) / "cache")       # some builds keep it far from the source
+            done = subprocess.run([sys.executable, str(Path(tmp) / "evidence_table.py"), "--help"], env=env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual([str(path) for path in Path(tmp).rglob("kit_version_check*.pyc")], [])
+
     def test_help_is_under_40_lines(self):
         with mock.patch.dict(os.environ, {"COLUMNS": "30"}):
             done = self.child("--help")
@@ -815,6 +1005,13 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(self.child(*argv).returncode, 0)
         self.assertEqual(self.child(*argv, closed=">&-").returncode, 2)
         self.assertEqual(self.child("--help", closed=">&-").returncode, 2)
+        reader, writer = os.pipe()
+        os.close(reader)                    # a pipe that nobody reads: the second flush at shutdown fails too
+        try:
+            done = subprocess.run([sys.executable, str(SOURCE)] + list(argv), stdout=writer, stderr=subprocess.PIPE)
+        finally:
+            os.close(writer)
+        self.assertEqual(done.returncode, 2)
 
     def test_the_source_has_no_error_hiding_call(self):
         text = SOURCE.read_text(encoding="utf-8")
