@@ -373,9 +373,10 @@ class Refused(Files):
         yield make("a linked folder that is not there", lambda p: p.symlink_to(MARK), nowhere, inside=False)
         if hasattr(os, "mkfifo"):
             name, folder, reason = make("a pipe", os.mkfifo, "is not a file")
+            self.assertEqual(self.said_in_time("codex", 5_000, cwd=folder), SENTENCE)       # no writer: the open must not wait
             other = os.open(str(folder / ".kumite" / config.FILE_NAME), os.O_RDWR | os.O_NONBLOCK)
-            self.addCleanup(os.close, other)                    # an open that waits for a writer would hang the test,
-            self.assertEqual(self.said_in_time("codex", 5_000, cwd=folder), SENTENCE)       # and so would a read
+            self.addCleanup(os.close, other)
+            self.assertEqual(self.said_in_time("codex", 5_000, cwd=folder), SENTENCE)       # a writer that is silent: no read
             yield name, folder, reason
         if not ROOT:
             yield make("no right to read", lambda p: (p.write_text("{}"), p.chmod(0)), denied)
@@ -665,6 +666,20 @@ class Refused(Files):
             code = cli.main(["check", "--harness", harness, "--path", str(self.record(harness, fill, "check")),
                              "--config-dir", str(self.cfg)] + user + list(more))
         return code, out.getvalue(), err.getvalue()
+
+    def test_check_has_no_session_of_copilot_and_the_docs_say_so(self):
+        # the other tests of check write its own id into the record; a real record names the session of the harness
+        self.only(None, USER)
+        sid = self.new()
+        self.assertEqual(self.said("copilot", 75_000, sid), "mine 75,000 of 70,000")
+        with mock.patch.object(self, "record", return_value=self.record("copilot", 75_000, sid)):
+            shown = json.loads(self.check(75_000, "--json", harness="copilot")[1])
+        self.assertEqual((shown["figure"], shown["action_on_a_prompt"]), (None, "none"))
+        doc = (HOOK.parent.parent / "docs" / "context-guard.md").read_text(encoding="utf-8")
+        row = [line for line in doc.splitlines() if line.startswith("| `check ")]
+        self.assertEqual(len(row), 1)
+        self.assertIn("on Copilot it skips each record that names its session, so there its figure and its decision can differ "
+                      "from the hook's", row[0])
 
     def test_check_counts_the_projects_limit_as_the_hook_with_a_state_does(self):
         self.only({"settings": {"warn_tokens": 60_000}}, USER)
@@ -1369,7 +1384,12 @@ class ConfigCommand(Files):
                 "    if not any(layer.name == config.LAYER_PROJECT for layer in layers):\n"
                 "        seen.append([harness, model])\n"
                 "    return real(harness, model, layers, *more)\n"
-                "config.resolve = resolve\n")
+                "config.resolve = resolve\n"
+                "own = config._without_project\n"              # the user's part of each resolve, one with a project layer too
+                "def alone(harness, model, *more):\n"
+                "    seen.append([harness, model, 'own'])\n"
+                "    return own(harness, model, *more)\n"
+                "config._without_project = alone\n")
         project = {"models": {"m-7": {"warn_tokens": 60_000}}, "aliases": {"m-8": "x"}, "harnesses": {"other": {}}}
         good = {"models": {"m-1": {"warn_tokens": 70_000}, "m-2": {}}, "aliases": {"m-3": "x"}}
         for what, user, last in (("good settings", good, "m-3"), ("a refused model", dict(good, models={"m-2": {"block_tokens": 50_000}}), "m-2")):
@@ -1380,7 +1400,10 @@ class ConfigCommand(Files):
                 self.assertIn("project file", seen)
                 first = seen.index("project file")
                 self.assertIn(["claude-code", last], seen[:first])
-                self.assertEqual([one for one in seen[first:] if one != "project file"], [])    # nothing of the user is left
+                own = [one for one in seen[first:] if one[-1] == "own"]
+                self.assertEqual([one for one in seen[first:] if one != "project file" and one not in own], [])     # nothing of the user is left
+                self.assertIn(["codex", None, "own"], seen[:first])
+                self.assertEqual([one for one in own if one not in seen[:first]], [])       # inside a mixed one: only what was complete
                 self.assertEqual([one for one in seen if one[1] in ("m-7", "m-8") or one[0] == "other"], [])
 
     def test_it_says_that_the_user_switched_the_guard_off(self):
