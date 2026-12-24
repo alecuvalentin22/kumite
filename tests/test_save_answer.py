@@ -395,7 +395,8 @@ class TargetTests(Case):
         with self.broken_write(lambda: None), mock.patch.object(save_answer.os, "unlink", side_effect=PermissionError()):
             code, out, err = self.run_tool("text", b"a", status=b"0\n")
         self.assertEqual((code, out), (2, ""))
-        self.assertIn("could not be removed (PermissionError)", err)
+        self.assertEqual(err, "error: %s: not saved, and the file could not be removed (PermissionError)\n" % self.target)
+        self.assertTrue(self.target.exists())
 
 
 class SourceTests(Case):
@@ -592,6 +593,76 @@ class HeadTests(Case):
                     self.assertIn("git rev-parse failed" if code == 2 else "not saved: ", err)
                     self.assertFalse(self.target.exists())
 
+    def test_c8_a_run_that_is_not_saved_asks_only_for_the_worktree(self):
+        empty = self.root / "empty"            # a worktree with no commit yet
+        self.git("init", "-q", str(empty), at=self.root)
+        for data, status in ((b"a", b"1\n"), (b" \n", b"0\n")):
+            self.assertEqual(self.run_tool("text", data, "--head", empty, status=status)[:2], (1, ""))
+            self.assertFalse(self.target.exists())
+
+    def test_c8_a_head_that_is_not_40_digits(self):
+        longer = self.root / "longer"
+        self.git("init", "-q", "--object-format=sha256", str(longer), at=self.root)
+        self.git("commit", "-q", "--allow-empty", "-m", "one", at=longer)
+        self.failed("the HEAD is no sha of 40 digits", longer)
+
+    def test_c7_git_is_asked_after_the_save(self):
+        real, seen = subprocess.run, []
+
+        def run(argv, **more):
+            seen.append(self.target.read_bytes() if self.target.exists() else None)
+            return real(argv, **more)
+        with mock.patch.object(save_answer.subprocess, "run", run):
+            self.assertEqual(self.report("Head: %s\nCommits: none" % self.head), (0, []))
+        self.assertEqual(set(seen), {self.target.read_bytes()})
+
+    def test_c8_an_object_that_git_cannot_read(self):
+        path = self.repo / ".git" / "objects" / self.old[:2] / self.old[2:]
+        path.chmod(0o600)
+        path.write_bytes(b"broken")
+        for token in (self.old, self.old[:12]):
+            self.failed("git cat-file failed", message="Head: %s\nCommits: %s" % (self.head, token))
+
+    def test_c8_a_line_of_a_report_that_cannot_be_written(self):
+        class Full(io.StringIO):
+            """Takes so many lines and then no other one, until the reason of the exit code comes."""
+            def __init__(self, room):
+                super().__init__()
+                self.room = room
+
+            def write(self, line):
+                if self.getvalue().count("\n") >= self.room and not line.startswith("error: "):
+                    raise OSError(28, "full")
+                return super().write(line)
+        raw = b"Head: x\nCommits: y"            # two findings
+        self.assertEqual(len(self.report(raw.decode())[1]), 2)
+        for shown, room in ((0, 9), (1, 0), (1, 1)):       # the saved line, the first finding, the second one
+            self.target.unlink()
+            out, err = Full(shown), Full(room)
+            with self.subTest(shown=shown, room=room), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = save_answer.main(["--from", str(self.file(raw)), "--kind", "text", "--to", str(self.target),
+                                         "--exit-file", str(self.file(b"0\n", "status")), "--head", str(self.repo)])
+            lines = err.getvalue().splitlines()
+            self.assertEqual((code, lines[-1:]), (2, ["error: a line could not be written"]))
+            self.assertEqual([line[:9] for line in lines[:-1]], ["finding: "] * (room if shown else 0))
+            self.assertEqual(out.getvalue().count("saved "), shown)
+            self.assertTrue(self.target.exists())
+            self.assertEqual(self.target.read_bytes(), raw)
+
+    def test_c8_a_finding_on_a_closed_pipe(self):
+        reader, writer = os.pipe()             # a pipe with no reader
+        os.close(reader)
+        self.addCleanup(os.close, writer)
+        raw = ("Head: %s\nCommits: none" % self.old).encode("utf-8")
+        command = ["--from", str(self.file(raw)), "--kind", "text", "--to", str(self.target),
+                   "--exit-file", str(self.file(b"0\n", "status")), "--head", str(self.repo)]
+        done = self.child(command, stderr=writer)
+        self.assertEqual((done.returncode, done.stdout[:6]), (2, b"saved "))
+        self.assertTrue(self.target.exists())
+        self.assertEqual(self.target.read_bytes(), raw)
+        self.target.unlink()
+        self.assertEqual(self.child(command).returncode, 1)        # the same report, when the line is written
+
     def test_c8_git_that_fails_late_wins_over_a_finding(self):
         real = subprocess.run
         for word, code, said in (("--disambiguate", 128, b""), ("cat-file", 128, b""), ("--is-ancestor", 128, b""),
@@ -607,11 +678,12 @@ class HeadTests(Case):
         real, seen = subprocess.run, []
 
         def run(argv, **more):
-            seen.append((argv[0], more["timeout"], more["env"]["LC_ALL"], more["env"]["GIT_OPTIONAL_LOCKS"]))
+            seen.append((argv[0], more["timeout"], more["env"]["LC_ALL"], more["env"]["GIT_OPTIONAL_LOCKS"],
+                         more["env"].get("GIT_NO_LAZY_FETCH")))
             return real(argv, **more)
         with mock.patch.object(save_answer.subprocess, "run", run):
             self.assertEqual(self.report("Head: %s\nCommits: %s" % (self.head, self.old))[0], 0)
-        self.assertEqual(set(seen), {("git", 10, "C", "0")})
+        self.assertEqual(set(seen), {("git", 10, "C", "0", "1")})
 
 
 class OutputTests(Case):
@@ -674,6 +746,22 @@ class OutputTests(Case):
         code, out, err = self.run_tool("text", b"a", status=b"0\n")
         self.assertEqual((code, err, out.count("\n")), (0, "", 1))
         self.assertTrue(out.endswith("caf\\xe9\\nb\n"))
+
+    def test_c8_an_error_is_one_line_for_any_path(self):
+        odd = self.root / "a\nb\r\x1b[1m\u2028"
+        shown = "a\\nb\\r\\x1b[1m\\u2028: "
+        good = self.command()
+        for name, value in (("--from", odd), ("--exit-file", odd), ("--to", odd / "x"), ("--head", odd)):
+            with self.subTest(name=name):
+                command = list(good)
+                if name in command:
+                    command[command.index(name) + 1] = str(value)
+                else:
+                    command += [name, str(value)]
+                done = self.child(command)
+                err = done.stderr.decode("utf-8")
+                self.assertEqual((done.returncode, len(err.splitlines()), err.count("\n")), (2, 1, 1))
+                self.assertIn(shown if name != "--to" else shown.replace(": ", "/x: "), err)
 
     def test_an_error_of_the_tool_is_exit_2(self):
         with mock.patch.object(save_answer, "message_of", side_effect=RuntimeError(SECRET)):

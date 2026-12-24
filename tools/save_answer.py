@@ -16,7 +16,7 @@ Exit codes: 0 saved, no finding. 1 an empty message, a failed or cut run (nothin
 or a finding of --head (the message is saved). 2 anything else: a usage error, an existing
 target, a file that cannot be read, an unknown shape or completion, git or a write that
 fails. 2 wins over 1. On an error do not count the message as saved.
-The target may be there after exit 2: when git or a printed line failed after the save.
+The target may be there after exit 2: git or a printed line failed, or it cannot be removed.
 
 Not shown: whether the answer is right, and whether the file is the answer of the agent
 that was asked. The tool masks no word.
@@ -198,7 +198,7 @@ def remove(target, made):
 def git(folder, *args, codes=(0,)):
     """(exit code, output) of one git command that only reads. An error text counts as a failure."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    env.update(LC_ALL="C", GIT_OPTIONAL_LOCKS="0")
+    env.update(LC_ALL="C", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1")      # no network
     try:
         done = subprocess.run(["git", "-C", folder] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, timeout=10, env=env)
@@ -209,16 +209,22 @@ def git(folder, *args, codes=(0,)):
     return done.returncode, os.fsdecode(done.stdout)
 
 
-def head_of(folder):
-    """The HEAD of the worktree. A folder below its top may be what is left of another worktree."""
+def check_worktree(folder):
+    """A folder below the top of a worktree may be what is left of another one."""
     top = git(folder, "rev-parse", "--show-toplevel")[1]
     try:
         same = os.path.samefile(folder, top[:-1])
     except OSError as err:
         raise Untrusted("%s: cannot compare the folder (%s)" % (folder, type(err).__name__))
+    if not same:
+        raise Untrusted("%s: not the top of a worktree" % folder)
+
+
+def head_of(folder):
+    check_worktree(folder)
     head = git(folder, "rev-parse", "--verify", "HEAD^{commit}")[1].strip()
-    if not same or not FULL_SHA.fullmatch(head):
-        raise Untrusted("%s: not the top of a worktree with a 40-digit HEAD" % folder)
+    if not FULL_SHA.fullmatch(head):
+        raise Untrusted("%s: the HEAD is no sha of 40 digits" % folder)
     return head
 
 
@@ -305,7 +311,7 @@ def main(argv=None):
             text, data = message_of(args)
         except Failed:
             if args.head is not None:
-                head_of(args.head)             # a folder that is no worktree is exit 2, which wins over 1
+                check_worktree(args.head)      # a folder that is no worktree is exit 2, which wins over 1
             raise
         save(args.to, data)
         say(sys.stdout, "saved %d bytes sha256 %s %s" % (len(data), hashlib.sha256(data).hexdigest(), args.to))
