@@ -242,7 +242,7 @@ class HandBackRuleTests(unittest.TestCase):
         bullet, = [ln for ln in running.splitlines() if "Before you write an agent's output into the focus folder" in ln]
         self.assertTrue(bullet.startswith(
             "- Save each agent's final message with `python3 <kit>/tools/save_answer.py` into the scratch folder, never by hand "
-            "(if the tool cannot start or refuses an answer you may still use: by hand, logged `saved by hand`); "
+            "(if the tool cannot start or refuses an answer you may use, copy it verbatim and log `saved by hand`); "
             "a brief never asks a read-only agent for a file. "
             "Before you write an agent's output into the focus folder or a commit, "
             "or use an answer a tool saved there (`codex exec -o`), grep it for the words the owner forbids. "), bullet)
