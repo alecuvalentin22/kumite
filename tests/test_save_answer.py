@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import hashlib
 import io
@@ -242,7 +243,8 @@ class TranscriptTests(Case):
         self.refused_lines(2, "2 text blocks", answer(text()), answer(text("")))
         self.refused_lines(2, "0 text blocks", answer(text(), ident="m0"), answer(THINKING))
         self.refused_lines(2, "not a string", answer({"type": "text"}))
-        self.refused_lines(1, "the message is empty", answer(text("\n")))
+        for empty in ("", "\n"):
+            self.refused_lines(1, "the message is empty", answer(text(empty)))
 
     def test_c4_stopped_for_another_reason(self):
         for stop in (None, "stop_sequence", "refusal", "tool_use", ["end_turn"]):
@@ -345,6 +347,26 @@ class TargetTests(Case):
                 with self.assertRaises(OSError):       # the handle is closed
                     look(made[0])
 
+    def test_c8_a_close_that_fails_does_not_skip_the_removal(self):
+        real_close, real_fdopen = os.close, os.fdopen
+
+        def close(handle):
+            real_close(handle)
+            self.full()
+
+        def closes_badly(handle, mode):
+            stream = mock.MagicMock()
+            stream.__enter__.return_value = real_fdopen(handle, mode)
+
+            def leave(*_):
+                stream.__enter__.return_value.close()
+                self.full()
+            stream.__exit__.side_effect = leave
+            return stream
+        for name, broken in (("the handle", {"close": close, "fdopen": self.full}), ("the stream", {"fdopen": closes_badly})):
+            with self.subTest(name=name), mock.patch.multiple(save_answer.os, **broken):
+                self.refused(2, "text", b"a", "cannot write the target (OSError)", status=b"0\n")
+
     @staticmethod
     def full(*_):
         raise OSError(28, "full")
@@ -446,8 +468,10 @@ class HeadTests(Case):
         self.head = self.commit("two")
 
     def git(self, *args, at=None):
+        env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t", "-C", str(at or self.repo)] + list(args),
-                              check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.decode().strip()
+                              env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.decode().strip()
 
     def commit(self, name):
         self.git("commit", "-q", "--allow-empty", "-m", name)
@@ -466,6 +490,13 @@ class HeadTests(Case):
 
     def finds(self, message, *expected):
         self.assertEqual(self.report(message), (1, ["finding: " + line for line in expected]))
+
+    def test_the_git_of_the_tests_reads_no_variable_of_a_hook(self):
+        other = self.root / "other"
+        self.git("init", "-q", str(other), at=self.root)
+        self.git("commit", "-q", "--allow-empty", "-m", "another", at=other)
+        with mock.patch.dict(os.environ, {"GIT_DIR": str(other / ".git")}):
+            self.assertEqual(self.git("rev-parse", "HEAD"), self.head)
 
     def test_c7_a_good_report(self):
         for form in ("Head: %s\nCommits: %s", "- Head: %s\r\n- Commits: %s\r\n", "  * **Head:** `%s`\n\t- **Commits**: `%s`",
@@ -625,29 +656,50 @@ class HeadTests(Case):
 
     def test_c8_a_line_of_a_report_that_cannot_be_written(self):
         class Full(io.StringIO):
-            """Takes so many lines and then no other one, until the reason of the exit code comes."""
-            def __init__(self, room):
+            """Refuses the lines with these numbers, and takes each other one."""
+            def __init__(self, *refused):
                 super().__init__()
-                self.room = room
+                self.refused, self.tried = refused, []
 
             def write(self, line):
-                if self.getvalue().count("\n") >= self.room and not line.startswith("error: "):
+                self.tried.append(line)
+                if len(self.tried) in self.refused:
                     raise OSError(28, "full")
                 return super().write(line)
         raw = b"Head: x\nCommits: y"            # two findings
-        self.assertEqual(len(self.report(raw.decode())[1]), 2)
-        for shown, room in ((0, 9), (1, 0), (1, 1)):       # the saved line, the first finding, the second one
+        both = self.report(raw.decode())[1]
+        self.assertEqual(len(both), 2)
+        # the saved line, the first finding, the second one, all three
+        for first, second in (((1,), ()), ((), (1,)), ((), (2,)), ((1,), (1, 2))):
             self.target.unlink()
-            out, err = Full(shown), Full(room)
-            with self.subTest(shown=shown, room=room), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            out, err = Full(*first), Full(*second)
+            with self.subTest(first=first, second=second), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = save_answer.main(["--from", str(self.file(raw)), "--kind", "text", "--to", str(self.target),
                                          "--exit-file", str(self.file(b"0\n", "status")), "--head", str(self.repo)])
-            lines = err.getvalue().splitlines()
-            self.assertEqual((code, lines[-1:]), (2, ["error: a line could not be written"]))
-            self.assertEqual([line[:9] for line in lines[:-1]], ["finding: "] * (room if shown else 0))
-            self.assertEqual(out.getvalue().count("saved "), shown)
+            every = both + ["error: a line could not be written"]
+            self.assertEqual((code, "".join(err.tried).splitlines()), (2, every))      # each line is tried
+            self.assertEqual(err.getvalue().splitlines(), [line for k, line in enumerate(every, 1) if k not in second])
+            self.assertEqual((len(out.tried), out.getvalue().count("saved ")), (1, 0 if first else 1))
             self.assertTrue(self.target.exists())
             self.assertEqual(self.target.read_bytes(), raw)
+
+    def test_c8_a_saved_line_on_a_closed_pipe(self):
+        reader, writer = os.pipe()             # a pipe with no reader
+        os.close(reader)
+        self.addCleanup(os.close, writer)
+        unwritten = "error: a line could not be written\n"
+        finding = "finding: Head: %s is not the HEAD %s\n" % (self.old, self.head)
+        for head, folder, said in ((self.old, self.repo, finding + unwritten), (self.head, self.repo, unwritten),
+                                   (self.head, self.root, "error: %s: git rev-parse failed (exit 128)\n" % self.root)):
+            raw = ("Head: %s\nCommits: none" % head).encode("utf-8")
+            command = ["--from", str(self.file(raw)), "--kind", "text", "--to", str(self.target),
+                       "--exit-file", str(self.file(b"0\n", "status")), "--head", str(folder)]
+            with self.subTest(said=said):
+                done = self.child(command, stdout=writer)
+                self.assertTrue(self.target.exists())
+                self.assertEqual(self.target.read_bytes(), raw)
+                self.target.unlink()
+                self.assertEqual((done.returncode, done.stderr.decode("utf-8")), (2, said))
 
     def test_c8_a_finding_on_a_closed_pipe(self):
         reader, writer = os.pipe()             # a pipe with no reader
@@ -666,7 +718,8 @@ class HeadTests(Case):
     def test_c8_git_that_fails_late_wins_over_a_finding(self):
         real = subprocess.run
         for word, code, said in (("--disambiguate", 128, b""), ("cat-file", 128, b""), ("--is-ancestor", 128, b""),
-                                 ("--is-ancestor", 1, b"error: x"), ("--is-ancestor", -9, b"")):
+                                 ("--is-ancestor", 1, b"error: x"), ("--is-ancestor", 0, b"error: x"),
+                                 ("--is-ancestor", -9, b"")):
             def run(argv, **more):
                 if any(arg.startswith(word) for arg in argv):
                     return subprocess.CompletedProcess(argv, code, b"", said)
@@ -696,8 +749,9 @@ class OutputTests(Case):
         self.assertEqual((done.returncode, done.stderr), (0, b""))
         shown = done.stdout.decode("utf-8")
         self.assertLess(shown.count("\n"), 40)
-        for part in ("text, the whole", "claude-json, the", "transcript, the", "2.1.337", "Exit codes: 0", " 1 an empty",
-                     " 2 anything else", "Not shown:", "The target may be there after exit 2"):
+        for part in ("--from <file> --kind text|claude-json|transcript --to <new file>",
+                     "[--exit-file <file>] [--head <worktree>]", "text, the whole", "claude-json, the", "transcript, the",
+                     "2.1.337", "Exit codes: 0", " 1 an empty", " 2 anything else", "Not shown:", "The target may be there after exit 2"):
             self.assertIn(part, shown)
 
     def test_c8_a_line_that_cannot_be_written(self):
@@ -719,6 +773,21 @@ class OutputTests(Case):
             done = self.child(["--help"], stdout=writer, **more)
             self.assertEqual((done.returncode, done.stderr), (2, b"error: a line could not be written\n"))
 
+    def test_c8_each_line_of_the_help_text_is_tried(self):
+        whole = self.child(["--help"]).stdout.decode("utf-8").splitlines()
+        for argv in (["--help"], ["-h"]):
+            out, err = io.StringIO(), io.StringIO()
+            real, tried = save_answer.put, []
+
+            def second_fails(stream, line):
+                tried.append(line)
+                return len(tried) != 2 and real(stream, line)
+            with mock.patch.object(save_answer, "put", second_fails), contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(err):
+                code = save_answer.main(argv)
+            self.assertEqual((code, err.getvalue()), (2, "error: a line could not be written\n"))
+            self.assertEqual(out.getvalue().splitlines(), whole[:1] + whole[2:])
+
     def test_c8_a_help_text_on_a_python_that_hides_the_error(self):
         class Full(io.StringIO):
             def write(self, text):
@@ -728,7 +797,7 @@ class OutputTests(Case):
             with contextlib.suppress(OSError):
                 (file or sys.stdout).write(message)
         err = io.StringIO()
-        with mock.patch.object(save_answer.argparse.ArgumentParser, "_print_message", hides), \
+        with mock.patch.object(argparse.ArgumentParser, "_print_message", hides), \
                 contextlib.redirect_stdout(Full()), contextlib.redirect_stderr(err):
             try:
                 code = save_answer.main(["--help"])
@@ -738,8 +807,12 @@ class OutputTests(Case):
 
     def test_c8_a_finding_that_cannot_be_written(self):
         with mock.patch.object(save_answer, "findings", return_value=["a", "b"]), \
-                mock.patch.object(save_answer, "put", side_effect=[True, False, True]):
+                mock.patch.object(save_answer, "put", side_effect=[True, False, True, True]) as put:
             self.assertEqual(self.run_tool("text", b"a", "--head", "x", status=b"0\n")[0], 2)
+        self.assertEqual([call[0][1] for call in put.call_args_list[1:]],
+                         ["finding: a", "finding: b", "error: a line could not be written"])
+        self.assertTrue(self.target.exists())
+        self.assertEqual(self.target.read_bytes(), b"a")
 
     def test_c6_the_line_is_one_line_for_any_target(self):
         self.target = self.root / "caf\u00e9\nb"

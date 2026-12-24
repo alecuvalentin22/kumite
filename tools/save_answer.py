@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Save the final message of one agent run word for word (standard library only, no network).
 
+Usage: save_answer.py --from <file> --kind text|claude-json|transcript --to <new file>
+                      [--exit-file <file>] [--head <worktree>]
+
 Kinds: text, the whole file is the message (`codex exec -o`); it needs --exit-file.
 claude-json, the object that `claude -p --output-format json` prints.
 transcript, the JSON lines of one Claude Code agent. The endings known are those of Claude
@@ -21,7 +24,6 @@ The target may be there after exit 2: git or a printed line failed, or it cannot
 Not shown: whether the answer is right, and whether the file is the answer of the agent
 that was asked. The tool masks no word.
 """
-import argparse
 import contextlib
 import hashlib
 import json
@@ -260,26 +262,13 @@ def findings(text, folder):
 
 # ---------------------------------------------------------------------- main
 
-class HelpParser(Parser):
-    def print_help(self, file=None):
-        """argparse hides a failed write from some version of Python on."""
-        for line in self.format_help().splitlines():
-            say(sys.stdout, line)
-
-
-def say(stream, line):
-    if not put(stream, line):
-        raise Untrusted("a line could not be written")
-
-
 def parse(argv):
-    parser = HelpParser(prog="save_answer.py", description=__doc__, allow_abbrev=False,
-                        formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--from", required=True, dest="source", metavar="<file>")
+    parser = Parser(prog="save_answer.py", allow_abbrev=False, add_help=False)
+    parser.add_argument("--from", required=True, dest="source")
     parser.add_argument("--kind", required=True, choices=sorted(KINDS))
-    parser.add_argument("--to", required=True, metavar="<new file>")
-    parser.add_argument("--exit-file", metavar="<file>")
-    parser.add_argument("--head", metavar="<worktree>")
+    parser.add_argument("--to", required=True)
+    parser.add_argument("--exit-file")
+    parser.add_argument("--head")
     args = parser.parse_args(argv)
     if args.kind == "text" and args.exit_file is None:
         raise Usage("--kind text needs --exit-file")
@@ -305,8 +294,14 @@ def message_of(args):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    unwritten = "a line could not be written"
     try:
-        args = parse(sys.argv[1:] if argv is None else argv)
+        if "-h" in argv or "--help" in argv:
+            if all([put(sys.stdout, line) for line in __doc__.strip().split("\n")]):
+                return 0
+            raise Untrusted(unwritten)
+        args = parse(argv)
         try:
             text, data = message_of(args)
         except Failed:
@@ -314,10 +309,12 @@ def main(argv=None):
                 check_worktree(args.head)      # a folder that is no worktree is exit 2, which wins over 1
             raise
         save(args.to, data)
-        say(sys.stdout, "saved %d bytes sha256 %s %s" % (len(data), hashlib.sha256(data).hexdigest(), args.to))
+        written = put(sys.stdout, "saved %d bytes sha256 %s %s" % (len(data), hashlib.sha256(data).hexdigest(), args.to))
         found = [] if args.head is None else findings(text, args.head)
         for line in found:
-            say(sys.stderr, "finding: %s" % line)
+            written = put(sys.stderr, "finding: %s" % line) and written
+        if not written:
+            raise Untrusted(unwritten)
         return 1 if found else 0
     except Failed as err:
         return 1 if put(sys.stderr, "not saved: %s" % err) else 2
