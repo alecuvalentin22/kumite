@@ -6,7 +6,6 @@ import html
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -364,61 +363,76 @@ class ToolSummaryTests(unittest.TestCase):
 class Release0111Tests(unittest.TestCase):
     """The 0.1.11 entry, the README and docs/not-verified.md."""
 
-    def test_the_settings_change_has_its_steps(self):
-        # Wrong version: a step left out, or a user with a relative path and no project file who is not told.
-        text = latest()
+    def steps(self):
+        """The five steps of the settings change, by number; the last one ends at the next bullet."""
+        raw = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("## [0.1.11]", 1)[1].split("\n- **Changed", 2)[1]
+        found = dict(re.findall(r"^  (\d)\. (.*)$", raw, re.M))
+        self.assertEqual(sorted(found), list("12345"))
+        return found
+
+    def test_the_settings_change_says_what_changed_and_names_its_steps(self):
+        # Wrong version: one instruction left out of its step, or a user with a relative path and no project file who is not told.
+        text, steps = latest(), self.steps()
         self.assertEqual(missing(text, [
             "can now only lower the warning limit (`warn_tokens`), to 50,000 at the lowest", "is refused whole", "A guard that is on says so",
-            "1. Read it, and put only the settings that you want into a file of your own outside the repository.", "Your file counts in every project",
-            "2. Set `KUMITE_USER_CONFIG` to the absolute path of your file", "3. In the project file keep only `warn_tokens`",
-            "A higher `warn_tokens` there has no effect", "4. A Copilot project install and a Codex install hold a copy of the guard.", "copy your own entries back from there", "Then restart running sessions",
-            "5. Check it in that same environment", "Add `--model <id>`", "A setting of yours shows `user file` beside it. Two others are right too: `env` where one of the three variables sets it, and `project file` for a lower `warn_tokens`.",
             "a relative path in `KUMITE_USER_CONFIG`** is refused, whether or not the project has a file"]), [])
+        for number, phrases in (
+                ("1", ["put only the settings that you want into a file of your own outside the repository.", "Your file counts in every project"]),
+                ("2", ["Set `KUMITE_USER_CONFIG` to the absolute path of your file", "`export KUMITE_USER_CONFIG=<path>`"]),
+                ("3", ["In the project file keep only `warn_tokens`", "or delete the file", "A higher `warn_tokens` there has no effect"]),
+                ("4", ["A Copilot project install and a Codex install hold a copy of the guard.", "This replaces each file whole", "and merges nothing",
+                       "copy your own entries back from there", "If it refuses because of an earlier backup, move that backup away and run it again.",
+                       "Then restart running sessions, on every tool."]),
+                ("5", ["Check it in that same environment", "Add `--model <id>` after `--validate`",
+                       "A setting of yours shows `user file` beside it. Two others are right too: `env` where one of the three variables sets it, and "
+                       "`project file` for a lower `warn_tokens`.", "The command ends with 2 when a file is refused."])):
+            with self.subTest(step=number):
+                self.assertEqual(missing(steps[number], phrases), [])
 
     def test_the_check_of_the_last_step_shows_whether_the_steps_before_it_were_done(self):
-        # Wrong version: a command that takes the path by hand, and so passes with the variable not set.
-        command = latest().split("5. Check it", 1)[1].split("`python3 ", 1)[1].split("`", 1)[0]
+        # Wrong version: a command that takes the path by hand, or a variable that is not exported, and so passes where the hook gets nothing.
+        command = "sh -c " + self.steps()["5"].split("`sh -c ", 1)[1].split("`", 1)[0]
         own = json.dumps({"version": 1, "settings": {"warn_tokens": 150000, "block_tokens": 300000}, "models": {"m-1": {"warn_tokens": 120000}}})
         lower = '{"version": 1, "settings": {"warn_tokens": 80000}}'
+        unset = r"block_tokens +null +built-in"
         with tempfile.TemporaryDirectory() as tmp:
-            project = Path(tmp) / "project"
+            project, path = Path(tmp) / "a project", str(Path(tmp) / "own.json")
             (project / ".kumite").mkdir(parents=True)
-            (Path(tmp) / "own.json").write_text(own, encoding="utf-8")
-            line = "%s %s" % (shlex.quote(sys.executable), command.replace("<name>", "claude-code").replace("<project>", shlex.quote(str(project))))
-            shell_only = "KUMITE_USER_CONFIG=%s; " % shlex.quote(str(Path(tmp) / "own.json"))
-            for name, variable, body, extra, code, rows in (
-                    ("set in the shell and not exported", None, None, shell_only, 0, (r"block_tokens +null +built-in",)),
-                    ("done", str(Path(tmp) / "own.json"), lower, "", 0, (r"block_tokens +300000 +user file", r"warn_tokens +80000 +project file")),
-                    ("a model", str(Path(tmp) / "own.json"), None, " --model m-1", 0, (r"warn_tokens +120000 +user file: models",)),
-                    ("the old project file is still there", str(Path(tmp) / "own.json"), own, "", 2, (r"block_tokens +300000 +user file",)),
-                    ("the variable is not set", None, None, "", 0, (r"block_tokens +null +built-in",)),
-                    ("no file at the path", str(Path(tmp) / "none.json"), None, "", 0, (r"block_tokens +null +built-in",)),
-                    ("a relative path", "own.json", None, "", 2, ())):
+            Path(path).write_text(own, encoding="utf-8")
+            line = command.replace("<name>", "claude-code").replace("<project>", str(project)).replace("python3", '"%s"' % sys.executable)
+            model = line.replace("--validate", "--validate --model m-1")
+            for name, run, env, body, code, rows in (
+                    ("done", line, {"KUMITE_USER_CONFIG": path}, lower, 0, (r"block_tokens +300000 +user file", r"warn_tokens +80000 +project file")),
+                    ("a variable sets the limit", line, {"KUMITE_USER_CONFIG": path, "FILLGUARD_WARN_TOKENS": "70000"}, lower, 0, (r"warn_tokens +70000 +env",)),
+                    ("a model", model, {"KUMITE_USER_CONFIG": path}, None, 0, (r"warn_tokens +120000 +user file: models",)),
+                    ("the old project file is still there", line, {"KUMITE_USER_CONFIG": path}, own, 2, (r"block_tokens +300000 +user file",)),
+                    ("the variable is not set", line, {}, None, 0, (unset,)),
+                    ("set in the shell and not exported", "KUMITE_USER_CONFIG='%s'; %s" % (path, line), {}, None, 0, (unset,)),
+                    ("no file at the path", line, {"KUMITE_USER_CONFIG": path + ".none"}, None, 0, (unset,)),
+                    ("a relative path", line, {"KUMITE_USER_CONFIG": "own.json"}, None, 2, ())):
                 with self.subTest(case=name):
                     held = project / ".kumite" / "fillguard.json"
-                    if body is None:
-                        if held.exists():
-                            held.unlink()
-                    else:
+                    if held.exists():
+                        held.unlink()
+                    if body is not None:
                         held.write_text(body, encoding="utf-8")
-                    env = {k: v for k, v in os.environ.items() if not k.startswith(("FILLGUARD_", "KUMITE_"))}
-                    if variable is not None:
-                        env["KUMITE_USER_CONFIG"] = variable
-                    done = subprocess.run(["sh", "-c", extra + line if extra == shell_only else line + extra], cwd=str(ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+                    clean = {k: v for k, v in os.environ.items() if not k.startswith(("FILLGUARD_", "KUMITE_"))}
+                    done = subprocess.run(["sh", "-c", run], cwd=str(ROOT), env=dict(clean, **env), stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
                     self.assertEqual(done.returncode, code, done.stderr)
                     for row in rows:
                         self.assertRegex(done.stdout, row)
 
     def test_the_install_commands_of_step_4_run_and_keep_the_old_file(self):
-        # Wrong version: a command without --harness, or a text that does not say that a file is replaced whole.
-        commands = re.findall(r"`python3 (install\.py [^`]*)`", latest())
+        # Wrong version: a command without --harness, or the Copilot one without --target. Each runs with an empty folder as current folder, HOME and Codex home: a lost --target writes there.
+        commands = re.findall(r"`python3 install\.py ([^`]*)`", self.steps()["4"])
         self.assertEqual(len(commands), 2)
+        self.assertIn("--target <project>", commands[0])
         for command, own in zip(commands, (".github/copilot-instructions.md", "hooks.json")):
             with self.subTest(command=command), tempfile.TemporaryDirectory() as tmp:
                 (Path(tmp) / own).parent.mkdir(parents=True, exist_ok=True)
                 (Path(tmp) / own).write_text("mine", encoding="utf-8")
-                args = [sys.executable] + command.replace("<project>", tmp).split(" ")
-                done = subprocess.run(args, cwd=str(ROOT), env=dict(os.environ, HOME=tmp, CODEX_HOME=tmp), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+                args = [sys.executable, str(ROOT / "install.py")] + [a.replace("<project>", tmp) for a in command.split(" ")]
+                done = subprocess.run(args, cwd=tmp, env=dict(os.environ, HOME=tmp, CODEX_HOME=tmp), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
                 self.assertEqual(done.returncode, 0, done.stdout)
                 self.assertNotEqual((Path(tmp) / own).read_text(encoding="utf-8"), "mine")
                 self.assertEqual((Path(tmp) / (own + ".kumite-bak")).read_text(encoding="utf-8"), "mine")
