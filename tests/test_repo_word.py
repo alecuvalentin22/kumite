@@ -185,6 +185,13 @@ class StandingTests(Base):
                 (dict(Word='<who>, 2026-01-15, "x"'), "`Word:` still holds a <...>"),
                 (dict(Branch_prefix="<text>"), "`Branch prefix:` still holds a <...>"),
                 (dict(Review_bots="<login>"), "`Review bots:` still holds a <...>"),
+                (dict(Review_bots="a, "), "`Review bots:` has another form"),
+                (dict(Review_bots="a, , b"), "`Review bots:` has another form"),
+                (dict(Review_bots="a, b c"), "`Review bots:` has another form"),
+                (dict(Review_bots="a,b"), "`Review bots:` has another form"),
+                (dict(Review_bots="a,  b"), "`Review bots:` has another form"),
+                (dict(Deploys="site,b"), "`Deploys:` has another form"), (dict(Deploys="site,  b"), "`Deploys:` has another form"),
+                (dict(Deploys="site, "), "`Deploys:` has another form"), (dict(Deploys=", site"), "`Deploys:` has another form"),
                 (dict(Review_bots="a b"), "`Review bots:` has another form"),
                 (dict(Deploys="site, none"), "`Deploys:` has another form"),
                 (dict(Deploys="none, site"), "`Deploys:` has another form"),
@@ -298,6 +305,41 @@ class StandingTests(Base):
         self.git("config", "core.worktree", str(other))
         self.refused(self.ask(at=tree), "its main checkout is not found", code=2)
 
+    def test_a_checkout_that_git_places_in_another_repository_is_exit_2(self):
+        other = self.tmp / "other"
+        self.make(other)
+        shutil.copytree(str(self.file.parent), str(other / ".kumite"))
+        self.git("config", "core.worktree", str(other))
+        self.refused(self.ask(), "its main checkout is not found", code=2)
+
+    def test_a_checkout_that_git_places_in_a_worktree_of_its_own_is_exit_2(self):
+        tree = self.tmp / "tree"
+        self.git("worktree", "add", "-q", "-b", "w", str(tree))
+        shutil.copytree(str(self.file.parent), str(tree / ".kumite"))
+        self.git("config", "core.worktree", str(tree))
+        self.refused(self.ask(), "its main checkout is not found", code=2)
+
+    def test_a_submodule_that_git_places_in_another_repository_is_exit_2(self):
+        self.git("submodule", "--quiet", "add", str(self.make_bare("bare")), "part")
+        other, part = self.tmp / "other", self.main / "part"
+        self.make(other)
+        shutil.copytree(str(self.file.parent), str(other / ".kumite"))
+        self.git("remote", "set-url", "origin", URL, at=part)
+        self.git("config", "core.worktree", str(other), at=part)
+        self.refused(self.ask(at=part), "its main checkout is not found", code=2)
+
+    def test_a_main_checkout_with_its_git_folder_elsewhere(self):
+        self.git("init", "-q", "--separate-git-dir", str(self.tmp / "store"))
+        self.assertIn("standing word: %s:" % self.file, self.allowed(self.ask()))
+
+    def test_a_broken_index_is_not_hidden_behind_a_reason(self):
+        self.file.unlink()
+        self.refused(self.ask(), "no standing word")
+        (self.main / ".git" / "index").write_bytes(b"broken")
+        self.refused(self.ask(), "ls-files failed", code=2)
+        self.file.symlink_to(self.tmp / "gitconfig")
+        self.refused(self.ask(), "ls-files failed", code=2)
+
     def test_what_cannot_be_read_is_exit_2(self):
         self.file.write_bytes(b"\xff\n")
         self.refused(self.ask(), "cannot read", code=2)
@@ -352,6 +394,19 @@ class TaskTests(Base):
     def test_a_log_that_cannot_be_read_is_exit_2(self):
         word = ("--task-log", str(self.tmp / "none.md"), "--word-line", "1")
         self.refused(self.ask(word=word), "cannot read", code=2)
+        os.mkfifo(str(self.tmp / "none.md"))
+        done = subprocess.run([sys.executable, "-B", str(SOURCE), "ask", "--act", "read", "--scope", "pr", "--checkout",
+                               str(self.main)] + list(word), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn(b"not a regular file", done.stderr)
+
+    def test_each_printed_line_is_one_line(self):
+        folder = self.tmp / "a\nb\x1bc"
+        folder.mkdir()
+        (folder / "log.md").write_text(self.GOOD + "\n", encoding="utf-8")
+        out = self.allowed(self.ask(word=("--task-log", str(folder / "log.md"), "--word-line", "1")))
+        self.assertIn("a\\x0ab\\x1bc/log.md:1: ", out)
+        self.refused(self.ask(word=("--task-log", str(folder / "none.md"), "--word-line", "1")), "a\\x0ab\\x1bc", code=2)
 
 
 class RepositoryTests(Base):
@@ -381,11 +436,84 @@ class RepositoryTests(Base):
 
     def test_a_form_that_is_not_known(self):
         for url in ("http://" + REPO, "git://" + REPO, "file:///demo/app", "/demo/app", "../app", "code.example:demo/app",
-                    URL + "/x", "https://code.example:8443/demo/app", AT + "code.example:/demo/app", "ext::sh -c x",
+                    URL + "/x", "https://code.example:/demo/app", "https://code.example:08/demo/app", AT + "code.example:/demo/app", "ext::sh -c x",
                     URL + "?x", "https://code.example//demo/app", "https://code.example/demo/%61pp"):
             with self.subTest(url=url):
                 self.urls(url)
                 self.refused(self.ask(), *["has a form that is not known here"] * 2)
+
+    def test_a_port_belongs_to_the_host(self):
+        for url, host in (("https://code.example:8443/demo/app", "code.example:8443"),
+                          ("ssh://" + AT + "code.example:2222/demo/app.git", "code.example:2222"),
+                          ("ssh://code.example:443/demo/app", "code.example:443"),
+                          ("https://sam" + AT[-1] + "code.example:22/demo/app", "code.example:22")):
+            with self.subTest(url=url):
+                self.urls(url)
+                self.save()
+                self.refused(self.ask(), *["is %s/demo/app, the word is for %s" % (host, REPO)] * 2)
+                self.save(Remote=host + "/demo/app")
+                self.assertTrue(self.command(self.ask("open-pr")).startswith("gh pr create --repo %s/demo/app " % host))
+                self.allowed(self.ask(word=self.log('- Word: 2026-01-15 %s/demo/app push-branch: "go"' % host)))
+                for given, good in ((host, True), ("code.example", False)):
+                    with mock.patch.dict(os.environ, {"GH_HOST": given}):
+                        self.assertEqual(self.ask()[0], 0 if good else 1)
+        self.urls(URL)
+        self.refused(self.ask(), *["is %s, the word is for code.example:22/demo/app" % REPO] * 2)
+        self.assertIn("\nRemote: code.example:8443/demo/app\n", self.run_tool("text", "--remote", "code.example:8443/demo/app")[1])
+
+    def test_an_address_with_a_line_feed(self):
+        for fetch, push in ((URL + "\n" + URL, ()), (URL, [URL + "\n" + URL])):
+            self.urls(fetch, push=push)
+            self.refused(self.ask(), "an address of `origin` has a form that is not known here")
+        self.urls(URL)
+        self.git("config", "remote.other.url", URL + "\n" + URL)
+        self.allowed(self.ask())
+
+    def test_a_group_with_the_name_of_the_remote(self):
+        self.git("config", "remotes.origin", "origin other")
+        self.refused(self.ask(), "`origin` is also a group of remotes")
+        self.git("config", "--unset", "remotes.origin")
+        self.git("config", "remotes.others", "origin other")
+        self.allowed(self.ask())
+        self.git("remote", "rename", "origin", "Others")
+        self.refused(self.ask("push-branch", "--remote", "Others"), "`Others` is also a group of remotes")
+
+    def test_an_address_in_place_of_a_name_is_a_usage_error_and_not_shown(self):
+        for name in ("https://sam:hidden" + AT[-1] + REPO, "sam:hidden" + AT[-1] + "code.example:demo/app", "hidden" + AT[-1] + "x",
+                     "hidden:demo/app", "https://hidden/demo"):
+            for act in ("read", "push-branch", "open-pr"):
+                answer = self.ask(act, "--remote", name)
+                self.refused(answer, "--remote is the name of a remote", code=2)
+                self.assertTrue(answer[2].startswith("usage error: "))
+                self.assertNotIn("hidden", answer[1] + answer[2])
+
+    def test_no_option_shows_a_password(self):
+        for start in ("https://sam:hidden", "sam:hidden", "https://sam:hid hidden"):
+            secret = start + AT[-1] + REPO
+            standing = ("ask", "--checkout", str(self.main), "--standing")
+            for answer in (self.ask("read", at=secret), self.ask(branch=secret), self.ask(sha=secret), self.ask(secret),
+                           self.ask("push-branch", secret), self.ask("push-branch", "--" + secret), self.ask("read", scope=secret),
+                           self.ask("update-own-pr-body", pr=secret), self.ask(word=("--standing=" + secret,)),
+                           self.ask(word=("--task-log", secret, "--word-line", "1")),
+                           self.ask(word=("--task-log", "x", "--word-line", secret)), self.run_tool(secret),
+                           self.run_tool("text", "--remote", secret), self.run_tool("text", "--remote", REPO, secret),
+                           self.run_tool(*standing, "--act", secret)):
+                self.assertIn(answer[0], (1, 2), answer)
+                self.assertTrue(answer[2])
+                self.assertNotIn("hid", answer[1] + answer[2])
+        self.assertNotIn("hidden", "".join(self.ask("read", at="https://hidden/demo/app")[1:]))
+        with mock.patch.dict(os.environ, {"GH_REPO": "hidden/x", "GH_HOST": "hidden", "GIT_DIR": "hidden"}):
+            self.assertNotIn("hidden", "".join(self.ask()[1:]))
+
+    def test_names_with_an_at_sign_are_not_shown(self):
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/agent/hidden" + AT[-1] + "x")
+        self.refused(self.ask(branch="agent/hidden" + AT[-1] + "x"), "is the default branch of the remote")
+        self.assertNotIn("hidden", self.ask(branch="agent/hidden" + AT[-1] + "x")[2])
+
+    def test_a_usage_error_says_which_option(self):
+        for answer, text in ((self.ask("fly"), "argument --act: invalid choice"), (self.run_tool("ask", "--act", "read"), "--checkout"),
+                             (self.ask("push-branch", "--nothing"), "unrecognized arguments")):
+            self.refused(answer, text, code=2)
 
     def test_a_password_is_refused_and_never_shown(self):
         for url in ("https://sam:hidden@" + REPO, "https://:hidden@" + REPO, "ssh://sam:hidden@" + REPO,
@@ -469,7 +597,8 @@ class BranchTests(Base):
         for act in ACTS[1:]:
             self.refused(self.ask(act, branch="other/x"), "does not begin with `agent/`")
             self.refused(self.ask(act, branch="agent/a..b"), "no valid branch name")
-            self.refused(self.ask(act, branch="agent/\u00e9"), "not printable ASCII")
+            for name in ("agent/\u00e9", "agent/\x01", "agent/a\nb"):
+                self.refused(self.ask(act, branch=name), "not printable ASCII")
             for name in ("main", "Master", "DEVELOP", "trunk"):
                 self.refused(self.ask(act, branch=name, word=task), "name of a default branch")
             self.allowed(self.ask(act, branch="main2", word=task))
@@ -529,7 +658,18 @@ class BranchTests(Base):
         shutil.copytree(str(self.file.parent), str(clone / ".kumite"))
         self.git("remote", "rename", "origin", "far", at=clone)
         self.git("remote", "add", "origin", URL, at=clone)
-        self.refused(self.ask(at=clone, sha=late), "is no commit that the checkout has")
+        def has(folder):
+            return subprocess.run(["git", "-C", str(folder), "cat-file", "-e", late], stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, env=dict(os.environ, GIT_NO_LAZY_FETCH="1")).returncode == 0
+        copy = self.tmp / "copy"
+        shutil.copytree(str(clone), str(copy))
+        if has(copy):
+            self.skipTest("this git does not know GIT_NO_LAZY_FETCH")
+        # an older git says `missing`; a newer one warns that it fetches nothing, and that is an error text
+        code, out, err = self.ask(at=clone, sha=late)
+        self.assertIn((code, "is no commit that the checkout has" in err), ((1, True), (2, False)), err)
+        self.assertNotIn("allowed", out)
+        self.assertFalse(has(clone))
 
     def test_the_environment_of_git(self):
         seen = []
@@ -538,7 +678,7 @@ class BranchTests(Base):
         def run(argv, **kwargs):
             seen.append((argv[0], kwargs["env"]))
             return real(argv, **kwargs)
-        with mock.patch.dict(os.environ, {"LC_ALL": "xx", "SOME_NAME": "kept"}), \
+        with mock.patch.dict(os.environ, {"LC_ALL": "xx", "SOME_NAME": "kept", "GIT_SSH_COMMAND": "kept"}), \
                 mock.patch.object(repo_word.subprocess, "run", run):
             self.allowed(self.ask())
             want = dict(os.environ, LC_ALL="C", GIT_NO_LAZY_FETCH="1")
@@ -619,6 +759,7 @@ class TextTests(Base):
 
     def test_the_example_is_a_good_word(self):
         shutil.copy(str(ROOT / "examples" / "remote.md"), str(self.file))
+        self.assertIn("\nAllowed: push-branch, open-draft-pr\n", self.file.read_text(encoding="utf-8"))      # as its words say
         self.git("remote", "set-url", "origin", "https://github.com/demo/sample-tool")
         self.allowed(self.ask())
 
@@ -633,6 +774,8 @@ class TextTests(Base):
     def test_docs(self):
         page = (ROOT / "docs" / "repo-word.md").read_text(encoding="utf-8")
         self.assertLessEqual(len(page.splitlines()), 60)
+        for word in ("remote.<name>.vcs", "ssh setting", "push option", "hooks"):
+            self.assertIn(word, page.partition("## What it does not show")[2])
         rows = [line.split("|") for line in (ROOT / "docs" / "parts.md").read_text(encoding="utf-8").splitlines()
                 if line.startswith("| Repo word |")]
         self.assertEqual([(len(row), row[3].strip()) for row in rows],
@@ -671,6 +814,105 @@ class TextTests(Base):
                 answer = self.ask()
                 self.assertEqual(answer[0], 2, answer)
                 self.assertIn("cannot read git: TimeoutExpired", answer[2])
+
+    def faulty(self, wanted, fault, known, **options):
+        """The answer when call number `wanted` of git goes wrong, and the words of that call; None after the last.
+        `known` keeps what git really answered, for as long as the repository stays as it is."""
+        real, calls = subprocess.run, []
+
+        def run(argv, **kwargs):
+            key = tuple(argv), kwargs["input"]
+            if key not in known:
+                known[key] = real(argv, **kwargs)
+            done = known[key]
+            calls.append(argv)
+            return fault(done) if len(calls) == wanted + 1 else done
+        with mock.patch.object(repo_word.subprocess, "run", run):
+            answer = self.ask(**options)
+        return (answer, calls[wanted]) if wanted < len(calls) else None
+
+    def test_each_git_call_that_goes_wrong_is_exit_2(self):
+        """Also when there is a reason beside it. A call that git may end so (no such ref) is asked again another way."""
+        def ended(code, out=None, err=b""):
+            return lambda done: subprocess.CompletedProcess(done.args, code, done.stdout if out is None else out, err)
+        def cut(done):
+            return subprocess.CompletedProcess(done.args, 0, done.stdout[:-1], b"")
+        faults = {"killed": ended(-9, b""), "killed late": ended(-9), "exit 1": ended(1, b""), "exit 1 late": ended(1),
+                  "exit 2": ended(2, b""), "exit 128": ended(128, b""), "a warning": ended(0, None, b"warning: x\n"),
+                  "a line feed": ended(0, None, b"\n"), "cut": cut,
+                  "no remote and more": ended(2, b"", b"error: No such remote 'origin'\nerror: x\n"),
+                  "no remote, and an output": ended(2, None, b"error: No such remote 'origin'\n"),
+                  "another remote": ended(2, b"", b"error: No such remote 'up'\n"),
+                  "no branch and more": ended(128, b"", b"warning: x\nfatal: 'agent/x' is not a valid branch name\n")}
+        ref = "refs/remotes/origin/HEAD"
+        tree = self.tmp / "tree"
+        self.git("worktree", "add", "-q", "-b", "w", str(tree))
+        for head in (True, False):
+            if head:
+                self.git("symbolic-ref", ref, "refs/remotes/origin/main")
+                self.git("update-ref", "refs/remotes/origin/main", self.sha)
+            else:
+                self.git("symbolic-ref", "-d", ref)
+            known = {}
+            for options in ({}, {"at": tree}, {"branch": "other/x"}):
+                self.assertEqual(self.ask(**options)[0], 1 if "branch" in options else 0)
+                for name, fault in faults.items():
+                    wanted = 0
+                    while True:
+                        found = self.faulty(wanted, fault, known, **options)
+                        if found is None:
+                            break
+                        wanted += 1
+                        (code, out, err), argv = found
+                        with self.subTest(head=head, name=name, options=options, argv=argv[5:]):
+                            if name == "cut" and ("ls-files" in argv or "for-each-ref" in argv):
+                                continue      # there is no output to cut
+                            if name in ("exit 1", "exit 1 late") and "symbolic-ref" in argv and not head:
+                                continue      # what git says when the ref is not there
+                            self.assertEqual(code, 2, (out, err))
+                            self.assertNotIn("allowed, run", out)
+                    self.assertGreater(wanted, 9)
+
+    def test_an_output_of_another_form_is_exit_2(self):
+        def says(text):
+            return lambda done: subprocess.CompletedProcess(done.args, 0, text.encode(), b"")
+        forms = {"cat-file": (self.sha + " commit \n", self.sha + " commit\n", self.sha + " commit 1x\n", self.sha + " fly 9\n",
+                              "1" * 40 + " commit 9\n", self.sha + " missing 9\n", "x\n", ""),
+                 "worktree": ("", "worktree %s\n" % self.main, "worktree %s\nx\n\n" % self.main,
+                              "worktree %s\nHEAD %s\n\n" % (os.path.relpath(str(self.main)), self.sha), "worktree %s\nHEAD %s\n" % (self.main, self.sha)),
+                 "for-each-ref": ("x\n", self.sha + " commit\n"), "ls-files": (".kumite/remote.md",), "get-url": ("", URL),
+                 "config": ("a.b\nc",), "check-ref-format": ("", "\n", "agent/x", "agent/x\nagent/x\n"),
+                 "symbolic-ref": ("", "\n", "refs/remotes/origin/main")}
+        known = {}
+        for word, texts in forms.items():
+            for text in texts:
+                with self.subTest(word=word, text=text):
+                    seen = [found for found in (self.faulty(n, says(text), known) for n in range(16)) if found and word in found[1]]
+                    self.assertTrue(seen)
+                    for answer, _ in seen:
+                        self.assertEqual(answer[0], 2, answer)
+
+    def test_a_missing_remote_hides_no_error(self):
+        def failed(done):
+            return subprocess.CompletedProcess(done.args, 1, b"", b"")
+        self.assertEqual(self.ask(remote="up")[0], 1)
+        hit = [found for found in (self.faulty(n, failed, {}, remote="up") for n in range(16)) if found and "--push" in found[1]]
+        self.assertEqual([answer[0] for answer, _ in hit], [2])
+
+    def test_the_older_sentence_of_git_for_a_missing_remote(self):
+        def older(done):
+            return subprocess.CompletedProcess(done.args, 128, b"", b"fatal: No such remote 'origin'\n")
+        hit = [found for found in (self.faulty(n, older, {}) for n in range(16)) if found and "get-url" in found[1]]
+        self.assertEqual(len(hit), 2)
+        for answer, _ in hit:
+            self.refused(answer, "there is no remote `origin`")
+
+    def test_a_trace_writes_no_file(self):
+        for number, name in enumerate(("GIT_TRACE", "GIT_TRACE_SETUP", "GIT_TRACE2", "GIT_TRACE2_EVENT", "GIT_TRACE2_PERF")):
+            path = self.tmp / ("trace%d" % number)
+            with mock.patch.dict(os.environ, {name: str(path)}):
+                self.allowed(self.ask())
+            self.assertNotIn(path.name, os.listdir(str(self.tmp)), name)
 
     def test_an_error_text_of_git_is_exit_2_and_not_shown(self):
         self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")

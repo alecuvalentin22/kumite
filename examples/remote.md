@@ -5,7 +5,7 @@ The user saves this file as `.kumite/remote.md` in the main checkout. Git must n
 
 Remote: github.com/demo/sample-tool
 Word: Sam, 2026-01-15, "you may push agent branches here and open draft pull requests"
-Allowed: read, push-branch, open-draft-pr, update-own-pr-body
+Allowed: push-branch, open-draft-pr
 Branch prefix: agent/
 Review bots: sample-review[bot]
 Deploys: none

@@ -23,8 +23,9 @@ The word is one of two kinds:
   --task-log          the line <n> of a log, for the task at hand:
                       - Word: <YYYY-MM-DD> <host>/<owner>/<repo> <act>[, <act>...]: "<words>"
 
-The remote is `origin` if none is given. Run the printed command in the checkout, as it is;
-to `gh pr create` add only --base, --title and --body-file, to `gh pr edit` only --body-file.
+--remote is the name of a remote, never an address; without it, `origin`. Run the printed
+command in the checkout, as it is; to `gh pr create` add only --base, --title and --body-file,
+to `gh pr edit` only --body-file.
 
 Exit codes: 0 allowed, 1 not allowed (one line for each reason), 2 a usage error, or
 something could not be read, looked at, run or printed. 2 wins over 1.
@@ -62,11 +63,13 @@ STANDING = (".kumite", "remote.md")
 ELSEWHERE = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 
 HOST = r"(?P<host>[A-Za-z0-9][A-Za-z0-9.-]*)"
+PORT = r"(?P<port>:[1-9][0-9]{0,4})?"
 PATH = r"(?P<owner>(?!\.\.?/)[A-Za-z0-9._-]+)/(?P<repo>(?!\.\.?$)[A-Za-z0-9._-]+?)"
-RECORDED = re.compile(HOST + "/" + PATH + r"(?<!\.git)")
-ADDRESSES = [re.compile(start + PATH + r"(?:\.git)?") for start in (
-    r"https://(?:[^/@:\s]+@)?" + HOST + r"(?::443)?/", r"ssh://(?:[^/@:\s]+@)?" + HOST + r"(?::22)?/",
-    r"[^/@:\s]+@" + HOST + ":")]
+RECORDED = re.compile(HOST + PORT + "/" + PATH + r"(?<!\.git)")
+# Each known form of an address, with the port that is left out because the form has it anyway.
+ADDRESSES = [(re.compile(start + PATH + r"(?:\.git)?"), usual) for start, usual in (
+    (r"https://(?:[^/@:\s]+@)?" + HOST + PORT + "/", ":443"), (r"ssh://(?:[^/@:\s]+@)?" + HOST + PORT + "/", ":22"),
+    (r"[^/@:\s]+@" + HOST + ":", None))]
 PASSWORD = re.compile(r"(?:[^/:]+://)?[^/]*:[^/]*@")
 FIELD = re.compile(r"(Remote|Word|Allowed|Branch prefix|Review bots|Deploys):(.*)", re.DOTALL)
 QUOTE = r'"(?=.*[^\s"])[^\x00-\x1f\x7f]+"'
@@ -74,6 +77,13 @@ DAY = r"(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2})"
 WORD = re.compile(r'[^",]*[^",\s][^",]*, ' + DAY + ", " + QUOTE)
 TASK_WORD = re.compile("- Word: " + DAY + r' (?P<where>\S+) (?P<acts>[^:"]+): ' + QUOTE)
 LOGIN = r"[A-Za-z0-9._-]+(?:\[bot\])?"
+JOB = r"(?!none(?:,|$))[^,\s](?:[^,]*[^,\s])?"
+FIRST_TREE = re.compile(r"worktree (/[^\n]*)\n(?:(bare)|HEAD [0-9a-f]{40,64})\n(?:.*\n)?\n", re.DOTALL)
+REF = re.compile(r"[0-9a-f]{40,64} (?:commit|tag|tree|blob)\t\S+")
+# What argparse says without the value that it was given: a value can be an address with a password.
+SAID = re.compile(r"(?:argument [\w/-]+: )?(?:unrecognized arguments|invalid choice|invalid number value|"
+                  r"ignored explicit argument|expected one argument|not allowed with argument [\w/-]+)|"
+                  r"the following arguments are required: .*|one of the arguments .* is required")
 
 TEMPLATE = """Save this as .kumite/remote.md in the main checkout, with each <...> filled in.
 Acts: %s.
@@ -91,32 +101,55 @@ The line for the ignore file (.gitignore, or .git/info/exclude):
 .kumite/"""
 
 
-def git(folder, *args, stdin="", refusal=None):
-    """The output of one git command; None if it failed with an error text that `refusal` matches. Any other error text
-    is a failure too. The text is never shown: it can hold an address with a password."""
-    env = dict(os.environ, LC_ALL="C", GIT_NO_LAZY_FETCH="1")
+def git(folder, *args, stdin="", refusals=None):
+    """The output of one git command. `refusals` gives, for an exit code, the form of the error text with which git says
+    no: then the answer is None. Any other exit code or error text is a failure. The text is never shown: it can hold
+    an address with a password."""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_TRACE")}     # writes a file
+    env.update(LC_ALL="C", GIT_NO_LAZY_FETCH="1")
     try:
         done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", folder] + list(args), env=env, timeout=30,
                               input=os.fsencode(stdin), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise Unreadable("git", type(exc).__name__)
-    said = os.fsdecode(done.stderr)
-    if done.returncode and refusal is not None and re.fullmatch(refusal, said, re.DOTALL):
+    refusal = (refusals or {}).get(done.returncode)
+    if refusal is not None and not done.stdout and re.fullmatch(refusal, os.fsdecode(done.stderr), re.DOTALL):
         return None
-    if done.returncode or said.strip():
+    if done.returncode or done.stderr:
         raise Unreadable(folder, "git %s failed (exit %d)" % (" ".join(args[:2]), done.returncode))
     return os.fsdecode(done.stdout)
 
 
-def git_line(folder, *args, **kwargs):
+def git_records(folder, end, *args, **kwargs):
+    """The records of the output, each with `end` behind it; None if git said no."""
     out = git(folder, *args, **kwargs)
-    if out is not None and (out[-1:] != "\n" or not out[:-1] or "\n" in out[:-1]):
+    if out and out[-1] != end:
         raise Unreadable(folder, "git %s has another form" % " ".join(args[:2]))
-    return out and out[:-1]
+    return out[:-1].split(end) if out else None if out is None else []
 
 
-def repository(match):
-    return "%s/%s/%s" % (match["host"].lower(), match["owner"], match["repo"])
+def git_line(folder, *args, **kwargs):
+    lines = git_records(folder, "\n", *args, **kwargs)
+    if lines is not None and (len(lines) != 1 or not lines[0]):
+        raise Unreadable(folder, "git %s has another form" % " ".join(args[:2]))
+    return lines and lines[0]
+
+
+def refs(folder, *patterns):
+    lines = git_records(folder, "\n", "for-each-ref", *patterns)
+    if not all(map(REF.fullmatch, lines)):
+        raise Unreadable(folder, "git for-each-ref has another form")
+    return lines
+
+
+def without_secrets(line):
+    """The line without what stands before an `@`, and without an address: a path or a name can be given as one."""
+    return re.sub(r".*(?:@|://)\S*", "<not shown>", line, flags=re.DOTALL)
+
+
+def repository(match, usual=None):
+    port = match.groupdict().get("port") or ""
+    return "%s%s/%s/%s" % (match["host"].lower(), "" if port == usual else port, match["owner"], match["repo"])
 
 
 def recorded(text):
@@ -138,21 +171,24 @@ def acts_in(text):
 
 
 def main_checkout(checkout):
-    """The top folder of the main checkout that `checkout` belongs to; None if the repository has none."""
-    def common(folder):
-        return os.path.join(folder, git_line(folder, "rev-parse", "--git-common-dir"))
-    top = git_line(checkout, "rev-parse", "--show-toplevel")
+    """The top folder of the main checkout that `checkout` belongs to; None if the repository has none. It is the first
+    worktree that git lists; for a submodule git lists its git folder, and knows the top folder from there."""
+    def place(folder, name):
+        return os.path.join(folder, git_line(folder, "rev-parse", name))
+    common = place(checkout, "--git-common-dir")
+    first = FIRST_TREE.fullmatch(git(checkout, "worktree", "list", "--porcelain"))
+    if not first:
+        raise Unreadable(checkout, "git worktree list has another form")
+    if first[2]:
+        return None
     try:
-        if os.path.samefile(os.path.join(top, git_line(top, "rev-parse", "--git-dir")), common(top)):
-            return top
-        first = git(top, "worktree", "list", "--porcelain").split("\n")
-        if first[1] == "bare":
-            return None
-        # for a submodule the list gives its git folder, and git knows the top folder from there
-        main = git_line(first[0].partition(" ")[2], "rev-parse", "--show-toplevel")
-        if not os.path.samefile(common(main), common(top)):
+        is_main = os.path.samefile(place(checkout, "--git-dir"), common)
+        main = git_line(checkout if is_main else first[1], "rev-parse", "--show-toplevel")
+        # `core.worktree` can name a folder of another repository, which then answers for itself
+        if not (os.path.samefile(place(main, "--git-common-dir"), common)
+                and (os.path.samefile(first[1], main) or os.path.samefile(first[1], common))):
             raise Unreadable(checkout, "its main checkout is not found")
-    except (OSError, ValueError, IndexError) as exc:
+    except (OSError, ValueError) as exc:
         raise Unreadable(checkout, exc)
     return main
 
@@ -177,6 +213,9 @@ class Ask:
         top = main_checkout(self.args.checkout)
         if top is None:
             return self.no("no standing word: the repository has no main checkout")
+        held = git_records(top, "\0", "--icase-pathspecs", "ls-files", "-z", "--", STANDING[0])
+        if {"/".join(STANDING), STANDING[0]} & {name.lower() for name in held}:      # the folder alone: a submodule
+            self.no("the standing word is refused: git tracks %s" % os.path.join(top, *STANDING))
         path = top
         for name in STANDING:
             path = os.path.join(path, name)
@@ -190,9 +229,6 @@ class Ask:
                 return self.no("the standing word is refused: %s is a link" % path)
         if not stat.S_ISREG(mode):
             return self.no("the standing word is refused: %s is no regular file" % path)
-        held = git(top, "--icase-pathspecs", "ls-files", "-z", "--", STANDING[0]).split("\0")
-        if {"/".join(STANDING), STANDING[0]} & {name.lower() for name in held}:      # the folder alone: a submodule
-            self.no("the standing word is refused: git tracks %s" % path)
         self.fields(path, read_text(path))
 
     def fields(self, path, text):
@@ -203,8 +239,8 @@ class Ask:
                 found.setdefault(match[1], []).append((number, match[2]))
         forms = {"Remote": recorded, "Allowed": acts_in, "Branch prefix": str,
                  "Word": lambda text: WORD.fullmatch(text) and real_day(WORD.fullmatch(text)["day"]),
-                 "Review bots": re.compile(LOGIN + "(?:, *" + LOGIN + ")*").fullmatch,
-                 "Deploys": re.compile(r"none|(?!none *,)[^,\s][^,]*(?:, *(?!none *(?:,|$))[^,\s][^,]*)*").fullmatch}
+                 "Review bots": re.compile(LOGIN + "(?:, " + LOGIN + ")*").fullmatch,
+                 "Deploys": re.compile("none|" + JOB + "(?:, " + JOB + ")*").fullmatch}
         good = {}
         for name, form in forms.items():
             lines = found.get(name, [])
@@ -250,23 +286,35 @@ class Ask:
     # -- the repository and the act --------------------------------------------
 
     def addresses(self):
-        remote = self.args.remote
+        remote, folder = self.args.remote, self.args.checkout
+        settings = [entry.partition("\n")[::2] for entry in git_records(folder, "\0", "config", "-z", "--list")]
         if not re.fullmatch(r"[!-,.-~][!-~]*", remote):      # it stands in the command; no `-` in front
             return self.no("the name of the remote is not usable")
-        for kind, option in (("fetch", ()), ("push", ("--push",))):
-            out = git(self.args.checkout, "remote", "get-url", "--all", *option, "--", remote,
-                      refusal="error: No such remote .*")
-            if out is None:
-                return self.no("there is no remote `%s`" % remote)
-            for number, address in enumerate(out[:-1].split("\n"), 1):
-                match = next(filter(None, (form.fullmatch(address) for form in ADDRESSES)), None)
+        if any(key.lower() == "remotes." + remote.lower() for key, _ in settings):
+            self.no("`%s` is also a group of remotes, and a push would go to each member" % remote)
+        name = re.escape(remote)
+        found = [(kind, git_records(folder, "\n", "remote", "get-url", "--all", *option, "--", remote, refusals={
+            2: "error: No such remote '%s'\n" % name, 128: "fatal: No such remote '%s'\n" % name}))
+            for kind, option in (("fetch", ()), ("push", ("--push",)))]
+        if None in (lines for _, lines in found):
+            return self.no("there is no remote `%s`" % remote)
+        # `get-url` prints such an address as if it were two
+        own = ("remote.%s.url" % remote, "remote.%s.pushurl" % remote)
+        if any("\n" in value for key, value in settings if key in own):
+            return self.no("an address of `%s` has a form that is not known here" % remote)
+        for kind, lines in found:
+            if not lines:
+                raise Unreadable(folder, "git remote get-url has another form")
+            for number, address in enumerate(lines, 1):
+                named = next((repository(form.fullmatch(address), usual) for form, usual in ADDRESSES
+                              if form.fullmatch(address)), None)
                 what = "%s address %d of `%s` " % (kind, number, remote)
                 if PASSWORD.match(address):
                     self.no(what + "holds a password")
-                elif not match:
+                elif not named:
                     self.no(what + "has a form that is not known here")
-                elif self.repo and repository(match) != self.repo:
-                    self.no(what + "is %s, the word is for %s" % (repository(match), self.repo))
+                elif self.repo and named != self.repo:
+                    self.no(what + "is %s, the word is for %s" % (named, self.repo))
 
     def environment(self):
         host, named = os.environ.get("GH_HOST", "").lower(), os.environ.get("GH_REPO", "")
@@ -280,11 +328,14 @@ class Ask:
 
     def branch(self):
         name, folder = self.args.branch, self.args.checkout
+        # git may print a control character as another one
+        said = "".join(re.escape(char) if " " <= char <= "~" else "." for char in name)
+        same = git_line(folder, "check-ref-format", "--branch", name,
+                        refusals={128: "fatal: '%s' is not a valid branch name\n" % said}) == name
         if not re.fullmatch("[ -~]*", name):
             self.no("the branch name is not printable ASCII")
-        elif git(folder, "check-ref-format", "--branch", name,
-                 refusal="fatal: .* is not a valid branch name\n") != name + "\n":
-            self.no("`%s` is no valid branch name" % name)
+        elif not same:
+            self.no("the name of the branch is no valid branch name")
         if self.prefix and not name.startswith(self.prefix):
             self.no("the branch does not begin with `%s`" % self.prefix)
         if name.lower() in DEFAULTS:
@@ -292,8 +343,8 @@ class Ask:
 
     def default_branch(self):
         base = "refs/remotes/%s/" % self.args.remote
-        target = git_line(self.args.checkout, "symbolic-ref", "-q", base + "HEAD", refusal="")
-        if target is None and not git(self.args.checkout, "for-each-ref", base + "HEAD"):
+        target = git_line(self.args.checkout, "symbolic-ref", "-q", base + "HEAD", refusals={1: ""})
+        if target is None and not refs(self.args.checkout, base + "HEAD"):
             self.notes.append("default branch: not read here, the caller must ask the remote")
         elif target is None or not target.startswith(base):
             raise Unreadable(base + "HEAD", "it names no branch of the remote")
@@ -304,11 +355,14 @@ class Ask:
         sha, folder = self.args.sha, self.args.checkout
         if not re.fullmatch("[0-9a-f]{40}", sha):
             return self.no("the sha is not 40 digits (0-9, a-f)")
-        if not git(folder, "--no-replace-objects", "cat-file", "--batch-check", stdin=sha + "\n").startswith(
-                sha + " commit "):
+        kind = re.fullmatch(sha + r" (?:(commit|tag|tree|blob) [0-9]+|missing)", git_line(
+            folder, "--no-replace-objects", "cat-file", "--batch-check", stdin=sha + "\n"))
+        if not kind:
+            raise Unreadable(folder, "git cat-file has another form")
+        if kind[1] != "commit":
             self.no("%s is no commit that the checkout has" % sha)
         # `git push` takes a ref of that name before the commit
-        if git(folder, "for-each-ref", *("refs/" + kind + sha for kind in ("", "tags/", "heads/", "remotes/"))):
+        if refs(folder, *("refs/" + kind + sha for kind in ("", "tags/", "heads/", "remotes/"))):
             self.no("a ref has the sha as its name, so the push could send another commit")
 
     def command(self):
@@ -377,13 +431,19 @@ def parse(argv):
     ask.add_argument("--word-line", type=number)
     text = commands.add_parser("text", allow_abbrev=False, add_help=False)
     text.add_argument("--remote", required=True)
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except Usage as exc:
+        said = SAID.match(str(exc))
+        raise Usage(said[0] if said else "the arguments are not usable")
     if args.command == "text":
         if not recorded(args.remote):
             raise Usage("--remote is not <host>/<owner>/<repo>")
     elif args.act in ACTS:
         if not args.checkout:
             raise Usage("the checkout is empty")
+        if re.search("[:@]", args.remote):
+            raise Usage("--remote is the name of a remote, without `:` and `@`")
         if args.standing != (args.word_line is None):
             raise Usage("--word-line goes with --task-log, and --task-log needs it")
         for name in NEEDS[args.act]:
@@ -409,8 +469,8 @@ def main(argv=None):
         return 1 if put(sys.stderr, "never allowed: " + args.act) else 2
     ask = Ask(args)
     code = ask.run()
-    lines = ([(sys.stderr, "error: " + line) for line in ask.errors]
-             + [(sys.stderr, "not allowed: " + line) for line in ask.reasons]
+    lines = ([(sys.stderr, "error: " + without_secrets(line)) for line in ask.errors]
+             + [(sys.stderr, "not allowed: " + without_secrets(line)) for line in ask.reasons]
              + [(sys.stdout, line) for line in ask.notes])
     written = [put(stream, one_line(line)) for stream, line in lines]
     return code if all(written) else 2

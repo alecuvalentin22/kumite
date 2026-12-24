@@ -34,7 +34,9 @@ Ask with `--task-log <log.md> --word-line <n>`. Only line `<n>` counts, because 
 ## What is checked
 
 - Every fetch and push address of the remote, after the rewrite rules of git, is the recorded repository. Known forms:
-  `https://`, `ssh://` and `user@host:owner/repo`, with no port but the usual one and no password.
+  `https://`, `ssh://` and `user@host:owner/repo`, with no password. A port belongs to the host, also in `Remote:`
+  (`<host>:<port>/<owner>/<repo>`); 443 with `https` and 22 with `ssh` are left out.
+- `--remote` is a name, never an address, and no group of remotes (`remotes.<name>`) has that name.
 - `GH_REPO` and `GH_HOST` name no other repository or host. With `GIT_DIR`, `GIT_COMMON_DIR`, `GIT_WORK_TREE` or
   `GIT_INDEX_FILE` set the answer is exit 2, since git then looks elsewhere.
 - The branch has the prefix of the standing word and is no default branch. The sha is a commit that the checkout has.
@@ -46,4 +48,5 @@ After exit 0 for a push, ask the remote for its default branch and whether it is
 - Who saved the file, and whether the user said the words. The tool prints what it relied on.
 - An act done without asking. Whether a pull request is your own: look before you edit one.
 - A change between the answer and the act. Whether a push starts a deploy.
-- What git's hooks, a credential helper or an ssh setting do during the push.
+- What git's hooks, a credential helper, an ssh setting, a push option or `remote.<name>.vcs` do during the push: none
+  of them is looked at. A trace that your own git config asks for (`trace2.*`) is still written.
