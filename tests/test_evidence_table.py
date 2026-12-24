@@ -611,8 +611,9 @@ class KeptTests(Case):
     def test_a_count_of_up_to_9_digits_is_a_count(self):
         w = World(self)
         good = sha(w.ends[5])
-        for length in range(2, 10):
-            count = "1" * length
+        counts = {first + later * more for more in range(1, 9) for first in "123456789" for later in string.digits
+                  if first == "1" or later == "0"}              # each digit first, and each digit after the first
+        for count in sorted(counts, key=int):
             with self.subTest(count=count):
                 w.save_kept([5])
                 more = self.register(w, text="evidence list: %s %s\nevidence list: 5 %s\n" % (count, good, good))
@@ -711,8 +712,12 @@ class KeptTests(Case):
                         self.assertEqual(compared, [other for other in names if other != name] * 2)
                         w.swap("results.csv", "did not converge", "lost")       # a broken rule does not win
                         self.unusable(w, "page.md: not compared with", name, str(error), more=more)
-                        w.put("runs.csv", "no list\n")          # two reasons for exit 2: one of them is named
-                        self.unusable(w, "runs.csv", more=more)
+                        w.put("runs.csv", "no list\n")          # two reasons for exit 2: either may be named
+                        self.unusable(w, more=more)
+                        for extra in ((), ("--write",)):
+                            err = w.run(*(tuple(more) + extra))[2]
+                            self.assertTrue([line for line in err.split("\n") if "runs.csv" in line or all(
+                                part in line for part in ("page.md: not compared with", name, str(error)))], err)
 
     def test_a_missing_page_is_named_once(self):
         w = World(self)
