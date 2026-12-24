@@ -29,7 +29,7 @@ Decide this before you make or log anything, and again for each new task. Read o
 | The work is | Route |
 |---|---|
 | One small change, one check | `quick-lane.md` |
-| Several parts | A focus folder and charter (`handover.md`), then `split.md`, `conduct.md`, `integrate.md` |
+| Several parts, more than small work ("Does it fit", 3) | A focus folder and charter (`handover.md`), then `split.md`, `conduct.md`, `integrate.md` |
 | Long, across sessions | A focus folder (`handover.md`), with the routes above inside it |
 | Risky, and two model families are available | Add `spar.md` to the review |
 | A spar ended `merge: no` with a blocker or important finding open | `arbiter.md` sorts the open findings |

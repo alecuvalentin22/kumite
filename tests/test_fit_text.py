@@ -150,11 +150,39 @@ class ReadmeTests(unittest.TestCase):
         # Wrong version: the old sentence, with "a one-line change" and "hooks and CI already enforce a lane".
         text = do_not_use_sentence(README)
         for phrase in ("work that changes no file in a git repo", "for work you want in your own checkout",
-                       "a small change in a repo whose PRs already get CI and a person's review: that needs no lane.",
+                       "a small change that is not risky, in a repo whose PRs already get CI and a person's review: that needs no lane.",
                        'kumite steps aside there with one line; "kumite full" runs it anyway.'):
             self.assertIn(phrase, text)
         for gone in ("a one-line change", "hooks and CI already enforce a lane", "design work"):
             self.assertNotIn(gone, text)
+
+    def test_do_not_use_it_keeps_the_risk_condition_and_says_a_risky_change_stays_under_kumite(self):
+        # Wrong version: "a small change in a repo whose PRs already get CI and a person's review" with no risk condition,
+        # so that a risky change in such a repo also looks like it needs no lane.
+        text = " ".join(do_not_use_sentence(README).split())
+        self.assertRegex(text, r"a small change that is not risky, in a repo whose PRs already get CI and a person's review")
+        self.assertIn("A risky change (hard to undo, or one that touches security or data) still comes under kumite", text)
+        self.assertNotRegex(text, r"a small change in a repo")
+
+    def test_the_call_promises_a_worktree_and_a_review_only_when_the_work_fits(self):
+        # Wrong version: the old text under `use kumite: <task>`, which says the lead works in a new worktree and has every
+        # change reviewed, for every request, with no word on a step aside.
+        start = section(README, "What a lead can do")
+        text = " ".join(start.split("| Skill |")[0].split())
+        self.assertIn("When the work fits, the lead picks the route, works in a new worktree on its own branch, has every change reviewed,", text)
+        self.assertIn("When it does not fit, one line says that kumite steps aside.", text)
+        self.assertNotIn(" The lead picks the route, works in a new worktree", text)
+
+
+class RouteTableTests(unittest.TestCase):
+    def test_the_several_parts_row_is_for_more_than_small_work(self):
+        # Wrong version: the row "Several parts" with no limit, which sends one or two small changes to a focus folder,
+        # against "Does it fit", line 3 ("never a focus folder").
+        rows = [l for l in section(SKILL, "The route").splitlines() if l.startswith("| Several parts")]
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0].startswith('| Several parts, more than small work ("Does it fit", 3) | '), rows[0])
+        for rel in COMPOSED:
+            self.assertIn(rows[0], (ROOT / rel).read_text(encoding="utf-8"), rel)
 
 
 if __name__ == "__main__":
