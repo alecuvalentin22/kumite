@@ -644,7 +644,8 @@ class ValueTests(Case):
         for text in ("127.0.0.2", "https://GIT.example.org/x", "https://git.example.org_/x",
                      "https://git.example.org.example.net", "https://me%sgit.example.org/x", "name%sgit.example.org",
                      "http://127.0.0.1.example.net/", "http://127.0.0.1,www.example.net/", "https://node-127.0.0.1/",
-                     "https://1-127.0.0.1", "https://127.0.0.1-1", "name%s127.0.0.1", "http://127.0.0.1?q=a", "http://127.0.0.1#a"):
+                     "https://1-127.0.0.1", "https://127.0.0.1-1", "name%s127.0.0.1", "http://127.0.0.1?q=a",
+                     "http://127.0.0.1#a"):
             with self.subTest(text=text):
                 self.judge(text.replace("%s", AT), [HOST])
         self.judge("https://me:pw%sa_b.example.net/" % AT, [HOST], allow=["a_b.example.net", "me"])
@@ -774,7 +775,8 @@ class DiffTests(Case):
 
     def test_the_counts_of_a_hunk_that_are_left_out_are_one(self):
         for header, body in (("@@ -1 +1,2 @@", "-a\n+b\n+c\n"), ("@@ -1,2 +1 @@", "-a\n-b\n+c\n"),
-                             ("@@ -1 +1 @@", " a\n"), ("@@ -1,0 +1 @@", "+a\n"), ("@@ -1 +0,0 @@", "-a\n"), ("@@ -0,0 +0,0 @@", "")):
+                             ("@@ -1 +1 @@", " a\n"), ("@@ -1,0 +1 @@", "+a\n"), ("@@ -1 +0,0 @@", "-a\n"),
+                             ("@@ -0,0 +0,0 @@", "")):
             with self.subTest(header=header):
                 self.judge(self.FILE + header + "\n" + body, [])
                 self.judge(self.FILE + header + "\n" + body + "@@ x\n", [self.UNKNOWN % (3 + body.count("\n"))])
@@ -785,7 +787,8 @@ class DiffTests(Case):
     def test_which_side_each_line_of_a_hunk_counts_on(self):
         mark = "\\ No newline at end of file"
         for line, old, new in (("", 1, 1), ("\r", 1, 1), (" ", 1, 1), (" a", 1, 1), (" \r", 1, 1), ("-", 1, 0),
-                               ("--- a", 1, 0), ("-a", 1, 0), ("+", 0, 1), ("+++ b", 0, 1), ("+a\r", 0, 1), (mark, 0, 0), ("\\", 0, 0)):
+                               ("--- a", 1, 0), ("-a", 1, 0), ("+", 0, 1), ("+++ b", 0, 1), ("+a\r", 0, 1), (mark, 0, 0),
+                               ("\\", 0, 0)):
             with self.subTest(line=line):
                 self.judge(self.FILE + "@@ -1,%d +1,%d @@\n%s\n-z\n" % (old + 1, new, line), [])
                 self.judge(self.FILE + "@@ -1,%d +1,%d @@\n%s\n+z\n" % (old, new + 1, line), [])
@@ -964,37 +967,54 @@ class CommandTests(Case):
                 names.add(node.id)
         self.assertIn("os", modules)
         self.assertIn("unlink", names)
-        self.assertFalse(modules & {"socket", "urllib", "http", "requests", "ssl", "ftplib", "smtplib", "subprocess",
-                                    "multiprocessing", "asyncio", "pty", "ctypes", "importlib", "runpy"}, modules)
+        self.assertFalse(modules & {"socket", "_socket", "urllib", "http", "requests", "ssl", "ftplib", "smtplib",
+                                    "subprocess", "multiprocessing", "asyncio", "pty", "ctypes", "importlib",
+                                    "runpy"}, modules)
         starts = ("system", "popen", "exec", "spawn", "posix_spawn", "fork", "startfile", "eval", "__import__")
         self.assertEqual([name for name in sorted(names) if name.startswith(starts)], [])
 
-    def test_no_program_is_started_and_no_connection_opened(self):
+    def test_no_program_is_started_no_connection_made_and_nothing_else_opened_for_writing(self):
         watch = ("import os, runpy, sys\n"
-                 "events = ('subprocess.Popen', 'os.system', 'os.exec', 'os.posix_spawn', 'os.fork',"
-                 " 'socket.connect', 'socket.getaddrinfo', 'socket.sendto')\n"
-                 "sys.addaudithook(lambda event, args: event in events and os._exit(9))\n"
-                 "sys.argv = sys.argv[1:]\n"
+                 "events = ('subprocess.Popen', 'os.system', 'os.exec', 'os.posix_spawn', 'os.fork')\n"
+                 "writes = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND\n"
+                 "may = sys.argv[1]\n"
+                 "def hook(event, args):\n"
+                 "    if event in events or event.startswith('socket.'):\n"
+                 "        os._exit(9)\n"
+                 "    if event == 'open' and args[2] & writes and args[0] != may:\n"
+                 "        os._exit(8)\n"
+                 "sys.addaudithook(hook)\n"
+                 "sys.argv = sys.argv[2:]\n"
                  "runpy.run_path(sys.argv[0], run_name='__main__')\n")
 
-        def watched(*argv, given=b""):
-            return subprocess.run([sys.executable, "-B", "-c", watch] + list(argv), timeout=60, input=given,
+        def watched(may, *argv, given=b""):
+            """The exit code; 9: a program or a connection, 8: a path other than `may` opened for writing."""
+            return subprocess.run([sys.executable, "-B", "-c", watch, may] + list(argv), timeout=60, input=given,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE).returncode
-        for line in ("import subprocess, sys; subprocess.Popen([sys.executable, '-V'])",
-                     "import os; os.system('true')",
-                     "import os; os.execv('/nowhere', ['x'])",
-                     "import os; os.posix_spawn('/nowhere', ['x'], {})",
-                     "import os; os.fork()", "import socket; socket.socket().connect(('127.0.0.1', 9))",
-                     "import socket; socket.getaddrinfo('127.0.0.1', 9)",
-                     "import socket; socket.socket(type=socket.SOCK_DGRAM).sendto(b'', ('127.0.0.1', 9))"):
-            with self.subTest(line=line):          # the watch sees each of them
-                self.assertEqual(watched(self.file(line)), 9)
-        source, out, diff = self.file(evidence()), str(self.dir / "body"), self.file(DiffTests.DIFF)
-        self.assertEqual(watched(str(SOURCE), "write", "--evidence", source, "--out", out), 0)
+        out, other = str(self.dir / "body"), str(self.dir / "other")
+        for line, code in (("import subprocess, sys; subprocess.Popen([sys.executable, '-V'])", 9),
+                           ("import os; os.system('true')", 9),
+                           ("import os; os.execv('/nowhere', ['x'])", 9),
+                           ("import os; os.posix_spawn('/nowhere', ['x'], {})", 9),
+                           ("import os; os.fork()", 9), ("import socket; socket.socket()", 9),
+                           ("import _socket; _socket.gethostbyname('127.0.0.1')", 9),
+                           ("import socket; socket.getaddrinfo('127.0.0.1', 9)", 9),
+                           ("import os, sys; open(sys.argv[1], 'x').close(); os.unlink(sys.argv[1])", 8),
+                           ("import sys; open(sys.argv[1], 'w')", 8), ("import sys; open(sys.argv[1], 'ab')", 8),
+                           ("import sys; open(sys.argv[0], 'r+')", 8),
+                           ("import os, sys; os.open(sys.argv[1], os.O_RDONLY | os.O_CREAT)", 8),
+                           ("import sys; open(sys.argv[0]).close(); open(sys.argv[2], 'x').close()", 0)):
+            with self.subTest(line=line):          # the watch sees each of them, and lets reads and `may` pass
+                self.assertEqual(watched(out, self.file(line), other, out), code)
+                self.assertFalse(os.path.exists(other))
+        os.unlink(out)
+        source, diff = self.file(evidence()), self.file(DiffTests.DIFF)
+        self.assertEqual(watched(out, str(SOURCE), "write", "--evidence", source, "--out", out), 0)
+        self.assertTrue(os.path.exists(out))
         for where, given in ((diff, b""), ("-", DiffTests.DIFF.encode("utf-8"))):
             for body, code in ((out, 0), (source, 1)):
                 with self.subTest(diff=where, code=code):
-                    self.assertEqual(watched(str(SOURCE), "check", "--evidence", source, "--body", body,
+                    self.assertEqual(watched("", str(SOURCE), "check", "--evidence", source, "--body", body,
                                              "--diff", where, given=given), code)
 
 
