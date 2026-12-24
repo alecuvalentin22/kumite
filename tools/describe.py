@@ -15,8 +15,13 @@ check fails, with one line for each reason, on:
     a line that begins with `## ` is a heading wherever it stands, in a fence or comment too
   - a record section that is not what write makes, compared line by line in order; white space
     at the end of a line, line ends and empty lines do not count
-  - the form of a secret; a home path, an email address, an IP address or a host name (after
-    `://` or `@`) that is not word for word in `allow` and is not the host of `repo`
+  - the form of a secret; a home path that is not word for word in `allow`
+  - an address or host name: a piece of a line (cut at white space, brackets, `"` and the
+    backquote, without the marks at its ends) with a dot somewhere behind `@` or `://`, or
+    with four groups of digits as in an IP address. It is free when the piece, or its host
+    with no such thing in the path, stands word for word in `allow` or is the host of `repo`,
+    127.0.0.1 or 0.0.0.0. Anything else fails, a version such as `name@1.5.0` too: put the
+    piece into `allow`
   - with --diff (- is standard input): a text that is no output of `git diff` (that of
     `git format-patch` is not), a hunk header not of the two-sided form, `---` and `+++` that
     are no pair of paths, another form of `index` line, a line behind a whole hunk that is no
@@ -92,22 +97,16 @@ SECRETS = tuple(re.compile(pattern) for pattern in (
     r"-----BEGI[N] ([A-Z]+ )*PRIVATE KE[Y]",
 ))
 HOME = re.compile(r"/(?:Use[r]s|hom[e])/[^/\s]+")
-# An address is read whole: a shorter one that is allowed does not free it. What RFC 5322 allows before the `@`:
-ATOM = r".!#$%&'*+/=?^_`{|}~-"
-# Marks before the address are left out only when the same ones, in the same number, stand directly behind it.
-EMAIL = re.compile(r"(?<![\w%s])(?:(?<=:)//|((['`*])\2*)(?!\2))?"      # the end of `://`, or the marks
-                   r"([A-Za-z0-9%s]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]+)"
-                   r"(?(1)\1(?!\2))(?![\w-]|[.?#]\w)" % (ATOM, ATOM))
-HOST = re.compile(r"""(?:(?<=://)|(?<=@))(?=([^/:\s"'`]+))""")
-GROUPS = r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}"
-# A host holds a dot and a letter, or four groups and something more.
-NAMED = re.compile(r"(?=.*\.).*[^\W\d_]|(?!%s\Z).*%s" % (GROUPS, GROUPS))
-# Four groups that are not a part of a longer run of them, and what goes on behind them, as in `<address>-old`.
-ADDRESS = re.compile(r"(?<![0-9])(?<![0-9]\.)%s(?![0-9]|\.[0-9])[\w.-]*" % GROUPS)
+HOME_END = ".,;:!?)]}>\"'`*"                # what may stand right behind a home path and is no part of it
+# A line is cut into pieces at white space and these; the marks are taken off both ends of a piece.
+CUT = re.compile(r"[\s()\[\]<>\"`]")
+MARKS = ".,;:!?'*{}"
+GROUPS = r"[0-9]{1,3}(?:\.[0-9]{1,3}){3}"
+SUSPECT = re.compile(r"(?:@|://).*\.|" + GROUPS)        # an address or host name can stand in such a piece
+SCHEME = re.compile(r"\A[A-Za-z]+://")
+PORT = re.compile(r":[0-9]{1,5}\Z")
+NOT_BEHIND = re.compile(r"@|://|" + GROUPS)             # what a free host does not free behind its `/`
 FREE_ADDRESSES = ("127.0.0.1", "0.0.0.0")
-# In this order: what one has read, a later one does not read again.
-VALUES = (("a home path", HOME), ("an email address", EMAIL), ("a host name", HOST), ("an IP address", ADDRESS))
-CLOSING = ".,;:!?)]}>\"'`*"                 # what may stand right behind a value and is no part of it
 MASK = "***"
 
 WORDS = ("reviewer", "Claude", "Codex", "Copilot", "kumite", "AI-generated", "generated with", "co-authored-by")
@@ -442,29 +441,22 @@ def differences(have, want):
             yield "body line %d: %s differs" % (have[k][0], want[k][0])
 
 
-def values_in(line):
-    """(kind, value) of what the line holds; the value of a secret is None."""
-    for pattern in SECRETS:
-        for _ in pattern.finditer(line):
-            yield "the form of a secret", None
-    rest = line                             # with a NUL for each character that was read
-    for kind, pattern in VALUES:
-        for match in pattern.finditer(line if pattern is HOST else rest):
-            start, end = match.span(pattern.groups)             # the value is the last group, if any
-            if pattern is HOST and not NAMED.match(rest[start:end].rstrip(CLOSING)):
-                continue
-            yield kind, line[start:end]
-            if pattern is not HOME:
-                rest = rest[:start] + "\0" * (end - start) + rest[end:]
+def is_free(piece, free):
+    """Whether a suspect piece, or its host with nothing suspect behind it, stands word for word in `free`."""
+    host, slash, path = SCHEME.sub("", piece).partition("/")
+    return piece in free or (PORT.sub("", host) in free and not NOT_BEHIND.search(slash + path))
 
 
 def value_reasons(lines, data):
     free = {data["repo"].split("/")[0]}.union(data["allow"], FREE_ADDRESSES)
     for n, line in enumerate(lines, 1):
-        for kind, value in values_in(line):
-            if value is None or not any(value.startswith(text) and not value[len(text):].strip(CLOSING)
-                                        for text in free):
-                yield "body line %d: %s: %s" % (n, kind, MASK)
+        kinds = ["the form of a secret" for pattern in SECRETS for _ in pattern.finditer(line)]
+        kinds += ["a home path" for path in HOME.findall(line)
+                  if not any(path.startswith(text) and not path[len(text):].strip(HOME_END) for text in free)]
+        kinds += ["an address or host name" for piece in (part.strip(MARKS) for part in CUT.split(line))
+                  if SUSPECT.search(piece) and not is_free(piece, free)]
+        for kind in kinds:
+            yield "body line %d: %s: %s" % (n, kind, MASK)
 
 
 def mention_reasons(lines, data):

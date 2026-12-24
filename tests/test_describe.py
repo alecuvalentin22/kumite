@@ -28,6 +28,8 @@ NAMES = {"## Evidence": ["run 1", "run 2", "not run 1", "not run 2"],           
 AT, HOME = "@", "/" + "Users/"
 ADDRESS = ".".join(("10", "1", "2", "3"))
 EMAIL = "jo" + AT + "mail.example.net"
+NAME = "name" + AT + "mail.example"
+HOST = "an address or host name"            # the reason for each of them
 SECRETS = ("s" + "k-" + "Ab1_" * 4, "gh" + "p_" + "Q7" * 8, "AK" + "IA" + "Z9" * 8, "xo" + "xb-" + "12ab" * 4,
            "-----BEG" + "IN RSA PRIVATE KE" + "Y-----")
 
@@ -546,8 +548,8 @@ class ValueTests(Case):
                          [pattern.pattern for pattern in describe.SECRETS])
 
     def test_a_private_value_fails_and_allow_frees_it(self):
-        for kind, value in (("a home path", HOME + "jo"), ("a home path", "/ho" + "me/jo"), ("an email address", EMAIL),
-                            ("an IP address", ADDRESS), ("a host name", "https://www.example.net")):
+        for kind, value in (("a home path", HOME + "jo"), ("a home path", "/ho" + "me/jo"), (HOST, EMAIL),
+                            (HOST, ADDRESS), (HOST, "https://www.example.net")):
             allowed = value.replace("https://", "")
             for text in ("See %s", "See %s.", "See (%s), then", "See `%s`"):
                 with self.subTest(value=value, text=text):
@@ -556,118 +558,135 @@ class ValueTests(Case):
                     self.judge(text % value, [kind], allow=[allowed[:-1], allowed + "x"])
 
     def test_a_value_that_goes_on_is_not_the_allowed_one(self):
-        name = "name" + AT + "mail.example"
-        for kind, allowed, text in (
-                ("a home path", HOME + "example", HOME + "example_"), ("an email address", name, name + "7"),
-                ("an email address", name, name + ".net"), ("a host name", name, name + "_"),
-                ("a host name", name, name + ".7"), ("a host name", name, name + "_x"),
-                ("an email address", name, name + "-"),
-                ("a host name", name, name + "+x.example.net"), ("a host name", name, "\u00e9" + name),
-                ("an IP address", ADDRESS, ADDRESS + "_"), ("an IP address", ADDRESS, ADDRESS + "x"),
-                ("an IP address", ADDRESS, ADDRESS + "-old"), ("an IP address", ADDRESS, ADDRESS + ".example.net"),
-                ("a host name", ADDRESS, "https://" + ADDRESS + ".example.net"),
-                ("a host name", ADDRESS, "https://" + ADDRESS + "_"),
-                ("a host name", "www.example.net", "https://www.example.net_"),
-                ("a host name", "www.example.net", "https://www.example.net7/"),
-                ("a host name", ADDRESS, "https://node-" + ADDRESS),
-                ("a host name", ADDRESS, "git" + AT + "node-" + ADDRESS),
-                ("a host name", "node-" + ADDRESS, "https://node-" + ADDRESS + "4"),
-                ("a host name", ADDRESS, "https://1-" + ADDRESS + "/x"),
-                ("a host name", ADDRESS, "git" + AT + "1-" + ADDRESS),
-                ("a host name", ADDRESS, "https://1." + ADDRESS), ("a host name", ADDRESS, "https://%s-1" % ADDRESS),
-                ("a host name", "1-" + ADDRESS, "https://1-" + ADDRESS + "4")):
-            with self.subTest(text=text):
-                self.judge("See %s now" % text, [kind], allow=[allowed])
-        for value in (name, name + "7", HOME + "example_", ADDRESS + "-old"):
+        self.judge("See %sexample_ now" % HOME, ["a home path"], allow=[HOME + "example"])
+        for allowed, texts in (
+                (NAME, ("%s7", "%s.net", "%s_", "%s.7", "%s_x", "%s-", "%s+x.example.net", "\u00e9%s", "%s#x", "%s?x")),
+                (ADDRESS, ("%s_", "%sx", "%s4", "%s-old", "%s.example.net", "https://%s.example.net", "https://%s_",
+                           "https://node-%s", "git" + AT + "node-%s", "https://1-%s/x", "git" + AT + "1-%s",
+                           "https://1.%s", "https://%s-1", "1%s", "1.%s", "%s.1")),
+                ("node-" + ADDRESS, ("https://%s4",)), ("1-" + ADDRESS, ("https://%s4",)),
+                ("www.example.net", ("https://%s_", "https://%s7/", "https://%s?q=a", "https://%s#a"))):
+            for text in texts:
+                with self.subTest(text=text, allowed=allowed):
+                    self.judge("See %s now" % text % allowed, [HOST], allow=[allowed])
+                    self.judge("See %s now" % text % allowed, [], allow=[text % allowed])
+        for value in (NAME, NAME + "7", HOME + "example_", ADDRESS + "-old"):
             for behind in ".,;:!?)]}>\"'`*":
                 with self.subTest(value=value, behind=behind):
                     self.judge("See %s%s now" % (value, behind), [], allow=[value])
 
-    def test_an_email_address_is_read_from_its_true_start(self):
-        name = "name" + AT + "mail.example"
-        for char in "!#$%&'*+/=?^_`{|}~.-":
+    def test_where_a_line_is_cut(self):
+        for char in " \t\x0b\x0c\u00a0\u2003()[]<>\"`":
             with self.subTest(char=char):
-                self.judge("See o%s%s now" % (char, name), ["an email address"], allow=[name])
-                self.judge("See o%s%s now" % (char, name), [], allow=["o" + char + name])
-        for text in ("'%s'", "`%s`", "**%s**", "ssh://%s/x", "mailto:%s", "(%s)", "\"%s\""):
-            with self.subTest(text=text):
-                self.judge(text % name, [], allow=[name])
-                self.judge(text % name, ["an email address"], allow=["mail.example"])
-        self.judge("//" + name, ["an email address"], allow=[name])
+                self.judge("x%s%s%sy" % (char, NAME, char), [], allow=[NAME])
+                self.judge("%s%s%s" % (NAME, char, ADDRESS), [HOST, HOST])
+                self.judge("name%s%swww.example.net" % (AT, char), [])          # the `@` and the dot are apart
+        for char in "!#$%&'*+/=?^_{|}~.,;:-\\\u200b":
+            with self.subTest(char=char):
+                self.judge("o%s%s" % (char, NAME), [HOST], allow=[NAME])
+                self.judge("o%s%s" % (char, NAME), [], allow=["o" + char + NAME])
 
-    def test_marks_before_an_email_address_are_left_out_only_with_their_partners(self):
-        name = "name" + AT + "mail.example"
-        for mark in "'`*":
-            for before, behind in ((1, 1), (2, 2), (3, 3), (1, 0), (2, 0), (2, 1), (1, 2), (3, 2)):
-                text = mark * before + name + mark * behind
-                with self.subTest(text=text):
-                    self.judge("See %s now" % text, ["an email address"] * (before != behind), allow=[name])
-                    if before != behind:
-                        self.judge("See %s now" % text, [], allow=[mark * before + name])
-        for text in ("'%s`", "*%s'", "'*%s*'", "'%s.'", "'%s x'"):
+    def test_the_marks_that_are_taken_off_both_ends_of_a_piece(self):
+        for mark in ".,;:!?'*{}":
+            for before, behind in ((1, 1), (3, 3), (1, 0), (0, 1), (2, 1), (1, 2)):
+                with self.subTest(mark=mark, before=before, behind=behind):
+                    self.judge("See %s%s%s now" % (mark * before, NAME, mark * behind), [], allow=[NAME])
+        self.judge("See {*'%s'*}., now" % NAME, [], allow=[NAME])
+        self.judge("See https://www. and jo%smail. now" % AT, [])                # no dot is left behind these
+        for mark in "-_#$%&+/=^|~\\":
+            for text in (mark + NAME, NAME + mark):
+                if text != NAME + "/":              # its host is the allowed one
+                    with self.subTest(text=text):
+                        self.judge("See %s now" % text, [HOST], allow=[NAME])
+
+    def test_which_pieces_are_suspect(self):
+        for text in ("jo%sb.c", "%s.x", "a%sb/c.d", "https://a.b", "x://a.b", "https://localhost/x.html", "1://2.3",
+                     "name%s1.5.0", "https://1-5.0.0/", "https://12.5/x", "1.2.3.4", "1.2.3.4.5", "1234.1.1.1",
+                     "999.999.999.9999", "x1.2.3.4y", "a/1.2.3.4/b", "v=1.2.3.4"):
+            text = text.replace("%s", AT)
             with self.subTest(text=text):
-                self.judge(text % name, ["an email address"], allow=[name])
-        self.judge("%s' and %s*" % (name, name), [], allow=[name])
-        self.judge("'%s' and `%s` and *%s" % (name, name, name), ["an email address"], allow=[name])
+                self.judge("See %s now" % text, [HOST])
+                self.judge("See %s now" % text, [], allow=[text])
+        for text in ("example.net", "a.b%sc", "a.b://c", "://a.b", "thanks %sjo.", "ssh://localhost/x", "https:/a.b",
+                     "a:b.c", "1.2.3", "1.2.3.x.4", "1.2.3..4", "1.2.3,4", "1.2.3.\u0664", "1.2.3.\u00b2", "1.2.3-4.5"):
+            with self.subTest(text=text):
+                self.judge("See %s now" % text.replace("%s", AT), [])
+
+    def test_the_host_of_a_piece(self):
+        host = "www.example.net"
+        for text in ("https://%s", "GIT://%s", "https://%s/", "https://%s/a.b/c?d#e", "https://%s:1",
+                     "https://%s:65535/x", "%s:80/a:b", "https://%s//x", "https://%s/1.2.3"):
+            with self.subTest(text=text):
+                self.judge("See %s now" % text % host, [], allow=[host])
+        for text in ("git+ssh://%s", "h2://%s", "\u00e9://%s", "//%s" + AT + "a.b", "https://https://%s",
+                     "https://%s:123456", "https://%s:x", "https://%s:/x", "https://%s:80:80", "https://%s:\u0661/x",
+                     "https://%s\\x", "https://x/%s", "https://me" + AT + "%s", "git" + AT + "%s:x/y",
+                     "mailto:" + AT + "%s"):
+            with self.subTest(text=text):
+                self.judge("See %s now" % text % host, [HOST], allow=[host])
+
+    def test_what_a_free_host_does_not_free_behind_it(self):
+        for free in ("git.example.org", "127.0.0.1", "0.0.0.0", ADDRESS):
+            for path, good in (("/a/b.c", True), ("/1.2.3", True), ("/a:b//c", True), ("/" + AT, False),
+                               ("/a" + AT + "b.c", False), ("/" + AT + "x", False), ("/a://b", False),
+                               ("/https://www.example.net", False), ("/1.2.3.4", False), ("/x1.2.3.4y", False)):
+                with self.subTest(free=free, path=path):
+                    text = "https://" + free + path
+                    self.judge(text, [] if good else [HOST], allow=[ADDRESS])
+                    self.judge(text, [], allow=[ADDRESS, text])
+
+    def test_what_is_free(self):
+        for text in ("127.0.0.1", "0.0.0.0", "http://0.0.0.0:80/", "https://git.example.org/owner",
+                     "(https://git.example.org).", "https://git.example.org:443", "'https://git.example.org'",
+                     "Is it https://git.example.org?"):
+            with self.subTest(text=text):
+                self.judge(text, [])
+        for text in ("127.0.0.2", "https://GIT.example.org/x", "https://git.example.org_/x",
+                     "https://git.example.org.example.net", "https://me%sgit.example.org/x", "name%sgit.example.org",
+                     "http://127.0.0.1.example.net/", "http://127.0.0.1,www.example.net/", "https://node-127.0.0.1/", "https://1-127.0.0.1",
+                     "https://127.0.0.1-1", "name%s127.0.0.1", "http://127.0.0.1?q=a", "http://127.0.0.1#a"):
+            with self.subTest(text=text):
+                self.judge(text.replace("%s", AT), [HOST])
+        self.judge("https://me:pw%sa_b.example.net/" % AT, [HOST], allow=["a_b.example.net", "me"])
 
     def test_an_allowed_home_path_before_other_text(self):
         for text in ("%s/notes.txt", "%s and more", "%s/a, %s/b"):
             self.judge(text.replace("%s", HOME + "jo"), [], allow=[HOME + "jo"])
         self.judge("%sjo/notes and %sjoe/notes" % (HOME, HOME), ["a home path"], allow=[HOME + "jo"])
-        self.judge("%sjo%swww.example.net" % (HOME, AT), ["a home path", "an email address"])
+        self.judge("%sjo%swww.example.net" % (HOME, AT), ["a home path", HOST])
 
     def test_the_host_of_repo_is_free_in_each_form(self):
         for host in (ADDRESS, ADDRESS + "-a.example.org", ADDRESS + ".example.org", "git.example.org",
-                     "git.example.org.", "git-1.example", "node-" + ADDRESS, "node-127.0.0.1",
+                     "git-1.example", "node-" + ADDRESS, "node-127.0.0.1",
                      "1-" + ADDRESS, "1-127.0.0.1", ADDRESS + "-1", "1." + ADDRESS):
-            for text in ("https://%s/owner/repo", "https://%s:8443/x", "ssh://%s", "(https://%s)"):
+            for text in ("https://%s/owner/repo", "https://%s:8443/x", "ssh://%s", "(https://%s)", "on %s."):
                 with self.subTest(host=host, text=text):
                     self.judge(text % host, [], repo=host + "/owner/repo")
-        self.judge("on %s." % ADDRESS, [], repo=ADDRESS + "/owner/repo")
-        self.judge("https://%s4/x" % ADDRESS, ["an IP address"], repo=ADDRESS + "/owner/repo")
-        self.judge("https://git.example.org_/x", ["a host name"])
+        for text in ("https://%s/owner/repo", "https://%s:8443/x"):
+            self.judge(text % "git.example.org.", [], repo="git.example.org./owner/repo")
+        self.judge("https://%s4/x" % ADDRESS, [HOST], repo=ADDRESS + "/owner/repo")
 
-    def test_addresses(self):
-        for text in ("127.0.0.1", "http://0.0.0.0:80/", "version 1.2.3", "1.2.3.4.5", "1234.1.1.1"):
+    def test_a_number_sign_and_a_sign_behind_an_address(self):                 # P60
+        for text in (NAME + "#=x", NAME + "?=x", NAME + "#", "mailto:" + NAME + "#x=y"):
             with self.subTest(text=text):
-                self.judge(text, [])
-        self.judge("127.0.0.1 and " + ADDRESS, ["an IP address"])
-        self.judge("http://%s:80/" % ADDRESS, ["an IP address"])
+                self.judge("See %s now" % text, [HOST], allow=[NAME])
+                self.judge("See %s now" % text, [], allow=[text])
 
-    def test_hosts(self):
-        for text in ("https://git.example.org/owner", "(https://git.example.org).", "ssh://localhost/x", "example.net",
-                     "https://git.example.org:443", "thanks @jo.", "https://12.5/x",
-                     "name@1.5.0", "https://1-5.0.0/", "'https://git.example.org'",
-                     "Is it https://git.example.org?"):
-            with self.subTest(text=text):
-                self.judge(text, [])
-        for text in ("https://www.example.net/a", "@www.example.net", "https://git.example.org.example.net",
-                     "http://127.0.0.1.example.net/", "http://127.0.0.1,www.example.net/",
-                     "https://node-127.0.0.1/", "https://node-127.0.0.1", "https://www.example.net?q=a",
-                     "https://1-127.0.0.1/", "https://127.0.0.1-1", "name" + AT + "1-127.0.0.1",
-                     "http://127.0.0.1?q=a", "http://127.0.0.1#a"):
-            with self.subTest(text=text):
-                self.judge(text, ["a host name"])
-        self.judge("https://me_%swww.example.net/" % AT, ["an email address"])
-        self.judge("https://me:pw%sa_b.example.net/" % AT, ["a host name"])
+    def test_an_apostrophe_before_an_address_is_no_part_of_it(self):           # P61
+        self.judge("See '%s'x now" % NAME, [], allow=[NAME + "'x"])
+        self.judge("See '%s'x now" % NAME, [HOST], allow=[NAME])
+        self.judge("See '%s now" % NAME, [], allow=[NAME])
 
-    def test_a_question_or_number_sign_does_not_end_a_host(self):
-        host, name = "git.example.org", "name" + AT + "mail.example"
-        for char in "?#":
-            for value, allowed in ((host + char + "next=x", host), (host + char + "x", host)):
-                with self.subTest(value=value):
-                    self.judge("https://" + value, ["a host name"], allow=[allowed])
-                    self.judge("https://%s/a" % value, [], allow=[value])
-            self.judge("mailto:%s%sx=y" % (name, char), ["a host name"], allow=[name])
-        for end in ("/", ":", " ", "\t", "\"", "'", "`"):
-            with self.subTest(end=end):
-                self.judge("https://www.example.net%sx?y" % end, [], allow=["www.example.net"])
+    def test_letters_and_other_digits_do_not_make_a_host(self):                # P62
+        for value in ("1.\u00b2", "1.5", "1.x"):
+            with self.subTest(value=value):
+                self.judge("https://%s/x" % value, [HOST])
+                self.judge("https://%s/x" % value, [], allow=[value])
 
     def test_every_value_of_every_line_is_found(self):
         body = self.body(evidence()).replace("The change.", "%s %s\n%s" % (ADDRESS, ADDRESS, EMAIL))
         n = number(body, "%s %s" % (ADDRESS, ADDRESS))
-        self.fails(evidence(), body, ["body line %d: an IP address: ***" % n] * 2
-                   + ["body line %d: an email address: ***" % (n + 1)])
+        self.fails(evidence(), body, ["body line %d: %s: ***" % (line, HOST) for line in (n, n, n + 1)])
 
 
 class MentionTests(Case):
