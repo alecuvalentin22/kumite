@@ -35,8 +35,8 @@ RANGE = "must be an integer from 1000 to 10000000"
 ELSEWHERE = "does not count in this file, which may set only warn_tokens; set it in the user file"
 NAME_RULE = "must match " + registry.NAME.pattern
 GLOB = "is not valid (bad character range z-a"
-SENTENCE = ("[fillguard] project settings refused: .kumite/fillguard.json of the project was refused and does not count. "
-            "The config command shows why.")
+SENTENCE = ("[fillguard] project settings refused: .kumite/fillguard.json of the project was refused and does not count, "
+            "and the config command shows why.")
 NOTE = "has no confirmed way to refuse a prompt"
 ROOT = os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0      # nothing is unreadable for this user
 
@@ -287,6 +287,12 @@ class Refused(Files):
             for harness in HARNESSES:
                 with self.subTest(what=what, harness=harness):
                     self.in_force(harness)
+
+    def test_the_fixed_text_is_one_sentence(self):
+        self.only({"settings": {MARK: 1}})
+        for harness in HARNESSES:
+            told = self.said(harness, 5_000)
+            self.assertEqual([found.end() for found in re.finditer(r"[.!?](?= |$)", told)], [len(told)], told)
 
     def test_with_no_user_file_the_built_in_limit_warns_in_the_same_call(self):
         self.only({"settings": {MARK: 1}})

@@ -26,7 +26,7 @@ __all__ = ["evaluate", "Result", "Reading", "ConfigError", "register", "registry
 
 #: All that the hook says of a refused project file, whatever the fault: no text of the project.
 PROJECT_REFUSED = ("[fillguard] project settings refused: .kumite/fillguard.json of the project was refused and "
-                   "does not count. The config command shows why.")
+                   "does not count, and the config command shows why.")
 
 _CAMEL = {"sessionId": "session_id", "agentId": "agent_id", "transcriptPath": "transcript_path",
           "hookEventName": "hook_event_name", "rolloutPath": "rollout_path"}
