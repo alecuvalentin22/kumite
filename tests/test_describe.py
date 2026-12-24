@@ -28,6 +28,8 @@ NAMES = {"## Evidence": ["run 1", "run 2", "not run 1", "not run 2"],           
 AT, HOME = "@", "/" + "Users/"
 ADDRESS = ".".join(("10", "1", "2", "3"))
 FOUR = ".".join("1234")
+WIDEST = ".".join(["999"] * 4)
+FOUR_DIGITS = (".".join(("1", "2345", "3", "4")), ".".join(("1", "2", "3456", "4")))     # no IP address
 EMAIL = "jo" + AT + "mail.example.net"
 NAME = "name" + AT + "mail.example"
 HOST = "an address or host name"            # the reason for each of them
@@ -603,20 +605,21 @@ class ValueTests(Case):
     def test_which_pieces_are_suspect(self):
         for text in ("jo%sb.c", "%s.x", "a%sb/c.d", "https://a.b", "x://a.b", "https://localhost/x.html", "1://2.3",
                      "name%s1.5.0", "https://1-5.0.0/", "https://12.5/x", FOUR, FOUR + ".5", "123" + FOUR,
-                     ".".join(["999"] * 4) + "9", "x" + FOUR + "y", "a/" + FOUR + "/b", "v=" + FOUR):
+                     WIDEST, WIDEST + "9", "x" + FOUR + "y", "a/" + FOUR + "/b", "v=" + FOUR):
             text = text.replace("%s", AT)
             with self.subTest(text=text):
                 self.judge("See %s now" % text, [HOST])
                 self.judge("See %s now" % text, [], allow=[text])
         for text in ("example.net", "a.b%sc", "a.b://c", "://a.b", "thanks %sjo.", "ssh://localhost/x", "https:/a.b",
-                     "a:b.c", "1.2.3", "1.2.3.x.4", "1.2.3..4", "1.2.3,4", "1.2.3.\u0664", "1.2.3.\u00b2", "1.2.3-4.5"):
+                     "a:b.c", "1.2.3", "1.2.3.x.4", "1.2.3..4", "1.2.3,4", "1.2.3.\u0664", "1.2.3.\u00b2",
+                     "1.2.3-4.5") + FOUR_DIGITS:
             with self.subTest(text=text):
                 self.judge("See %s now" % text.replace("%s", AT), [])
 
     def test_the_host_of_a_piece(self):
         host = "www.example.net"
         for text in ("https://%s", "GIT://%s", "https://%s/", "https://%s/a.b/c?d#e", "https://%s:1",
-                     "https://%s:65535/x", "%s:80/a:b", "https://%s//x", "https://%s/1.2.3"):
+                     "https://%s:65535/x", "x://%s", "%s:80/a:b", "https://%s//x", "https://%s/1.2.3"):
             with self.subTest(text=text):
                 self.judge("See %s now" % text % host, [], allow=[host])
         for text in ("git+ssh://%s", "h2://%s", "\u00e9://%s", "//%s" + AT + "a.b", "https://https://%s",
@@ -630,7 +633,8 @@ class ValueTests(Case):
         for free in ("git.example.org", "127.0.0.1", "0.0.0.0", ADDRESS):
             for path, good in (("/a/b.c", True), ("/1.2.3", True), ("/a:b//c", True), ("/" + AT, False),
                                ("/a" + AT + "b.c", False), ("/" + AT + "x", False), ("/a://b", False),
-                               ("/https://www.example.net", False), ("/" + FOUR, False), ("/x" + FOUR + "y", False)):
+                               ("/https://www.example.net", False), ("/" + FOUR, False), ("/x" + FOUR + "y", False),
+                               ("/" + WIDEST, False)) + tuple(("/" + text, True) for text in FOUR_DIGITS):
                 with self.subTest(free=free, path=path):
                     text = "https://" + free + path
                     self.judge(text, [] if good else [HOST], allow=[ADDRESS])
@@ -763,12 +767,13 @@ class DiffTests(Case):
 
     def test_the_form_of_a_hunk_header(self):
         for header in ("@@ -1 +1 @@", "@@ -1,1 +1 @@", "@@ -1 +1,1 @@", "@@ -10,1 +20,1 @@ def f @@",
-                       "@@ -1 +1 @@ x\r"):
+                       "@@ -1 +1 @@ x\r", "@@ -1234,1 +56789,1 @@"):
             with self.subTest(header=header):
                 self.judge(self.FILE + header + "\n-a\n+b\n", [])
         for header in ("@@", "@@ -1 @@", "@@ -1,x +1 @@", "@@ -1 +1,x @@", "@@ -1, +1 @@", "@@ -1 +1", "@@ -1 +1 @@@",
                        "@@ -1 +1 @@x", "@@ -1 +1 @@ ", "@@ -1 +1 @@\r", "@@@ -1 -1 +1 @@@", "@@ +1 -1 @@", "@@-1 +1 @@",
-                       "@@ -\u0661 +1 @@", "@@ a line of a message"):
+                       "@@ -\u0661 +1 @@", "@@ -1 +\u0661 @@", "@@ -1,\u0661 +1 @@", "@@ -1 +1,\u0661 @@",
+                       "@@ - +1 @@", "@@ -1 + @@", "@@ -1+1 @@", "@@ -1 +1@@", "@@ a line of a message"):
             with self.subTest(header=header):       # it opens no hunk, so what follows is not judged
                 self.judge(self.FILE + header + "\n-a\n+b\n", [self.UNKNOWN % 2])
                 self.judge(self.DIFF + header + "\n" + self.DIFF, [self.UNKNOWN % 20])
@@ -784,6 +789,14 @@ class DiffTests(Case):
                 if body:
                     self.judge(self.FILE + header + "\n" + "".join(body.splitlines(True)[:-1]),
                                [self.COUNT % 2])
+
+    def test_counts_of_more_than_one_digit(self):                              # P71
+        for old, new in ((10, 10), (10, 1), (1, 10), (12, 34), (123, 1), (1, 123)):
+            head = self.FILE + "@@ -1,%d +1,%d @@\n" % (old, new)
+            with self.subTest(old=old, new=new):
+                self.judge(head + "-a\n" * old + "+b\n" * new, [])
+                self.judge(head + "-a\n" * old + "+b\n" * (new - 1), [self.COUNT % 2])
+                self.judge(head + "+b\n" * new + "-a\n" * (old - 1), [self.COUNT % 2])
 
     def test_which_side_each_line_of_a_hunk_counts_on(self):
         mark = "\\ No newline at end of file"
@@ -916,7 +929,10 @@ class CommandTests(Case):
             words = " ".join(out.split())
             self.assertIn("The check does not show that the prose is right", words)
             self.assertIn("Nothing is published", words)
-            self.assertIn("a cut inside a file header, between two hunks or between two files is not seen", words)
+            self.assertIn("a hunk header not of the form `@@ -a[,b] +c[,d] @@`, with or without a space and "
+                          "text behind it, a hunk whose lines", words)
+            self.assertIn("a cut at the end of a line inside a file header, between two hunks or between two "
+                          "files is not seen", words)
             self.assertIn("a version such as `name@1.5.0` too", words)
             self.assertIn("Nothing else of it is judged", words)
             self.assertIn("a line that begins with `## ` is a heading wherever it stands", words)
@@ -954,25 +970,36 @@ class CommandTests(Case):
         self.assertEqual(files(), written)
 
     def test_the_source_imports_and_calls_nothing_that_starts_a_program_or_connects(self):
-        tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
-        modules, names = set(), set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                modules.update(a.name.split(".")[0] for a in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                modules.add(node.module.split(".")[0])
-                names.update(a.name for a in node.names)
-            elif isinstance(node, ast.Attribute):
-                names.add(node.attr)
-            elif isinstance(node, ast.Name):
-                names.add(node.id)
+        def read(source):
+            """The modules and names of a source, and those of them that are forbidden."""
+            modules, names = set(), set()
+            for node in ast.walk(ast.parse(source)):
+                if isinstance(node, ast.Import):
+                    modules.update(a.name.split(".")[0] for a in node.names)
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    modules.add(node.module.split(".")[0])
+                    names.update(a.name for a in node.names)
+                elif isinstance(node, ast.Attribute):
+                    names.add(node.attr)
+                elif isinstance(node, ast.Name):
+                    names.add(node.id)
+            starts = ("system", "popen", "exec", "spawn", "posix_spawn", "fork", "startfile", "eval", "__import__")
+            return modules, names, sorted(modules & {
+                "socket", "_socket", "urllib", "http", "requests", "ssl", "ftplib", "smtplib", "subprocess",
+                "multiprocessing", "asyncio", "pty", "ctypes", "importlib", "runpy"}) + [
+                    name for name in sorted(names) if name.startswith(starts)]
+        modules, names, forbidden = read(SOURCE.read_text(encoding="utf-8"))
         self.assertIn("os", modules)
         self.assertIn("unlink", names)
-        self.assertFalse(modules & {"socket", "_socket", "urllib", "http", "requests", "ssl", "ftplib", "smtplib",
-                                    "subprocess", "multiprocessing", "asyncio", "pty", "ctypes", "importlib",
-                                    "runpy"}, modules)
-        starts = ("system", "popen", "exec", "spawn", "posix_spawn", "fork", "startfile", "eval", "__import__")
-        self.assertEqual([name for name in sorted(names) if name.startswith(starts)], [])
+        self.assertEqual(forbidden, [])
+        for name in ("socket", "_socket", "subprocess"):
+            for line in ("import %s", "from %s import x", "import os, %s as x"):
+                with self.subTest(line=line % name):
+                    self.assertEqual(read(line % name)[2], [name])
+        for name in ("system", "popen", "execv", "spawnv", "posix_spawn", "fork"):
+            for line in ("os.%s(x)", "from os import %s"):
+                with self.subTest(line=line % name):
+                    self.assertEqual(read(line % name)[2], [name])
 
     def test_no_program_is_started_no_connection_made_and_nothing_else_opened_for_writing(self):
         watch = ("import os, runpy, sys\n"
@@ -1000,10 +1027,16 @@ class CommandTests(Case):
                            ("import os; os.fork()", 9), ("import socket; socket.socket()", 9),
                            ("import _socket; _socket.gethostbyname('127.0.0.1')", 9),
                            ("import socket; socket.getaddrinfo('127.0.0.1', 9)", 9),
+                           # raised by name: a real call is stopped before it, when its socket is made
+                           ("import sys; sys.audit('socket.connect', None, None)", 9),
+                           ("import sys; sys.audit('socket.sendto', None, None)", 9),
                            ("import os, sys; open(sys.argv[1], 'x').close(); os.unlink(sys.argv[1])", 8),
                            ("import sys; open(sys.argv[1], 'w')", 8), ("import sys; open(sys.argv[1], 'ab')", 8),
                            ("import sys; open(sys.argv[0], 'r+')", 8),
                            ("import os, sys; os.open(sys.argv[1], os.O_RDONLY | os.O_CREAT)", 8),
+                           ("import os, sys; os.open(sys.argv[0], os.O_WRONLY)", 8),
+                           ("import os, sys; os.open(sys.argv[0], os.O_RDONLY | os.O_TRUNC)", 8),
+                           ("import os, sys; os.open(sys.argv[0], os.O_RDONLY | os.O_APPEND)", 8),
                            ("import sys; open(sys.argv[0]).close(); open(sys.argv[2], 'x').close()", 0)):
             with self.subTest(line=line):          # the watch sees each of them, and lets reads and `may` pass
                 self.assertEqual(watched(out, self.file(line), other, out), code)
@@ -1033,7 +1066,8 @@ class DocsTests(Case):
         named = [(len(row), row[3].strip()) for row in rows if len(row) > 3 and "tools/describe.py" in row[3]]
         self.assertEqual(named, [(6, "`tools/describe.py`")])
         row = next(row for row in rows if "tools/describe.py" in row[3])
-        self.assertIn("a cut inside a file header, between two hunks or between two files is not seen", row[2])
+        self.assertIn("a diff that was cut inside a line or a hunk (a cut at the end of a line inside a file header, "
+                      "between two hunks or between two files is not seen)", row[2])
         self.assertTrue(any("Example inputs:" in line for line in lines))
         self.assertIn("`examples/evidence.json`", "\n".join(lines[start + len(rows):]))
 
