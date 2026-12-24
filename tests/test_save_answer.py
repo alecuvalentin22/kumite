@@ -201,6 +201,20 @@ class TranscriptTests(Case):
             self.assertEqual((code, err), (0, ""))
             self.target.unlink()
 
+    def test_c4_a_stop_reason_that_is_null_or_not_there(self):
+        def bare(*blocks):
+            item = answer(*blocks)
+            del item["message"]["stop_reason"]
+            return item
+        for name, form in (("null", lambda *blocks: answer(*blocks, stop=None)), ("no key", bare)):
+            with self.subTest(name=name):
+                code, out, err = self.run_tool("transcript", self.lines(form(handback()), result()))
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(self.target.read_bytes(), MESSAGE.encode("utf-8"))
+                self.target.unlink()
+                self.saved("transcript", self.lines(form(THINKING), answer(text())))
+                self.refused_lines(2, "no last answer that stopped", form(text()))
+
     def test_c4_a_hand_back_with_no_good_result(self):
         call = answer(handback(), stop="tool_use")
         for records in ((call,), (result(), call), (call, result("call-2")), (call, result(is_error=True)),
@@ -408,6 +422,27 @@ class TargetTests(Case):
         with self.broken_write(lambda: None):
             self.refused(2, "text", b"a", "cannot write the target (OSError)", status=b"0\n")
 
+    def test_c8_a_write_of_the_message_that_fails(self):
+        real, tried = os.fdopen, []
+
+        def fdopen(handle, mode):
+            stream = real(handle, mode)
+            self.addCleanup(stream.close)
+            whole = stream.write
+
+            def write(data):
+                tried.append(data)
+                whole(data[:4])                # the disk is full after a part of it
+                self.full()
+            broken = mock.MagicMock(wraps=stream)
+            broken.write.side_effect = write
+            broken.__enter__.return_value = broken
+            broken.__exit__.side_effect = lambda *_: stream.close()
+            return broken
+        with mock.patch.object(save_answer.os, "fdopen", fdopen):
+            self.refused(2, "text", b"a message", "cannot write the target (OSError)", status=b"0\n")
+        self.assertEqual(tried, [b"a message"])        # it was the tool's own write
+
     def test_c8_only_the_file_of_this_run_is_removed(self):
         def other():
             self.target.rename(self.root / "moved")
@@ -527,7 +562,7 @@ class HeadTests(Case):
 
     def test_c7_what_stands_between_and_after_the_shas(self):
         a, b = self.old, self.head[:9]
-        for value in (a + ",", a + " ;", a + ".", "`%s`." % a, "**%s**, `%s`; %s ,\t%s." % (a, b, a, b), "%s,%s;" % (a, b),
+        for value in (a + ",", a + " ;", a + ".", "`%s`." % a, "**%s**, `%s`; %s , %s." % (a, b, a, b), "%s,%s;" % (a, b),
                       "%s.**" % a, "`none`", "none."):
             for end in ("", " \r\n"):
                 with self.subTest(value=value, end=end):
@@ -553,6 +588,39 @@ class HeadTests(Case):
         wrong(self.side, self.side)
         for value in ("", SECRET, self.head + " (%s)" % SECRET, self.head + "0"):
             wrong(value, "a value that is no sha")
+
+    def test_c7_a_sha_in_capitals_is_the_same_sha(self):
+        head, old = self.head.upper(), self.old.upper()
+        for commits in ("none", head, "%s, %s" % (old[:9], head)):
+            with self.subTest(commits=commits):
+                self.assertEqual(self.report("Head: %s\nCommits: %s" % (head, commits)), (0, []))
+        for value in (old, head[:12]):
+            self.finds("Head: %s\nCommits: none" % value, "Head: %s is not the HEAD %s" % (value, self.head))
+
+    def test_c7_another_blank_is_no_separator(self):
+        form = "Commits: the value is not `none` or a list of shas of 7 to 40 digits"
+        for blank in "\t\f\v\r\x1c\x85\u00a0\u2003\u2028\u3000":
+            for between in (blank, " " + blank, "," + blank, blank + " "):
+                with self.subTest(between=between):
+                    self.finds("Head: %s\nCommits: %s%s%s" % (self.head, self.old, between, self.head), form)
+        for blank in "\t\f\u00a0":
+            self.finds("Head: %s\nCommits: %s%s" % (self.head, self.old, blank), form)
+
+    def test_c7_the_report_of_each_kind_is_checked(self):
+        forms = (("text", lambda report: report.encode("utf-8"), b"0\n"),
+                 ("claude-json", lambda report: printed(result=report), None),
+                 ("transcript", lambda report: self.lines(answer(text(report))), None),
+                 ("transcript", lambda report: self.lines(answer(handback(report), stop="tool_use"), result()), None))
+        for number, (kind, form, status) in enumerate(forms):
+            for sha, code, said in ((self.head, 0, ""),
+                                    (self.old, 1, "finding: Head: %s is not the HEAD %s\n" % (self.old, self.head))):
+                with self.subTest(number=number, kind=kind, code=code):
+                    report = "%s\nHead: %s\nCommits: none" % (SECRET, sha)
+                    got, out, err = self.run_tool(kind, form(report), "--head", self.repo, status=status)
+                    self.assertEqual((got, err), (code, said))
+                    self.assertRegex(out, r"\Asaved [^\n]+\n\Z")
+                    self.assertEqual(self.target.read_bytes(), report.encode("utf-8"))
+                    self.target.unlink()
 
     def test_c7_the_commits_value(self):
         def wrong(value, *shown):
