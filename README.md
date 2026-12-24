@@ -52,8 +52,8 @@ python3 install.py --harness copilot
 
 This is a dry run; add `--apply` to write. Run it from a kit checkout and set `--target <your project>`; the
 install does not copy `kumite_models/`, so the models command also runs from the kit checkout. With `--force` an
-existing file is saved as `<name>.kumite-bak` before it is replaced. It never writes through a link below the target:
-it stops before any write, with `--force` too.
+existing file is saved as `<name>.kumite-bak` before it is replaced. It looks for links
+on the paths it is about to write, and stops before any write when it finds one, with `--force` too.
 
 <p align="center">
   <img src="docs/images/install.svg" alt="install.py is a dry run by default and writes nothing. --apply writes the files and refuses to overwrite an existing file. --apply --force saves the old file as a .kumite-bak copy and refuses when that would lose a changed file." width="100%">

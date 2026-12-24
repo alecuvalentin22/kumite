@@ -4,7 +4,9 @@ Each test pins one claim of the README, the CHANGELOG, the docs or a picture to 
 """
 import html
 import json
+import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -362,28 +364,48 @@ class ToolSummaryTests(unittest.TestCase):
 class Release0111Tests(unittest.TestCase):
     """The 0.1.11 entry, the README and docs/not-verified.md."""
 
-    def test_the_settings_change_has_the_four_steps_and_the_command_works(self):
-        # Wrong version: a step left out, or a command that the guard does not take.
+    def test_the_settings_change_has_its_steps(self):
+        # Wrong version: a step left out, or a user with a relative path and no project file who is not told.
         text = latest()
         self.assertEqual(missing(text, [
-            "can now only lower the warning limit (`warn_tokens`), to 50,000 at the lowest", "is refused whole",
-            "1. Copy it to a file of your own outside the repository", "2. Set `KUMITE_USER_CONFIG` to the absolute path of that file",
-            "3. In the project file keep only `warn_tokens`", "Your file counts in every project", "4. From the folder that holds `guard/`", "run `python3 -m guard config"]), [])
-        command = text.split("run `python3 ", 1)[1].split("`", 1)[0]
+            "can now only lower the warning limit (`warn_tokens`), to 50,000 at the lowest", "is refused whole", "A guard that is on says so",
+            "1. Read it, and put only the settings that you want into a file of your own outside the repository.", "Your file counts in every project",
+            "2. Set `KUMITE_USER_CONFIG` to the absolute path of your file", "3. In the project file keep only `warn_tokens`",
+            "A higher `warn_tokens` there has no effect", "4. A Copilot project install and a Codex install hold a copy of the guard: run `install.py` again, with `--apply --force`. Then restart running sessions",
+            "5. Check it in that same environment", "Add `--model <id>`", "Each setting of yours must show `user file` beside it",
+            "a relative path in `KUMITE_USER_CONFIG`** is refused, whether or not the project has a file"]), [])
+
+    def test_the_check_of_the_last_step_shows_whether_the_steps_before_it_were_done(self):
+        # Wrong version: a command that takes the path by hand, and so passes with the variable not set.
+        command = latest().split("5. Check it", 1)[1].split("`python3 ", 1)[1].split("`", 1)[0]
+        own = json.dumps({"version": 1, "settings": {"warn_tokens": 150000, "block_tokens": 300000}, "models": {"m-1": {"warn_tokens": 120000}}})
+        lower = '{"version": 1, "settings": {"warn_tokens": 80000}}'
         with tempfile.TemporaryDirectory() as tmp:
-            project, own = Path(tmp) / "project", Path(tmp) / "own.json"
+            project = Path(tmp) / "project"
             (project / ".kumite").mkdir(parents=True)
-            old = json.dumps({"version": 1, "settings": {"warn_tokens": 150000, "block_tokens": 300000}})
-            own.write_text(old, encoding="utf-8")
-            args = [a.replace("<name>", "claude-code").replace("<project>", str(project)).replace("<your file>", str(own))
-                    for a in re.findall(r"<your file>|\S+", command)]
-            for name, body, code in (("moved, the old file still there", old, 2), ("only a lower limit", '{"version": 1, "settings": {"warn_tokens": 80000}}', 0)):
+            (Path(tmp) / "own.json").write_text(own, encoding="utf-8")
+            line = "%s %s" % (shlex.quote(sys.executable), command.replace("<name>", "claude-code").replace("<project>", shlex.quote(str(project))))
+            for name, variable, body, extra, code, rows in (
+                    ("done", str(Path(tmp) / "own.json"), lower, "", 0, (r"block_tokens +300000 +user file", r"warn_tokens +80000 +project file")),
+                    ("a model", str(Path(tmp) / "own.json"), None, " --model m-1", 0, (r"warn_tokens +120000 +user file: models",)),
+                    ("the old project file is still there", str(Path(tmp) / "own.json"), own, "", 2, (r"block_tokens +300000 +user file",)),
+                    ("the variable is not set", None, None, "", 0, (r"block_tokens +null +built-in",)),
+                    ("no file at the path", str(Path(tmp) / "none.json"), None, "", 0, (r"block_tokens +null +built-in",)),
+                    ("a relative path", "own.json", None, "", 2, ())):
                 with self.subTest(case=name):
-                    (project / ".kumite" / "fillguard.json").write_text(body, encoding="utf-8")
-                    done = subprocess.run([sys.executable] + args, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+                    held = project / ".kumite" / "fillguard.json"
+                    if body is None:
+                        if held.exists():
+                            held.unlink()
+                    else:
+                        held.write_text(body, encoding="utf-8")
+                    env = {k: v for k, v in os.environ.items() if not k.startswith(("FILLGUARD_", "KUMITE_"))}
+                    if variable is not None:
+                        env["KUMITE_USER_CONFIG"] = variable
+                    done = subprocess.run(["sh", "-c", line + extra], cwd=str(ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
                     self.assertEqual(done.returncode, code, done.stderr)
-                    self.assertRegex(done.stdout, r"block_tokens +300000 +user file")
-                    self.assertRegex(done.stdout, r"warn_tokens +%s " % ("150000" if code else "80000"))
+                    for row in rows:
+                        self.assertRegex(done.stdout, row)
 
     def test_the_entry_names_the_three_issues_that_it_covers_and_no_other(self):
         # Wrong version: (#7), which asks for a step in the kit; only a tool for it is there.
@@ -405,7 +427,10 @@ class Release0111Tests(unittest.TestCase):
         for rel in ("README.md", "docs/not-verified.md"):
             self.assertNotIn("pr_check", flat(rel))
         self.assertNotIn("pr_check", latest())
+        # Wrong version: "CI runs the tests with Python 3.9, 3.13 and 3.14, also on Windows."
         self.assertIn("Windows is still not supported and not tested.", latest())
+        self.assertEqual([latest().count("Windows"), readme_section("What you need").count("Windows"), flat("docs/not-verified.md").count("Windows")], [1, 1, 0])
+        self.assertEqual(re.findall(r"runs-on: (\S+)", (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")), ["ubuntu-24.04"])
         self.assertIn("Windows is not supported and not tested.", readme_section("What you need"))
         for text in (latest(), flat("docs/not-verified.md")):
             self.assertIn("No comparison of kumite with a plain session was made for this version.", text)
