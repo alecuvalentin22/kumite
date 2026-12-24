@@ -1,18 +1,24 @@
 ---
 name: kumite
-description: Entry point for any request that starts with 'use kumite' or 'kumite'. It picks the route (quick lane, split, conduct, integrate, focus folder, spar, arbiter, budget), works in a new worktree, reviews, and stops before any push or deploy.
+description: Entry point for any request that starts with 'use kumite' or 'kumite'. It picks the route (quick lane, split, conduct, integrate, focus folder, spar, arbiter, budget), works in a new worktree, reviews, and stops before any push or deploy. It steps aside when the work does not fit.
 ---
 
 Loaded kit: 0.1.10
 
 # Kumite
 
-The entry point: the user writes "use kumite: <task>" or "kumite <task>", and the lead picks the route, works in a new worktree, reviews, and stops before anything leaves the machine.
+For work where an agent changes files in a git repo and someone reviews or merges the result.
 
 ## When to use
 
-- A request starts with "use kumite" or "kumite", followed by a task.
-- The user does not name a route. The lead picks it and does not ask.
+- A request starts with "use kumite" or "kumite" and a task.
+
+## Does it fit
+
+Decide this before you make or log anything, and again for each new task. Read only the task, the repo's rules file and its workflow files. Step aside means one line, `kumite steps aside: <reason>; say "kumite full" to run it anyway`; then work as a plain session under the repo's rules, with no worktree, log or other kit file. It gives no new permission and adds no stop. The first line that fits decides:
+1. No file in a git repo is to change (a message, a lookup, design talk, an action on a live system, the setup of an account or a service), or the user wants the work in their own checkout: step aside.
+2. One small change that is not risky ("The route"), in a repo whose rules or the user show that CI runs on a PR and a person reviews it: step aside. If either is unknown, go on.
+3. Anything else: go on. In a mixed task only the part that changes files comes under kumite. Small work (one or two changes of a few dozen lines) gets one quick lane, never a focus folder.
 
 ## Steps
 
@@ -40,16 +46,11 @@ Risky means a change that is hard to undo, touches security or data, or that a s
 
 ## Focus folder
 
-Under kumite the focus folder `.kumite/focus/<feature>/` lives in the lead's own worktree, not in the user's checkout. Never commit `.kumite/`: stage files by explicit path, never with `git add -A` or `git add .`. Do not edit the user's files or the shared git exclude file.
+Under kumite the focus folder `.kumite/focus/<feature>/` lives in the lead's own worktree. Never commit `.kumite/`: stage files by explicit path, never with `git add -A` or `git add .`. Do not edit the shared git exclude file.
 
 ## Questions
 
 Ask only when a required fact is missing. Send one message with every question, each with a recommended default, so the user can answer "yes" to all of it. Never ask which route to use.
-
-## Not for
-
-- A task that needs no change to files, such as a question.
-- Work the user asked to do in their own checkout.
 
 ## Not verified
 

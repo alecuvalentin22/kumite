@@ -1,0 +1,161 @@
+"""Text tests for the "Does it fit" part of kit/skills/kumite.md, the two descriptions of the kumite skill and the README.
+
+The part is read by an agent and followed by hand, so these tests pin the sentences that carry each rule.
+They do not show an agent stepping aside; only a live trial does.
+"""
+import json
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SKILL = (ROOT / "kit" / "skills" / "kumite.md").read_text(encoding="utf-8")
+README = (ROOT / "README.md").read_text(encoding="utf-8")
+STEP_ASIDE_LINE = 'kumite steps aside: <reason>; say "kumite full" to run it anyway'
+DESCRIPTION_SENTENCE = "It steps aside when the work does not fit."
+HARNESSES = ("claude-code", "copilot")
+COMPOSED = ("harnesses/claude-code/composed/skills/kumite/SKILL.md", "harnesses/copilot/composed/.github/skills/kumite/SKILL.md")
+
+
+def section(text, heading):
+    """The lines under a "## " heading, up to the next "## " heading."""
+    out, inside = [], False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            if inside:
+                break
+            inside = line.strip() == "## " + heading
+            continue
+        if inside:
+            out.append(line)
+    return "\n".join(out)
+
+
+def numbered(text):
+    """The numbered lines of a part, whole."""
+    return [line for line in text.splitlines() if re.match(r"\d+\. ", line)]
+
+
+def description(harness):
+    path = ROOT / "harnesses" / harness / "frontmatter.json"
+    return json.loads(path.read_text(encoding="utf-8"))["skills"]["kumite"]["description"]
+
+
+def do_not_use_sentence(text):
+    """The paragraph of "When to use it, and when not" that starts "Do not use it for"."""
+    paragraphs = section(text, "When to use it, and when not").split("\n\n")
+    found = [p for p in paragraphs if p.startswith("Do not use it for")]
+    return found[0] if found else ""
+
+
+class DoesItFitTests(unittest.TestCase):
+    PART = section(SKILL, "Does it fit")
+
+    def test_the_part_stands_before_steps_and_has_no_number(self):
+        # Wrong version: the part after "## Steps" (the lead has made a worktree by then), numbered like a step, or missing.
+        headings = re.findall(r"^## (.+)$", SKILL, re.M)
+        self.assertIn("Does it fit", headings)
+        self.assertLess(headings.index("Does it fit"), headings.index("Steps"))
+        self.assertEqual(headings[headings.index("Does it fit") + 1], "Steps")
+        self.assertNotIn("Not for", headings)           # both of its lines are in the part
+
+    def test_the_first_line_says_who_it_is_for(self):
+        # Wrong version: the old first line, which says how a request starts and who picks the route, not what work it is for.
+        self.assertEqual(SKILL.splitlines()[2],
+                         "For work where an agent changes files in a git repo and someone reviews or merges the result.")
+        self.assertNotIn("The entry point:", SKILL)
+
+    def test_the_part_has_three_numbered_lines_in_this_order(self):
+        # Wrong version: "Anything else" before the small-change line (it would then decide for every task), or a fourth line.
+        lines = numbered(self.PART)
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[0].startswith("1. No file in a git repo is to change ("), lines[0])
+        self.assertTrue(lines[1].startswith('2. One small change that is not risky ("The route"), in a repo '), lines[1])
+        self.assertTrue(lines[2].startswith("3. Anything else: go on."), lines[2])
+        self.assertTrue(self.PART.rstrip().endswith(lines[2]))
+        self.assertIn("The first line that fits decides:", self.PART)
+
+    def test_line_1_names_the_cases_and_the_own_checkout(self):
+        # Wrong version: a line 1 without the live system or the setup of an account, or without the user's own checkout.
+        first = numbered(self.PART)[0]
+        for phrase in ("a message", "a lookup", "design talk", "an action on a live system", "the setup of an account or a service",
+                       "or the user wants the work in their own checkout: step aside."):
+            self.assertIn(phrase, first)
+
+    def test_line_2_needs_both_ci_and_a_review_known_and_goes_on_otherwise(self):
+        # Wrong version: "or" for "and" (CI alone would step aside), or no rule for what is not known.
+        second = numbered(self.PART)[1]
+        for phrase in ("in a repo whose rules or the user show that CI runs on a PR and a person reviews it: step aside.",
+                       "If either is unknown, go on."):
+            self.assertIn(phrase, second)
+        self.assertNotRegex(second, r"CI runs on a PR or ")
+
+    def test_line_3_goes_on_keeps_to_the_part_that_changes_files_and_gives_small_work_one_lane(self):
+        # Wrong version: a mixed task that goes whole under kumite, or small work that gets a focus folder.
+        third = numbered(self.PART)[2]
+        for phrase in ("In a mixed task only the part that changes files comes under kumite.",
+                       "Small work (one or two changes of a few dozen lines) gets one quick lane, never a focus folder."):
+            self.assertIn(phrase, third)
+
+    def test_the_step_aside_line_is_one_line_with_the_way_to_run_it_anyway(self):
+        # Wrong version: a step aside that makes a worktree or a log, asks the user, or adds a stop or a permission.
+        flat = " ".join(self.PART.split())
+        self.assertIn("Step aside means one line, `%s`; then work as a plain session under the repo's rules, "
+                      "with no worktree, log or other kit file. It gives no new permission and adds no stop." % STEP_ASIDE_LINE, flat)
+
+    def test_the_check_comes_before_anything_is_made_and_again_for_each_task(self):
+        # Wrong version: a check made once per session, or after the worktree and the log exist.
+        flat = " ".join(self.PART.split())
+        self.assertIn("Decide this before you make or log anything, and again for each new task.", flat)
+        self.assertIn("Read only the task, the repo's rules file and its workflow files.", flat)
+
+    def test_nothing_is_said_twice_when_to_use_has_the_start_only(self):
+        # Wrong version: the old second bullet and the old "Not for" lines, left beside the new part.
+        use = section(SKILL, "When to use")
+        self.assertEqual([l for l in use.splitlines() if l.strip()], ['- A request starts with "use kumite" or "kumite" and a task.'])
+        self.assertNotIn("A task that needs no change to files, such as a question.", SKILL)
+        self.assertNotIn("Work the user asked to do in their own checkout.", SKILL)
+
+    def test_the_composed_copies_hold_the_part(self):
+        # Wrong version: a composed copy that was not written again.
+        for rel in COMPOSED:
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn("## Does it fit", text, rel)
+            self.assertIn(STEP_ASIDE_LINE, text, rel)
+            self.assertNotIn("## Not for", text, rel)
+
+
+class DescriptionTests(unittest.TestCase):
+    def test_both_descriptions_say_that_it_steps_aside_when_the_work_does_not_fit(self):
+        # Wrong version: the old description in one harness, which tells the model to use kumite for every request that starts so.
+        for harness in HARNESSES:
+            text = description(harness)
+            self.assertTrue(text.endswith(DESCRIPTION_SENTENCE), harness)
+            self.assertTrue(text.startswith("Entry point for any request that starts with 'use kumite' or 'kumite'."), harness)
+        self.assertEqual(description("claude-code"), description("copilot"))
+
+    def test_the_composed_skills_carry_the_description(self):
+        # Wrong version: a composed SKILL.md written before the description changed.
+        for rel in COMPOSED:
+            self.assertIn(DESCRIPTION_SENTENCE, (ROOT / rel).read_text(encoding="utf-8"), rel)
+
+
+class ReadmeTests(unittest.TestCase):
+    def test_the_first_lines_say_who_it_is_for(self):
+        # Wrong version: the old opening, which does not say what work kumite is for.
+        opening = " ".join(README.split("## What you need")[0].split())
+        self.assertIn("It is for work where an agent changes files in a git repo and someone reviews or merges the result.", opening)
+
+    def test_do_not_use_it_matches_the_part(self):
+        # Wrong version: the old sentence, with "a one-line change" and "hooks and CI already enforce a lane".
+        text = do_not_use_sentence(README)
+        for phrase in ("work that changes no file in a git repo", "for work you want in your own checkout",
+                       "a small change in a repo whose PRs already get CI and a person's review: that needs no lane.",
+                       'kumite steps aside there with one line; "kumite full" runs it anyway.'):
+            self.assertIn(phrase, text)
+        for gone in ("a one-line change", "hooks and CI already enforce a lane", "design work"):
+            self.assertNotIn(gone, text)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -541,7 +541,7 @@ class KitVersionTests(unittest.TestCase):
         self.assertIn("\nKit: ", read_kit("examples/focus/charter.md"))
 
     def test_edited_skills_keep_their_line_counts(self):
-        counts = {"handover": 84, "conduct": 74, "kumite": 49, "quick-lane": 63, "budget": 69, "oversee": 87}
+        counts = {"handover": 84, "conduct": 74, "kumite": 50, "quick-lane": 63, "budget": 69, "oversee": 87}
         for name, count in counts.items():
             self.assertEqual(len(read_kit("kit/skills/%s.md" % name).splitlines()), count, name)
 

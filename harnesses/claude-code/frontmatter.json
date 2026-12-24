@@ -10,7 +10,7 @@
     "arbiter": {"name": "arbiter", "description": "Sort every open finding after a spar that ends without a merge into four kinds, and give each kind its own next step."},
     "budget": {"name": "budget", "description": "Record what each agent run cost, check the room left before each start, and print a cost table at each checkpoint."},
     "oversee": {"name": "oversee", "description": "Run several features at once, one lead each, through Agora, with a portfolio, a cap on leads and units, a load rule, rulings and stops, and one owner inbox."},
-    "kumite": {"name": "kumite", "description": "Entry point for any request that starts with 'use kumite' or 'kumite'. It picks the route (quick lane, split, conduct, integrate, focus folder, spar, arbiter, budget), works in a new worktree, reviews, and stops before any push or deploy."}
+    "kumite": {"name": "kumite", "description": "Entry point for any request that starts with 'use kumite' or 'kumite'. It picks the route (quick lane, split, conduct, integrate, focus folder, spar, arbiter, budget), works in a new worktree, reviews, and stops before any push or deploy. It steps aside when the work does not fit."}
   },
   "agents": {
     "implementer": {"name": "implementer", "description": "Does one bounded piece of work from a brief, inside its own worktree.", "tools": "Read, Grep, Glob, Bash, Edit, Write"},

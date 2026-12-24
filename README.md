@@ -8,7 +8,7 @@
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 ![version 0.1.10](https://img.shields.io/badge/version-0.1.10-informational.svg)
 
-kumite is a small kit for bounded agent-coding work. A lead model plans, implementer models do the
+kumite is a small kit for bounded agent-coding work. It is for work where an agent changes files in a git repo and someone reviews or merges the result. A lead model plans, implementer models do the
 work, a final reviewer checks it, and a researcher reads the public web for a documented fact. A context-fill guard warns early, before a session runs out of room.
 Which model plays each role is a user setting. Everything is Python standard library only.
 
@@ -22,7 +22,7 @@ The kit calls these tools: `python3`, a POSIX shell, `git`, `find`, `ps`, `shasu
 
 Use it for work that comes in small units: each with a hard list of files, one check run before and after the change, and a review. The repo-pattern question (the reviewer asks how the repo already does the same thing) and the design choices that go to the owner serve maintenance and rewrites as well as new features.
 
-Do not use it for design work, for setup, for a one-line change, or in a repo whose own hooks and CI already enforce a lane.
+Do not use it for work that changes no file in a git repo (design talk, a lookup, the setup of an account or a service), for work you want in your own checkout, or for a small change in a repo whose PRs already get CI and a person's review: that needs no lane. kumite steps aside there with one line; "kumite full" runs it anyway.
 
 One number on cost. A live run on 2026-12-23 (once, on one harness, without Agora) built two features of 13 and 24 lines of code, one lead each. Together they took 17.6 million tokens, most of them cache reads, the leads included: about 9.45 dollars at the list prices of that day. So a focus folder and a lead are not for work of that size. Use one quick lane.
 
