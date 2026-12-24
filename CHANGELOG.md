@@ -2,6 +2,36 @@
 
 All notable changes are listed here, in the keep-a-changelog style.
 
+## [0.1.11] - 2026-12-24
+
+- **Changed, and you may have to act: a project's guard settings** (`guard/`, `docs/context-guard.md`, `SECURITY.md`): `<project>/.kumite/fillguard.json` can now only lower the warning limit (`warn_tokens`), to 50,000 at the lowest. That file comes with a repository, and until now it could switch the guard off, block prompts or put its own words into the guard's messages. Every other setting goes in your own file, which `KUMITE_USER_CONFIG` names, or in `FILLGUARD_OFF`, `FILLGUARD_WARN_TOKENS` and `FILLGUARD_BLOCK_TOKENS`. A project file with any other setting, or with a fault, is refused whole: the guard says so in one fixed sentence, once per session where it can keep its state, and works with your own settings. If you have such a file:
+  1. Copy it to a file of your own outside the repository, or add its settings to the one you have. Your file counts in every project; a project can only add a lower warning limit.
+  2. Set `KUMITE_USER_CONFIG` to the absolute path of that file, in the environment that Claude Code, Codex or Copilot starts from. A relative path is refused.
+  3. In the project file keep only `warn_tokens`, and only to warn earlier than your own limit; or delete the file. A higher `warn_tokens` there has no effect, and nothing in the session says so.
+  4. From the folder that holds `guard/` (the root of the installed plugin or of a kit checkout, `.github/kumite/` of a Copilot project install, or the `kumite/` folder of a Codex install), run `python3 -m guard config --harness <name> --config-dir <project>/.kumite --user-config <your file> --validate`. It prints each setting and where it comes from, and ends with 2 when a file is refused.
+- `install.py` never writes through a link below the target, with `--force` too: it names the link and stops before any write.
+- Does it fit (`kit/skills/kumite.md`, README, `docs/images/route.svg`): `use kumite` first decides whether the work fits. It steps aside with one line when no file in a git repo is to change, when you want the work in your own checkout, or for one small change that is not risky in a repo where CI runs on a pull request and a person reviews it. "kumite full" runs it anyway.
+- Claims and sources (#8) (`kit/agents/implementer.md`, `kit/agents/reviewer.md`, `quick-lane.md`): in a text for people (a doc, a description, a comment, a commit message) each claim has its source in the report, or is marked as not verified. An absence is written `not found in <what was searched>`. The reviewer rates a claim without a source, or an absence with no searched place, `important`. A brief names each other repo, account or tool that may own what the work touches.
+- A fresh report for each fix run (#9) (`kit/agents/implementer.md`, `conduct.md`): the implementer writes a new report from `git log` as it is now, with `Head:`, `Commits:` and an answer to each finding, and copies nothing from an older one. `tools/save_answer.py --head <worktree>` compares both lines with the branch.
+- The reviewer's final message is its report (#10) (`kit/agents/reviewer.md`, `conduct.md`, `tools/save_answer.py`): a brief never asks a read-only agent for a file. The lead saves the message with the new tool, which writes it word for word to a new file and reads it back. It takes the output of `codex exec -o`, of `claude -p --output-format json` or a Claude Code transcript. It does not judge the answer. An answer that the tool refuses and the lead may still use is copied by hand, and the log says so.
+- A reviewer that declines or is stopped by a safeguard gave no review (`quick-lane.md`, `docs/models.md`): the lead gives the unchanged brief once to another permitted model; with no answer then, the unit is `blocked`.
+- Each fixed blocker or important finding in code leaves a test, and later fixes run all of them (`quick-lane.md`, "Fix rounds").
+- Three new tools to run by hand; no skill calls them, and none pushes or posts anything:
+  - `tools/repo_word.py` (`docs/repo-word.md`, `examples/remote.md`) says before a push or a pull request whether your recorded word allows it for this repository, and prints the command. It never allows a merge or a deploy. It cannot see who wrote the word.
+  - `tools/describe.py` (`examples/evidence.json`) writes a pull-request description from an evidence file, and checks a body against that file. It does not show that the prose is right.
+  - `tools/evidence_table.py` builds the tables of an evidence page from raw records and says whether page and records agree. It does not show that the records are true.
+- On Copilot the instructions tell the agent to run the guard's snooze command only if the user asks for it.
+- `docs/not-verified.md` is new: what ran live and when, and what nobody checks, for each skill. That text and doubled wording left the skills: `kit/skills` and `kit/agents` hold 21,679 words, against 22,200 in 0.1.10.
+- `docs/harnesses.md` says what a plugin install fetches: the repository's default branch, which by this project's rule moves only with a release.
+- `tools/focus_doctor.py` takes a worktree path with a drive letter, and so does the new `tools/repo_word.py`. Windows is still not supported and not tested.
+- CI runs the tests with Python 3.9, 3.13 and 3.14.
+
+### Known limits
+
+- No live run of the skill texts as this version changed them, or of the four new tools, is recorded; they were tested by unit tests only. The new guard rule was tested with made-up session records, not in a live session. The list is in `docs/not-verified.md`, "New in 0.1.11".
+- kumite still ends at a local branch: you push it and open the pull request.
+- No comparison of kumite with a plain session was made for this version. The comparison of a cheaper and a stronger implementer model was stopped early; no result of it is published, and there is no evidence page.
+
 ## [0.1.10] - 2026-12-24
 
 - The repo's own pattern (#3) (`kit/agents/reviewer.md`, `quick-lane.md`, `spar.md`, `arbiter.md`): the reviewer asks a fourth question and always answers it: how does this repo already do the same thing? It names the nearest example (file and line). A departure (another place, structure, registration or naming for the same kind of thing) is at least `important`, unless the brief cites the owner's decision for it (who, when, what); with none it writes `- nit: pattern: follows <file>:<line>` or one of two other note forms. A brief that departs from the pattern cites that decision, or the lead asks first. Before a fix pass the lead asks the owner about a fix that moves the change further from the pattern. The arbiter sorts a departure that the brief orders with no decision as a design choice (kind c). In a spar the pattern question is answered from the whole repo, and a departure is a finding on the change's own lines.

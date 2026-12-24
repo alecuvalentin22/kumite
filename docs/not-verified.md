@@ -3,6 +3,14 @@
 This page says what was run live and when, and what nobody checks, for each skill.
 Each part holds the whole "Not verified" text of that skill at v0.1.10.
 The skills keep only the limits a lead needs while working, and point here.
+Version 0.1.11 changed most skill texts after that; the part "New in 0.1.11" says what was not run since.
+
+### New in 0.1.11
+
+- No live run of a skill text as 0.1.11 changed it is recorded. "Does it fit" in `kumite`, the claim and source rules, the fresh report of a fix run and the rule for a reviewer that declines hold by instruction; nothing enforces them.
+- `tools/save_answer.py`, `tools/repo_word.py`, `tools/describe.py` and `tools/evidence_table.py` were tested by their unit tests; no live run of them is recorded. No skill calls the last three.
+- The rule that a project's `fillguard.json` can only lower the warning limit was tested through `hooks/guard_hook.py` with made-up session records, not in a live session of any of the three tools.
+- No comparison of kumite with a plain session was made for this version. The comparison of a cheaper and a stronger implementer model was stopped early; no result of it is published, and there is no evidence page.
 
 ## arbiter
 

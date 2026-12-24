@@ -3,7 +3,7 @@ name: split
 description: Split a task into small units that merge alone, each with a file list, one check and a definition of done, and merge them in dependency order.
 ---
 
-Loaded kit: 0.1.10
+Loaded kit: 0.1.11
 
 # Split
 

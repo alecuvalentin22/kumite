@@ -4,7 +4,7 @@ description: Read-only final reviewer that judges a change against its brief and
 tools: read, search, execute
 ---
 
-Loaded kit: 0.1.10. Put "Loaded kit: 0.1.10" first in your answer, on its own line.
+Loaded kit: 0.1.11. Put "Loaded kit: 0.1.11" first in your answer, on its own line.
 
 ## Role
 

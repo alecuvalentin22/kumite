@@ -6,7 +6,7 @@
 
 [![ci](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml/badge.svg)](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
-![version 0.1.10](https://img.shields.io/badge/version-0.1.10-informational.svg)
+![version 0.1.11](https://img.shields.io/badge/version-0.1.11-informational.svg)
 
 kumite is a small kit for bounded agent-coding work. It is for work where an agent changes files in a git repo and someone reviews or merges the result. A lead model plans, implementer models do the
 work, a final reviewer checks it, and a researcher reads the public web for a documented fact. A context-fill guard warns early, before a session runs out of room.
@@ -52,7 +52,8 @@ python3 install.py --harness copilot
 
 This is a dry run; add `--apply` to write. Run it from a kit checkout and set `--target <your project>`; the
 install does not copy `kumite_models/`, so the models command also runs from the kit checkout. With `--force` an
-existing file is saved as `<name>.kumite-bak` before it is replaced.
+existing file is saved as `<name>.kumite-bak` before it is replaced. It never writes through a link below the target:
+it stops before any write, with `--force` too.
 
 <p align="center">
   <img src="docs/images/install.svg" alt="install.py is a dry run by default and writes nothing. --apply writes the files and refuses to overwrite an existing file. --apply --force saves the old file as a .kumite-bak copy and refuses when that would lose a changed file." width="100%">
@@ -101,11 +102,15 @@ These are written skills that the lead follows. No command enforces or checks th
 `tools/run_usage.py` prints the real model and the tokens of one agent run (a `codex exec --json` file names no model, so it prints `not_shown`), `tools/run_limited.py` starts a command with a time
 limit and ends its whole process group, `tools/focus_check.py` checks the form of the intent lines, `tools/kit_version_check.py`
 warns about an older kit, `tools/lead_handover.py` prints the marker and the brief of a hand-back and says whether the old lead may be
-stopped, `tools/focus_doctor.py` lists what is broken in a focus folder, and `tools/research_check.py` looks for the quotes of a research answer on their source pages. Each skill file ends with what was and
-was not tested live.
+stopped, `tools/focus_doctor.py` lists what is broken in a focus folder, `tools/research_check.py` looks for the quotes of a research answer on their source pages, and
+`tools/save_answer.py` saves an agent's final message word for word. Each skill file ends with its main limits; `docs/not-verified.md` says what ran live and what nobody checks.
+
+Three more tools are run by hand; no skill calls them: `tools/repo_word.py` says whether your recorded word allows a push or a pull request for one repository, and prints the command
+(`docs/repo-word.md`); `tools/describe.py` writes a pull-request description from an evidence file and checks a body against it; `tools/evidence_table.py` builds the tables of an evidence page.
+None of them pushes or posts anything. kumite still ends at a local branch, and you open the pull request.
 
 <p align="center">
-  <img src="docs/images/route.svg" alt="use kumite: task. The lead reads the task and the repo's rules, picks the route without asking, and makes a new worktree. One small change with one check: quick lane, which is brief, the check on the unchanged base, implementer, the same check on the change, reviewer. Several parts: charter in a focus folder, split, conduct runs units in parallel, integrate merges, checks the result and the base, and the integration commit is reviewed. Long work: a focus folder that holds the routes. Risky change, when two model families are available: adds spar to the review. Every change is reviewed, units merge into the lead's branch, and the lead stops before push, apply or deploy." width="100%">
+  <img src="docs/images/route.svg" alt="use kumite: task. The lead reads the task and the repo's rules and first decides whether the work fits. If it does not, one line says that kumite steps aside. If it fits, the lead picks the route without asking, and makes a new worktree. One small change with one check: quick lane, which is brief, the check on the unchanged base, implementer, the same check on the change, reviewer. Several parts: charter in a focus folder, split, conduct runs units in parallel, integrate merges, checks the result and the base, and the integration commit is reviewed. Long work: a focus folder that holds the routes. Risky change, when two model families are available: adds spar to the review. Every change is reviewed, units merge into the lead's branch, and the lead stops before push, apply or deploy." width="100%">
 </p>
 
 <p align="center">
@@ -118,7 +123,7 @@ was not tested live.
 
 ## Rounds, repeated findings and accepted residuals
 
-There is no fixed limit of two rounds. While a real blocker or important finding is open and can be fixed, the lead adds a round, a confirm or a chain review with one log line and no question to the owner. A nit never adds one. In the review rounds a piece is blocked only for no progress, for a finding that cannot be fixed inside the brief, or for a check that fails for a reason outside the unit; `conduct.md` and `oversee.md` block for their own reasons (a second agent failure, a stall sign, an orphaned or stopped unit). The caps of the charter stay: at a token, dollar or time cap the unit stops with its findings open and the owner is asked. One spar still has at most 2 rounds and 6 sessions.
+There is no fixed limit of two rounds. While a real blocker or important finding is open and can be fixed, the lead adds a round, a confirm or a chain review with one log line and no question to the owner. A nit never adds one. In the review rounds a piece is blocked only for no progress, for a finding that cannot be fixed inside the brief, for a check that fails for a reason outside the unit, or for a review that nobody gave (a reviewer declined or was stopped by a safeguard, and the other permitted model gave no answer); `conduct.md` and `oversee.md` block for their own reasons (a second agent failure, a stall sign, an orphaned or stopped unit). The caps of the charter stay: at a token, dollar or time cap the unit stops with its findings open and the owner is asked. One spar still has at most 2 rounds and 6 sessions.
 
 - A class of finding that comes back a second time gets a design question for the owner, not another case fix. The first time, the fix brief sweeps the whole change for the class.
 - A blocker or important finding is an accepted residual only on the owner's recorded word (who, when, which findings, which sha), and only when the check passes and the review or spar is finished. The verdict stays `ISSUES`, the finding stays open, and the merge is the owner's.
@@ -217,7 +222,7 @@ release candidate. One trial on that version tried each call the skill uses, one
 ## How the guard works
 
 The guard reads one number, the tokens the session holds. Below `warn_tokens` it does nothing. At `warn_tokens` it adds a
-short warning line. Only if you set `block_tokens` does it refuse a prompt, and only on `UserPromptSubmit`. Details:
+short warning line. A project's `fillguard.json` can only lower that limit. Only if you set `block_tokens` does it refuse a prompt, and only on `UserPromptSubmit`. Details:
 `docs/context-guard.md`.
 
 <p align="center">
@@ -227,7 +232,7 @@ short warning line. Only if you set `block_tokens` does it refuse a prompt, and 
 ## How the reviewer works
 
 The reviewer is read-only. It asks four questions (inputs, callers, behaviour, the repo's own pattern), may drop a finding only with a quoted line
-that proves it wrong, and ends with `VERDICT: PASS` or `VERDICT: ISSUES`. Question 4 is always answered, and a departure from the repo's own pattern is at least an `important` finding unless the brief cites the owner's decision. For a change that is applied or deployed, it also asks which paths apply it to the same target (local, CI jobs, schedules); a brief that names no CI or deploy file, and gives no search that shows there are none, is an `important` finding, so name them in the brief. Details: `kit/agents/reviewer.md`.
+that proves it wrong, and ends with `VERDICT: PASS` or `VERDICT: ISSUES`. Question 4 is always answered, and a departure from the repo's own pattern is at least an `important` finding unless the brief cites the owner's decision. For a change that is applied or deployed, it also asks which paths apply it to the same target (local, CI jobs, schedules); a brief that names no CI or deploy file, and gives no search that shows there are none, is an `important` finding, so name them in the brief. In a text for people, a claim stated as fact with no source, or that something is absent with no searched place named, is `important` too. Its final message is the report, and the lead saves it. Details: `kit/agents/reviewer.md`.
 
 <p align="center">
   <img src="docs/images/reviewer.svg" alt="The read-only reviewer asks four questions: inputs, callers, behaviour and the repo's own pattern. It drops a finding only with a quoted line. Findings are labelled blocker, important or nit, and the answer ends with VERDICT: PASS or VERDICT: ISSUES." width="100%">
@@ -240,7 +245,7 @@ The researcher answers one question from the public web, with `WebFetch` and `We
 ## Documentation
 
 Start at `docs/parts.md`: it lists every part and the page that explains it. Other pages: `docs/quick-lane.md`,
-`docs/oversee.md`, `docs/models.md`, `docs/context-guard.md`, `docs/harnesses.md`.
+`docs/oversee.md`, `docs/models.md`, `docs/context-guard.md`, `docs/harnesses.md`, `docs/repo-word.md`, `docs/not-verified.md`.
 
 ## Report a bug
 
@@ -281,6 +286,7 @@ kumite was written from scratch from the author's earlier private tooling.
 - The GitHub install `copilot plugin install alecuvalentin22/kumite` and a session with an installed plugin were not run.
 - A live Codex session with the hook: that Codex runs it after you trust it, and how the warning shows on screen.
 - That the model aliases resolve for every user.
+- No live run of the skill texts as 0.1.11 changed them, or of its four new tools, is recorded; `docs/not-verified.md`, "New in 0.1.11", has the list. The runs named below used earlier texts.
 - The lead skills hold by instruction only. `kumite` ran live once, with one unit. `split`, `spar` and `handover` ran
   live once on a scratch clone, before later fixes. The live run of 2026-12-23 (next item) used the texts of `oversee`, `handover`,
   `conduct`, `quick-lane` and `budget`: implementers, reviews, a fix pass, merges into the lead's branch and cost files. It did not exercise a spar,

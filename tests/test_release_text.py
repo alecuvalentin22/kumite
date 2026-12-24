@@ -7,6 +7,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -23,6 +24,12 @@ def unreleased(text=None):
     text = flat("CHANGELOG.md") if text is None else " ".join(text.split())
     head = re.search(r"## \[(?:Unreleased|0\.1\.10)\](?: - (?:\d{4}-\d\d-\d\d|<date>))?", text)
     return text[head.end():].split("## [0.1.9]", 1)[0]
+
+
+def latest(text=None):
+    """The 0.1.11 entry of the CHANGELOG."""
+    text = flat("CHANGELOG.md") if text is None else " ".join(text.split())
+    return text.split("## [0.1.11]", 1)[1].split("## [0.1.10]", 1)[0]
 
 
 def elements(rel, tag):
@@ -159,7 +166,7 @@ class VersionTests(unittest.TestCase):
         named = re.findall(r'"([\d.]+)"', re.search(r"python-version: \[(.*)\]", ci).group(1))
         phrase = "Python " + ", ".join(named[:-1]) + " and " + named[-1]
         self.assertIn("in CI on ubuntu-24.04 with " + phrase, readme_section("What you need"))
-        self.assertIn("CI runs the tests with " + phrase, unreleased())
+        self.assertIn("CI runs the tests with " + phrase, latest())
 
     def test_readme_and_changelog_say_the_same_of_windows_and_wsl(self):
         # Wrong version: "WSL is not tested.", or the one run by hand named a second time as a run on Linux.
@@ -256,7 +263,7 @@ class AgoraAndSizeTests(unittest.TestCase):
 
     def test_the_changelog_names_the_running_comparisons_and_no_figure_of_them(self):
         # Wrong version: a figure in an indented or blank-line continuation of the bullet, or a second bullet on the comparisons.
-        raw = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## [0.1.9]", 1)[0]
+        raw = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## [0.1.10]", 1)[1].split("\n## [0.1.9]", 1)[0]
         bullets = re.split(r"^(?=- |#)", raw, flags=re.M)
         self.assertEqual([b.rstrip("\n") for b in bullets if re.search(r"comparisons|evidence page|implementer model|plain session", b)], [
             "- Two comparisons: one of a cheaper and a stronger implementer model is running, and one of kumite with a plain session is planned. "
@@ -350,6 +357,71 @@ class ToolSummaryTests(unittest.TestCase):
         self.assertIn("which paths apply it to the same target", readme)
         self.assertIn("a brief that names no CI or deploy file, and gives no search that shows there are none, is an `important` finding", readme)
         self.assertIn("names the CI and deploy files that apply it, or the search that shows there are none", flat("docs/quick-lane.md"))
+
+
+class Release0111Tests(unittest.TestCase):
+    """The 0.1.11 entry, the README and docs/not-verified.md."""
+
+    def test_the_settings_change_has_the_four_steps_and_the_command_works(self):
+        # Wrong version: a step left out, or a command that the guard does not take.
+        text = latest()
+        self.assertEqual(missing(text, [
+            "can now only lower the warning limit (`warn_tokens`), to 50,000 at the lowest", "is refused whole",
+            "1. Copy it to a file of your own outside the repository", "2. Set `KUMITE_USER_CONFIG` to the absolute path of that file",
+            "3. In the project file keep only `warn_tokens`", "Your file counts in every project", "4. From the folder that holds `guard/`", "run `python3 -m guard config"]), [])
+        command = text.split("run `python3 ", 1)[1].split("`", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            project, own = Path(tmp) / "project", Path(tmp) / "own.json"
+            (project / ".kumite").mkdir(parents=True)
+            old = json.dumps({"version": 1, "settings": {"warn_tokens": 150000, "block_tokens": 300000}})
+            own.write_text(old, encoding="utf-8")
+            args = [a.replace("<name>", "claude-code").replace("<project>", str(project)).replace("<your file>", str(own))
+                    for a in re.findall(r"<your file>|\S+", command)]
+            for name, body, code in (("moved, the old file still there", old, 2), ("only a lower limit", '{"version": 1, "settings": {"warn_tokens": 80000}}', 0)):
+                with self.subTest(case=name):
+                    (project / ".kumite" / "fillguard.json").write_text(body, encoding="utf-8")
+                    done = subprocess.run([sys.executable] + args, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+                    self.assertEqual(done.returncode, code, done.stderr)
+                    self.assertRegex(done.stdout, r"block_tokens +300000 +user file")
+                    self.assertRegex(done.stdout, r"warn_tokens +%s " % ("150000" if code else "80000"))
+
+    def test_the_entry_names_the_three_issues_that_it_covers_and_no_other(self):
+        # Wrong version: (#7), which asks for a step in the kit; only a tool for it is there.
+        self.assertEqual(sorted(set(re.findall(r"#\d+", latest()))), ["#10", "#8", "#9"])
+
+    def test_the_tools_that_no_skill_calls_are_named_so(self):
+        # Wrong version: a list that holds a tool a skill calls, or lets the reader think that a skill runs them.
+        kit = "".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "kit").rglob("*.md")))
+        self.assertIn("tools/save_answer.py", kit)
+        for tool in ("repo_word.py", "describe.py", "evidence_table.py"):
+            with self.subTest(tool=tool):
+                self.assertNotIn(tool, kit)
+                self.assertIn("tools/" + tool, latest().split("no skill calls them", 1)[1])
+                self.assertIn("tools/" + tool, readme_section("What a lead can do").split("no skill calls them", 1)[1])
+                self.assertIn("tools/" + tool, flat("docs/not-verified.md"))
+
+    def test_nothing_that_is_not_in_this_version_is_named(self):
+        # Wrong version: the pull-request checker, or a Windows job of the CI, in the text of 0.1.11.
+        for rel in ("README.md", "docs/not-verified.md"):
+            self.assertNotIn("pr_check", flat(rel))
+        self.assertNotIn("pr_check", latest())
+        self.assertIn("Windows is still not supported and not tested.", latest())
+        self.assertIn("Windows is not supported and not tested.", readme_section("What you need"))
+        for text in (latest(), flat("docs/not-verified.md")):
+            self.assertIn("No comparison of kumite with a plain session was made for this version.", text)
+
+    def test_the_word_count_of_the_entry_is_the_count_of_the_kit(self):
+        kit = sorted((ROOT / "kit" / "skills").glob("*.md")) + sorted((ROOT / "kit" / "agents").glob("*.md"))
+        self.assertIn("hold {:,} words".format(sum(len(p.read_text(encoding="utf-8").split()) for p in kit)), latest())
+
+    def test_the_route_picture_and_its_alt_text_start_with_does_it_fit(self):
+        # Wrong version: a picture in which every task gets a worktree.
+        for text in (described("docs/images/route.svg"), alt_of("route.svg")):
+            self.assertIn("first decides whether the work fits. If it does not, one line says that kumite steps aside.", text)
+        self.assertIn("Does the work fit? If not, one line says that kumite steps aside.", visible("docs/images/route.svg"))
+
+    def test_the_fourth_reason_to_block_stands_in_the_readme(self):
+        self.assertIn("or for a review that nobody gave", readme_section("Rounds, repeated findings and accepted residuals"))
 
 
 if __name__ == "__main__":

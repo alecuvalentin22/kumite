@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="630" viewBox="0 0 960 630" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">The route the kumite skill picks</title>
-  <desc id="d">The user writes use kumite: task. The lead reads the task and the repo's rules, picks the route without asking, and makes a new worktree. One small change with one check goes to the quick lane: brief, the check on the unchanged base, implementer, the same check on the change, reviewer. Several parts get a focus folder and charter, then split, conduct runs ready units in parallel, and integrate merges them, runs the check on the result and the base, and the integration commit gets its own review. Long work across sessions runs inside a focus folder. A risky change adds spar to the review when two model families are available. Every change is reviewed, units merge into the lead's branch, and the lead stops before push, apply or deploy.</desc>
+  <desc id="d">The user writes use kumite: task. The lead reads the task and the repo's rules and first decides whether the work fits. If it does not, one line says that kumite steps aside. If it fits, the lead picks the route without asking, and makes a new worktree. One small change with one check goes to the quick lane: brief, the check on the unchanged base, implementer, the same check on the change, reviewer. Several parts get a focus folder and charter, then split, conduct runs ready units in parallel, and integrate merges them, runs the check on the result and the base, and the integration commit gets its own review. Long work across sessions runs inside a focus folder. A risky change adds spar to the review when two model families are available. Every change is reviewed, units merge into the lead's branch, and the lead stops before push, apply or deploy.</desc>
   <defs>
     <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
   </defs>
@@ -10,8 +10,8 @@
 
   <rect x="32" y="86" width="896" height="60" rx="14" fill="#0e121a" stroke="#2c3547" stroke-width="2"/>
   <text x="52" y="122" font-size="18" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#2ec4b6">use kumite: &lt;task&gt;</text>
-  <text x="292" y="111" font-size="14" fill="#e8edf4">The lead reads the task and the repo's rules, picks the route, and</text>
-  <text x="292" y="131" font-size="14" fill="#9fb0c3">makes a new worktree on a new branch. It never asks which route.</text>
+  <text x="292" y="111" font-size="14" fill="#e8edf4">Does the work fit? If not, one line says that kumite steps aside.</text>
+  <text x="292" y="131" font-size="14" fill="#9fb0c3">If so, the lead picks the route, without asking, and makes a new worktree.</text>
 
   <g stroke="#9fb0c3" stroke-width="2.5" fill="none">
     <line x1="46" y1="146" x2="46" y2="481"/>
