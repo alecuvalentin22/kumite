@@ -1166,6 +1166,17 @@ class Left(Base):
         self.assertEqual(limits, {"git": {10}, "lsof": {60}})
         self.assertTrue(path.is_dir())
 
+    def listed(self, text):
+        """What `list_trees` returns when `git` answers with this text."""
+        done = subprocess.CompletedProcess([], 0, os.fsencode(text), b"")
+        with mock.patch.object(focus_doctor.subprocess, "run", return_value=done):
+            return focus_doctor.list_trees("/asked")
+
+    def another_form(self, text):
+        with self.assertRaises(focus_doctor.Unreadable) as caught:
+            self.listed(text)
+        self.assertEqual(str(caught.exception), "cannot read /asked: git worktree list failed or has another form")
+
     def test_the_forms_of_a_path_that_git_lists(self):
         head = {"HEAD": "a" * 40, "branch": "refs/heads/main"}
         for path, good in (("/a/b", True), ("C:/a b", True), ("z:/a", True), ("//server/share", True), ("/", True),
@@ -1176,14 +1187,28 @@ class Left(Base):
                 for trees in ([one, other], [other, one]):
                     text = "".join("worktree %s\n%s\n" % (tree["worktree"], "".join(
                         (name + " " + value).strip() + "\n" for name, value in tree.items() if name != "worktree")) for tree in trees)
-                    done = subprocess.CompletedProcess([], 0, os.fsencode(text), b"")
-                    with self.subTest(text=text), mock.patch.object(focus_doctor.subprocess, "run", return_value=done):
-                        try:
-                            found = focus_doctor.list_trees("/asked")
-                        except focus_doctor.Unreadable as exc:
-                            found = str(exc)
-                        self.assertEqual(found, trees if good else
-                                         "cannot read /asked: git worktree list failed or has another form")
+                    with self.subTest(text=text):
+                        if good:
+                            self.assertEqual(self.listed(text), trees)
+                        else:
+                            self.another_form(text)
+
+    def test_a_field_that_stands_twice_in_a_record_is_another_form(self):
+        head = "HEAD " + "a" * 40
+        whole = ["worktree /a", head, "branch refs/heads/main", "detached", "bare", "locked", "prunable"]
+        self.assertEqual([line.split(" ")[0] for line in whole], list(focus_doctor.TREE_KEYS))
+        twice = [whole[:k] + [line] + whole[k:] for k, line in enumerate(whole)]
+        twice += [["worktree a/b", "worktree /a", head, "detached"], ["worktree /a", "worktree /b", head, "detached"],
+                  ["worktree /a", "HEAD y", head, "detached"]]
+        other = "worktree /other\n%s\ndetached\n\n" % head
+        for lines in [whole] + twice:
+            record = "\n".join(lines) + "\n\n"
+            for text in (record + other, other + record):
+                with self.subTest(text=text):
+                    if lines is whole:
+                        self.assertEqual(len(self.listed(text)), 2)
+                    else:
+                        self.another_form(text)
 
     def test_a_failing_worktree_list_is_unreadable(self):
         self.name_repo()

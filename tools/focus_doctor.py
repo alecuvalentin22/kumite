@@ -136,6 +136,7 @@ def list_trees(folder):
         pairs = [line.partition(" ")[::2] for line in block.split("\n")]
         tree = dict(pairs)
         good = (pairs[0][0] == "worktree" and re.match("(?:[A-Za-z]:)?/", tree["worktree"]) and set(tree) <= set(TREE_KEYS)
+                and len(tree) == len(pairs)     # no field stands twice
                 and ("bare" in tree or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", tree.get("HEAD", ""))))
         if done.returncode or done.stderr.strip() or not good:
             raise Unreadable(folder, "git worktree list failed or has another form")
