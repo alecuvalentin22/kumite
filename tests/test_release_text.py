@@ -371,8 +371,8 @@ class Release0111Tests(unittest.TestCase):
             "can now only lower the warning limit (`warn_tokens`), to 50,000 at the lowest", "is refused whole", "A guard that is on says so",
             "1. Read it, and put only the settings that you want into a file of your own outside the repository.", "Your file counts in every project",
             "2. Set `KUMITE_USER_CONFIG` to the absolute path of your file", "3. In the project file keep only `warn_tokens`",
-            "A higher `warn_tokens` there has no effect", "4. A Copilot project install and a Codex install hold a copy of the guard: run `install.py` again, with `--apply --force`. Then restart running sessions",
-            "5. Check it in that same environment", "Add `--model <id>`", "Each setting of yours must show `user file` beside it",
+            "A higher `warn_tokens` there has no effect", "4. A Copilot project install and a Codex install hold a copy of the guard.", "copy your own entries back from there", "Then restart running sessions",
+            "5. Check it in that same environment", "Add `--model <id>`", "A setting of yours shows `user file` beside it. Two others are right too: `env` where one of the three variables sets it, and `project file` for a lower `warn_tokens`.",
             "a relative path in `KUMITE_USER_CONFIG`** is refused, whether or not the project has a file"]), [])
 
     def test_the_check_of_the_last_step_shows_whether_the_steps_before_it_were_done(self):
@@ -385,7 +385,9 @@ class Release0111Tests(unittest.TestCase):
             (project / ".kumite").mkdir(parents=True)
             (Path(tmp) / "own.json").write_text(own, encoding="utf-8")
             line = "%s %s" % (shlex.quote(sys.executable), command.replace("<name>", "claude-code").replace("<project>", shlex.quote(str(project))))
+            shell_only = "KUMITE_USER_CONFIG=%s; " % shlex.quote(str(Path(tmp) / "own.json"))
             for name, variable, body, extra, code, rows in (
+                    ("set in the shell and not exported", None, None, shell_only, 0, (r"block_tokens +null +built-in",)),
                     ("done", str(Path(tmp) / "own.json"), lower, "", 0, (r"block_tokens +300000 +user file", r"warn_tokens +80000 +project file")),
                     ("a model", str(Path(tmp) / "own.json"), None, " --model m-1", 0, (r"warn_tokens +120000 +user file: models",)),
                     ("the old project file is still there", str(Path(tmp) / "own.json"), own, "", 2, (r"block_tokens +300000 +user file",)),
@@ -402,10 +404,24 @@ class Release0111Tests(unittest.TestCase):
                     env = {k: v for k, v in os.environ.items() if not k.startswith(("FILLGUARD_", "KUMITE_"))}
                     if variable is not None:
                         env["KUMITE_USER_CONFIG"] = variable
-                    done = subprocess.run(["sh", "-c", line + extra], cwd=str(ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+                    done = subprocess.run(["sh", "-c", extra + line if extra == shell_only else line + extra], cwd=str(ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
                     self.assertEqual(done.returncode, code, done.stderr)
                     for row in rows:
                         self.assertRegex(done.stdout, row)
+
+    def test_the_install_commands_of_step_4_run_and_keep_the_old_file(self):
+        # Wrong version: a command without --harness, or a text that does not say that a file is replaced whole.
+        commands = re.findall(r"`python3 (install\.py [^`]*)`", latest())
+        self.assertEqual(len(commands), 2)
+        for command, own in zip(commands, (".github/copilot-instructions.md", "hooks.json")):
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / own).parent.mkdir(parents=True, exist_ok=True)
+                (Path(tmp) / own).write_text("mine", encoding="utf-8")
+                args = [sys.executable] + command.replace("<project>", tmp).split(" ")
+                done = subprocess.run(args, cwd=str(ROOT), env=dict(os.environ, HOME=tmp, CODEX_HOME=tmp), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+                self.assertEqual(done.returncode, 0, done.stdout)
+                self.assertNotEqual((Path(tmp) / own).read_text(encoding="utf-8"), "mine")
+                self.assertEqual((Path(tmp) / (own + ".kumite-bak")).read_text(encoding="utf-8"), "mine")
 
     def test_the_entry_names_the_three_issues_that_it_covers_and_no_other(self):
         # Wrong version: (#7), which asks for a step in the kit; only a tool for it is there.
