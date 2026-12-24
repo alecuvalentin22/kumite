@@ -1,0 +1,59 @@
+{
+  "repo": "git.example.org/example-owner/example-repo",
+  "head": "3f9c2ab47d15e80b6c4a9d2e7f1b5a8c0d6e3f94",
+  "problem": "The export stops at the first row with an empty date.\nThe rows after it are missing from the file, and no error is shown.",
+  "change": "An empty date is written as an empty cell, and the export goes on.",
+  "affected": "Everyone who exports a list that has rows without a date.",
+  "logic": "`src/export.py`, function `write_rows`.",
+  "ran": [
+    {
+      "command": "python3 -m unittest tests.test_export",
+      "result": "exit 0, 14 tests",
+      "sha": "3f9c2ab47d15e80b6c4a9d2e7f1b5a8c0d6e3f94",
+      "source": "log entry 12"
+    },
+    {
+      "command": "python3 tools/export_speed.py --rows 10000",
+      "result": "exit 0, 2.1 seconds",
+      "sha": "b81e4d7c9a02f6e35d8c1b7a4f9e0d2c6b5a3e18",
+      "source": "log entry 9"
+    }
+  ],
+  "not_run": [
+    {
+      "what": "the export on Windows",
+      "why": "no such machine was at hand"
+    }
+  ],
+  "subject_tools": [],
+  "allow": [],
+  "apply": [
+    {
+      "text": "Apply only after the nightly export has ended.",
+      "source": "log entry 7"
+    }
+  ],
+  "rollback": [
+    {
+      "text": "Revert the commit; no stored data changes.",
+      "source": "docs/export.md:31"
+    }
+  ],
+  "findings": [
+    {
+      "id": "F3",
+      "text": "A date before 1900 is still written as text.",
+      "source": "log entry 11"
+    }
+  ],
+  "limits": [
+    {
+      "text": "Lists over one million rows were not measured.",
+      "source": "log entry 9"
+    }
+  ],
+  "state": {
+    "kind": "not applied yet",
+    "date": null
+  }
+}

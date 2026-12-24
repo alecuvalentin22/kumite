@@ -1,0 +1,667 @@
+import contextlib
+import hashlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from itertools import takewhile
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import describe  # noqa: E402
+
+SOURCE = ROOT / "tools" / "describe.py"
+EXAMPLE = ROOT / "examples" / "evidence.json"
+HEAD = "a1b2c3d" + "0" * 33
+OTHER = "f0e1d2c" + "1" * 33
+RECORDS = ("## Evidence", "## Apply and rollback", "## Known limits", "## State")
+# Put together here, so that no tracked line has the form of a private value.
+AT, HOME = "@", "/" + "Users/"
+ADDRESS = ".".join(("10", "1", "2", "3"))
+EMAIL = "jo" + AT + "mail.example.net"
+SECRETS = ("s" + "k-" + "Ab1_" * 4, "gh" + "p_" + "Q7" * 8, "AK" + "IA" + "Z9" * 8, "xo" + "xb-" + "12ab" * 4,
+           "-----BEG" + "IN RSA PRIVATE KE" + "Y-----")
+
+
+def evidence(**changes):
+    data = {
+        "repo": "git.example.org/owner/repo", "head": HEAD,
+        "problem": "The first problem.\nIts second line.", "change": "The change.", "affected": "All of them.",
+        "logic": "In one function.",
+        "ran": [{"command": "make test", "result": "exit 0, 14 tests", "sha": HEAD, "source": "SOURCE-RAN"},
+                {"command": "make speed", "result": "exit 0, 2 seconds", "sha": OTHER, "source": "SOURCE-RAN"}],
+        "not_run": [{"what": "the slow test", "why": "no machine"}, {"what": "the old system", "why": "it is gone"}],
+        "subject_tools": [], "allow": [],
+        "apply": [{"text": "Only at night.", "source": "SOURCE-APPLY"},
+                  {"text": "Only once.", "source": "SOURCE-APPLY"}],
+        "rollback": [{"text": "Revert it.", "source": "SOURCE-ROLLBACK"}],
+        "findings": [{"id": "F1", "text": "An old date is a text.", "source": "SOURCE-FINDING"}],
+        "limits": [{"text": "Not measured above a million.", "source": "SOURCE-LIMIT"}],
+        "state": {"kind": "not applied yet", "date": None},
+    }
+    data.update(changes)
+    return data
+
+
+def section(body, heading):
+    """The lines under one heading that are not empty."""
+    lines = body.split("\n")
+    under = takewhile(lambda line: not line.startswith("## "), lines[lines.index(heading) + 1:])
+    return [line for line in under if line]
+
+
+def number(body, line):
+    return body.split("\n").index(line) + 1
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.count = 0
+
+    def file(self, data):
+        """A new file with these bytes, this text or this object as JSON."""
+        self.count += 1
+        path = self.dir / ("file%d" % self.count)
+        if not isinstance(data, (bytes, str)):
+            data = json.dumps(data)
+        path.write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))
+        return str(path)
+
+    def run_tool(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = describe.main(list(argv))
+        return code, out.getvalue(), err.getvalue().splitlines()
+
+    def write(self, data):
+        self.count += 1
+        out = self.dir / ("out%d" % self.count)
+        code, _, err = self.run_tool("write", "--evidence", self.file(data), "--out", str(out))
+        return code, err, out
+
+    def body(self, data):
+        code, err, out = self.write(data)
+        self.assertEqual((code, err), (0, []))
+        return out.read_bytes().decode("utf-8")
+
+    def check(self, data, body, *extra):
+        return self.run_tool("check", "--evidence", self.file(data), "--body", self.file(body), *extra)
+
+    def passes(self, data, body, *extra):
+        code, out, err = self.check(data, body, *extra)
+        self.assertEqual((code, err), (0, []))
+        self.assertRegex(out, r"\Atoken [0-9a-f]{64}\n\Z")
+
+    def fails(self, data, body, reasons, *extra):
+        self.assertEqual(self.check(data, body, *extra), (1, "", reasons))
+
+    def broken(self, data, lines):
+        """The same lines and exit 2 from both commands, and no file written."""
+        code, err, out = self.write(data)
+        self.assertEqual((code, err, out.exists()), (2, lines, False))
+        self.assertEqual(self.check(data, "x"), (2, "", lines))
+
+
+class EvidenceTests(Case):
+    def test_a_missing_field_is_unknown(self):
+        for name in evidence():
+            with self.subTest(name=name):
+                data = evidence()
+                del data[name]
+                self.broken(data, ["unknown: " + name])
+
+    def test_a_missing_field_of_an_entry_is_unknown(self):
+        for name, value in evidence().items():
+            entries = [(name + ".", value)] if isinstance(value, dict) else []
+            if isinstance(value, list) and value:
+                entries = [("%s[%d]." % (name, len(value)), value[-1])]
+            for where, entry in entries:
+                for field in entry:
+                    with self.subTest(field=where + field):
+                        data = evidence()
+                        target = data[name] if isinstance(value, dict) else data[name][-1]
+                        del target[field]
+                        self.broken(data, ["unknown: " + where + field])
+
+    def test_another_field_is_refused_and_not_named(self):
+        self.broken(evidence(private="x"), ["error: --evidence: field 16 is not one of its fields"])
+        for name in ("ran", "not_run", "apply", "rollback", "findings", "limits", "state"):
+            with self.subTest(name=name):
+                data = evidence()
+                target = data[name] if name == "state" else data[name][0]
+                where = name if name == "state" else name + "[1]"
+                target["private"] = "x"
+                self.broken(data, ["error: %s: field %d is not one of its fields" % (where, len(target))])
+
+    def test_a_wrong_type_of_each_field(self):
+        words = dict.fromkeys(("problem", "change", "affected", "logic"), "not a text")
+        words.update(repo="not <host>/<owner>/<repo>", head="not 40 hex digits", state="not an object")
+        for name in evidence():
+            for value in (7, None, True):
+                with self.subTest(name=name, value=value):
+                    self.broken(evidence(**{name: value}), ["error: %s: %s" % (name, words.get(name, "not a list"))])
+        self.broken([], ["error: --evidence: not an object"])
+
+    def test_the_texts_of_the_lists(self):
+        fields = [(name, field) for name, value in evidence().items() if isinstance(value, list) and value
+                  for field in value[0] if field != "sha"]
+        self.assertEqual(len(fields), 14)
+        bad = {"not a text": (7, None), "an empty text": ("", " "),
+               "more than one line, or a control character": ("a\nb", "a\rb", "a\tb", "a\x1bb", "a\x85b", "a\u2028b")}
+        for name, field in fields:
+            for words, values in bad.items():
+                for value in values:
+                    with self.subTest(name=name, field=field, value=value):
+                        data = evidence()
+                        data[name][0][field] = value
+                        self.broken(data, ["error: %s[1].%s: %s" % (name, field, words)])
+        for name in ("subject_tools", "allow"):
+            for words, values in bad.items():
+                for value in values:
+                    with self.subTest(name=name, value=value):
+                        self.broken(evidence(**{name: ["ok", value]}), ["error: %s[2]: %s" % (name, words)])
+
+    def test_an_entry_that_is_no_object(self):
+        self.broken(evidence(ran=["make"]), ["error: ran[1]: not an object"])
+
+    def test_the_prose_has_lines_but_no_heading_and_is_not_empty(self):
+        for name in ("problem", "change", "affected", "logic"):
+            for value in ("a\n## State", "a\r## State", "## State"):
+                with self.subTest(name=name, value=value):
+                    self.broken(evidence(**{name: value}), ["error: %s: a line that begins as a heading" % name])
+            self.broken(evidence(**{name: " \n"}), ["error: %s: an empty text" % name])
+        self.passes(evidence(problem="a\n### b\n##c"), self.body(evidence(problem="a\n### b\n##c")))
+
+    def test_the_form_of_shas_and_repo(self):
+        for sha in (HEAD[:-1], HEAD + "0", "g" + HEAD[1:], HEAD + "\n", ""):
+            with self.subTest(sha=sha):
+                self.broken(evidence(head=sha), ["error: head: not 40 hex digits"])
+                data = evidence()
+                data["ran"][1]["sha"] = sha
+                self.broken(data, ["error: ran[2].sha: not 40 hex digits"])
+        for repo in ("", "owner/repo", "host/a/b/c", "host//b", "host/a/b\n", "a b/c/d"):
+            with self.subTest(repo=repo):
+                self.broken(evidence(repo=repo), ["error: repo: not <host>/<owner>/<repo>"])
+
+    def test_the_state(self):
+        dated = ("applied", "deployed")
+        kinds = dated + ("not applied", "not applied yet", "no apply needed", "takes effect on merge", "not deployed")
+        self.assertEqual(set(kinds), set(describe.KINDS))
+        for kind in kinds:
+            with self.subTest(kind=kind):
+                date = "2024-02-29" if kind in dated else None
+                data = evidence(state={"kind": kind, "date": date})
+                body = self.body(data)
+                self.assertEqual(section(body, "## State"), [kind + " 2024-02-29" if date else kind])
+                self.passes(data, body)
+                self.fails(data, body.replace("\n%s" % section(body, "## State")[0], "\nsomething else"),
+                           ["## State: body line %d: the state differs" % (len(body.split("\n")) - 1)])
+                other = None if date else "2024-02-29"
+                self.broken(evidence(state={"kind": kind, "date": other}),
+                            ["error: state.date: this kind needs %s" % ("a date" if date else "null")])
+        for date in ("2023-02-29", "2024-2-9", "20240229", "2024-02-29\n", "", 7, []):
+            with self.subTest(date=date):
+                self.broken(evidence(state={"kind": "applied", "date": date}),
+                            ["error: state.date: not a date as YYYY-MM-DD"])
+        for kind in ("Applied", "", 7, []):
+            with self.subTest(kind=kind):
+                self.broken(evidence(state={"kind": kind, "date": None}),
+                            ["error: state.kind: not one of the kinds"])
+
+    def test_every_broken_rule_has_its_line(self):
+        data = evidence(head="x", allow=[""], state={"kind": "x", "date": "y"})
+        del data["repo"]
+        self.broken(data, ["unknown: repo", "error: head: not 40 hex digits", "error: allow[1]: an empty text",
+                           "error: state.kind: not one of the kinds", "error: state.date: not a date as YYYY-MM-DD"])
+
+    def test_json_that_cannot_be_read(self):
+        good = json.dumps(evidence())
+        line = ["error: --evidence: not JSON, or a key is there twice"]
+        for text in ("", "{", good[:-1], good[:-1] + ', "repo": "a/b/c"}', good.replace('"what"', '"why": "", "what"'),
+                     good.replace('"allow": []', '"allow": NaN'), "[" * 100000, good.replace("make test", "\\ud800")):
+            with self.subTest(text=text[-60:]):
+                self.assertNotEqual(text, good)
+                self.broken(text, line)
+
+
+class WriteTests(Case):
+    def test_the_body(self):
+        self.assertEqual(self.body(evidence()), """## Problem
+
+The first problem.
+Its second line.
+
+## Change
+
+The change.
+
+## Who is affected
+
+All of them.
+
+## Evidence
+
+- `make test`: exit 0, 14 tests (a1b2c3d)
+- `make speed`: exit 0, 2 seconds (f0e1d2c, on another commit)
+
+- Not run: the slow test: no machine
+- Not run: the old system: it is gone
+
+## Apply and rollback
+
+Apply:
+
+- Only at night.
+- Only once.
+
+Rollback:
+
+- Revert it.
+
+## Known limits
+
+- F1: An old date is a text.
+
+- Not measured above a million.
+
+## Where the logic is
+
+In one function.
+
+## State
+
+not applied yet
+""")
+
+    def test_an_empty_list_says_none(self):
+        data = evidence(ran=[], not_run=[], apply=[], rollback=[], findings=[], limits=[])
+        body = self.body(data)
+        self.assertEqual(section(body, "## Evidence"), ["None.", "None."])
+        self.assertEqual(section(body, "## Apply and rollback"), ["Apply:", "None.", "Rollback:", "None."])
+        self.assertEqual(section(body, "## Known limits"), ["None.", "None."])
+        self.passes(data, body)
+
+    def test_the_fence_is_one_longer_than_the_longest_run(self):
+        for command, span in (("a", "`a`"), ("a `b` c", "``a `b` c``"), ("a ``` b ` c", "````a ``` b ` c````"),
+                              ("`a` b", "`` `a` b ``"), ("b `a`", "`` b `a` ``")):
+            with self.subTest(command=command):
+                data = evidence(ran=[{"command": command, "result": "ok", "sha": HEAD, "source": "x"}])
+                self.assertEqual(section(self.body(data), "## Evidence")[0], "- %s: ok (a1b2c3d)" % span)
+
+    def test_a_short_sha_tells_all_recorded_shas_apart(self):
+        near = HEAD[:9] + "f" * 31
+        for sha, head, shown in ((near, HEAD, near[:10]), (HEAD, near, HEAD[:10])):
+            data = evidence(head=head, ran=[{"command": "a", "result": "ok", "sha": sha, "source": "x"}])
+            self.assertEqual(section(self.body(data), "## Evidence")[0], "- `a`: ok (%s, on another commit)" % shown)
+        data = evidence(ran=[{"command": "a", "result": "ok", "sha": HEAD.upper(), "source": "x"}])
+        self.assertEqual(section(self.body(data), "## Evidence")[0], "- `a`: ok (a1b2c3d)")
+
+    def test_an_existing_target_stays(self):
+        for make in (lambda path: path.write_bytes(b"old"), lambda path: path.symlink_to(self.dir / "nowhere")):
+            path = self.dir / "target"
+            make(path)
+            result = self.run_tool("write", "--evidence", self.file(evidence()), "--out", str(path))
+            self.assertEqual(result, (2, "", ["usage error: --out names something that is there already"]))
+            self.assertFalse((self.dir / "nowhere").exists())
+            if not path.is_symlink():
+                self.assertEqual(path.read_bytes(), b"old")
+            path.unlink()
+
+    def test_a_target_that_cannot_be_written(self):
+        out = str(self.dir / "no-folder" / "out")
+        self.assertEqual(self.run_tool("write", "--evidence", self.file(evidence()), "--out", out),
+                         (2, "", ["error: --out: FileNotFoundError"]))
+
+    def test_a_write_that_breaks_off_leaves_no_file(self):
+        class Full(io.FileIO):
+            def write(self, data):
+                super().write(data[:5])
+                raise OSError("disk full")
+
+        path = self.dir / "out"
+        source = self.file(evidence())
+        for unlink, words in ((os.unlink, ""), (mock.Mock(side_effect=OSError), ", and a part of the file stays")):
+            with mock.patch.object(describe, "open", lambda name, mode, **more:
+                                   (Full if mode == "xb" else open)(name, mode, **more), create=True), \
+                    mock.patch.object(describe.os, "unlink", unlink):
+                result = self.run_tool("write", "--evidence", source, "--out", str(path))
+            self.assertEqual(result, (2, "", ["error: --out: OSError" + words]))
+            self.assertEqual(path.exists(), bool(words))
+
+
+class SectionTests(Case):
+    def setUp(self):
+        super().setUp()
+        self.data = evidence()
+        self.good = self.body(self.data)
+
+    def test_a_written_body_passes_with_other_ends_of_lines(self):
+        for body in (self.good, self.good.replace("\n", "\r\n"), self.good.replace("\n", " \t\n"),
+                     self.good.replace("\n", "\n\n"), self.good.rstrip("\n")):
+            self.passes(self.data, body)
+
+    def test_the_prose_may_be_edited(self):
+        for old in ("The first problem.", "The change.", "All of them.", "In one function."):
+            self.passes(self.data, self.good.replace(old, "Other words.\nAnd more."))
+
+    def test_a_heading_that_is_missing_empty_twice_or_out_of_order(self):
+        parts = ["## " + part for part in self.good.split("## ")[1:]]
+        for k, part in enumerate(parts):
+            heading = part.split("\n")[0]
+            with self.subTest(heading=heading):
+                code, out, err = self.check(self.data, "".join(parts[:k] + parts[k + 1:]))
+                self.assertEqual((code, out, err), (1, "", ["the heading `%s` is missing" % heading]))
+                body = "".join(parts[:k] + [heading + "\n\n"] + parts[k + 1:])
+                self.fails(self.data, body, ["body line %d: nothing stands under `%s`" % (number(body, heading), heading)])
+                body = self.good + "\n" + part
+                again = len(self.good.split("\n")) + 1
+                self.fails(self.data, body, ["body line %d: the heading `%s` is there again" % (again, heading)])
+                if k:
+                    body = "".join(parts[:k - 1] + [part.rstrip("\n") + "\n\n", parts[k - 1]] + parts[k + 1:])
+                    self.fails(self.data, body, ["body line %d: the heading `%s` is out of order"
+                                                 % (number(body, heading), heading)])
+
+    def test_each_changed_line_of_a_record_section_is_named(self):
+        names = {"## Evidence": ["run 1", "run 2", "not run 1", "not run 2"],
+                 "## Apply and rollback": ["the label Apply", "apply 1", "apply 2", "the label Rollback", "rollback 1"],
+                 "## Known limits": ["finding 1", "limit 1"], "## State": ["the state"]}
+        self.assertEqual(set(names), set(RECORDS))
+        for heading, records in names.items():
+            lines = section(self.good, heading)
+            self.assertEqual(len(lines), len(records))
+            for line, record in zip(lines, records):
+                with self.subTest(record=record):
+                    n = number(self.good, line)
+                    self.fails(self.data, self.good.replace(line, line + " more"),
+                               ["%s: body line %d: %s differs" % (heading, n, record)])
+                    added = self.good.replace(line, line + "\nan added line")
+                    self.fails(self.data, added, ["%s: body line %d: a line that is no record" % (heading, n + 1)])
+                    if len(lines) > 1:
+                        self.fails(self.data, self.good.replace(line + "\n", ""),
+                                   ["%s: %s is not there" % (heading, record)])
+
+    def test_a_result_or_a_sha_that_goes_while_the_command_stays(self):
+        n = number(self.good, "- `make test`: exit 0, 14 tests (a1b2c3d)")
+        for old, new in ((": exit 0, 14 tests", ""), (" (a1b2c3d)", ""), ("14 tests", "15 tests")):
+            self.fails(self.data, self.good.replace(old, new), ["## Evidence: body line %d: run 1 differs" % n])
+        self.fails(self.data, self.good.replace(", on another commit", ""),
+                   ["## Evidence: body line %d: run 2 differs" % (n + 1)])
+
+    def test_two_results_swapped_between_two_runs(self):
+        body = self.good.replace("14 tests", "@").replace("2 seconds", "14 tests").replace("@", "2 seconds")
+        n = number(self.good, "- `make test`: exit 0, 14 tests (a1b2c3d)")
+        self.fails(self.data, body, ["## Evidence: body line %d: run 1 differs" % n,
+                                     "## Evidence: body line %d: run 2 differs" % (n + 1)])
+
+    def test_two_records_in_the_other_order(self):
+        body = self.good.replace("- Only at night.\n- Only once.", "- Only once.\n- Only at night.")
+        code, out, err = self.check(self.data, body)
+        self.assertEqual((code, out), (1, ""))
+        self.assertTrue(err and all(line.startswith("## Apply and rollback: ") for line in err), err)
+
+    def test_notes_change_no_exit_code(self):
+        long_line = number(self.good, "## Change")
+        note = "note: body line %d: a section longer than 1500 characters" % long_line
+        for size, want in ((1500, []), (1501, [note])):
+            code, out, err = self.check(self.data, self.good.replace("The change.", "x" * size))
+            self.assertEqual((code, out[:6], err), (0, "token ", want))
+        body = self.good.replace("## Change", "## More\n\nText.\n\n## Change")
+        code, out, err = self.check(self.data, body)
+        self.assertEqual((code, out[:6]), (0, "token "))
+        self.assertEqual(err, ["note: body line %d: a heading that is not one of the eight" % number(body, "## More")])
+
+
+class ValueTests(Case):
+    def judge(self, text, kinds, **changes):
+        """The kinds of the reasons for a text in the prose; nothing of the value is printed."""
+        data = evidence(**changes)
+        body = self.body(evidence()).replace("The change.", text)
+        line = number(body, text)
+        code, out, err = self.check(data, body)
+        self.assertEqual(err, ["body line %d: %s: ***" % (line, kind) for kind in kinds])
+        self.assertEqual((code, out[:6]), (1, "") if kinds else (0, "token "))
+
+    def test_a_secret_always_fails(self):
+        for secret in SECRETS:
+            with self.subTest(form=secret[:3]):
+                self.judge("Use %s here." % secret, ["the form of a secret"], allow=[secret])
+
+    def test_the_secrets_are_the_token_lines_of_leakscan(self):
+        lines = (ROOT / "tools" / "leakscan.sh").read_text(encoding="utf-8").splitlines()
+        patterns = [line.split("\t")[2] for line in lines if line.startswith("token\t")]
+        self.assertEqual([p.replace("(^|[^A-Za-z0-9])", "(?<![A-Za-z0-9])") for p in patterns],
+                         [pattern.pattern for pattern in describe.SECRETS])
+
+    def test_a_private_value_fails_and_allow_frees_it(self):
+        for kind, value in (("a home path", HOME + "jo"), ("a home path", "/ho" + "me/jo"), ("an email address", EMAIL),
+                            ("an IP address", ADDRESS), ("a host name", "https://www.example.net")):
+            allowed = value.replace("https://", "")
+            for text in ("See %s", "See %s.", "See (%s), then", "See `%s`"):
+                with self.subTest(value=value, text=text):
+                    self.judge(text % value, [kind])
+                    self.judge(text % value, [], allow=["other", allowed])
+                    self.judge(text % value, [kind], allow=[allowed[:-1], allowed + "x"])
+
+    def test_addresses(self):
+        for text in ("127.0.0.1", "http://0.0.0.0:80/", "version 1.2.3", "1.2.3.4.5", "1234.1.1.1"):
+            with self.subTest(text=text):
+                self.judge(text, [])
+        self.judge("127.0.0.1 and " + ADDRESS, ["an IP address"])
+        self.judge("http://%s:80/" % ADDRESS, ["an IP address"])
+
+    def test_hosts(self):
+        for text in ("https://git.example.org/owner", "(https://git.example.org).", "ssh://localhost/x", "example.net",
+                     "https://git.example.org:443", "thanks @jo.", "https://12.5/x", "'https://git.example.org'"):
+            with self.subTest(text=text):
+                self.judge(text, [])
+        for text in ("https://www.example.net/a", "@www.example.net", "https://git.example.org.example.net",
+                     "http://127.0.0.1.example.net/"):
+            with self.subTest(text=text):
+                self.judge(text, ["a host name"])
+        self.judge("https://me_%swww.example.net/" % AT, ["an email address"])
+        self.judge("https://me:pw%sa_b.example.net/" % AT, ["a host name"])
+
+    def test_every_value_of_every_line_is_found(self):
+        body = self.body(evidence()).replace("The change.", "%s %s\n%s" % (ADDRESS, ADDRESS, EMAIL))
+        n = number(body, "%s %s" % (ADDRESS, ADDRESS))
+        self.fails(evidence(), body, ["body line %d: an IP address: ***" % n] * 2
+                   + ["body line %d: an email address: ***" % (n + 1)])
+
+
+class MentionTests(Case):
+    def judge(self, text, words, tools=()):
+        body = self.body(evidence()).replace("The change.", text)
+        n = number(body, text.split("\n")[0])
+        code, out, err = self.check(evidence(subject_tools=list(tools)), body)
+        self.assertEqual(err, ["body line %d: a mention of `%s`" % (n, word) for word in words])
+        self.assertEqual(code, 1 if words else 0)
+
+    def test_each_word_in_any_case_and_as_a_plural(self):
+        words = ("reviewer", "Claude", "Codex", "Copilot", "kumite", "AI-generated", "generated with",
+                 "co-authored-by")
+        self.assertEqual(words, describe.WORDS)
+        for word in words:
+            for text in (word, word.upper(), word.lower() + "s", "(%s)" % word, "_%s_" % word, "__%s__" % word,
+                         "the %s's" % word):
+                with self.subTest(text=text):
+                    self.judge(text, [word])
+            for text in ("x" + word, word + "x", word + "_x", "x_" + word, word + "1"):
+                with self.subTest(text=text):
+                    self.judge(text, [])
+        self.judge("It is generated\nwith care", ["generated with"])
+
+    def test_a_subject_tool_frees_the_word_that_it_equals(self):
+        self.judge("Codex and Claude", ["Claude", "Codex"])
+        self.judge("Codex and Claude", ["Claude"], tools=["cODEX"])
+        self.judge("Claude Code", ["Claude"], tools=["Claude Code", "Claud", "laude"])
+
+
+class DiffTests(Case):
+    DIFF = ("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@ def f\n one\n-two\n+2\n three\n"
+            "@@ -9 +9,2 @@\n-nine\n+9\n+ten\n\\ No newline at end of file\n"
+            "diff --git a/y b/y\n--- /dev/null\n+++ b/y\n@@ -0,0 +1,2 @@\n+a\r\n+\x0cb\n")
+
+    def judge(self, diff, starts):
+        body = self.body(evidence())
+        reasons = ["diff line %d: the diff ends inside a file: this hunk is shorter than its header says" % n
+                   for n in starts]
+        (self.fails if starts else self.passes)(evidence(), body, *([reasons] if starts else []),
+                                                "--diff", self.file(diff))
+
+    def test_a_whole_diff_passes(self):
+        for diff in (self.DIFF, "", self.DIFF.replace("\n one\n", "\n\n"), self.DIFF.rstrip("\n")):
+            self.judge(diff, [])
+
+    def test_a_diff_cut_at_each_line(self):
+        lines = [line + "\n" for line in self.DIFF.split("\n")[:-1]]
+        starts = {4: 4, 5: 4, 6: 4, 7: 4, 9: 9, 10: 9, 11: 9, 17: 17, 18: 17}
+        self.assertEqual(len(lines), 19)
+        for n in range(len(lines) + 1):
+            with self.subTest(lines=n):
+                self.judge("".join(lines[:n]), [starts[n]] if n in starts else [])
+
+    def test_a_short_hunk_before_another_file_and_a_cut_header(self):
+        self.judge(self.DIFF.replace("+ten\n\\ No newline at end of file\n", ""), [9])
+        self.judge(self.DIFF.replace(" three\n", "").replace("+a\r\n", ""), [4, 16])
+        self.judge("--- a/x\n+++ b/x\n@@ -1,3 +1", [3])
+        self.judge("@@ a line of a message\n" + self.DIFF, [])
+
+    def test_a_diff_from_standard_input(self):
+        body = self.body(evidence())
+        for data, code in ((self.DIFF.encode("utf-8"), 0), (self.DIFF.encode("utf-8")[:-4], 1), (b"\xff", 2)):
+            with mock.patch.object(sys, "stdin", mock.Mock(buffer=io.BytesIO(data))):
+                self.assertEqual(self.check(evidence(), body, "--diff", "-")[0], code)
+        with mock.patch.object(sys, "stdin", None):
+            self.assertEqual(self.check(evidence(), body, "--diff", "-"), (2, "", ["error: --diff: AttributeError"]))
+
+
+class TokenTests(Case):
+    def test_the_bytes_that_the_token_is_made_from(self):
+        data = evidence()
+        body = self.body(data).replace("\n", "\r\n")
+        raw = json.dumps(data).encode("utf-8")
+        whole = b"".join(b"%d\n%s" % (len(part), part)
+                         for part in (body.encode("utf-8"), raw, data["repo"].encode(), HEAD.encode()))
+        self.assertEqual(self.check(data, body), (0, "token %s\n" % hashlib.sha256(whole).hexdigest(), []))
+
+    def test_one_byte_of_each_part_and_a_moved_byte_change_it(self):
+        parts = [b"body1", b"evidence1", b"repo1", b"head1"]
+        seen = {describe.make_token(*parts)}
+        for k in range(4):
+            seen.add(describe.make_token(*(parts[:k] + [parts[k][:-1] + b"2"] + parts[k + 1:])))
+        for k in range(3):
+            moved = parts[:k] + [parts[k][:-1], parts[k][-1:] + parts[k + 1]] + parts[k + 2:]
+            self.assertEqual(b"".join(moved), b"".join(parts))
+            seen.add(describe.make_token(*moved))
+        self.assertEqual(len(seen), 8)
+
+
+class CommandTests(Case):
+    def test_a_file_that_cannot_be_read(self):
+        fifo = self.dir / "fifo"
+        os.mkfifo(str(fifo))
+        good = {"--evidence": self.file(evidence()), "--body": self.file(self.body(evidence())),
+                "--diff": self.file("")}
+        bad = ((str(self.dir / "private-name"), "FileNotFoundError"), (self.file(b"\xff"), "UnicodeDecodeError"),
+               (str(self.dir), "IsADirectoryError"), (str(fifo), "not a regular file"))
+        for option in good:
+            for path, words in bad:
+                with self.subTest(option=option, words=words):
+                    argv = [item for pair in dict(good, **{option: path}).items() for item in pair]
+                    self.assertEqual(self.run_tool("check", *argv), (2, "", ["error: %s: %s" % (option, words)]))
+        gone = bad[0][0]
+        self.assertEqual(self.run_tool("check", "--evidence", gone, "--body", gone, "--diff", gone),
+                         (2, "", ["error: %s: FileNotFoundError" % option for option in good]))
+
+    def test_exit_2_wins_over_1(self):
+        self.assertEqual(self.check(evidence(), "no heading", "--diff", self.file(b"\xff")),
+                         (2, "", ["error: --diff: UnicodeDecodeError"]))
+
+    def test_usage_errors_repeat_no_value(self):
+        unknown = "usage error: an argument that is not known, see --help"
+        for argv, line in (
+                ([], "usage error: the following arguments are required: command"),
+                (["private"], unknown),
+                (["write", "--evidence", "x"], "usage error: the following arguments are required: --out"),
+                (["check", "--body", "x"], "usage error: the following arguments are required: --evidence"),
+                (["check", "--evidence", "x"], "usage error: the following arguments are required: --body"),
+                (["check", "--evidence"], "usage error: argument --evidence: expected one argument"),
+                (["check", "--evidence", "x", "--body", "x", "private"], unknown),
+                (["check", "--evid", "x", "--body", "x", "--evidence", "x"], unknown),
+                (["write", "--evidence", "x", "--out", "x", "--diff", "private"], unknown)):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.run_tool(*argv), (2, "", [line]))
+
+    def test_an_error_of_the_tool_is_exit_2_without_its_text(self):
+        with mock.patch.object(describe, "make_records", side_effect=KeyError("private")):
+            self.assertEqual(self.check(evidence(), "x"), (2, "", ["error: internal: KeyError"]))
+
+    def test_a_line_that_cannot_be_written_is_exit_2(self):
+        source, body = self.file(evidence()), self.file(self.body(evidence()))
+        long_body = self.file(self.body(evidence()).replace("The change.", "x" * 1501))
+        for name, path in (("stdout", body), ("stderr", long_body)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), mock.patch.object(sys, name, None):
+                self.assertEqual(describe.main(["check", "--evidence", source, "--body", path]), 2)
+            self.assertEqual(out.getvalue(), "")
+        with mock.patch.object(sys, "stdout", None):
+            self.assertEqual(describe.main(["--help"]), 2)
+
+    def test_the_help_of_each_command(self):
+        for argv in (["--help"], ["write", "--help"], ["check", "--help"], ["-h"]):
+            code, out, err = self.run_tool(*argv)
+            self.assertEqual((code, err), (0, []))
+            self.assertLess(len(out.splitlines()), 45)
+            words = " ".join(out.split())
+            self.assertIn("The check does not show that the prose is right", words)
+            self.assertIn("Nothing is published", words)
+
+    def test_as_a_program_it_writes_only_its_target(self):
+        tools = self.dir / "tools"
+        tools.mkdir()
+        for name in ("describe.py", "evidence_table.py", "kit_version_check.py"):
+            (tools / name).write_bytes((ROOT / "tools" / name).read_bytes())
+        env = {name: value for name, value in os.environ.items() if not name.startswith("PYTHON")}
+        out = self.dir / "body"
+
+        def program(*argv):
+            return subprocess.run([sys.executable, str(tools / "describe.py")] + list(argv), env=env, timeout=60,
+                                  cwd=str(self.dir), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE)
+        source = self.file(evidence())
+        before = set(self.dir.rglob("*"))
+        done = program("write", "--evidence", source, "--out", str(out))
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, b"", b""))
+        self.assertEqual(set(self.dir.rglob("*")) - before, {out})
+        done = program("check", "--evidence", source, "--body", str(out), "--diff", "-")
+        self.assertEqual((done.returncode, done.stdout[:6], done.stderr), (0, b"token ", b""))
+        self.assertEqual(program("check", "--evidence", source, "--body", source).returncode, 1)
+
+
+class DocsTests(Case):
+    def test_the_example_is_filled_and_passes(self):
+        data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+        for name in ("ran", "not_run", "apply", "rollback", "findings", "limits"):
+            self.assertTrue(data[name], name)
+        self.passes(data, self.body(data))
+
+    def test_parts_names_the_describe_tool(self):
+        lines = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8").splitlines()
+        start = lines.index("| Part | What it is | Read first | Works alone |")
+        rows = [line.split("|") for line in takewhile(lambda line: line.startswith("|"), lines[start:])]
+        named = [(len(row), row[3].strip()) for row in rows if len(row) > 3 and "tools/describe.py" in row[3]]
+        self.assertEqual(named, [(6, "`tools/describe.py`")])
+        self.assertTrue(any("Example inputs:" in line for line in lines))
+        self.assertIn("`examples/evidence.json`", "\n".join(lines[start + len(rows):]))
+
+
+if __name__ == "__main__":
+    unittest.main()
