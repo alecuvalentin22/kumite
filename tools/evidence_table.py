@@ -57,16 +57,17 @@ RESULTS = {
 }
 ENDED = ("clean", "did not converge")
 NUMBER = re.compile(r"[0-9]+\.?[0-9]*|\.[0-9]+")
-COUNT = re.compile(r"[0-9]{1,9}")
+COUNT = re.compile(r"0|[1-9][0-9]{0,8}")
 SHA = re.compile(r"[0-9a-f]{64}")
 LISTED = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
-REGISTER = re.compile(r"evidence list: ([0-9]{1,9}) ([0-9a-f]{64})(?![0-9a-f])")
+REGISTER = re.compile(r"evidence list: (%s) (%s)(?![^\W_])" % (COUNT.pattern, SHA.pattern))     # no letter, no digit
 # What REGISTER refuses is never skipped in silence: the exact words with their colon always count as an entry,
 # the words in another form when a colon and a digit, or a long hash, come after them.
 REGISTER_EXACT = "evidence list:"
 REGISTER_WORDS = re.compile(r"evidence[\s_-]*list", re.IGNORECASE)
 REGISTER_LOOSE = re.compile(r"[^\w:]*:.*[0-9]|.*[0-9a-f]{32}", re.IGNORECASE | re.DOTALL)
 OTHER_MODEL = "another model"
+NO_REMARK = ("", "n/a", "unknown")              # a `deviation` or `note` that says nothing
 CENT = Decimal("0.01")
 KEPT_SENTENCE = ("The author keeps these values in a private register, so this shows only that the list "
                  "did not change after them.")
@@ -181,6 +182,11 @@ def check_runs(rows, prefixes):
     return broken
 
 
+def remark(cells, column):
+    """The text of `deviation` or `note`; "" when it says nothing."""
+    return "" if cells[column].strip() in NO_REMARK else cells[column]
+
+
 def check_results(rows, runs):
     broken, seen = [], {run.cells["pair"]: [] for run in runs}
 
@@ -206,8 +212,8 @@ def check_results(rows, runs):
         for name in NAMES:
             if arm in ("L", "H") and not cells[name].strip():
                 rule(row, "`%s` is empty" % name)
-        if arm == "pair" and not cells["note"].strip():
-            rule(row, "a pair that is skipped or interrupted needs a `note`")
+        if arm == "pair" and not remark(cells, "note"):
+            rule(row, "a pair that is skipped or interrupted needs a `note`, not n/a or unknown")
     for run in runs:
         arms = seen[run.cells["pair"]]
         if "pair" in arms:
@@ -378,7 +384,7 @@ def outcomes(pairs):
         results = [(single or pair.arms[arm])["result"] for arm in ("L", "H")]
         remarks = ["%s %s: %s" % (arm, column, cell(pair.arms[arm][column]))
                    for arm in ("L", "H", "shared", "pair") if arm in pair.arms
-                   for column in ("deviation", "note") if pair.arms[arm][column] not in ("", "n/a")]
+                   for column in ("deviation", "note") if remark(pair.arms[arm], column)]
         rows.append([name_of(pair), cell(pair.run["unit"]), pair.run["kind"], day(pair)] + results
                     + ["; ".join(remarks)])
         if all(result in ENDED for result in results):
@@ -544,22 +550,39 @@ def write_page(path, text):
     except BaseException as err:
         left = "" if temp is None else remove(temp)
         if not isinstance(err, (OSError, RuntimeError)):
-            if left:                    # an interrupt goes on as it is, so the file is named here
+            if left:                    # the interrupt goes on, also when stderr does not take this line
                 put(sys.stderr, "error: %s" % left)
             raise
         raise Unusable("%s: not written: %s: %s%s" % (path, type(err).__name__, err, "; " + left if left else ""))
 
 
-def same_file(page, register):
+def same_file(page, other):
     try:
-        return os.path.samefile(page, register)
+        return os.path.samefile(str(page), str(other))
     except (OSError, ValueError) as err:
-        raise Unusable("%s: not compared with %s: %s: %s" % (page, register, type(err).__name__, err))
+        raise Unusable("%s: not compared with %s: %s: %s" % (page, other, type(err).__name__, err))
+
+
+def page_alone(args):
+    """The page is none of the files it is compared with; texts for those where that is not known."""
+    others = [("--records", Path(args.records) / name) for name in COLUMNS]
+    if args.register is not None:
+        others.append(("--register", args.register))
+    unknown = []
+    for option, other in others:
+        try:
+            same = same_file(args.page, other)
+        except Unusable as err:
+            unknown.append(str(err))
+            continue
+        if same:
+            raise Usage("--page and %s name the same file: %s" % (option, other))
+    return unknown
 
 
 def work(args):
     """(broken rules and differences, the closing note)."""
-    unusable, got = [], {}
+    uncompared, unusable, got = page_alone(args), [], {}
     readers = [(name, lambda name=name: read_table(args.records, name)) for name in COLUMNS]
     readers.append(("page", lambda: split_page(args.page)))
     if args.register is not None:
@@ -569,10 +592,8 @@ def work(args):
             got[name] = reader()
         except Unusable as err:
             unusable.append(str(err))
-    if unusable:
-        raise Unusable("\n".join(unusable))
-    if "register" in got and same_file(args.page, args.register):
-        raise Usage("--page and --register name the same file: %s" % args.register)
+    if unusable or uncompared:          # a file that is missing is named once, by its reader
+        raise Unusable("\n".join(unusable or uncompared))
 
     (runs, prefixes), (results, _), (kept, _) = [got[name] for name in COLUMNS]
     before, have, after = got["page"]
@@ -604,7 +625,8 @@ def parse(argv):
     parser = HelpParser(prog="evidence_table.py", description=__doc__, allow_abbrev=False,
                         formatter_class=lambda prog: argparse.RawDescriptionHelpFormatter(prog, width=100))
     parser.add_argument("--records", required=True, metavar="<folder>", help="runs.csv, results.csv and kept.csv")
-    parser.add_argument("--page", required=True, metavar="<file>", help="the Markdown page with the two marker lines")
+    parser.add_argument("--page", required=True, metavar="<file>", help="the Markdown page with the two marker lines, "
+                                                                         "no file of --records")
     parser.add_argument("--register", metavar="<file>",
                         help="another file than the page: also compare its lines `evidence list: <count> <sha256>` "
                              "with runs.csv; any other line with `evidence list:` is a broken rule")
