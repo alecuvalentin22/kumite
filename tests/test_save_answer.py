@@ -15,6 +15,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import save_answer  # noqa: E402
+from run_usage import plain  # noqa: E402
 
 SOURCE = ROOT / "tools" / "save_answer.py"
 SECRET = "zebra-words"                     # in every message here; no output may hold it
@@ -57,7 +58,9 @@ class Case(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name).resolve()
+        # a printed path is escaped (S18): no test may expect the path of its folder as it is
+        self.root = Path(tmp.name).resolve() / "caf\u00e9\x1b"
+        self.root.mkdir()
         self.target = self.root / "saved.md"
 
     def file(self, data, name="source"):
@@ -80,7 +83,8 @@ class Case(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         raw = message.encode("utf-8")
         self.assertEqual(self.target.read_bytes(), raw)
-        self.assertEqual(out, "saved %d bytes sha256 %s %s\n" % (len(raw), hashlib.sha256(raw).hexdigest(), self.target))
+        self.assertEqual(out, "saved %d bytes sha256 %s %s\n" % (len(raw), hashlib.sha256(raw).hexdigest(),
+                                                               plain(str(self.target))))
         self.target.unlink()
 
     def refused(self, code, kind, data, reason, **more):
@@ -417,7 +421,8 @@ class TargetTests(Case):
         with self.broken_write(lambda: None), mock.patch.object(save_answer.os, "unlink", side_effect=PermissionError()):
             code, out, err = self.run_tool("text", b"a", status=b"0\n")
         self.assertEqual((code, out), (2, ""))
-        self.assertEqual(err, "error: %s: not saved, and the file could not be removed (PermissionError)\n" % self.target)
+        self.assertEqual(err, "error: %s: not saved, and the file could not be removed (PermissionError)\n"
+                         % plain(str(self.target)))
         self.assertTrue(self.target.exists())
 
 
@@ -446,6 +451,14 @@ class SourceTests(Case):
             with contextlib.redirect_stderr(err):
                 self.assertEqual(save_answer.main(argv), 2)
             self.assertIn("usage error", err.getvalue())
+
+    def test_c8_an_argument_too_many(self):
+        for more in (["extra"], ["--", "extra"], ["--unknown"], ["--unknown=x"]):
+            with self.subTest(more=more):
+                code, out, err = self.run_tool("text", b"a", *more, status=b"0\n")
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("usage error", err)
+                self.assertFalse(self.target.exists())
 
     def test_c7_git_starts_only_with_head(self):
         with mock.patch.object(save_answer.subprocess, "run", side_effect=AssertionError("a program was started")):
@@ -547,7 +560,8 @@ class HeadTests(Case):
         form = "the value is not `none` or a list of shas of 7 to 40 digits"
         for value in ("", SECRET, self.old[:6], self.old + "0", "none " + SECRET, "%s %s" % (self.old, SECRET),
                       ",", ".", "none, none", "none " + self.old, self.old + "..", self.old + ".,", "%s. %s" % (self.old, self.head),
-                      "%s and %s" % (self.old, self.head), "%s (%s)" % (self.old, self.head[:7])):
+                      "%s and %s" % (self.old, self.head), "%s (%s)" % (self.old, self.head[:7]),
+                      "[%s]" % self.old):
             wrong(value, form)
         wrong("%s, %s" % (self.head, self.side[:10]),
               "%s is not the HEAD %s or an ancestor of it" % (self.side[:10], self.head))
@@ -594,6 +608,8 @@ class HeadTests(Case):
     def test_c8_git_that_fails(self):
         self.failed("git rev-parse failed", self.root)
         self.failed("git rev-parse failed", self.root / "gone")
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(str(self.repo))               # for git an empty path is the current folder
         self.failed("cannot compare the folder", "")
         below = self.repo / "old-worktree"     # what is left of a worktree inside the repository
         below.mkdir()
@@ -690,7 +706,8 @@ class HeadTests(Case):
         unwritten = "error: a line could not be written\n"
         finding = "finding: Head: %s is not the HEAD %s\n" % (self.old, self.head)
         for head, folder, said in ((self.old, self.repo, finding + unwritten), (self.head, self.repo, unwritten),
-                                   (self.head, self.root, "error: %s: git rev-parse failed (exit 128)\n" % self.root)):
+                                   (self.head, self.root, "error: %s: git rev-parse failed (exit 128)\n"
+                                    % plain(str(self.root)))):
             raw = ("Head: %s\nCommits: none" % head).encode("utf-8")
             command = ["--from", str(self.file(raw)), "--kind", "text", "--to", str(self.target),
                        "--exit-file", str(self.file(b"0\n", "status")), "--head", str(folder)]
@@ -719,12 +736,13 @@ class HeadTests(Case):
         real = subprocess.run
         for word, code, said in (("--disambiguate", 128, b""), ("cat-file", 128, b""), ("--is-ancestor", 128, b""),
                                  ("--is-ancestor", 1, b"error: x"), ("--is-ancestor", 0, b"error: x"),
+                                 ("--is-ancestor", 1, b"\n"), ("--is-ancestor", 0, b"\n"), ("--is-ancestor", 0, b" \t"),
                                  ("--is-ancestor", -9, b"")):
             def run(argv, **more):
                 if any(arg.startswith(word) for arg in argv):
                     return subprocess.CompletedProcess(argv, code, b"", said)
                 return real(argv, **more)
-            with self.subTest(word=word, code=code), mock.patch.object(save_answer.subprocess, "run", run):
+            with self.subTest(word=word, code=code, said=said), mock.patch.object(save_answer.subprocess, "run", run):
                 self.failed("failed (exit %d)" % code, message="Head: x\nCommits: %s" % self.old)
 
     def test_c7_git_is_called_with_a_limit_and_no_locks(self):
@@ -753,6 +771,14 @@ class OutputTests(Case):
                      "[--exit-file <file>] [--head <worktree>]", "text, the whole", "claude-json, the", "transcript, the",
                      "2.1.337", "Exit codes: 0", " 1 an empty", " 2 anything else", "Not shown:", "The target may be there after exit 2"):
             self.assertIn(part, shown)
+
+    def test_c1_help_beside_a_whole_command_saves_nothing(self):
+        whole, good = self.child(["--help"]).stdout, self.command()
+        for argv in (good + ["--help"], good + ["-h"], ["-h"] + good, good + ["--", "--help"]):
+            with self.subTest(argv=argv):
+                done = self.child(argv)
+                self.assertEqual((done.returncode, done.stdout, done.stderr), (0, whole, b""))
+                self.assertFalse(self.target.exists())
 
     def test_c8_a_line_that_cannot_be_written(self):
         reader, writer = os.pipe()             # a pipe with no reader

@@ -198,7 +198,7 @@ def remove(target, made):
 # -------------------------------------------------------------------- --head
 
 def git(folder, *args, codes=(0,)):
-    """(exit code, output) of one git command that only reads. An error text counts as a failure."""
+    """(exit code, output) of one git command that only reads. Anything on stderr counts as a failure."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     env.update(LC_ALL="C", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1")      # no network
     try:
@@ -206,7 +206,7 @@ def git(folder, *args, codes=(0,)):
                               stderr=subprocess.PIPE, timeout=10, env=env)
     except (OSError, ValueError, subprocess.SubprocessError) as err:
         raise Untrusted("%s: git did not run (%s)" % (folder, type(err).__name__))
-    if done.returncode not in codes or done.stderr.strip():
+    if done.returncode not in codes or done.stderr:
         raise Untrusted("%s: git %s failed (exit %d)" % (folder, args[0], done.returncode))
     return done.returncode, os.fsdecode(done.stdout)
 
