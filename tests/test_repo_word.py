@@ -359,8 +359,9 @@ class StandingTests(Base):
         self.make(other)
         shutil.copytree(str(self.file.parent), str(other / ".kumite"))
         self.git("remote", "set-url", "origin", URL, at=part)
+        head = self.git("rev-parse", "HEAD", at=part)
         self.git("config", "core.worktree", str(other), at=part)
-        self.refused(self.ask(at=part), "its main checkout is not found", code=2)
+        self.refused(self.ask(at=part, sha=head), "its main checkout is not found", code=2)
 
     def test_a_main_checkout_with_its_git_folder_elsewhere(self):
         self.git("init", "-q", "--separate-git-dir", str(self.tmp / "store"))
