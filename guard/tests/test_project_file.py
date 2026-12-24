@@ -1300,6 +1300,38 @@ class UserFile(Files):
         out = guard.evaluate(self.payload("codex", 100_000, "e"), "codex", self.cfg, user_file="", state_dir=self.state_dir)
         self.assertEqual(out.action, "warn")
 
+    def test_an_empty_variable_counts_as_not_set(self):
+        empty = {"KUMITE_USER_CONFIG": ""}
+        for project, limit, origin in ((None, 100_000, "built-in"), ({"settings": {"warn_tokens": 60_000}}, 60_000, "project file: settings")):
+            self.only(project)
+            for harness in HARNESSES:
+                with self.subTest(harness=harness, limit=limit):
+                    self.assertEqual(self.said(harness, limit - 1, environ=empty), "")
+                    self.assertTrue(self.said(harness, limit, environ=empty).startswith("[fillguard] context at {:,}".format(limit)))
+            for given in ((), ("--user-config", "")):           # hooks/guard_hook.py leaves the option out, another caller may not
+                with self.subTest(given=given, limit=limit):
+                    for fill in (limit - 1, limit):
+                        out, err = io.StringIO(), io.StringIO()
+                        with mock.patch.dict(os.environ, self.env(empty), clear=True), \
+                                mock.patch.object(sys, "stdin", io.StringIO(json.dumps(self.payload("codex", fill, self.new())))), \
+                                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                            self.assertEqual(cli.main(["hook", "--harness", "codex", "--config-dir", str(self.cfg),
+                                                       "--state-dir", str(self.state_dir), *given]), 0)
+                        self.assertEqual(err.getvalue(), "")
+                        told = self.text("codex", json.loads(out.getvalue()) if out.getvalue() else None)
+                        self.assertEqual(told.startswith("[fillguard] context at {:,}".format(limit)), fill == limit, told)
+                        self.assertEqual(told == "", fill < limit, told)
+                    code, out, err = self.config_command("--harness", "codex", *given, environ=empty)
+                    self.assertEqual((code, err), (0, ""))
+                    self.assertRegex(out, r"warn_tokens +%d +%s\n" % (limit, origin))
+                    code, out, err = self.config_command("--harness", "codex", *given, "--json", environ=empty)
+                    self.assertEqual((code, err), (0, ""))
+                    shown = json.loads(out)
+                    self.assertEqual(shown["user_settings"], {"refused": None, "in_force": None})
+                    self.assertEqual(shown["settings"], dict(
+                        {key: {"value": spec.default, "from": "built-in"} for key, spec in config.SPECS.items()},
+                        warn_tokens={"value": limit, "from": origin}))
+
     def test_the_user_file_is_looked_at_with_is_file_and_its_errors_are_told(self):
         self.only(None, USER)
         for error in (PermissionError(MARK), OSError(MARK)):    # on a Python where is_file hides them it says "absent"
@@ -1662,6 +1694,21 @@ class ConfigCommand(Files):
                 self.assertEqual(json.loads(out)["project_file"], {"refused": None, "without_effect": {
                     "value": limit, "from": "project file: " + origin, "why": why}})
 
+    def test_validate_shows_no_limit_without_effect_beside_a_refused_project_file(self):
+        # refused by an alias of the user, which does not count for the model whose settings are refused
+        self.only({"settings": {"warn_tokens": 60_000}, "models": {"mine": {"warn_tokens": 60_000}}},
+                  {"aliases": {"mine": MARK + "[z-a]"}, "models": {"other": {"block_tokens": 50_000}}})
+        code, out, err = self.config_command("--harness", "codex", "--validate")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn(GLOB, err)
+        self.assertIn("block_tokens=50000", err)
+        code, out, _err = self.config_command("--harness", "codex", "--validate", "--json")
+        self.assertEqual(code, 2)
+        shown = json.loads(out)
+        self.assertIn(GLOB, shown["project_file"]["refused"])
+        self.assertIn("block_tokens=50000", shown["user_settings"]["refused"])
+        self.assertIsNone(shown["project_file"]["without_effect"])
+
     def test_a_key_that_is_no_session_key_is_a_usage_error_as_for_snooze(self):
         self.only({"settings": {"warn_tokens": 60_000}})
         folder, good = ("--state-dir", str(self.state_dir)), ids.session_key("a")
@@ -1702,6 +1749,25 @@ class ConfigCommand(Files):
                 self.assertEqual(shown["settings"]["warn_tokens"]["value"], value)
                 self.assertEqual(shown["project_file"], {"refused": None, "without_effect": {
                     "value": 60_000, "from": "project file: settings", "why": why} if lost else None})
+
+    def test_a_state_folder_without_a_key_looks_up_no_session(self):
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp)
+        self.only({"settings": {"warn_tokens": 60_000}})
+        for folder in (str(self.state_dir), ""):
+            with self.subTest(folder=folder):
+                try:
+                    code, out, err = self.config_command("--harness", "codex", "--state-dir", folder)
+                    again = self.config_command("--harness", "codex", "--state-dir", folder, "--json")
+                except TypeError as exc:
+                    self.fail("the missing key was looked at: %s" % exc)
+                self.assertEqual((code, err), (0, ""))
+                self.assertRegex(out, r"warn_tokens +60000 +project file: settings\n")
+                self.assertNotIn("without effect", out)
+                self.assertEqual((again[0], again[2]), (0, ""))
+                shown = json.loads(again[1])
+                self.assertEqual(shown["settings"]["warn_tokens"], {"value": 60_000, "from": "project file: settings"})
+                self.assertEqual(shown["project_file"], {"refused": None, "without_effect": None})
 
     def test_a_limit_in_use_says_where_it_came_from(self):
         for limit, value, origin in ((60_000, 60_000, "project file: settings"),
