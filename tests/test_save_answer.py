@@ -89,6 +89,16 @@ class Case(unittest.TestCase):
         self.assertIn(reason, err)
         self.assertFalse(os.path.lexists(str(self.target)))
 
+    def child(self, command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, source=SOURCE, **more):
+        env = {name: value for name, value in os.environ.items() if not name.startswith("PYTHON")}
+        env.update(more, COLUMNS="80")
+        try:
+            done = subprocess.run([sys.executable, str(source)] + command, env=env, stdout=stdout, stderr=stderr, timeout=30)
+        except subprocess.TimeoutExpired:
+            self.fail("the tool hangs")
+        self.assertNotIn(b"Traceback", (done.stdout or b"") + (done.stderr or b""))
+        return done
+
     @staticmethod
     def lines(*records):
         return "".join(json.dumps(item) + "\n" for item in records).encode("utf-8")
@@ -105,7 +115,8 @@ class TextTests(Case):
             self.refused(1, "text", b"a", "failed run", status=status)
 
     def test_c2_an_unknown_status(self):
-        for status in (b"", b"0", b"0\n\n", b"0\r\n", b" 0\n", b"-1\n", b"+0\n", b"x\n", b"0\n0\n", b"\xd9\xa0\n"):
+        for status in (b"", b"0", b"0\n\n", b"0\r\n", b" 0\n", b"-1\n", b"+0\n", b"x\n", b"0\n0\n", b"\xd9\xa0\n",
+                       b"00\n", b"01\n"):
             with self.subTest(status=status):
                 self.refused(2, "text", b"a", "not an exit status", status=status)
 
@@ -210,6 +221,21 @@ class TranscriptTests(Case):
                 self.refused_lines(2, "not one SubagentHandback alone", *[answer(call, stop="tool_use") for call in calls],
                                    result(), result("call-2"))
 
+    def test_c4_a_block_of_an_unknown_type(self):
+        advisor = {"type": "server_tool_use", "id": "srv-1", "name": "advisor", "input": {}}
+        for block in (advisor, {"type": "advisor_tool_result", "tool_use_id": "srv-1", "content": []}, {"type": "new"},
+                      {"type": ["text"]}, {}):
+            with self.subTest(block=block):
+                reason = "a block of an unknown type"
+                self.refused_lines(2, reason, answer(block, handback(), stop="tool_use"), result())
+                self.refused_lines(2, reason, answer(handback(), stop="tool_use"), answer(block, stop="tool_use"), result())
+                self.refused_lines(2, reason, answer(block, text()))
+                self.refused_lines(2, reason, answer(block, text(), stop="max_tokens"))        # 2 wins over 1
+        self.saved("transcript", self.lines(answer(advisor, text("older"), ident="m0"), answer(text())))
+        hidden = {"type": "redacted_thinking", "data": "x"}
+        self.saved("transcript", self.lines(answer(THINKING, hidden, text())))
+        self.saved("transcript", self.lines(answer(THINKING, hidden, text("beside"), handback(), stop="tool_use"), result()))
+
     def test_c4_not_one_text_block(self):
         self.refused_lines(2, "2 text blocks", answer(text(), text("b")))
         self.refused_lines(2, "2 text blocks", answer(text()), answer(text("b")))
@@ -287,6 +313,42 @@ class TargetTests(Case):
         self.assertEqual(self.run_tool("text", b"a", status=b"0\n")[0], 0)
         self.assertEqual(self.target.stat().st_mode & 0o7777, 0o600)
 
+    def test_c5_mode_0600_from_the_first_moment(self):
+        self.addCleanup(os.umask, os.umask(0))
+        real, modes = os.open, []
+
+        def look(path, flags, *more, **named):
+            handle = real(path, flags, *more, **named)
+            if flags & os.O_CREAT:
+                modes.append(os.fstat(handle).st_mode & 0o7777)
+            return handle
+        with mock.patch.object(save_answer.os, "open", look):
+            self.assertEqual(self.run_tool("text", b"a", status=b"0\n")[0], 0)
+        self.assertEqual(modes, [0o600])
+
+    def test_c8_an_error_right_after_the_creation(self):
+        real, made = os.open, []
+
+        def keep(path, flags, *more, **named):
+            handle = real(path, flags, *more, **named)
+            if flags & os.O_CREAT:
+                made.append(handle)
+            return handle
+        look = os.fstat
+        for name, broken in (("fstat", lambda handle: look(handle) if handle not in made else self.full()),
+                             ("fdopen", lambda handle, mode: self.full())):
+            del made[:]
+            with self.subTest(name=name), mock.patch.object(save_answer.os, "open", keep):
+                with mock.patch.object(save_answer.os, name, broken):
+                    self.refused(2, "text", b"a", "cannot write the target (OSError)", status=b"0\n")
+                self.assertEqual(len(made), 1)
+                with self.assertRaises(OSError):       # the handle is closed
+                    look(made[0])
+
+    @staticmethod
+    def full(*_):
+        raise OSError(28, "full")
+
     def test_c8_a_target_that_cannot_be_made(self):
         for target, reason in ((self.root / "gone" / "a", "cannot create the target (FileNotFoundError)"),
                                (self.root / "source" / "a", "cannot look at the target (NotADirectoryError)"),
@@ -343,12 +405,10 @@ class SourceTests(Case):
         for kind in save_answer.KINDS:
             for name in ("gone", "", "fifo"):
                 with self.subTest(kind=kind, name=name):
-                    err = io.StringIO()
-                    with contextlib.redirect_stderr(err):
-                        code = save_answer.main(["--from", str(self.root / name), "--kind", kind, "--to", str(self.target),
-                                                 "--exit-file", str(status)])
-                    self.assertEqual(code, 2)
-                    self.assertIn("not a regular file" if name == "fifo" else "cannot read the file", err.getvalue())
+                    done = self.child(["--from", str(self.root / name), "--kind", kind, "--to", str(self.target),
+                                       "--exit-file", str(status)])
+                    self.assertEqual(done.returncode, 2)
+                    self.assertIn(b"not a regular file" if name == "fifo" else b"cannot read the file", done.stderr)
                     self.assertFalse(self.target.exists())
 
     def test_c8_an_unknown_shape_wins_over_a_failed_run(self):
@@ -415,6 +475,19 @@ class HeadTests(Case):
         self.assertEqual(self.report("Head: %s\nCommits: `%s`, `%s`; %s" % (self.head, self.old, self.head, self.old[:9])),
                          (0, []))
 
+    def test_c7_the_mark_and_the_format_are_optional(self):
+        for form in ("%s: %s", "- %s: %s", "* %s: %s", "**%s:** %s", "- `%s:` %s"):
+            with self.subTest(form=form):
+                self.assertEqual(self.report(form % ("Head", self.head) + "\n" + form % ("Commits", "none")), (0, []))
+
+    def test_c7_what_stands_between_and_after_the_shas(self):
+        a, b = self.old, self.head[:9]
+        for value in (a + ",", a + " ;", a + ".", "`%s`." % a, "**%s**, `%s`; %s ,\t%s." % (a, b, a, b), "%s,%s;" % (a, b),
+                      "%s.**" % a, "`none`", "none."):
+            for end in ("", " \r\n"):
+                with self.subTest(value=value, end=end):
+                    self.assertEqual(self.report("Head: %s\nCommits: %s%s" % (self.head, value, end)), (0, []))
+
     def test_c7_other_text_is_not_judged(self):
         self.assertEqual(self.report("The Head: %s\nOld Commits: %s\nHeads: x\nhead %s\nHead: %s\nCommits: none\n"
                                      % (self.old, self.side, self.side, self.head)), (0, []))
@@ -440,7 +513,9 @@ class HeadTests(Case):
         def wrong(value, *shown):
             self.finds("Head: %s\nCommits: %s" % (self.head, value), *["Commits: " + line for line in shown])
         form = "the value is not `none` or a list of shas of 7 to 40 digits"
-        for value in ("", SECRET, self.old[:6], self.old + "0", "none " + SECRET, "%s %s" % (self.old, SECRET)):
+        for value in ("", SECRET, self.old[:6], self.old + "0", "none " + SECRET, "%s %s" % (self.old, SECRET),
+                      ",", ".", "none, none", "none " + self.old, self.old + "..", self.old + ".,", "%s. %s" % (self.old, self.head),
+                      "%s and %s" % (self.old, self.head), "%s (%s)" % (self.old, self.head[:7])):
             wrong(value, form)
         wrong("%s, %s" % (self.head, self.side[:10]),
               "%s is not the HEAD %s or an ancestor of it" % (self.side[:10], self.head))
@@ -449,6 +524,15 @@ class HeadTests(Case):
         wrong("%s %s" % (SECRET, self.side), form, "%s is not the HEAD %s or an ancestor of it" % (self.side, self.head))
         tree = self.git("rev-parse", "HEAD^{tree}")
         wrong(tree, tree + " names 0 commits, not one")
+
+    def test_c7_a_tree_or_a_file_object_is_no_commit(self):
+        self.repo.joinpath("file").write_bytes(b"x")
+        self.git("add", "file")
+        self.head = self.commit("three")
+        for name in ("HEAD^{tree}", "HEAD:file"):
+            sha = self.git("rev-parse", name)
+            for token in (sha, sha[:12]):
+                self.finds("Head: %s\nCommits: %s" % (self.head, token), "Commits: %s names 0 commits, not one" % token)
 
     def test_c7_an_amended_commit_is_old(self):
         self.git("commit", "-q", "--amend", "--allow-empty", "-m", "two again")
@@ -489,6 +573,25 @@ class HeadTests(Case):
         self.git("init", "-q", str(empty), at=self.root)
         self.failed("git rev-parse failed", empty)
 
+    def test_c8_a_folder_below_the_top_of_the_worktree(self):
+        below = self.repo / "sub"
+        below.mkdir()
+        below.joinpath("file").write_bytes(b"x")
+        self.git("add", "sub")
+        self.head = self.commit("three")
+        self.failed("not the top of a worktree", below)
+        self.assertEqual(self.report("Head: %s\nCommits: none" % self.head), (0, []))
+
+    def test_c8_no_worktree_wins_over_a_run_that_is_not_saved(self):
+        for kind, data, status in (("text", b"a", b"1\n"), ("text", b" \n", b"0\n"), ("claude-json", printed(is_error=True), None),
+                                   ("transcript", self.lines(answer(text(), stop="max_tokens")), None)):
+            for folder, code in ((self.root / "gone", 2), (self.root, 2), (self.repo, 1)):
+                with self.subTest(kind=kind, status=status, folder=folder.name):
+                    got, out, err = self.run_tool(kind, data, "--head", folder, status=status)
+                    self.assertEqual((got, out, err.count("\n")), (code, "", 1))
+                    self.assertIn("git rev-parse failed" if code == 2 else "not saved: ", err)
+                    self.assertFalse(self.target.exists())
+
     def test_c8_git_that_fails_late_wins_over_a_finding(self):
         real = subprocess.run
         for word, code, said in (("--disambiguate", 128, b""), ("cat-file", 128, b""), ("--is-ancestor", 128, b""),
@@ -512,13 +615,6 @@ class HeadTests(Case):
 
 
 class OutputTests(Case):
-    def child(self, command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, source=SOURCE, **more):
-        env = {name: value for name, value in os.environ.items() if not name.startswith("PYTHON")}
-        env.update(more, COLUMNS="80")
-        done = subprocess.run([sys.executable, str(source)] + command, env=env, stdout=stdout, stderr=stderr)
-        self.assertNotIn(b"Traceback", (done.stdout or b"") + (done.stderr or b""))
-        return done
-
     def command(self, status=b"0\n"):
         return ["--from", str(self.file(MESSAGE.encode("utf-8"))), "--kind", "text", "--to", str(self.target),
                 "--exit-file", str(self.file(status, "status"))]
@@ -529,17 +625,44 @@ class OutputTests(Case):
         shown = done.stdout.decode("utf-8")
         self.assertLess(shown.count("\n"), 40)
         for part in ("text, the whole", "claude-json, the", "transcript, the", "2.1.337", "Exit codes: 0", " 1 an empty",
-                     " 2 anything else", "Not shown:"):
+                     " 2 anything else", "Not shown:", "The target may be there after exit 2"):
             self.assertIn(part, shown)
 
     def test_c8_a_line_that_cannot_be_written(self):
         reader, writer = os.pipe()             # a pipe with no reader
         os.close(reader)
         self.addCleanup(os.close, writer)
-        self.assertEqual(self.child(self.command(), stdout=writer).returncode, 2)
+        done = self.child(self.command(), stdout=writer)
+        self.assertEqual((done.returncode, done.stderr), (2, b"error: a line could not be written\n"))
+        self.assertEqual(self.target.read_bytes(), MESSAGE.encode("utf-8"))       # it is there and equal: it stays
         self.target.unlink()
         self.assertEqual(self.child(self.command(b"1\n"), stderr=writer).returncode, 2)
         self.assertEqual(self.child(self.command(b"1\n")).returncode, 1)
+
+    def test_c8_a_help_text_that_cannot_be_written(self):
+        reader, writer = os.pipe()
+        os.close(reader)
+        self.addCleanup(os.close, writer)
+        for more in ({}, {"PYTHONUNBUFFERED": "1"}):
+            done = self.child(["--help"], stdout=writer, **more)
+            self.assertEqual((done.returncode, done.stderr), (2, b"error: a line could not be written\n"))
+
+    def test_c8_a_help_text_on_a_python_that_hides_the_error(self):
+        class Full(io.StringIO):
+            def write(self, text):
+                raise OSError(28, "full")
+
+        def hides(parser, message, file=None):         # what argparse does on newer versions
+            with contextlib.suppress(OSError):
+                (file or sys.stdout).write(message)
+        err = io.StringIO()
+        with mock.patch.object(save_answer.argparse.ArgumentParser, "_print_message", hides), \
+                contextlib.redirect_stdout(Full()), contextlib.redirect_stderr(err):
+            try:
+                code = save_answer.main(["--help"])
+            except SystemExit as end:
+                code = end.code
+        self.assertEqual((code, err.getvalue()), (2, "error: a line could not be written\n"))
 
     def test_c8_a_finding_that_cannot_be_written(self):
         with mock.patch.object(save_answer, "findings", return_value=["a", "b"]), \

@@ -16,11 +16,13 @@ Exit codes: 0 saved, no finding. 1 an empty message, a failed or cut run (nothin
 or a finding of --head (the message is saved). 2 anything else: a usage error, an existing
 target, a file that cannot be read, an unknown shape or completion, git or a write that
 fails. 2 wins over 1. On an error do not count the message as saved.
+The target may be there after exit 2: when git or a printed line failed after the save.
 
 Not shown: whether the answer is right, and whether the file is the answer of the agent
 that was asked. The tool masks no word.
 """
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -38,6 +40,7 @@ from run_usage import Parser, Untrusted, Usage, at_once, no_constant, no_duplica
 sys.dont_write_bytecode = _KEEP
 
 HANDBACK = "SubagentHandback"
+BLOCKS = ("text", "thinking", "redacted_thinking", "tool_use")      # any other one may be a call too
 STATUS = re.compile(rb"(0|[1-9][0-9]*)\n")
 FIELD = r"[ \t]*[-*]?[ \t]*[`*]*%s[`*]*:(.*)"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
@@ -108,6 +111,8 @@ def from_transcript(path):
         content = message.get("content")
         if not isinstance(content, list) or not all(isinstance(block, dict) for block in content):
             raise Untrusted("the content of the last answer is not a list of blocks", line)
+        if not all(block.get("type") in BLOCKS for block in content):
+            raise Untrusted("the last answer has a block of an unknown type", line)
         blocks.extend((line, block) for block in content)
     # a line written before the end of its message has no reason yet
     reasons = [message["stop_reason"] for _, message in last if message.get("stop_reason") is not None]
@@ -159,27 +164,30 @@ def check_free(target):
 
 
 def save(target, data):
+    handle = made = None
     try:
         handle = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)     # O_EXCL follows no link
-    except OSError as err:
-        raise Untrusted("%s: cannot create the target (%s)" % (target, type(err).__name__))
-    made = os.fstat(handle)
-    try:
+        made = os.fstat(handle)
         with os.fdopen(handle, "wb") as stream:
             stream.write(data)
         if read_file(target) != data:
             raise Untrusted("%s: the read-back differs" % target)
     except BaseException as err:
-        remove(target, made)
+        if handle is not None:
+            with contextlib.suppress(OSError):         # the stream has closed it, if there was one
+                os.close(handle)
+            remove(target, made)
         if isinstance(err, OSError):
-            raise Untrusted("%s: cannot write the target (%s)" % (target, type(err).__name__))
+            raise Untrusted("%s: cannot %s the target (%s)" % (target, "create" if handle is None else "write",
+                                                               type(err).__name__))
         raise
 
 
 def remove(target, made):
-    """Remove the file that this run made; another one in its place stays."""
+    """Remove the file that this run made; another one in its place stays. `made` is None when
+    the look at the new file failed: then nothing has run since O_EXCL made it."""
     try:
-        if os.path.samestat(os.lstat(target), made):
+        if made is None or os.path.samestat(os.lstat(target), made):
             os.unlink(target)
     except OSError as err:
         raise Untrusted("%s: not saved, and the file could not be removed (%s)" % (target, type(err).__name__))
@@ -226,11 +234,10 @@ def findings(text, folder):
     value = values.get("Head", head)
     if value != head:
         found.append("Head: %s is not the HEAD %s" % (value if SHA.fullmatch(value) else "a value that is no sha", head))
-    value = values.get("Commits", "none")
-    if value == "none":
+    tokens = re.findall(r"[^\s,;]+", re.sub(r"\.\Z", "", values.get("Commits", "none")))
+    if tokens == ["none"]:
         return found
-    tokens = re.split(r"[\s,;]+", value)
-    if not all(SHA.fullmatch(token) for token in tokens):
+    if not tokens or not all(SHA.fullmatch(token) for token in tokens):
         found.append("Commits: the value is not `none` or a list of shas of 7 to 40 digits")
     for token in filter(SHA.fullmatch, tokens):
         # --disambiguate looks at objects only: a branch may have the name of a sha
@@ -247,9 +254,21 @@ def findings(text, folder):
 
 # ---------------------------------------------------------------------- main
 
+class HelpParser(Parser):
+    def print_help(self, file=None):
+        """argparse hides a failed write from some version of Python on."""
+        for line in self.format_help().splitlines():
+            say(sys.stdout, line)
+
+
+def say(stream, line):
+    if not put(stream, line):
+        raise Untrusted("a line could not be written")
+
+
 def parse(argv):
-    parser = Parser(prog="save_answer.py", description=__doc__, allow_abbrev=False,
-                    formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = HelpParser(prog="save_answer.py", description=__doc__, allow_abbrev=False,
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--from", required=True, dest="source", metavar="<file>")
     parser.add_argument("--kind", required=True, choices=sorted(KINDS))
     parser.add_argument("--to", required=True, metavar="<new file>")
@@ -282,13 +301,18 @@ def message_of(args):
 def main(argv=None):
     try:
         args = parse(sys.argv[1:] if argv is None else argv)
-        text, data = message_of(args)
+        try:
+            text, data = message_of(args)
+        except Failed:
+            if args.head is not None:
+                head_of(args.head)             # a folder that is no worktree is exit 2, which wins over 1
+            raise
         save(args.to, data)
-        written = put(sys.stdout, "saved %d bytes sha256 %s %s" % (len(data), hashlib.sha256(data).hexdigest(), args.to))
+        say(sys.stdout, "saved %d bytes sha256 %s %s" % (len(data), hashlib.sha256(data).hexdigest(), args.to))
         found = [] if args.head is None else findings(text, args.head)
         for line in found:
-            written = put(sys.stderr, "finding: %s" % line) and written
-        return 2 if not written else 1 if found else 0
+            say(sys.stderr, "finding: %s" % line)
+        return 1 if found else 0
     except Failed as err:
         return 1 if put(sys.stderr, "not saved: %s" % err) else 2
     except Usage as err:
