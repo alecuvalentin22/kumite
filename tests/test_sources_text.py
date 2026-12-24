@@ -22,7 +22,7 @@ SOURCE_RULE = ("In a text for people (a doc, a description, a comment, a commit 
 FRESH_REPORT = ("Name `Head: <full sha>` and `Commits: <this run's shas, or none>`. A fix run writes a new report from `git log` "
                 "as it is now, with an answer to each finding number; copy nothing from an older report.")
 REVIEWER_START = ("- You take no action and owe no intent line. You write no file: your final message is the report, "
-                  "and the lead saves it word for word.")
+                  "and the lead saves it word for word, but for a word that the owner forbids.")
 UNSOURCED_CLAIM = ("- A claim in a text for people (a doc, a description, a comment, a commit message) stated as fact with no source, "
                    "or whose source does not say it, is `important`; so is one that something is absent, unused or made elsewhere "
                    "when no searched place is named, or when the search does not show it. One marked as not verified is allowed, "
