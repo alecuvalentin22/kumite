@@ -10,12 +10,15 @@ and Where the logic is. Evidence, Apply and rollback, Known limits and State are
 to change them, change the evidence file and write again.
 
 check fails, with one line for each reason, on:
-  - one of the eight headings missing, there twice, out of order or with nothing under it
-  - a record section that is not what write makes; white space at the end of a line, line
-    ends and empty lines do not count
+  - one of the eight headings missing, there twice, out of order or with nothing under it; a
+    code fence or a `<!--` outside the records that its own part of the text does not close
+  - a record section that is not what write makes, compared line by line in order; white space
+    at the end of a line, line ends and empty lines do not count
   - the form of a secret; a home path, an email address, an IP address or a host name (after
     `://` or `@`) that is not word for word in `allow` and is not the host of `repo`
-  - with --diff (- is standard input): a diff that ends inside a file
+  - with --diff (- is standard input): a text that is no diff, a hunk header that is not of
+    the two-sided form, a diff that ends inside a file; a cut exactly between two whole files
+    or two whole hunks cannot be seen
   - a mention of reviewers, agents or tools that made the change; a name in `subject_tools`
     frees the listed word that it equals
 A `note:` line (a section over 1,500 characters, another heading) changes no exit code.
@@ -32,7 +35,6 @@ the evidence file, a file that cannot be read or is not UTF-8, an output that ca
 written. 2 wins over 1. Reasons and notes go to stderr, the token to stdout.
 """
 import datetime
-import difflib
 import hashlib
 import json
 import os
@@ -87,12 +89,16 @@ SECRETS = tuple(re.compile(pattern) for pattern in (
     r"-----BEGI[N] ([A-Z]+ )*PRIVATE KE[Y]",
 ))
 HOME = re.compile(r"/(?:Use[r]s|hom[e])/[^/\s]+")
-EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
-# Four groups, not a part of a longer run; the full stop of a sentence may follow.
-ADDRESS = re.compile(r"(?<![0-9])(?<![0-9]\.)(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9]|\.[0-9])")
+# An address is read to its true end: a shorter one that is allowed does not free it.
+EMAIL = re.compile(r"(?<![\w.%+-])[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]+(?![\w-]|\.\w)")
+GROUPS = r"(?<![0-9])(?<![0-9]\.)(?:[0-9]{1,3}\.){3}[0-9]{1,3}"      # four, not a part of a longer run
+ADDRESS = re.compile(GROUPS + r"(?![\w-]|\.\w)")                     # the full stop of a sentence may follow
+LONGER = re.compile(GROUPS + r"(?![0-9]|\.[0-9])[\w.-]*")            # one that goes on, as in `<address>-old`
 FREE_ADDRESSES = ("127.0.0.1", "0.0.0.0")
 HOST = re.compile(r"""(?:(?<=://)|(?<=@))(?=([^/:\s"'`]+))""")
-CLOSING = ".,;:!?)]}>\"'`*_"                # what may stand right behind a value and is no part of it
+VALUES = (("a home path", HOME), ("an email address", EMAIL), ("an IP address", ADDRESS), ("a host name", HOST),
+          ("an IP address", LONGER))        # in this order: what one has read, a later one does not read again
+CLOSING = ".,;:!?)]}>\"'`*"                 # what may stand right behind a value and is no part of it
 MASK = "***"
 
 WORDS = ("reviewer", "Claude", "Codex", "Copilot", "kumite", "AI-generated", "generated with", "co-authored-by")
@@ -100,7 +106,19 @@ WORDS = ("reviewer", "Claude", "Codex", "Copilot", "kumite", "AI-generated", "ge
 WHOLE = r"(?<![^\W_])(?<![^\W_]_)%ss?(?![^\W_]|_[^\W_])"
 MENTIONS = tuple((word, re.compile(WHOLE % r"\s+".join(map(re.escape, word.split())), re.I)) for word in WORDS)
 
+ANY_HEADING = re.compile(r" {0,3}#{1,6}(?:\s|$)")
+FENCE = re.compile(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})")
+COMMENT = re.compile(r" {0,3}<!--")
+
 HUNK = re.compile(r"@@ -[0-9]+(?:,([0-9]+))? \+[0-9]+(?:,([0-9]+))? @@")
+# A file of a diff that is whole without a hunk: a new mode, a rename or copy, an empty file, a binary file.
+MODES = r"old mode [0-7]{6}\nnew mode [0-7]{6}\n"
+SAME = r"similarity index 100%\n(?:rename from .+\nrename to|copy from .+\ncopy to) .+\n"
+NOTHING = r"(?:e69de29|473a0f4)[0-9a-f]*"   # how git names an empty file, by sha1 and by sha256
+EMPTY = r"(?:new|deleted) file mode [0-7]{6}\nindex (?:0+\.\.%s|%s\.\.0+)\n" % (NOTHING, NOTHING)
+PATCH = r"GIT binary patch\n(?:(?:literal|delta) [0-9]+\n(?:\S+\n)+\n){2}"
+BINARY = r"(?:[a-z].*\n)+(?:Binary files .+ differ\n|%s)" % PATCH
+NO_HUNK = re.compile(r"diff --git .+\n(?:%s(?:%s)?|%s|%s|%s)(?=\n|-- \n|\Z)" % (MODES, SAME, SAME, EMPTY, BINARY))
 
 # The messages of argparse that hold no value of the command line.
 OWN_WORDS = re.compile(r"the following arguments are required: |argument --[a-z]+: expected one argument$")
@@ -117,6 +135,9 @@ class Broken(Exception):
 class QuietParser(Parser):
     def error(self, message):
         super().error(message if OWN_WORDS.match(message) else "an argument that is not known, see --help")
+
+    def print_help(self, file=None):
+        raise SystemExit(0 if all([put(sys.stdout, line) for line in __doc__.strip().split("\n")]) else 2)
 
 
 # ---- reading
@@ -316,24 +337,32 @@ def write_new(path, body):
     try:
         with handle:
             handle.write(body.encode("utf-8"))
-    except OSError as err:
+    except BaseException as err:        # an interrupt too leaves no part of the file
+        stays = ""
         try:
             os.unlink(path)
-        except OSError:
-            raise Broken(["error: --out: %s, and a part of the file stays" % type(err).__name__])
-        raise Broken(["error: --out: %s" % type(err).__name__])
+        except BaseException:           # a second interrupt too: the first error goes on
+            stays = ", and a part of the file stays"
+        if not isinstance(err, OSError):
+            if stays:
+                put(sys.stderr, "error: --out: %s%s" % (type(err).__name__, stays))
+            raise
+        raise Broken(["error: --out: %s%s" % (type(err).__name__, stays)])
 
 
 # ---- the check
 
 
 def split_body(lines):
-    """The sections as (number of the heading line, heading, the lines under it with their numbers)."""
-    out = []
+    """The parts as (number of the heading line, heading, the lines under it with their numbers).
+
+    The first part is the text before the first heading; the others are the sections.
+    """
+    out = [(0, "", [])]
     for n, line in enumerate(lines, 1):
         if line.startswith("## "):
             out.append((n, line, []))
-        elif out:
+        else:
             out[-1][2].append((n, line))
     return out
 
@@ -352,62 +381,78 @@ def heading_reasons(sections):
     return out
 
 
-def section_reasons(sections, records):
+def left_open(under):
+    """(line number, what) of a code fence or a `<!--` that these lines open and do not close, else None."""
+    fence = comment = None
+    block = False                           # in a comment that began a line: no fence opens there
+    for n, line in under:
+        mark = FENCE.match(line)
+        if fence:
+            if mark and mark.end() == len(line) and mark.group(1).startswith(fence[2]):
+                fence = None
+            continue
+        if mark and not block:
+            fence = (n, "a code fence", mark.group(1))
+            continue
+        begin = None if block else COMMENT.match(line)
+        block = (block or bool(begin)) and "-->" not in line[begin.end() - 2 if begin else 0:]
+        last = line.rfind("<!--")
+        if "-->" in line[last + 2 if last >= 0 else 0:]:        # `<!-->` is closed
+            comment = None
+        elif last >= 0:
+            comment = (n, "a `<!--`")
+    return fence or comment
+
+
+def section_reasons(parts, records):
     out = []
-    for start, heading, under in sections:
+    for start, heading, under in parts:
         have = [(n, line) for n, line in under if line]
         if heading in HEADINGS and not have:
             out.append("body line %d: nothing stands under `%s`" % (start, heading))
-        elif heading in records:
+        if heading in records:
             want = [(record, line.rstrip()) for block in records[heading] for record, line in block]
             out += ["%s: %s" % (heading, reason) for reason in differences(have, want)]
+        elif left_open(under):
+            out.append("body line %d: %s that is not closed hides what follows" % left_open(under)[:2])
     return out
 
 
 def differences(have, want):
-    """One text for each line that differs, with its number and its record, never with what it holds."""
-    matcher = difflib.SequenceMatcher(None, [line for _, line in have], [line for _, line in want], autojunk=False)
-    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
-        for k in range(max(i2 - i1, j2 - j1) if tag != "equal" else 0):
-            number = have[i1 + k][0] if i1 + k < i2 else None
-            record = want[j1 + k][0] if j1 + k < j2 else None
-            if number is None:
-                yield "%s is not there" % record
-            elif record is None:
-                yield "body line %d: a line that is no record" % number
-            else:
-                yield "body line %d: %s differs" % (number, record)
+    """One text for each position that differs, with its number and its record, never with what it holds."""
+    for k in range(max(len(have), len(want))):
+        if k >= len(have):
+            yield "%s is not there" % want[k][0]
+        elif k >= len(want):
+            yield "body line %d: a line that is no record" % have[k][0]
+        elif have[k][1] != want[k][1]:
+            yield "body line %d: %s differs" % (have[k][0], want[k][0])
 
 
 def values_in(line):
-    """(kind, value, value without the marks behind it) of what the line holds."""
+    """(kind, value) of what the line holds; the value of a secret is None."""
     for pattern in SECRETS:
         for _ in pattern.finditer(line):
-            yield "the form of a secret", None, None
-    rest = line                             # with a blank for each character that was read
-    for kind, pattern in (("a home path", HOME), ("an email address", EMAIL), ("an IP address", ADDRESS)):
-        for match in pattern.finditer(line):
-            yield kind, match.group(), match.group().rstrip(CLOSING)
+            yield "the form of a secret", None
+    rest = line                             # with a NUL for each character that was read
+    for kind, pattern in VALUES:
+        for match in pattern.finditer(line if pattern is HOST else rest):
+            start, end = match.span(pattern.groups)             # HOST has its value in group 1
+            unread = rest[start:end].rstrip(CLOSING)
+            if pattern is HOST and not ("." in unread and any(char.isalpha() for char in unread)):
+                continue
+            yield kind, line[start:end]
             if pattern is not HOME:
-                rest = rest[:match.start()] + " " * len(match.group()) + rest[match.end():]
-    for match in HOST.finditer(line):
-        value = match.group(1).rstrip(CLOSING)
-        unread = rest[match.start():match.start() + len(value)]
-        if "." in unread and any(char.isalpha() for char in unread):
-            yield "a host name", match.group(1), value
+                rest = rest[:start] + "\0" * (end - start) + rest[end:]
 
 
 def value_reasons(lines, data):
-    free = set(data["allow"])
+    free = {data["repo"].split("/")[0]}.union(data["allow"], FREE_ADDRESSES)
     for n, line in enumerate(lines, 1):
-        for kind, value, bare in values_in(line):
-            if value is not None and (value in free or bare in free):
-                continue
-            if kind == "an IP address" and value in FREE_ADDRESSES:
-                continue
-            if kind == "a host name" and bare == data["repo"].split("/")[0]:
-                continue
-            yield "body line %d: %s: %s" % (n, kind, MASK)
+        for kind, value in values_in(line):
+            if value is None or not any(value.startswith(text) and not value[len(text):].strip(CLOSING)
+                                        for text in free):
+                yield "body line %d: %s: %s" % (n, kind, MASK)
 
 
 def mention_reasons(lines, data):
@@ -420,11 +465,12 @@ def mention_reasons(lines, data):
 
 
 def diff_reasons(text):
-    """A reason for each hunk that is shorter than its header says, and for a header that is cut."""
+    """A reason for each thing that shows that this is no whole diff."""
     lines = text.split("\n")
     if lines[-1] == "":
         lines.pop()
-    out, start, old, new = [], 0, 0, 0
+    out, files, start, old, new = [], [], 0, 0, 0
+    short = "the diff ends inside a file: this hunk is shorter than its header says"
     for n, line in enumerate(lines, 1):
         if old or new:
             if line.startswith("\\"):       # "\ No newline at end of file"
@@ -434,23 +480,37 @@ def diff_reasons(text):
                 old -= sign != "+"
                 new -= sign != "-"
                 continue
-            out.append(start)
+            out.append((start, short))
             old = new = 0
-        match = HUNK.match(line)
-        if match:
-            start, old, new = n, int(match.group(1) or 1), int(match.group(2) or 1)
-        elif line.startswith("@@") and n == len(lines):
-            out.append(n)
+        line = line.rstrip("\r")
+        held = files[-1][1] if files else []                    # the lines of this file so far, without its hunks
+        if line.startswith("diff --") or (line.startswith("--- ")
+                                          and (not held or any(one.startswith("--- ") for one in held))):
+            files.append((n, []))
+        elif line.startswith("@@"):
+            match = HUNK.match(line)
+            if match and any(one.startswith("+++ ") for one in held):
+                start, old, new = n, int(match.group(1) or 1), int(match.group(2) or 1)
+            else:
+                out.append((n, "a hunk header that is not of the known form, or not behind a file header"))
+        if files:
+            files[-1][1].append(line + "\n")
     if old or new:
-        out.append(start)
-    return ["diff line %d: the diff ends inside a file: this hunk is shorter than its header says" % n for n in out]
+        out.append((start, short))
+    for n, held in files:
+        if not any(line.startswith("@@") for line in held) and not NO_HUNK.match("".join(held)):
+            out.append((n, "the diff ends inside a file: what belongs behind this file header is not there"))
+    return (["diff line %d: %s" % reason for reason in sorted(out)]
+            + ([] if files else ["--diff: no file header, so this is no diff"]))
 
 
-def notes(sections):
-    for n, heading, under in sections:
-        if heading not in HEADINGS:
+def notes(sections, text):
+    raw = LINE_END.split(text)
+    for n, line in enumerate(raw, 1):
+        if ANY_HEADING.match(line) and line.rstrip() not in HEADINGS:
             yield "note: body line %d: a heading that is not one of the eight" % n
-        if len("\n".join(line for _, line in under).strip()) > LONG:
+    for n, _, under in sections:
+        if len("\n".join(raw[k - 1] for k, _ in under).strip("\n")) > LONG:
             yield "note: body line %d: a section longer than %d characters" % (n, LONG)
 
 
@@ -477,23 +537,23 @@ def check(args):
         raise Broken(broken)
     (raw, data), (body, text) = got["evidence"], got["body"]
     lines = lines_of(text)
-    sections = split_body(lines)
-    reasons = heading_reasons(sections) + section_reasons(sections, make_records(data))
+    parts = split_body(lines)
+    reasons = heading_reasons(parts) + section_reasons(parts, make_records(data))
     reasons += list(value_reasons(lines, data)) + list(mention_reasons(lines, data))
     if "diff" in got:
         reasons += diff_reasons(got["diff"][1])
     token = make_token(body, raw, data["repo"].encode("utf-8"), data["head"].encode("utf-8"))
-    return reasons, list(notes(sections)), token
+    return reasons, list(notes(parts[1:], text)), token
 
 
 # ---- the command
 
 
 def parse(argv):
-    parser = QuietParser(prog="describe.py", allow_abbrev=False, add_help=False)
+    parser = QuietParser(prog="describe.py", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     for name, needed in (("write", ("--evidence", "--out")), ("check", ("--evidence", "--body"))):
-        command = commands.add_parser(name, allow_abbrev=False, add_help=False)
+        command = commands.add_parser(name, allow_abbrev=False)
         for option in needed:
             command.add_argument(option, required=True)
         if name == "check":
@@ -502,15 +562,14 @@ def parse(argv):
 
 
 def main(argv=None):
-    argv = sys.argv[1:] if argv is None else argv
-    if "-h" in argv or "--help" in argv:
-        return 0 if all([put(sys.stdout, line) for line in __doc__.strip().split("\n")]) else 2
     try:
-        args = parse(argv)
+        args = parse(sys.argv[1:] if argv is None else argv)
         if args.command == "write":
             write_new(args.out, make_body(read_evidence(args.evidence)[1]))
             return 0
         reasons, remarks, token = check(args)
+    except SystemExit as err:           # the help was asked for
+        return err.code
     except Usage as err:
         put(sys.stderr, "usage error: %s" % err)
         return 2

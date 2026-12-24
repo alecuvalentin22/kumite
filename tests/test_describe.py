@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from itertools import takewhile
+from itertools import takewhile, zip_longest
 from pathlib import Path
 from unittest import mock
 
@@ -20,6 +20,9 @@ EXAMPLE = ROOT / "examples" / "evidence.json"
 HEAD = "a1b2c3d" + "0" * 33
 OTHER = "f0e1d2c" + "1" * 33
 RECORDS = ("## Evidence", "## Apply and rollback", "## Known limits", "## State")
+NAMES = {"## Evidence": ["run 1", "run 2", "not run 1", "not run 2"],            # the records of evidence()
+         "## Apply and rollback": ["the label Apply", "apply 1", "apply 2", "the label Rollback", "rollback 1"],
+         "## Known limits": ["finding 1", "limit 1"], "## State": ["the state"]}
 # Put together here, so that no tracked line has the form of a private value.
 AT, HOME = "@", "/" + "Users/"
 ADDRESS = ".".join(("10", "1", "2", "3"))
@@ -178,7 +181,10 @@ class EvidenceTests(Case):
                 with self.subTest(name=name, value=value):
                     self.broken(evidence(**{name: value}), ["error: %s: a line that begins as a heading" % name])
             self.broken(evidence(**{name: " \n"}), ["error: %s: an empty text" % name])
-        self.passes(evidence(problem="a\n### b\n##c"), self.body(evidence(problem="a\n### b\n##c")))
+        data = evidence(problem="a\n### b\n##c")
+        code, out, err = self.check(data, self.body(data))
+        self.assertEqual((code, out[:6]), (0, "token "))
+        self.assertEqual(err, ["note: body line 4: a heading that is not one of the eight"])
 
     def test_the_form_of_shas_and_repo(self):
         for sha in (HEAD[:-1], HEAD + "0", "g" + HEAD[1:], HEAD + "\n", ""):
@@ -301,6 +307,11 @@ not applied yet
         for sha, head, shown in ((near, HEAD, near[:10]), (HEAD, near, HEAD[:10])):
             data = evidence(head=head, ran=[{"command": "a", "result": "ok", "sha": sha, "source": "x"}])
             self.assertEqual(section(self.body(data), "## Evidence")[0], "- `a`: ok (%s, on another commit)" % shown)
+        runs = [{"command": "a", "result": "ok", "sha": sha, "source": "x"}
+                for sha in (HEAD, OTHER, OTHER[:11] + "e" * 29)]
+        lines = section(self.body(evidence(ran=runs)), "## Evidence")       # only the last two share a start
+        self.assertEqual(lines[:3], ["- `a`: ok (%s)" % HEAD[:12]] + ["- `a`: ok (%s, on another commit)" % sha
+                                                                      for sha in (OTHER[:12], OTHER[:11] + "e")])
         data = evidence(ran=[{"command": "a", "result": "ok", "sha": HEAD.upper(), "source": "x"}])
         self.assertEqual(section(self.body(data), "## Evidence")[0], "- `a`: ok (a1b2c3d)")
 
@@ -336,6 +347,25 @@ not applied yet
             self.assertEqual(result, (2, "", ["error: --out: OSError" + words]))
             self.assertEqual(path.exists(), bool(words))
 
+    def test_an_interrupted_write_leaves_no_file(self):
+        class Stopped(io.FileIO):
+            def write(self, data):
+                super().write(data[:5])
+                raise KeyboardInterrupt
+
+        path = self.dir / "out"
+        source = self.file(evidence())
+        for unlink, lines in ((os.unlink, []), (mock.Mock(side_effect=KeyboardInterrupt),
+                                                ["error: --out: KeyboardInterrupt, and a part of the file stays"])):
+            err = io.StringIO()
+            with mock.patch.object(describe, "open", lambda name, mode, **more:
+                                   (Stopped if mode == "xb" else open)(name, mode, **more), create=True), \
+                    mock.patch.object(describe.os, "unlink", unlink), contextlib.redirect_stderr(err), \
+                    self.assertRaises(KeyboardInterrupt):
+                describe.main(["write", "--evidence", source, "--out", str(path)])
+            self.assertEqual(err.getvalue().splitlines(), lines)
+            self.assertEqual(path.exists(), bool(lines))
+
 
 class SectionTests(Case):
     def setUp(self):
@@ -360,8 +390,9 @@ class SectionTests(Case):
                 code, out, err = self.check(self.data, "".join(parts[:k] + parts[k + 1:]))
                 self.assertEqual((code, out, err), (1, "", ["the heading `%s` is missing" % heading]))
                 body = "".join(parts[:k] + [heading + "\n\n"] + parts[k + 1:])
-                self.fails(self.data, body, ["body line %d: nothing stands under `%s`"
-                                             % (number(body, heading), heading)])
+                empty = "body line %d: nothing stands under `%s`" % (number(body, heading), heading)
+                self.fails(self.data, body, [empty] + ["%s: %s is not there" % (heading, record)
+                                                       for record in NAMES.get(heading, ())])
                 body = self.good + "\n" + part
                 again = len(self.good.split("\n")) + 1
                 self.fails(self.data, body, ["body line %d: the heading `%s` is there again" % (again, heading)])
@@ -370,12 +401,24 @@ class SectionTests(Case):
                     self.fails(self.data, body, ["body line %d: the heading `%s` is out of order"
                                                  % (number(body, heading), heading)])
 
+    def by_position(self, body, heading):
+        """The reasons for one record section, position by position."""
+        numbered = [(n, line) for n, line in enumerate(body.split("\n"), 1) if line]
+        under = numbered[[line for _, line in numbered].index(heading) + 1:]
+        have = list(takewhile(lambda pair: not pair[1].startswith("## "), under))
+        out = []
+        for pair, record, line in zip_longest(have, NAMES[heading], section(self.good, heading)):
+            if pair is None:
+                out.append("%s: %s is not there" % (heading, record))
+            elif record is None:
+                out.append("%s: body line %d: a line that is no record" % (heading, pair[0]))
+            elif pair[1] != line:
+                out.append("%s: body line %d: %s differs" % (heading, pair[0], record))
+        return out
+
     def test_each_changed_line_of_a_record_section_is_named(self):
-        names = {"## Evidence": ["run 1", "run 2", "not run 1", "not run 2"],
-                 "## Apply and rollback": ["the label Apply", "apply 1", "apply 2", "the label Rollback", "rollback 1"],
-                 "## Known limits": ["finding 1", "limit 1"], "## State": ["the state"]}
-        self.assertEqual(set(names), set(RECORDS))
-        for heading, records in names.items():
+        self.assertEqual(set(NAMES), set(RECORDS))
+        for heading, records in NAMES.items():
             lines = section(self.good, heading)
             self.assertEqual(len(lines), len(records))
             for line, record in zip(lines, records):
@@ -384,10 +427,16 @@ class SectionTests(Case):
                     self.fails(self.data, self.good.replace(line, line + " more"),
                                ["%s: body line %d: %s differs" % (heading, n, record)])
                     added = self.good.replace(line, line + "\nan added line")
-                    self.fails(self.data, added, ["%s: body line %d: a line that is no record" % (heading, n + 1)])
+                    reasons = self.by_position(added, heading)
+                    self.assertTrue(reasons[-1].endswith("a line that is no record"))
+                    self.assertEqual(len(reasons), len(lines) - lines.index(line))
+                    self.fails(self.data, added, reasons)
                     if len(lines) > 1:
-                        self.fails(self.data, self.good.replace(line + "\n", ""),
-                                   ["%s: %s is not there" % (heading, record)])
+                        less = self.good.replace(line + "\n", "")
+                        reasons = self.by_position(less, heading)
+                        self.assertEqual(reasons[-1], "%s: %s is not there" % (heading, records[-1]))
+                        self.assertEqual(len(reasons), len(lines) - lines.index(line))
+                        self.fails(self.data, less, reasons)
 
     def test_a_result_or_a_sha_that_goes_while_the_command_stays(self):
         n = number(self.good, "- `make test`: exit 0, 14 tests (a1b2c3d)")
@@ -404,9 +453,29 @@ class SectionTests(Case):
 
     def test_two_records_in_the_other_order(self):
         body = self.good.replace("- Only at night.\n- Only once.", "- Only once.\n- Only at night.")
-        code, out, err = self.check(self.data, body)
-        self.assertEqual((code, out), (1, ""))
-        self.assertTrue(err and all(line.startswith("## Apply and rollback: ") for line in err), err)
+        n = number(self.good, "- Only at night.")
+        self.fails(self.data, body, ["## Apply and rollback: body line %d: apply 1 differs" % n,
+                                     "## Apply and rollback: body line %d: apply 2 differs" % (n + 1)])
+
+    def test_a_fence_or_comment_that_its_part_does_not_close(self):
+        fence, comment = "a code fence", "a `<!--`"
+        # (the text, the line of it that is named, what); 0: all is closed
+        texts = (("```", 1, fence), ("a\n   ~~~~ text\n~~~\n````", 2, fence), ("```\n``` text", 1, fence),
+                 ("```\n~~~", 1, fence), ("````\n```", 1, fence), ("```\n    ```", 1, fence),
+                 ("```\na\n```\n~~~", 4, fence), ("<!--", 1, comment), ("a <!-- b", 1, comment),
+                 ("<!-- a --> <!-- b", 1, comment), ("<!-- a\n--> b <!-- c", 2, comment),
+                 ("<!--\n```\n-->\n```\n-->", 4, fence), ("a <!-- b\n```\n-->", 2, fence),
+                 ("<!-- a -->\n```", 2, fence), ("```\n<!--\n```", 0, ""), ("```\na\n`````", 0, ""),
+                 ("~~~ a`b\n   ~~~", 0, ""), ("```a``` b", 0, ""), ("    ```", 0, ""), ("``", 0, ""),
+                 ("<!-- a\nb -->", 0, ""), ("<!-->", 0, ""), ("<!--\n```\n-->", 0, ""), ("-->", 0, ""))
+        for text, line, what in texts:
+            for heading in ("", "## Problem", "## Change", "## Who is affected", "## Where the logic is"):
+                with self.subTest(text=text, heading=heading):
+                    body = self.good.replace(heading + "\n", heading + "\n" + text + "\n", 1) if heading \
+                        else text + "\n" + self.good
+                    first = number(body, heading) if heading else 0
+                    reasons = ["body line %d: %s that is not closed hides what follows" % (first + line, what)]
+                    (self.fails if line else self.passes)(self.data, body, *([reasons] if line else []))
 
     def test_notes_change_no_exit_code(self):
         long_line = number(self.good, "## Change")
@@ -418,6 +487,27 @@ class SectionTests(Case):
         code, out, err = self.check(self.data, body)
         self.assertEqual((code, out[:6]), (0, "token "))
         self.assertEqual(err, ["note: body line %d: a heading that is not one of the eight" % number(body, "## More")])
+
+    def test_a_note_for_a_heading_of_any_level(self):
+        for text, note in [("#" * n + " More", True) for n in range(1, 7)] + [
+                ("  ### More", True), ("###", True), ("#\tMore", True), ("# Problem", True), ("#" * 7 + " More", False),
+                ("#More", False), ("    # More", False), ("a # More", False)]:
+            with self.subTest(text=text):
+                body = "%s\n\n%s" % (text, self.good)      # before the first heading too
+                code, out, err = self.check(self.data, body)
+                self.assertEqual((code, out[:6]), (0, "token "))
+                self.assertEqual(err, ["note: body line 1: a heading that is not one of the eight"] * note)
+
+    def test_the_length_counts_each_character_but_the_empty_lines_around(self):
+        n = number(self.good, "## Change")
+        note = ["note: body line %d: a section longer than 1500 characters" % n]
+        for text, want in ((" " * 1500 + "x", note), ("x" + " " * 1500, note), (" " * 1499 + "x", []),
+                           ("x" * 749 + "\n\n" + "x" * 749, []), ("x" * 750 + "\n\n" + "x" * 749, note),
+                           ("\n" * 9 + "x" * 1500 + "\n" * 9, [])):
+            for end in ("\n", "\r\n"):
+                with self.subTest(size=len(text), end=end):
+                    code, _, err = self.check(self.data, self.good.replace("The change.", text).replace("\n", end))
+                    self.assertEqual((code, err), (0, want))
 
 
 class ValueTests(Case):
@@ -451,6 +541,42 @@ class ValueTests(Case):
                     self.judge(text % value, [], allow=["other", allowed])
                     self.judge(text % value, [kind], allow=[allowed[:-1], allowed + "x"])
 
+    def test_a_value_that_goes_on_is_not_the_allowed_one(self):
+        name = "name" + AT + "mail.example"
+        for kind, allowed, text in (
+                ("a home path", HOME + "example", HOME + "example_"), ("an email address", name, name + "7"),
+                ("an email address", name, name + ".net"), ("a host name", name, name + "_"),
+                ("a host name", name, name + ".7"), ("a host name", name, name + "_x"),
+                ("an email address", name, name + "-"),
+                ("a host name", name, name + "+x.example.net"), ("a host name", name, "\u00e9" + name),
+                ("an IP address", ADDRESS, ADDRESS + "_"), ("an IP address", ADDRESS, ADDRESS + "x"),
+                ("an IP address", ADDRESS, ADDRESS + "-old"), ("an IP address", ADDRESS, ADDRESS + ".example.net"),
+                ("a host name", ADDRESS, "https://" + ADDRESS + ".example.net"),
+                ("an IP address", ADDRESS, "https://" + ADDRESS + "_"),
+                ("a host name", "www.example.net", "https://www.example.net_"),
+                ("a host name", "www.example.net", "https://www.example.net7/")):
+            with self.subTest(text=text):
+                self.judge("See %s now" % text, [kind], allow=[allowed])
+        for value in (name, name + "7", HOME + "example_", ADDRESS + "-old"):
+            for behind in ".,;:!?)]}>\"'`*":
+                with self.subTest(value=value, behind=behind):
+                    self.judge("See %s%s now" % (value, behind), [], allow=[value])
+
+    def test_an_allowed_home_path_before_other_text(self):
+        for text in ("%s/notes.txt", "%s and more", "%s/a, %s/b"):
+            self.judge(text.replace("%s", HOME + "jo"), [], allow=[HOME + "jo"])
+        self.judge("%sjo/notes and %sjoe/notes" % (HOME, HOME), ["a home path"], allow=[HOME + "jo"])
+
+    def test_the_host_of_repo_is_free_in_each_form(self):
+        for host in (ADDRESS, ADDRESS + "-a.example.org", ADDRESS + ".example.org", "git.example.org",
+                     "git.example.org.", "git-1.example"):
+            for text in ("https://%s/owner/repo", "https://%s:8443/x", "ssh://%s", "(https://%s)"):
+                with self.subTest(host=host, text=text):
+                    self.judge(text % host, [], repo=host + "/owner/repo")
+        self.judge("on %s." % ADDRESS, [], repo=ADDRESS + "/owner/repo")
+        self.judge("https://%s4/x" % ADDRESS, ["an IP address"], repo=ADDRESS + "/owner/repo")
+        self.judge("https://git.example.org_/x", ["a host name"])
+
     def test_addresses(self):
         for text in ("127.0.0.1", "http://0.0.0.0:80/", "version 1.2.3", "1.2.3.4.5", "1234.1.1.1"):
             with self.subTest(text=text):
@@ -464,7 +590,7 @@ class ValueTests(Case):
             with self.subTest(text=text):
                 self.judge(text, [])
         for text in ("https://www.example.net/a", "@www.example.net", "https://git.example.org.example.net",
-                     "http://127.0.0.1.example.net/"):
+                     "http://127.0.0.1.example.net/", "http://127.0.0.1,www.example.net/"):
             with self.subTest(text=text):
                 self.judge(text, ["a host name"])
         self.judge("https://me_%swww.example.net/" % AT, ["an email address"])
@@ -510,30 +636,83 @@ class DiffTests(Case):
             "@@ -9 +9,2 @@\n-nine\n+9\n+ten\n\\ No newline at end of file\n"
             "diff --git a/y b/y\n--- /dev/null\n+++ b/y\n@@ -0,0 +1,2 @@\n+a\r\n+\x0cb\n")
 
-    def judge(self, diff, starts):
+    SHORT = "diff line %d: the diff ends inside a file: this hunk is shorter than its header says"
+    BARE = "diff line %d: the diff ends inside a file: what belongs behind this file header is not there"
+    UNKNOWN = "diff line %d: a hunk header that is not of the known form, or not behind a file header"
+    NO_DIFF = "--diff: no file header, so this is no diff"
+
+    def judge(self, diff, reasons):
         body = self.body(evidence())
-        reasons = ["diff line %d: the diff ends inside a file: this hunk is shorter than its header says" % n
-                   for n in starts]
-        (self.fails if starts else self.passes)(evidence(), body, *([reasons] if starts else []),
-                                                "--diff", self.file(diff))
+        (self.fails if reasons else self.passes)(evidence(), body, *([reasons] if reasons else []),
+                                                 "--diff", self.file(diff))
 
     def test_a_whole_diff_passes(self):
-        for diff in (self.DIFF, "", self.DIFF.replace("\n one\n", "\n\n"), self.DIFF.rstrip("\n")):
+        for diff in (self.DIFF, self.DIFF.replace("\n one\n", "\n\n"), self.DIFF.rstrip("\n"),
+                     "A message.\n" + self.DIFF,
+                     self.DIFF.replace("\r", "").replace("\n", "\r\n"), self.DIFF + "-- \n2.0\n\n",
+                     self.DIFF.replace("diff --git a/x b/x\n", "").replace("diff --git a/y b/y\n", "")):
             self.judge(diff, [])
 
     def test_a_diff_cut_at_each_line(self):
         lines = [line + "\n" for line in self.DIFF.split("\n")[:-1]]
-        starts = {4: 4, 5: 4, 6: 4, 7: 4, 9: 9, 10: 9, 11: 9, 17: 17, 18: 17}
+        want = {0: self.NO_DIFF}
+        want.update((n, self.BARE % 1) for n in (1, 2, 3))
+        want.update((n, self.SHORT % 4) for n in (4, 5, 6, 7))
+        want.update((n, self.SHORT % 9) for n in (9, 10, 11))
+        want.update((n, self.BARE % 14) for n in (14, 15, 16))
+        want.update((n, self.SHORT % 17) for n in (17, 18))
         self.assertEqual(len(lines), 19)
         for n in range(len(lines) + 1):
             with self.subTest(lines=n):
-                self.judge("".join(lines[:n]), [starts[n]] if n in starts else [])
+                self.judge("".join(lines[:n]), [want[n]] if n in want else [])
+        plain = lines[1:13] + lines[14:]            # no `diff --git` lines
+        for n, line in ((1, 1), (2, 1), (13, 13), (14, 13)):
+            with self.subTest(plain=n):
+                self.judge("".join(plain[:n]), [self.BARE % line])
 
     def test_a_short_hunk_before_another_file_and_a_cut_header(self):
-        self.judge(self.DIFF.replace("+ten\n\\ No newline at end of file\n", ""), [9])
-        self.judge(self.DIFF.replace(" three\n", "").replace("+a\r\n", ""), [4, 16])
-        self.judge("--- a/x\n+++ b/x\n@@ -1,3 +1", [3])
-        self.judge("@@ a line of a message\n" + self.DIFF, [])
+        self.judge(self.DIFF.replace("+ten\n\\ No newline at end of file\n", ""), [self.SHORT % 9])
+        self.judge(self.DIFF.replace(" three\n", "").replace("+a\r\n", ""), [self.SHORT % 4, self.SHORT % 16])
+        self.judge("--- a/x\n+++ b/x\n@@ -1,3 +1", [self.UNKNOWN % 3])
+        self.judge("@@ a line of a message\n" + self.DIFF, [self.UNKNOWN % 1])
+
+    def test_a_text_that_is_no_diff(self):
+        for text in ("", "\n", "fatal: bad revision\n", "+++ b/x\n"):
+            with self.subTest(text=text):
+                self.judge(text, [self.NO_DIFF])
+        self.judge("@@ -1 +1 @@\n-a\n+b\n", [self.UNKNOWN % 1, self.NO_DIFF])
+
+    def test_a_hunk_header_that_is_not_known(self):
+        self.judge(self.DIFF.replace("@@ -1,3 +1,3 @@ def f", "@@ -1,3 @@"), [self.UNKNOWN % 4])
+        self.judge(self.DIFF.replace("@@ -9 +9,2 @@", "@@ -9 +9,x @@"), [self.UNKNOWN % 9])
+        self.judge("diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\n", [self.UNKNOWN % 2])
+        combined = "diff --cc x\nindex 1,2..3\n--- a/x\n+++ b/x\n@@@ -1,2 -1,2 +1,2 @@@\n  one\n"
+        self.judge(combined, [self.UNKNOWN % 5])
+        self.judge(self.DIFF + "diff --cc x\nindex 1,2..3\n", [self.BARE % 20])
+
+    def test_a_file_without_a_hunk(self):
+        head = "diff --git a/z b/z\n"
+        modes = "old mode 100644\nnew mode 100755\n"
+        moved = "similarity index 100%\nrename from z\nrename to y\n"
+        blob = "index 0000000..1234567\n"
+        patch = "GIT binary patch\nliteral 3\nKcmZQzWMT#Y01f~L\n\nliteral 0\nHcmV?d00001\n\n"
+        whole = (modes, moved, modes + moved, moved.replace("rename", "copy"),
+                 "new file mode 100644\nindex 0000000..e69de29\n", "deleted file mode 100644\nindex e69de29..0000000\n",
+                 "new file mode 100644\nindex 0000000..473a0f4c\n",
+                 "new file mode 100644\n" + blob + "Binary files /dev/null and b/z differ\n",
+                 "index 1234567..89abcde 100644\n" + patch)
+        cut = ("", "old mode 100644\n", "old mode 100644\nnew mode 10\n", moved.replace("rename to y\n", ""),
+               moved.replace("100%", "90%"), modes + "index 1234567..89abcde\n", "new file mode 100644\n",
+               "new file mode 100644\n" + blob, "index 1234567..89abcde 100644\n",
+               blob + "Binary files a/z and\n", blob + patch[:-1], blob + patch[:patch.index("literal 0")])
+        for text in whole + tuple(text.replace("\n", "\r\n") for text in whole):
+            for behind in ("", self.DIFF, "\ncommit 1\n", "-- \n2.0\n"):
+                with self.subTest(text=text, behind=behind):
+                    self.judge(self.DIFF + head + text + behind, [])
+        for text in cut:
+            for behind in ("", self.DIFF):
+                with self.subTest(text=text, behind=behind):
+                    self.judge(self.DIFF + head + text + behind, [self.BARE % 20])
 
     def test_a_diff_from_standard_input(self):
         body = self.body(evidence())
@@ -597,7 +776,11 @@ class CommandTests(Case):
                 (["check", "--evidence"], "usage error: argument --evidence: expected one argument"),
                 (["check", "--evidence", "x", "--body", "x", "private"], unknown),
                 (["check", "--evid", "x", "--body", "x", "--evidence", "x"], unknown),
-                (["write", "--evidence", "x", "--out", "x", "--diff", "private"], unknown)):
+                (["write", "--evidence", "x", "--out", "x", "--diff", "private"], unknown),
+                (["check", "--evidence", "x", "--body", "x", "--", "--help"], unknown),
+                (["--", "--help"], unknown),
+                (["check", "--evidence", "--help"], "usage error: argument --evidence: expected one argument"),
+                (["check", "--evidence=--help"], "usage error: the following arguments are required: --body")):
             with self.subTest(argv=argv):
                 self.assertEqual(self.run_tool(*argv), (2, "", [line]))
 
@@ -624,6 +807,11 @@ class CommandTests(Case):
             words = " ".join(out.split())
             self.assertIn("The check does not show that the prose is right", words)
             self.assertIn("Nothing is published", words)
+            self.assertIn("a cut exactly between two whole files or two whole hunks cannot be seen", words)
+
+    def test_help_as_the_value_of_an_option_is_a_file(self):
+        self.assertEqual(self.run_tool("check", "--evidence=--help", "--body=-h"),
+                         (2, "", ["error: --evidence: FileNotFoundError", "error: --body: FileNotFoundError"]))
 
     def test_as_a_program_it_writes_only_its_target(self):
         tools = self.dir / "tools"
@@ -635,7 +823,7 @@ class CommandTests(Case):
 
         def program(*argv):
             return subprocess.run([sys.executable, str(tools / "describe.py")] + list(argv), env=env, timeout=60,
-                                  cwd=str(self.dir), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  cwd=str(self.dir), input=DiffTests.DIFF.encode("utf-8"), stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE)
         source = self.file(evidence())
         before = set(self.dir.rglob("*"))
@@ -645,6 +833,7 @@ class CommandTests(Case):
         done = program("check", "--evidence", source, "--body", str(out), "--diff", "-")
         self.assertEqual((done.returncode, done.stdout[:6], done.stderr), (0, b"token ", b""))
         self.assertEqual(program("check", "--evidence", source, "--body", source).returncode, 1)
+        self.assertEqual(set(self.dir.rglob("*")) - before, {out})
 
 
 class DocsTests(Case):
@@ -660,6 +849,8 @@ class DocsTests(Case):
         rows = [line.split("|") for line in takewhile(lambda line: line.startswith("|"), lines[start:])]
         named = [(len(row), row[3].strip()) for row in rows if len(row) > 3 and "tools/describe.py" in row[3]]
         self.assertEqual(named, [(6, "`tools/describe.py`")])
+        row = next(row for row in rows if "tools/describe.py" in row[3])
+        self.assertIn("a cut exactly between two whole files or hunks cannot be seen", row[2])
         self.assertTrue(any("Example inputs:" in line for line in lines))
         self.assertIn("`examples/evidence.json`", "\n".join(lines[start + len(rows):]))
 
