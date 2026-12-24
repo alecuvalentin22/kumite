@@ -5,6 +5,7 @@ import io
 import os
 import re
 import stat
+import string
 import subprocess
 import sys
 import tempfile
@@ -583,6 +584,44 @@ class KeptTests(Case):
                 self.assertEqual((code, err), (1, "%s: row 1: C5: not `evidence list: <count> <sha256>`\n"
                                                % (w.root / "register.md")))
 
+    def test_what_may_follow_the_hash_in_the_register(self):
+        w = World(self)
+        w.text()
+        whole = "evidence list: 5 %s" % sha(w.ends[5])
+        for after in ("", " ", "\t", ".", ",", ";", ":", ")", "|", "`"):
+            for more in ("", "kept", " 2 times"):
+                if after or not more:
+                    with self.subTest(after=after + more):      # the only value: a refused one is no value
+                        self.assertEqual(w.run(*self.register(w, text=whole + after + more + "\n"))[::2], (0, ""))
+        for after in string.ascii_letters + string.digits:
+            with self.subTest(after=after):
+                code, _, err = w.run(*self.register(w, text=whole + after + "\n" + whole + "\n"))
+                self.assertEqual((code, err), (1, "%s: row 1: C5: not `evidence list: <count> <sha256>`\n"
+                                               % (w.root / "register.md")))
+
+    def test_the_hash_of_kept_is_the_64_digits_and_nothing_else(self):
+        w = World(self)
+        good = sha(w.ends[5])
+        longer = [good + after for after in (" ", "\t", ".", ",", ";", ":", ")", "|", "`", "\n", "\r\n", "x", "0")]
+        for value in longer + [" " + good, "`%s`" % good, good[:-1], good.upper()]:
+            with self.subTest(value=value):
+                w.put("kept.csv", b"date,count,sha256\n" + w.row(["2026-02-01", "5", value]))
+                self.broken(w, "kept.csv", "row 1 (line 2)", "E3", "`sha256`")
+
+    def test_a_count_of_up_to_9_digits_is_a_count(self):
+        w = World(self)
+        good = sha(w.ends[5])
+        for length in range(2, 10):
+            count = "1" * length
+            with self.subTest(count=count):
+                w.save_kept([5])
+                more = self.register(w, text="evidence list: %s %s\nevidence list: 5 %s\n" % (count, good, good))
+                self.assertEqual(w.run("--write", *more)[::2], (
+                    1, "%s: row 1: C5: the value is over %s rows, runs.csv has 5\n" % (w.root / "register.md", count)))
+                w.put("kept.csv", "date,count,sha256\n2026-02-01,%s,%s\n2026-02-01,5,%s\n" % (count, good, good))
+                self.assertEqual(w.run("--write")[::2], (
+                    1, "kept.csv: row 1 (line 2): C5: the value is over %s rows, runs.csv has 5\n" % count))
+
     def test_a_count_has_no_leading_zero(self):
         w = World(self)
         whole = "evidence list: 5 %s\n" % sha(w.ends[5])
@@ -648,6 +687,32 @@ class KeptTests(Case):
                 return real(one, two)
             with mock.patch.object(evidence_table.os.path, "samefile", samefile):
                 self.unusable(World(self), "page.md: not compared with", name, "no stat")
+
+    def test_each_of_the_four_files_that_alone_cannot_be_compared_is_exit_2(self):
+        real = os.path.samefile
+        names = ["runs.csv", "results.csv", "kept.csv", "register.md"]
+        for name in names:
+            for error in (OSError("no stat"), ValueError("bad path")):
+                with self.subTest(name=name, error=error):
+                    w = World(self)
+                    more = self.register(w, (5, sha(w.ends[5])))
+                    w.run("--write", *more)
+                    self.assertEqual(w.run(*more)[::2], (0, ""))        # nothing else is wrong
+                    compared = []
+
+                    def samefile(one, two):
+                        if Path(two).name == name:
+                            raise error
+                        compared.append(Path(two).name)
+                        return real(one, two)
+
+                    with mock.patch.object(evidence_table.os.path, "samefile", samefile):
+                        self.unusable(w, "page.md: not compared with", name, str(error), more=more)
+                        self.assertEqual(compared, [other for other in names if other != name] * 2)
+                        w.swap("results.csv", "did not converge", "lost")       # a broken rule does not win
+                        self.unusable(w, "page.md: not compared with", name, str(error), more=more)
+                        w.put("runs.csv", "no list\n")          # two reasons for exit 2: one of them is named
+                        self.unusable(w, "runs.csv", more=more)
 
     def test_a_missing_page_is_named_once(self):
         w = World(self)
