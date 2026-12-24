@@ -18,6 +18,7 @@ import save_answer  # noqa: E402
 from run_usage import plain  # noqa: E402
 
 SOURCE = ROOT / "tools" / "save_answer.py"
+WHITE = "".join(sign for sign in map(chr, range(sys.maxunicode + 1)) if sign.isspace())
 SECRET = "zebra-words"                     # in every message here; no output may hold it
 MESSAGE = "First %s\r\nLoaded kit: 0.0.0 (x)\n\n  caf\u00e9 \u2028 \U0001f600\ttail  \nno line feed" % SECRET
 
@@ -142,7 +143,7 @@ class TextTests(Case):
 
     def test_c8_not_utf8_and_empty(self):
         self.refused(2, "text", b"a\xff", "not UTF-8", status=b"0\n")
-        for data in (b"", b" \r\n\t\n", "\u00a0\u2003".encode("utf-8")):
+        for data in (b"", b" \r\n\t\n", "\u00a0\u2003".encode("utf-8"), WHITE.encode("utf-8")):
             self.refused(1, "text", data, "the message is empty", status=b"0\n")
 
 
@@ -600,7 +601,7 @@ class HeadTests(Case):
             self.finds("Head: %s\nCommits: none" % value, "Head: %s is not the HEAD %s" % (value, self.head))
 
     def test_c7_every_blank_and_mark_separates(self):
-        for blank in " \t\f\v\r\x1c\x85\u00a0\u2003\u2028\u3000,;`*":
+        for blank in WHITE.replace("\n", "") + ",;`*":       # a line feed ends the line
             for form in ("{0}%s{0}%s", "%s{0}%s{0}", "%s{0}{0}%s{0}\r", " {0} %s, {0}%s {0}"):
                 commits = form.format(blank) % (self.old, self.head)
                 with self.subTest(commits=commits):
