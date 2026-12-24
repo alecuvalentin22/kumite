@@ -24,6 +24,10 @@ from .registry import register
 __all__ = ["evaluate", "Result", "Reading", "ConfigError", "register", "registry", "config", "respond",
            "ACTIONS", "NONE", "WARN", "BLOCK", "BLIND", "CONFIG", "session_key"]
 
+#: All that the hook says of a refused project file, whatever the fault: no text of the project.
+PROJECT_REFUSED = ("[fillguard] project settings refused: .kumite/fillguard.json of the project was refused and "
+                   "does not count. The config command shows why.")
+
 _CAMEL = {"sessionId": "session_id", "agentId": "agent_id", "transcriptPath": "transcript_path",
           "hookEventName": "hook_event_name", "rolloutPath": "rollout_path"}
 
@@ -92,6 +96,23 @@ def _identity(payload: dict, harness: str):
     return None
 
 
+def _decide(reading, settings, saved: dict, *, harness, event_name, fields: dict):
+    """``decide.decide`` for the limit in use, with every block taken from the user's own settings.
+
+    The own settings are followed with an anchor of their own, so a limit of the project file moves neither
+    a block nor the note that a harness without blocks adds to its warning."""
+    own = settings.own
+    followed = {"anchor": saved["own_anchor"]}
+    action, text = decide.decide(reading, own, followed, harness=harness, event_name=event_name, fields=fields)
+    saved["own_anchor"] = followed["anchor"]
+    over_block = own.block_active and reading.kind == measure.OK and reading.tokens >= own["block_tokens"]
+    if action == BLOCK or (action == WARN and over_block and not harness.can_block):
+        saved["anchor"] = reading.tokens
+        return action, text
+    without_block = config.Settings(dict(settings.values, block=False), settings.origins)
+    return decide.decide(reading, without_block, saved, harness=harness, event_name=event_name, fields=fields)
+
+
 def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, user_file=None,
              environ=None, event_name=None, keep_state: bool = True) -> Result:
     """The guard's answer for one hook call.
@@ -99,9 +120,10 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
     ``keep_state=False`` keeps no state at all, even with a ``config_dir`` or a ``state_dir``; a payload
     that names no session (no id, no usable absolute path) keeps none either, and a payload with a NUL
     in any session path gets no warning, keeps no state and is not read. ``harness`` names a registered reader; ``config_dir`` holds the project file
-    ``fillguard.json``; ``state_dir`` holds the per-session state (default ``<config_dir>/state``,
-    and with neither the state is not kept). ``user_file`` is an optional second settings file
-    below the project file. ``environ`` is the environment mapping for ``FILLGUARD_*`` and the
+    ``fillguard.json``, which can only lower the warning limit and whose refusal is told in the fixed
+    words of ``PROJECT_REFUSED``; ``state_dir`` holds the per-session state (default ``<config_dir>/state``,
+    and with neither the state is not kept). ``user_file`` is the optional settings file of the user,
+    with every setting. ``environ`` is the environment mapping for ``FILLGUARD_*`` and the
     harness's own home folder; it defaults to empty, so the library never reads the real one.
     Raises ``registry.UnknownHarness`` for a name nobody registered; never ``ConfigError``.
     """
@@ -130,12 +152,13 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
     reading = entry.read(payload, environ)
     model = reading.model or (payload["model"] if isinstance(payload.get("model"), str) else None)
     saved = state.load(state_dir, key) if state_dir is not None else \
-        {"anchor": None, "blind": False, "config": None}
+        {"anchor": None, "blind": False, "config": None, "own_anchor": None, "project": False}
     before = dict(saved)
     session = state.read_snooze(state_dir, key) if state_dir is not None else None
     problem = None
+    project, fault = config.load_project(config_dir)
     try:
-        settings = config.resolve(entry.name, model, config.load_layers(config_dir, user_file),
+        settings = config.resolve(entry.name, model, [config.load_file(user_file, config.LAYER_USER), project],
                                   environ, session)
     except ConfigError as exc:
         problem = str(exc)
@@ -154,7 +177,10 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
         action, text = CONFIG, "[fillguard] settings refused: %s. Using the built-in defaults until it is fixed." \
             % " ".join(problem.split())[:500]
     elif settings["enabled"]:
-        action, text = decide.decide(reading, settings, saved, harness=entry, event_name=event, fields=fields)
+        action, text = _decide(reading, settings, saved, harness=entry, event_name=event, fields=fields)
+    if fault is not None and settings["enabled"] and not saved["project"]:
+        saved["project"] = True             # once per session, and beside what else is due, never instead of it
+        action, text = (CONFIG, PROJECT_REFUSED) if text is None else (action, "%s\n%s" % (PROJECT_REFUSED, text))
     if saved != before and state_dir is not None:
         try:
             state.save(state_dir, key, saved)

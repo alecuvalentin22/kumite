@@ -263,22 +263,23 @@ def build() -> list:
             {"version": 1, "models": {"claude-sonnet-*": {"warn_tokens": 60_000}}})},
         needs=frozenset({F_SCOPES}), custom_settings=True)
     add("per-harness-override", [Session("cx", CODEX), Session("cc", CLAUDE)],
-        [Turn("cx", PTU, [codex(120_000)]), Turn("cc", PTU, [claude(120_000)])], [{NONE}, {WARN}],
+        [Turn("cx", PTU, [codex(90_000)]), Turn("cc", PTU, [claude(90_000)])], [{WARN}, {NONE}],
         files={"{cfg}/fillguard.json": json.dumps(
-            {"version": 1, "harnesses": {"codex": {"warn_tokens": 150_000}}})},
+            {"version": 1, "harnesses": {"codex": {"warn_tokens": 80_000}}})},
         needs=frozenset({F_SCOPES}), custom_settings=True)
-    combined = {"version": 1, "settings": {"warn_tokens": 100_000},
-                "harnesses": {"codex": {"warn_tokens": 150_000}},
-                "models": {"gpt-*": {"warn_tokens": 80_000}},
-                "harness_models": {"codex": {"gpt-5": {"warn_tokens": 200_000}}}}
+    combined = {"version": 1, "settings": {"warn_tokens": 60_000},
+                "harnesses": {"codex": {"warn_tokens": 80_000}},
+                "models": {"gpt-*": {"warn_tokens": 70_000}},
+                "harness_models": {"codex": {"gpt-5": {"warn_tokens": 90_000}}}}
     add("combined-scope", [Session("five", CODEX), Session("four", CODEX), Session("other", CODEX)],
-        [Turn("five", PTU, [codex_model("gpt-5"), codex(160_000)]),
-         Turn("four", PTU, [codex_model("gpt-4"), codex(90_000)]),
-         Turn("other", PTU, [codex_model("o-x"), codex(120_000)])], [{NONE}, {WARN}, {NONE}],
+        [Turn("five", PTU, [codex_model("gpt-5"), codex(85_000)]),
+         Turn("four", PTU, [codex_model("gpt-4"), codex(75_000)]),
+         Turn("other", PTU, [codex_model("o-x"), codex(75_000)])], [{NONE}, {WARN}, {NONE}],
         files={"{cfg}/fillguard.json": json.dumps(combined)},
         needs=frozenset({F_SCOPES}), custom_settings=True)
     add("invalid-scope", main, [Turn("main", PTU, [claude(120_000)]), Turn("main", PTU, [claude(121_000)])],
-        [{CONFIG}, {WARN}],
+        [{CONFIG}, {NONE}], checks=[check_text_has("context at 120,000 tokens")],
+        note="the warning that is due comes in the same output as the refusal",
         files={"{cfg}/fillguard.json": json.dumps(
             {"version": 1, "models": {"claude-*": {"warn_tokenz": 1}}})},
         needs=frozenset({F_CONFIG}), custom_settings=True)

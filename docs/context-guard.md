@@ -55,7 +55,8 @@ setting, even a malformed one.
 
 ## Settings, scopes and layers
 
-Every number and switch is a setting. The defaults above are only defaults.
+Every number and switch is a setting. The defaults above are only defaults. All of them count in the user file and
+only `warn_tokens` in a project file.
 
 | Key | Type | Range or choices | Default |
 |---|---|---|---|
@@ -68,14 +69,13 @@ Every number and switch is a setting. The defaults above are only defaults.
 | `window_tokens` | integer or null | 1,000 to 100,000,000 | null |
 | `snooze_extend_tokens` | integer | 1,000 to 10,000,000 | 50,000 |
 | `warn_action` | `warn` or `none` | `none` keeps the count and says nothing | `warn` |
-| `warn_text`, `block_text`, `blind_text` | text, only in the user file | placeholders below | see the messages |
+| `warn_text`, `block_text`, `blind_text` | text | placeholders below | see the messages |
 
 `window_tokens` (and a window a tool states) is shown through `{window}` only. It never moves a
 threshold: the guard compares absolute tokens, so one setting means the same thing on every tool.
 
-A project file `fillguard.json` (in the folder you pass as `--config-dir`) and an optional user file
-(`--user-config`) hold the settings. `warn_text`, `block_text` and `blind_text` count only in the user file;
-in the project file, at every scope, they are refused like an unknown key:
+Your own settings live in the user file (`--user-config`; with a wired install, the file that `KUMITE_USER_CONFIG`
+names, best as an absolute path). It holds every setting:
 
 ```json
 {
@@ -88,41 +88,54 @@ in the project file, at every scope, they are refused like an unknown key:
 }
 ```
 
-Resolution, lowest to highest. A later step overrides an earlier one, key by key:
+A project file `fillguard.json` (in the folder you pass as `--config-dir`) comes with the repository. It has the same
+form, but it can do one thing: lower the warning limit. It may hold `version`, `aliases` and the four scopes, and in
+each scope only `warn_tokens`:
+
+```json
+{ "version": 1, "settings": { "warn_tokens": 80000 }, "models": { "gpt-5": { "warn_tokens": 60000 } } }
+```
+
+It cannot switch the guard off, block a prompt, change another number or give the guard a text. Set those in the user
+file, or in the environment: `FILLGUARD_OFF`, `FILLGUARD_WARN_TOKENS`, `FILLGUARD_BLOCK_TOKENS`.
+
+Resolution, in this order. A later step overrides an earlier one, key by key, except that step 3 only lowers:
 
 1. built-in defaults
-2. for each scope in this order, the user file and then the project file:
-   `settings` (every harness), `harnesses.<name>`, `models.<id, glob or alias>`,
-   `harness_models.<name>.<id, glob or alias>`
-3. the environment: `FILLGUARD_OFF=1`, `FILLGUARD_WARN_TOKENS`, `FILLGUARD_BLOCK_TOKENS`
-4. the session: the `snooze` command
+2. the user file, scope by scope: `settings` (every harness), `harnesses.<name>`,
+   `models.<id, glob or alias>`, `harness_models.<name>.<id, glob or alias>`
+3. the project file: its most specific `warn_tokens` for this harness and model, where it is lower than the value so
+   far. A value below 50,000 counts as 50,000. A higher value is no fault and has no effect.
+4. the environment: `FILLGUARD_OFF=1`, `FILLGUARD_WARN_TOKENS`, `FILLGUARD_BLOCK_TOKENS`
+5. the session: the `snooze` command
 
-The most specific scope wins; within one scope the project file beats the user file. In a `models`
-table an exact id beats a glob or an alias, and a glob with more literal characters beats one with
-fewer. The model is the one the harness's own record names. Any harness name is allowed as a key,
+Steps 1, 2, 4 and 5 are first resolved and checked without the project file, and every block comes from that
+result alone. The most specific scope wins. In a `models` table an exact id beats a glob or an alias, and a glob with
+more literal characters beats one with fewer. The aliases of the project file resolve only its own model keys, never
+those of the user file. The model is the one the harness's own record names. Any harness name is allowed as a key,
 including one you register yourself.
 
-Refused, with the file, the scope and the key named: an unknown key or top-level section, a value
-out of range or of the wrong type (a boolean is not an integer), a duplicate key, a template with a
+Refused in the user file and the environment, with the file, the scope and the key named: an unknown key or top-level
+section, a value out of range or of the wrong type (a boolean is not an integer), a duplicate key, a template with a
 placeholder that is not listed, `warn_tokens` not below `block_tokens` (also when the two come from
-different scopes: both sources are named), `block: true` with no `block_tokens`, and one of the three
-message texts in the project file. For a fault in the project file the hook and `check` name only the
-path, the section, a known setting and the kind of fault, never text of the file. The `config` command,
-which you run by hand, prints every fault of both files with its details. The hook never
+different scopes: both sources are named), and `block: true` with no `block_tokens`. The hook never
 drops a key silently: it prints one `settings refused` line per session and uses the built-in
-defaults until the file is fixed.
+defaults until the fault is fixed.
 
-A project file can still switch the guard off for that project (`enabled: false`), and on Claude Code and
-Codex it can block prompts with low limits. Look at it before you work in a repository of someone else.
+Any fault in the project file refuses that whole file: a key or section it may not hold, a bad value, a duplicate key,
+a glob that cannot be used, no valid JSON, more than 16,384 bytes, or a file that cannot be read. Your own settings then
+count as if it were not there. The hook says so once per session, in one fixed sentence that is the same for each fault
+and holds no text of the project, beside a warning or a block that is due. The `config` command, which you run by hand,
+shows the fault, and a project limit that has no effect. These details quote the project's file.
 
 Show what is in effect:
 
 ```
-$ python3 -m guard config --harness codex --model gpt-5 --config-dir <folder>
+$ python3 -m guard config --harness codex --model gpt-5 --config-dir <folder> --user-config <file>
 harness: codex   model: gpt-5
-  warn_tokens    200000  project file: harness_models.codex.gpt-5
+  warn_tokens     60000  project file: models.gpt-5
   renotice_tokens 25000  built-in
-  block_tokens   400000  project file: models.gpt-5
+  block_tokens   400000  user file: models.gpt-5
   ...
 ```
 
@@ -157,15 +170,17 @@ and a session id never becomes a path of its own or part of a command: state liv
 ## Messages
 
 `warn_text`, `block_text` and `blind_text` are templates. They count only in the user file: a project file
-that holds one is refused. Allowed placeholders, plain names only:
+that holds one is refused. The figures and names in a message come from the harness's record, the user file, the
+environment or built-in text; `{warn_tokens}` shows the limit in use, and that number may come from the project file.
+Allowed placeholders, plain names only:
 `{figure}`, `{source}`, `{harness}`, `{model}`, `{warn_tokens}`, `{block_tokens}`, `{window}`,
 `{command}` (silence this session), `{extend_command}` (raise this session's limits), `{note}`.
 `warn_action: none` keeps the count and prints nothing.
 
 ## Blocking
 
-Off by default. Set `block_tokens` (and leave `block` null or true) to refuse a prompt once the
-session holds that many tokens. A block happens only on a prompt event, repeats on every prompt until
+Off by default. Set `block_tokens` (and leave `block` null or true) in the user file, or `FILLGUARD_BLOCK_TOKENS`, to
+refuse a prompt once the session holds that many tokens. A project file can neither set nor move a block. A block happens only on a prompt event, repeats on every prompt until
 the session is snoozed or reset, and is only used for a harness registered with `can_block=True`
 (Claude Code and Codex). Codex answers `{"decision": "block", "reason": ...}` only on `UserPromptSubmit`; after a tool call the same
 figure is a warning.
@@ -199,7 +214,8 @@ else `$XDG_STATE_HOME/kumite/guard` if `XDG_STATE_HOME` is set and absolute, els
 (the first of the three that is usable; a candidate is not usable if it is a relative path, or if its resolved path, after symlinks, is inside a git working tree, and the test applies to the `~/.local/state` default too; a symlinked folder outside a work tree is used at its resolved path; if none is usable, the hook passes `--no-state`, the guard keeps no state and the snooze command says so).
 The project folder is the payload's `cwd`,
 else `KUMITE_PROJECT_DIR`, else the current directory. A user settings file is used only when
-`KUMITE_USER_CONFIG` is set. So with a wired install, `fillguard.json` goes in `<project>/.kumite/`.
+`KUMITE_USER_CONFIG` is set. So with a wired install, a project's `fillguard.json` goes in `<project>/.kumite/`,
+and everything but a lower warning limit goes in the file that `KUMITE_USER_CONFIG` names.
 
 Every hook command ends with `|| exit 0`, so the command always ends with 0, and only the JSON answer on
 standard output can block a prompt. When the script or `python3` is missing (a running session keeps the path of a kit version
@@ -220,6 +236,8 @@ with "No module named guard". The state folder does not depend on the payload's 
 
 Codex has a hook file, `harnesses/codex/hooks.json`, installed with `python3 install.py --harness codex` (see
 `harnesses.md`). "experimental" means: the reader and the harness cases are tested on synthetic data, and the hook and agent surface was seen live only in prompt mode on Copilot CLI 1.0.116 (2026-12-15), not in an interactive session.
+The tests of the project file run `hooks/guard_hook.py` for each of the three tools with made-up session records: they
+show what the hook prints, not what the live tool does with it.
 
 ## Not verified
 

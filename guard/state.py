@@ -73,12 +73,17 @@ def _prune(folder: Path) -> None:
 
 
 def load(state_dir, key: str) -> dict:
-    """The saved state, cleaned to the fields the guard uses."""
+    """The saved state, cleaned to the fields the guard uses.
+
+    ``own_anchor`` is the anchor that the user's own limits alone would have. ``config`` marks the last
+    refusal of the user's settings that was told; ``project`` that a refused project file was told."""
     raw = _read(_path(state_dir, key, ".json"))
-    anchor = raw.get("anchor")
+    anchor, own = raw.get("anchor"), raw.get("own_anchor")
     return {"anchor": anchor if measure.is_count(anchor) else None,
             "blind": raw.get("blind") is True,
-            "config": raw.get("config") if isinstance(raw.get("config"), str) else None}
+            "config": raw.get("config") if isinstance(raw.get("config"), str) else None,
+            "own_anchor": own if measure.is_count(own) else None,
+            "project": raw.get("project") is True}
 
 
 def save(state_dir, key: str, state: dict) -> None:

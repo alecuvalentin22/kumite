@@ -186,16 +186,16 @@ class HookCommands(unittest.TestCase):
                 ("codex", {"type": "event_msg", "payload": {"type": "token_count", "info": {
                     "last_token_usage": {"input_tokens": 250000}, "model_context_window": 272000}}})):
             home, project = self.tmp(), self.tmp()
-            (project / ".kumite").mkdir()
-            (project / ".kumite" / "fillguard.json").write_text(json.dumps({"settings": {"block_tokens": 200000}}),
-                                                                encoding="utf-8")
+            user = home / "guard.json"
+            user.write_text(json.dumps({"settings": {"block_tokens": 200000}}), encoding="utf-8")
             rollout = home / "session.jsonl"
             rollout.write_text(json.dumps(transcript) + "\n", encoding="utf-8")
             stdin = json.dumps({"session_id": "s1", "transcript_path": str(rollout), "cwd": str(project),
                                 "hook_event_name": PROMPT})
             (case,) = [c for c in cases(ROOT, only=(name,)) if c[0].endswith(PROMPT)]
+            what, command, env, folder = case
             with self.subTest(name):
-                r = self.execute(case, path, home=home, stdin=stdin)
+                r = self.execute((what, command, dict(env, KUMITE_USER_CONFIG=str(user)), folder), path, home=home, stdin=stdin)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(json.loads(r.stdout)["decision"], "block")
 

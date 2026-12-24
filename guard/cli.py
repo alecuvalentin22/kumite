@@ -24,8 +24,9 @@ def _parser() -> argparse.ArgumentParser:
 
     def common(p, *, state_too=True):
         p.add_argument("--harness", required=True, help="a registered harness name (see: harnesses)")
-        p.add_argument("--config-dir", help="the folder that holds the project file %s" % config.FILE_NAME)
-        p.add_argument("--user-config", help="an optional settings file below the project file")
+        p.add_argument("--config-dir", help="the folder that holds the project file %s, which can only lower "
+                                              "the warning limit" % config.FILE_NAME)
+        p.add_argument("--user-config", help="the user's own settings file, with every setting (optional)")
         if state_too:
             p.add_argument("--state-dir", help="where per-session state lives (default: <config-dir>/state)")
 
@@ -46,9 +47,9 @@ def _parser() -> argparse.ArgumentParser:
     mode.add_argument("--extend", type=int, metavar="TOKENS", help="raise this session's limits by TOKENS")
     mode.add_argument("--clear", action="store_true", help="remove this session's snooze")
     show = sub.add_parser("config", help="print the settings in effect and where each came from",
-                          description="Print the settings in effect and where each came from. A fault in the user "
-                                      "or the project file is printed with its details, text of the file included; "
-                                      "the hook and check print no text of the project file.")
+                          description="Print the settings in effect and where each came from, why the project file "
+                                      "was refused, and a limit of the project file that has no effect. These "
+                                      "details quote the project's file: whoever wrote that file wrote those words.")
     common(show, state_too=False)
     show.add_argument("--model", help="a model id (matches exact ids, globs and aliases)")
     show.add_argument("--state-dir")
@@ -87,6 +88,7 @@ def _hook(args) -> int:
 
 
 def _check(args) -> int:
+    from . import PROJECT_REFUSED
     entry = registry.get(args.harness)
     payload = {"transcript_path": args.path, "rollout_path": args.path, "copilot_events": args.path,
                "session_id": "check"}
@@ -94,8 +96,11 @@ def _check(args) -> int:
         payload["model"] = args.model
     reading = entry.read(payload, _environ())
     model = reading.model or args.model
+    project, fault = config.load_project(args.config_dir)
+    if fault is not None:
+        sys.stderr.write(PROJECT_REFUSED + "\n")
     try:
-        settings = config.resolve(entry.name, model, config.load_layers(args.config_dir, args.user_config),
+        settings = config.resolve(entry.name, model, [config.load_file(args.user_config, config.LAYER_USER), project],
                                   os.environ)
     except config.ConfigError as exc:
         sys.stderr.write("fillguard: settings refused: %s\n" % exc)
@@ -145,10 +150,19 @@ def _candidates(layers) -> list:
     return [(h, m) for h in sorted(harnesses) for m in [None] + sorted(models)]
 
 
+def _printable(text: str) -> str:
+    """``text`` on one line, with no control character: it may quote the project's file."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in text)
+
+
 def _config(args) -> int:
     entry_name = registry.canonical(args.harness)
+    project, fault = config.load_project(args.config_dir)
+    refused = None if fault is None else _printable(str(fault))
+    if refused:
+        sys.stderr.write("fillguard: settings refused: %s\n" % refused)
     try:
-        layers = config.load_layers(args.config_dir, args.user_config)
+        layers = [layer for layer in (config.load_file(args.user_config, config.LAYER_USER), project) if layer]
         session = state.read_snooze(args.state_dir, args.key) \
             if args.state_dir and args.key and ids.KEY.fullmatch(args.key) else None
         settings = config.resolve(entry_name, args.model, layers, os.environ, session)
@@ -157,24 +171,31 @@ def _config(args) -> int:
                 config.resolve(harness, model if model and not config.has_wildcard(model) else None,
                                layers, os.environ)
     except config.ConfigError as exc:
-        sys.stderr.write("fillguard: settings refused: %s\n" % exc.full)   # run by hand: with the details
+        sys.stderr.write("fillguard: settings refused: %s\n" % exc)
         return 2
-    rows = settings.describe()
+    rows, unused = settings.describe(), settings.without_effect
+    code = 2 if refused else 0
     if args.json:
         sys.stdout.write(json.dumps({"harness": entry_name, "model": args.model,
-                                     "settings": {k: {"value": v, "from": o} for k, v, o in rows}},
+                                     "settings": {k: {"value": v, "from": o} for k, v, o in rows},
+                                     "project_file": {"refused": refused, "without_effect": unused}},
                                     sort_keys=True) + "\n")
-        return 0
+        return code
     sys.stdout.write("harness: %s   model: %s\n" % (entry_name, args.model or "(none)"))
-    sys.stdout.write("order, lowest to highest: built-in, then per scope (settings, harnesses, models, "
-                     "harness_models) the user file and the project file, then env, then session\n")
+    sys.stdout.write("order, lowest to highest: built-in, the user file by scope (settings, harnesses, models, "
+                     "harness_models), a lower warn_tokens of the project file, env, session\n")
     width = max(len(k) for k, _v, _o in rows)
     for key, value, origin in rows:
         shown = json.dumps(value)
         if len(shown) > 40:
             shown = shown[:37] + "..."
-        sys.stdout.write("  %-*s  %-42s  %s\n" % (width, key, shown, origin))
-    return 0
+        sys.stdout.write("  %-*s  %-42s  %s\n" % (width, key, shown, _printable(origin)))
+    if refused:
+        sys.stdout.write("project file refused, it does not count: %s\n" % refused)
+    if unused:
+        sys.stdout.write("project file without effect: warn_tokens %d (%s): %s\n"
+                         % (unused["value"], _printable(unused["from"]), unused["why"]))
+    return code
 
 
 def _harnesses(_args) -> int:

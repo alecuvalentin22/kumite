@@ -3,29 +3,32 @@
 Resolution order, lowest to highest (a later step overrides an earlier one, key by key):
 
   1. built-in defaults
-  2. for each scope in this order: ``settings`` (all harnesses), ``harnesses.<name>``,
-     ``models.<id, glob or alias>``, ``harness_models.<name>.<id, glob or alias>``:
-       the user file, then the project file
+  2. the user file, scope by scope in this order: ``settings`` (all harnesses), ``harnesses.<name>``,
+     ``models.<id, glob or alias>``, ``harness_models.<name>.<id, glob or alias>``
   3. the environment overrides (``FILLGUARD_OFF``, ``FILLGUARD_WARN_TOKENS``,
      ``FILLGUARD_BLOCK_TOKENS``)
   4. the session (the ``snooze`` command): ``--off`` and ``--extend``
 
-So the most specific scope wins, and within one scope the project file wins over the user file.
-Inside a ``models`` table an exact id beats a glob or alias, and a glob with more literal
+These are the user's own settings. They are resolved and checked without the project file.
+
+The project file comes with the repository. It may hold only ``warn_tokens`` (``PROJECT_KEYS``), in the
+same scopes, and can only lower the limit: its value, taken as at least ``PROJECT_WARN_FLOOR``, counts
+where it is below the one of steps 1 and 2; steps 3 and 4 then apply as they do without it. Any fault in
+it refuses that whole file (``load_project``) and changes nothing else.
+
+The most specific scope wins. Inside a ``models`` table an exact id beats a glob or alias, and a glob with more literal
 characters beats one with fewer. An unknown key, a value out of range and a ``warn_tokens`` that
 is not below ``block_tokens`` are refused with the file, scope and key named. Nothing is dropped
 silently.
-
-The project file comes with the repository, which someone else may have written, and what the hook
-prints enters the model's context. So the message texts (``TEXT_KEYS``) are refused there, and the
-message of an error about that file holds none of its text (see ``ConfigError``).
 """
 
 from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import re
+import stat
 import string
 from pathlib import Path
 from typing import NamedTuple
@@ -34,6 +37,7 @@ from . import registry
 
 FILE_NAME = "fillguard.json"
 MAX_FILE_BYTES = 256 * 1024
+MAX_PROJECT_BYTES = 16 * 1024               # so that matching its globs stays far below the hook's time limit
 LAYER_BUILTIN, LAYER_USER, LAYER_PROJECT, LAYER_ENV, LAYER_SESSION = (
     "built-in", "user file", "project file", "env", "session")
 
@@ -70,35 +74,20 @@ SPECS = {
     "block_text": Spec("text", DEFAULT_BLOCK_TEXT),
     "blind_text": Spec("text", DEFAULT_BLIND_TEXT),
 }
-TEXT_KEYS = tuple(key for key, spec in SPECS.items() if spec.kind == "text")   # user file only
+PROJECT_KEYS = ("warn_tokens",)             # all that a scope of the project file may hold
+PROJECT_WARN_FLOOR = 50_000                 # a lower limit of the project file counts as this one
 TOP_KEYS = ("version", "settings", "aliases", "harnesses", "models", "harness_models")
-_TOP_LEVEL = "top level"
-_SCOPE_ORDER = ("settings", "harnesses", "models", "harness_models")
 _WILDCARD = re.compile(r"[*?\[]")
 _TRUTHY, _FALSY = ("1", "true", "yes", "on"), ("0", "false", "no", "off", "")
 
 
 class ConfigError(ValueError):
-    """A refused setting. ``where`` names the layer and scope, ``key`` the setting.
+    """A refused setting. ``where`` names the layer and scope, ``key`` the setting."""
 
-    ``problem`` is the kind of fault in fixed words and never holds text of a file; ``detail`` says the
-    same with that text and takes its place in the message. An error about the project file is raised
-    again by ``_without_text``: its message has no detail, and ``full`` keeps the first message for the
-    ``config`` command, which the user runs by hand.
-    """
-
-    def __init__(self, problem: str, *, where: str = "", key: str = "", detail: str = "", full: str = ""):
-        self.problem, self.where, self.key, self.detail = problem, where, key, detail
+    def __init__(self, problem: str, *, where: str = "", key: str = ""):
+        self.problem, self.where, self.key = problem, where, key
         prefix = ": ".join(part for part in (where, ("key %s" % key) if key else "") if part)
-        text = detail or problem
-        message = "%s: %s" % (prefix, text) if prefix else text
-        self.full = full or message
-        super().__init__(message)
-
-
-def _without_text(exc: ConfigError, where: str) -> ConfigError:
-    """``exc`` in fixed words: the place ``where``, the key only if it is a known setting, the problem."""
-    return ConfigError(exc.problem, where=where, key=exc.key if exc.key in SPECS else "", full=exc.full)
+        super().__init__("%s: %s" % (prefix, problem) if prefix else problem)
 
 
 class Layer(NamedTuple):
@@ -112,10 +101,15 @@ class Layer(NamedTuple):
 
 
 class Settings:
-    """Resolved values and where each came from."""
+    """Resolved values and where each came from.
 
-    def __init__(self, values: dict, origins: dict):
+    ``own`` holds the settings without the project file; every block depends on those alone.
+    ``without_effect`` tells of a limit of the project file that does not count: value, from, why."""
+
+    def __init__(self, values: dict, origins: dict, own: Settings | None = None, without_effect: dict | None = None):
         self.values, self.origins = values, origins
+        self.own = self if own is None else own
+        self.without_effect = without_effect
 
     def __getitem__(self, key):
         return self.values[key]
@@ -144,19 +138,18 @@ def check_value(key: str, value, where: str):
         return None
     if kind.startswith("bool"):
         if not isinstance(value, bool):
-            problem = "must be true or false%s" % (" or null" if kind.endswith("?") else "")
-            raise ConfigError(problem, where=where, key=key, detail="%s, got %r" % (problem, value))
+            raise ConfigError("must be true or false%s, got %r" % (" or null" if kind.endswith("?") else "", value),
+                              where=where, key=key)
         return value
     if kind.startswith("int"):
         if isinstance(value, bool) or not isinstance(value, int) or not spec.low <= value <= spec.high:
-            problem = "must be an integer from %d to %d%s" % (spec.low, spec.high,
-                                                              " or null" if kind.endswith("?") else "")
-            raise ConfigError(problem, where=where, key=key, detail="%s, got %r" % (problem, value))
+            raise ConfigError("must be an integer from %d to %d%s, got %r"
+                              % (spec.low, spec.high, " or null" if kind.endswith("?") else "", value),
+                              where=where, key=key)
         return value
     if kind == "choice":
         if value not in spec.choices:
-            problem = "must be one of %s" % ", ".join(spec.choices)
-            raise ConfigError(problem, where=where, key=key, detail="%s, got %r" % (problem, value))
+            raise ConfigError("must be one of %s, got %r" % (", ".join(spec.choices), value), where=where, key=key)
         return value
     if not isinstance(value, str) or not value.strip() or len(value) > 1000:
         raise ConfigError("must be a non-empty text of at most 1000 characters", where=where, key=key)
@@ -168,26 +161,23 @@ def _check_template(key: str, text: str, where: str) -> None:
     try:
         parsed = list(string.Formatter().parse(text))
     except ValueError as exc:
-        raise ConfigError("not a valid template", where=where, key=key,
-                          detail="not a valid template (%s)" % exc) from None
+        raise ConfigError("not a valid template (%s)" % exc, where=where, key=key) from None
     for _literal, field, spec, conversion in parsed:
         if field is None:
             continue
         if field not in PLACEHOLDERS or spec or conversion:
-            allowed = "is not allowed (plain names only: %s)" % ", ".join(sorted(PLACEHOLDERS))
-            raise ConfigError("a placeholder %s" % allowed, where=where, key=key,
-                              detail="placeholder {%s} %s" % (field, allowed))
+            raise ConfigError("placeholder {%s} is not allowed (plain names only: %s)"
+                              % (field, ", ".join(sorted(PLACEHOLDERS))), where=where, key=key)
 
 
-def check_group(values, where: str, texts: bool = True) -> dict:
-    """A table of settings: every key known, every value in range, the pair consistent.
-
-    With ``texts=False`` (the project file) a key of ``TEXT_KEYS`` is refused, whatever its value."""
+def check_group(values, where: str, allowed=tuple(SPECS)) -> dict:
+    """A table of settings: every key known and allowed, every value in range, the pair consistent."""
     if not isinstance(values, dict):
         raise ConfigError("must be a table of settings", where=where)
-    for key in TEXT_KEYS:
-        if key in values and not texts:
-            raise ConfigError("%s count only in the user file" % ", ".join(TEXT_KEYS), where=where, key=key)
+    for key in values:
+        if key in SPECS and key not in allowed:
+            raise ConfigError("does not count in this file, which may set only %s; set it in the user file"
+                              % ", ".join(allowed), where=where, key=key)
     out = {key: check_value(key, value, where) for key, value in values.items()}
     warn, block = out.get("warn_tokens"), out.get("block_tokens")
     if warn is not None and block is not None and warn >= block:
@@ -204,124 +194,92 @@ def _no_duplicates(pairs):
     seen = {}
     for key, value in pairs:
         if key in seen:
-            raise ConfigError("a key appears twice", detail="the key %r appears twice" % key)
+            raise ConfigError("the key %r appears twice" % key)
         seen[key] = value
     return seen
 
 
-class _Twice:
-    """Stands for a JSON object in which a key appears twice."""
-
-    def __init__(self, error: ConfigError):
-        self.error = error
-
-
-def _mark_duplicates(pairs):
-    """As ``_no_duplicates``, but the answer for a bad object is a ``_Twice``, so its place can be told."""
-    try:
-        return _no_duplicates(pairs)
-    except ConfigError as exc:
-        return _Twice(exc)
-
-
-def _refuse_duplicates(data, where: str) -> None:
-    """Raise for the first ``_Twice`` in ``data``, with the section that holds it."""
-    todo = [(_TOP_LEVEL, data)]
-    while todo:                             # no recursion: the file decides how deep it goes
-        section, value = todo.pop()
-        if isinstance(value, _Twice):
-            full = ConfigError(value.error.problem, where=where, detail=value.error.detail)
-            raise _without_text(full, "%s: %s" % (where, section))
-        if value is data and isinstance(value, dict):
-            todo += [(key if key in TOP_KEYS and key != "version" else _TOP_LEVEL, each)
-                     for key, each in value.items()]
-        elif isinstance(value, (dict, list)):
-            todo += [(section, each) for each in (value.values() if isinstance(value, dict) else value)]
-
-
 def load_file(path, name: str):
-    """The validated layer in ``path``, or ``None`` when the file does not exist."""
+    """The validated layer in ``path``, or ``None`` when the file does not exist.
+
+    Only a missing file counts as not there. Something else than a file in its place is a fault in
+    the project file and no layer for the user file."""
     if path is None:
         return None
     path = Path(path)
     where = "%s (%s)" % (name, path)
+    limit = MAX_PROJECT_BYTES if name == LAYER_PROJECT else MAX_FILE_BYTES
+    raw = None
     try:
-        if not path.is_file():
-            return None
-        with open(path, "rb") as handle:
-            raw = handle.read(MAX_FILE_BYTES + 1)
+        if stat.S_ISREG(os.stat(path).st_mode):
+            with open(path, "rb") as handle:
+                raw = handle.read(limit + 1)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except ValueError:
+        return None                         # a path that no file can have (a NUL in it)
     except OSError as exc:
         raise ConfigError("cannot be read (%s)" % exc.__class__.__name__, where=where) from None
-    if len(raw) > MAX_FILE_BYTES:
-        raise ConfigError("is larger than %d bytes" % MAX_FILE_BYTES, where=where)
+    if raw is None:
+        if name == LAYER_PROJECT:
+            raise ConfigError("is not a file", where=where)
+        return None
+    if len(raw) > limit:
+        raise ConfigError("is larger than %d bytes" % limit, where=where)
     try:
-        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_mark_duplicates if name == LAYER_PROJECT
-                          else _no_duplicates)
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_no_duplicates)
     except ConfigError as exc:
-        raise ConfigError(exc.problem, where=where, detail=exc.detail) from None
+        raise ConfigError(exc.problem, where=where) from None
     except (ValueError, RecursionError):
         raise ConfigError("is not valid JSON", where=where) from None
-    if name == LAYER_PROJECT:
-        _refuse_duplicates(data, where)
     return parse_layer(data, name, str(path))
 
 
 def parse_layer(data, name: str, path: str = "") -> Layer:
-    where = _file_place(name, path)
-    if name != LAYER_PROJECT:
-        return _parse(data, name, path, where, [], True)
-    section = [_TOP_LEVEL]
-    try:
-        return _parse(data, name, path, where, section, False)
-    except ConfigError as exc:
-        raise _without_text(exc, "%s: %s" % (where, section[-1])) from None
-
-
-def _file_place(name: str, path: str) -> str:
-    return "%s (%s)" % (name, path) if path else name
-
-
-def _parse(data, name: str, path: str, where: str, section: list, texts: bool) -> Layer:
-    """The layer; ``section`` gets the name of each section when its check starts."""
+    where = "%s (%s)" % (name, path) if path else name
     if not isinstance(data, dict):
         raise ConfigError("must hold one JSON object", where=where)
     for key in data:
         if key not in TOP_KEYS:
-            known = "known: %s" % ", ".join(TOP_KEYS)
-            raise ConfigError("unknown top-level key; %s" % known, where=where,
-                              detail="unknown top-level key %r; %s" % (key, known))
+            raise ConfigError("unknown top-level key %r; known: %s" % (key, ", ".join(TOP_KEYS)), where=where)
     if "version" in data and data["version"] != 1:
-        raise ConfigError("version must be 1", where=where, detail="version must be 1, got %r" % (data["version"],))
-    section.append("settings")
-    settings = check_group(data.get("settings", {}), "%s: settings" % where, texts)
-    section.append("aliases")
+        raise ConfigError("version must be 1, got %r" % (data["version"],), where=where)
+    allowed = PROJECT_KEYS if name == LAYER_PROJECT else tuple(SPECS)
+    settings = check_group(data.get("settings", {}), "%s: settings" % where, allowed)
     aliases = data.get("aliases", {})
     if not isinstance(aliases, dict) or not all(
             isinstance(k, str) and k and not _WILDCARD.search(k) and isinstance(v, str) and v
             for k, v in aliases.items()):
         raise ConfigError("must map an alias name (no wildcard) to a model id or glob", where="%s: aliases" % where)
-    section.append("harnesses")
-    harnesses = _table(data.get("harnesses", {}), "harnesses", where, texts)
-    section.append("models")
-    models = _table(data.get("models", {}), "models", where, texts)
-    section.append("harness_models")
+    harnesses = _table(data.get("harnesses", {}), "harnesses", where, allowed)
+    models = _table(data.get("models", {}), "models", where, allowed)
     harness_models = data.get("harness_models", {})
     if not isinstance(harness_models, dict):
         raise ConfigError("must map a harness name to a table of models", where="%s: harness_models" % where)
     nested = {}
     for harness, table in harness_models.items():
         _check_harness_name(harness, "%s: harness_models" % where)
-        nested[harness] = _table(table, "harness_models.%s" % harness, where, texts)
+        nested[harness] = _table(table, "harness_models.%s" % harness, where, allowed)
+    if name == LAYER_PROJECT:
+        _check_globs([*aliases.values(), *models, *(key for table in nested.values() for key in table)], where)
     return Layer(name, path, settings, dict(aliases), harnesses, models, nested)
+
+
+def _check_globs(names, where: str) -> None:
+    """Refuse a glob that this Python cannot compile: matching it would stop the whole guard."""
+    for name in names:
+        try:
+            _WILDCARD.search(name) and fnmatch.fnmatchcase("", name)
+        except re.error as exc:
+            raise ConfigError("the glob %r is not valid (%s)" % (name, exc), where=where) from None
 
 
 def _check_harness_name(name, where: str) -> None:
     if not isinstance(name, str) or not registry.NAME.fullmatch(name):
-        rule = "must match %s" % registry.NAME.pattern
-        raise ConfigError("a harness name %s" % rule, where=where, detail="harness name %r %s" % (name, rule))
+        raise ConfigError("harness name %r must match %s" % (name, registry.NAME.pattern), where=where)
 
 
-def _table(table, label: str, where: str, texts: bool) -> dict:
+def _table(table, label: str, where: str, allowed) -> dict:
     if not isinstance(table, dict):
         raise ConfigError("must be a table", where="%s: %s" % (where, label))
     out = {}
@@ -332,7 +290,7 @@ def _table(table, label: str, where: str, texts: bool) -> dict:
         elif not isinstance(key, str) or not key.strip() or len(key) > 200 \
                 or any(ord(c) < 32 for c in key):
             raise ConfigError("a model key must be a non-empty text without control characters", where=scope)
-        out[key] = check_group(values, scope, texts)
+        out[key] = check_group(values, scope, allowed)
     return out
 
 
@@ -400,57 +358,77 @@ def _in_order(table: dict, model, aliases: dict) -> list:
     return [key for _rank, key in sorted(ranked)]
 
 
+def _groups(layer: Layer, harness: str, model, aliases: dict) -> list:
+    """``(settings, origin)`` of each scope of ``layer`` that fits, the most specific one last."""
+    found = [(layer.settings, "%s: settings" % layer.name)]
+    if harness in layer.harnesses:
+        found.append((layer.harnesses[harness], "%s: harnesses.%s" % (layer.name, harness)))
+    for key in _in_order(layer.models, model, aliases):
+        found.append((layer.models[key], "%s: models.%s" % (layer.name, key)))
+    table = layer.harness_models.get(harness, {})
+    for key in _in_order(table, model, aliases):
+        found.append((table[key], "%s: harness_models.%s.%s" % (layer.name, harness, key)))
+    return found
+
+
 def resolve(harness: str, model, layers=(), environ=None, session=None) -> Settings:
-    """The settings for ``harness`` and ``model`` (``None`` when unknown), with their origins."""
+    """The settings for ``harness`` and ``model`` (``None`` when unknown), with their origins.
+
+    A ``ConfigError`` is about the user's own settings; a project layer in ``layers`` never causes one."""
     values = {key: spec.default for key, spec in SPECS.items()}
     origins = {key: LAYER_BUILTIN for key in SPECS}
-    places = dict(origins)                  # as origins, but with no text of the project file
-    layers = [layer for layer in layers if layer is not None]
-    aliases = {}
+    aliases, project = {}, None
     for layer in layers:
+        if layer is None:
+            continue
+        if layer.name == LAYER_PROJECT:
+            project = layer
+            continue
         aliases.update(layer.aliases)
-
-    def apply(group: dict, origin: str, layer: Layer, scope: str) -> None:
-        place = "%s: %s" % (_file_place(layer.name, layer.path), scope) if layer.name == LAYER_PROJECT else origin
-        for key, value in group.items():
-            values[key], origins[key], places[key] = value, origin, place
-
-    for scope in _SCOPE_ORDER:
-        for layer in layers:
-            if scope == "settings":
-                apply(layer.settings, "%s: settings" % layer.name, layer, scope)
-            elif scope == "harnesses":
-                if harness in layer.harnesses:
-                    apply(layer.harnesses[harness], "%s: harnesses.%s" % (layer.name, harness), layer, scope)
-            elif scope == "models":
-                for key in _in_order(layer.models, model, aliases):
-                    apply(layer.models[key], "%s: models.%s" % (layer.name, key), layer, scope)
-            else:
-                table = layer.harness_models.get(harness, {})
-                for key in _in_order(table, model, aliases):
-                    apply(table[key], "%s: harness_models.%s.%s" % (layer.name, harness, key), layer, scope)
-    for key, (value, origin) in env_overrides(environ).items():
-        values[key], origins[key], places[key] = value, origin, origin
+        for group, origin in _groups(layer, harness, model, aliases):
+            for key, value in group.items():
+                values[key], origins[key] = value, origin
+    overrides = env_overrides(environ)
+    for key, (value, origin) in overrides.items():
+        values[key], origins[key] = value, origin
     warn, block = values["warn_tokens"], values["block_tokens"]
     if block is not None and warn >= block:
-        def refusal(names: dict, full: str = "") -> ConfigError:
-            return ConfigError("warn_tokens=%d (%s) must be below block_tokens=%d (%s)"
-                               % (warn, names["warn_tokens"], block, names["block_tokens"]),
-                               where=names["block_tokens"], key="block_tokens", full=full)
-        raise refusal(places, refusal(origins).full)
+        raise ConfigError("warn_tokens=%d (%s) must be below block_tokens=%d (%s)"
+                          % (warn, origins["warn_tokens"], block, origins["block_tokens"]),
+                          where=origins["block_tokens"], key="block_tokens")
     if values["block"] is True and block is None:
-        def refusal(names: dict, full: str = "") -> ConfigError:
-            return ConfigError("block is true (%s) but block_tokens is not set" % names["block"],
-                               where=names["block"], key="block", full=full)
-        raise refusal(places, refusal(origins).full)
+        raise ConfigError("block is true (%s) but block_tokens is not set" % origins["block"],
+                          where=origins["block"], key="block")
     settings = Settings(values, origins)
+    if project is not None:
+        groups = _groups(project, harness, model, {**aliases, **project.aliases})
+        settings = _lowered(settings, groups, "warn_tokens" in overrides)
     return apply_session(settings, session)
+
+
+def _lowered(own: Settings, groups: list, from_env: bool) -> Settings:
+    """``own`` with the limit of the project file where that is the lower one; nothing else changes."""
+    limits = [(group["warn_tokens"], origin) for group, origin in groups if "warn_tokens" in group]
+    if not limits:
+        return own
+    value, origin = limits[-1]
+    counted, note = value, ""
+    if value < PROJECT_WARN_FLOOR:
+        counted, note = PROJECT_WARN_FLOOR, "counts as %d" % PROJECT_WARN_FLOOR
+    why = "%s is set" % own.origins["warn_tokens"] if from_env else \
+        "it is not below %d (%s)" % (own["warn_tokens"], own.origins["warn_tokens"])
+    if from_env or counted >= own["warn_tokens"]:
+        return Settings(own.values, own.origins, None, {
+            "value": value, "from": origin, "why": "%s; %s" % (note, why) if note else why})
+    return Settings(dict(own.values, warn_tokens=counted),
+                    dict(own.origins, warn_tokens="%s, %s" % (origin, note) if note else origin), own)
 
 
 def apply_session(settings: Settings, session) -> Settings:
     """The per-session overrides of the ``snooze`` command, applied last."""
     if not session:
         return settings
+    own = None if settings.own is settings else apply_session(settings.own, session)
     values, origins = dict(settings.values), dict(settings.origins)
     if session.get("off") is True:
         values["enabled"], origins["enabled"] = False, "session: snooze --off"
@@ -460,16 +438,18 @@ def apply_session(settings: Settings, session) -> Settings:
             if values[key] is not None:
                 values[key] += extend
                 origins[key] = "%s, session: extended by %d" % (origins[key], extend)
-    return Settings(values, origins)
+    return Settings(values, origins, own, settings.without_effect)
 
 
-def load_layers(config_dir, user_file=None) -> list:
-    """The user file then the project file (``<config_dir>/fillguard.json``), as layers."""
-    layers = []
-    user = load_file(user_file, LAYER_USER) if user_file else None
-    if user:
-        layers.append(user)
-    project = load_file(Path(config_dir) / FILE_NAME, LAYER_PROJECT) if config_dir else None
-    if project:
-        layers.append(project)
-    return layers
+def load_project(config_dir):
+    """``(layer, fault)`` for the project file ``<config_dir>/fillguard.json``; one of them is ``None``,
+    both when there is no file.
+
+    It never raises: whatever is wrong with that file, the user's own settings count. The fault quotes the
+    file, so only the ``config`` command, which the user runs by hand, may print it."""
+    try:
+        return (load_file(Path(config_dir) / FILE_NAME, LAYER_PROJECT) if config_dir else None), None
+    except ConfigError as exc:
+        return None, exc
+    except Exception as exc:  # noqa: BLE001 - an error nobody foresaw refuses the file too
+        return None, ConfigError("cannot be used (%s)" % exc.__class__.__name__, where=LAYER_PROJECT)

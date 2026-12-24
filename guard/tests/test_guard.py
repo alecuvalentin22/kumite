@@ -55,12 +55,13 @@ class Base(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
-    def say(self, fill, *, event="PostToolUse", sid=SID, harness="claude-code", environ=None, extra=(), **payload):
+    def say(self, fill, *, event="PostToolUse", sid=SID, harness="claude-code", environ=None, extra=(), user=None,
+            **payload):
         records = list(extra) + ([cases.claude(fill)] if fill is not None else [])
         lines(self.transcript, records)
         body = {"hook_event_name": event, "session_id": sid, "transcript_path": str(self.transcript)}
         body.update(payload)
-        return guard.evaluate(body, harness, self.cfg, state_dir=self.state_dir, environ=environ or {})
+        return guard.evaluate(body, harness, self.cfg, state_dir=self.state_dir, environ=environ or {}, user_file=user)
 
 
 class FillRule(unittest.TestCase):
@@ -292,14 +293,14 @@ class Decisions(Base):
         self.assertIn("block_tokens=200,000", again.text)
 
     def test_block_can_be_switched_off_while_the_number_stays(self):
-        self.write_config({"settings": {"block_tokens": 200_000, "block": False}})
-        self.assertEqual(self.say(250_000, event="UserPromptSubmit").action, "warn")
+        user = self.write_config({"settings": {"block_tokens": 200_000, "block": False}}, "user.json")
+        self.assertEqual(self.say(250_000, event="UserPromptSubmit", user=user).action, "warn")
 
     def test_a_harness_without_a_confirmed_block_form_gets_a_warning(self):
-        self.write_config({"settings": {"block_tokens": 200_000}})
+        user = self.write_config({"settings": {"block_tokens": 200_000}}, "user.json")
         lines(self.tmp / "r.jsonl", [cases.copilot(250_000)])
         result = guard.evaluate({"hook_event_name": "UserPromptSubmit", "session_id": SID,
-                                 "copilot_events": str(self.tmp / "r.jsonl")}, "copilot", self.cfg)
+                                 "copilot_events": str(self.tmp / "r.jsonl")}, "copilot", self.cfg, user_file=user)
         self.assertEqual(result.action, "warn")
         self.assertIn("no confirmed way to refuse", result.text)
 
@@ -310,12 +311,12 @@ class Decisions(Base):
         def evaluate(event):
             body = {"session_id": next(sessions), "transcript_path": str(self.tmp / "r.jsonl"),
                     "hook_event_name": event}
-            return guard.evaluate(body, "codex", self.cfg)
+            return guard.evaluate(body, "codex", self.cfg, user_file=self.cfg / "user.json")
 
         def run(event):
             return evaluate(event).action
         self.assertEqual(run("UserPromptSubmit"), "warn")               # no block_tokens: a warning
-        self.write_config({"settings": {"block_tokens": 200_000}})
+        self.write_config({"settings": {"block_tokens": 200_000}}, "user.json")
         self.assertEqual(run("PostToolUse"), "warn")                    # never a refusal after a tool call
         self.assertEqual(run("UserPromptSubmit"), "block")
         out = respond.hook_output(evaluate("UserPromptSubmit"), "UserPromptSubmit")
@@ -350,8 +351,9 @@ class Decisions(Base):
             self.assertEqual(guard.evaluate(body, "claude-code", self.cfg, state_dir=self.state_dir, user_file=user).text, want)
 
     def test_warn_action_none_keeps_the_state_but_says_nothing(self):
-        self.write_config({"settings": {"warn_action": "none"}})
-        self.assertEqual(self.say(120_000).action, "none")
+        user = self.write_config({"settings": {"warn_action": "none"}}, "user.json")
+        self.assertEqual(self.say(120_000, user=user).action, "none")
+        self.assertEqual(self.say(121_000).action, "none")          # the anchor is there: no notice is due
 
     def test_unreadable_usage_is_said_once(self):
         first = self.say(None, extra=[cases.claude_no_usage() for _ in range(25)])
@@ -360,13 +362,13 @@ class Decisions(Base):
         self.assertEqual(self.say(None, extra=[cases.claude_no_usage()]).action, "none")
 
     def test_a_refused_settings_file_is_said_once_then_defaults_apply(self):
-        self.write_config({"models": {"m-*": {"warn_tokenz": 1}}})
-        first = self.say(120_000)
+        user = self.write_config({"models": {"m-*": {"warn_tokenz": 1}}}, "user.json")
+        first = self.say(120_000, user=user)
         self.assertEqual(first.action, "config")
-        for part in ("settings refused", str(self.cfg / config.FILE_NAME), ": models: unknown setting"):
+        for part in ("settings refused", str(user), "models.m-*", "warn_tokenz"):
             self.assertIn(part, first.text)
-        self.assertEqual(self.say(121_000).action, "warn")          # the defaults, 100,000
-        self.assertEqual(self.say(122_000).action, "none")
+        self.assertEqual(self.say(121_000, user=user).action, "warn")          # the defaults, 100,000
+        self.assertEqual(self.say(122_000, user=user).action, "none")
 
     def test_warn_not_below_block_is_refused_and_defaults_apply(self):
         result = self.say(120_000, environ={"FILLGUARD_WARN_TOKENS": "300000", "FILLGUARD_BLOCK_TOKENS": "200000"})
@@ -573,7 +575,7 @@ class Settings(Base):
         project = {"settings": {"warn_tokens": 95_000}}
         layers = [config.parse_layer(user, "user file"), config.parse_layer(project, "project file")]
         resolved = lambda h, m: config.resolve(h, m, layers)["warn_tokens"]  # noqa: E731
-        self.assertEqual(resolved("claude-code", None), 95_000)              # project over user, same scope
+        self.assertEqual(resolved("claude-code", None), 90_000)              # a higher project limit has no effect
         self.assertEqual(resolved("codex", None), 80_000)                    # harness over settings
         self.assertEqual(resolved("claude-code", "gpt-4"), 70_000)           # model over harness
         self.assertEqual(resolved("codex", "gpt-4"), 70_000)
@@ -582,7 +584,7 @@ class Settings(Base):
 
     def test_exact_beats_glob_and_longer_glob_beats_shorter(self):
         layer = config.parse_layer({"models": {"m-*": {"warn_tokens": 10_000}, "m-big-*": {"warn_tokens": 20_000},
-                                               "m-big-1": {"warn_tokens": 30_000}}}, "project file")
+                                               "m-big-1": {"warn_tokens": 30_000}}}, "user file")
         for model, want in (("m-small", 10_000), ("m-big-2", 20_000), ("m-big-1", 30_000)):
             self.assertEqual(config.resolve("x", model, [layer])["warn_tokens"], want)
         self.assertEqual(config.resolve("x", "other", [layer])["warn_tokens"], 100_000)
@@ -590,7 +592,7 @@ class Settings(Base):
 
     def test_an_alias_names_a_model_or_a_glob(self):
         layer = config.parse_layer({"aliases": {"fast": "m-fast-*"}, "models": {"fast": {"warn_tokens": 15_000}}},
-                                   "project file")
+                                   "user file")
         self.assertEqual(config.resolve("x", "m-fast-2", [layer])["warn_tokens"], 15_000)
         self.assertEqual(config.resolve("x", "m-slow", [layer])["warn_tokens"], 100_000)
 
@@ -655,13 +657,15 @@ class Settings(Base):
             config.load_file(bad, "user file")
         self.assertIsNone(config.load_file(self.tmp / "missing.json", "user file"))
 
-    def test_the_user_file_is_a_layer_below_the_project_file(self):
+    def test_the_lower_limit_of_the_two_files_counts(self):
         user = self.tmp / "user.json"
         user.write_text(json.dumps({"settings": {"warn_tokens": 40_000, "renotice_tokens": 5_000}}), encoding="utf-8")
         self.write_config({"settings": {"warn_tokens": 60_000}})
-        layers = config.load_layers(self.cfg, user)
-        resolved = config.resolve("x", None, layers)
-        self.assertEqual((resolved["warn_tokens"], resolved["renotice_tokens"]), (60_000, 5_000))
+        for limit, want in ((60_000, 60_000), (80_000, 60_000)):
+            user.write_text(json.dumps({"settings": {"warn_tokens": limit, "renotice_tokens": 5_000}}), encoding="utf-8")
+            resolved = config.resolve("x", None, [config.load_file(user, "user file"), config.load_project(self.cfg)[0]])
+            self.assertEqual((resolved["warn_tokens"], resolved["renotice_tokens"]), (want, 5_000))
+        user.write_text(json.dumps({"settings": {"warn_tokens": 40_000}}), encoding="utf-8")
         lines(self.transcript, [cases.claude(50_000)])
         body = {"hook_event_name": "PostToolUse", "session_id": SID, "transcript_path": str(self.transcript)}
         self.assertEqual(guard.evaluate(body, "claude-code", self.tmp / "none", user_file=user).action, "warn")
@@ -693,13 +697,14 @@ class Harnesses(Base):
             return measure.Reading(payload["fake_fill"], "Fake meter", model="fake-1")
 
         registry.register("fake", reader, label="Fake")
-        self.write_config({"harnesses": {"fake": {"warn_tokens": 5_000}}, "models": {"fake-*": {"renotice_tokens": 2_000}}})
+        user = self.write_config({"harnesses": {"fake": {"warn_tokens": 5_000}},
+                                  "models": {"fake-*": {"renotice_tokens": 2_000}}}, "user.json")
         body = {"hook_event_name": "PostToolUse", "session_id": SID, "fake_fill": 6_000}
-        first = guard.evaluate(body, "fake", self.cfg, state_dir=self.state_dir)
+        first = guard.evaluate(body, "fake", self.cfg, state_dir=self.state_dir, user_file=user)
         self.assertEqual((first.action, first.model), ("warn", "fake-1"))
         self.assertIn("Fake meter", first.text)
         body["fake_fill"] = 8_000
-        self.assertEqual(guard.evaluate(body, "fake", self.cfg, state_dir=self.state_dir).action, "warn")
+        self.assertEqual(guard.evaluate(body, "fake", self.cfg, state_dir=self.state_dir, user_file=user).action, "warn")
         self.assertEqual(calls, [SID, SID])
         self.assertIn("fake", registry.names())
 
@@ -820,24 +825,25 @@ class CommandLine(Base):
         self.assertEqual(state.read_snooze(self.state_dir, ids.session_key(SID))["off"], True)
 
     def test_config_shows_the_resolved_values_and_where_each_came_from(self):
-        self.write_config({"harnesses": {"codex": {"warn_tokens": 80_000}},
-                           "models": {"gpt-*": {"renotice_tokens": 12_000}}})
-        done = self.run_cli("config", "--harness", "codex", "--model", "gpt-5", "--config-dir", str(self.cfg))
+        self.write_config({"harnesses": {"codex": {"warn_tokens": 80_000}}})
+        user = self.write_config({"models": {"gpt-*": {"renotice_tokens": 12_000}}}, "user.json")
+        done = self.run_cli("config", "--harness", "codex", "--model", "gpt-5", "--config-dir", str(self.cfg),
+                            "--user-config", str(user))
         self.assertEqual(done.returncode, 0, done.stderr)
         rows = {line.split()[0]: line for line in done.stdout.splitlines()[2:]}
         self.assertIn("80000", rows["warn_tokens"])
         self.assertIn("project file: harnesses.codex", rows["warn_tokens"])
-        self.assertIn("project file: models.gpt-*", rows["renotice_tokens"])
+        self.assertIn("user file: models.gpt-*", rows["renotice_tokens"])
         self.assertIn("built-in", rows["reset_margin_tokens"])
         data = json.loads(self.run_cli("config", "--harness", "codex", "--model", "gpt-5", "--config-dir",
                                        str(self.cfg), "--json").stdout)
         self.assertEqual(data["settings"]["warn_tokens"], {"value": 80_000, "from": "project file: harnesses.codex"})
 
     def test_config_validate_finds_a_bad_pair_that_the_current_model_does_not_hit(self):
-        self.write_config({"settings": {"warn_tokens": 120_000}, "models": {"m": {"block_tokens": 110_000}}})
-        plain = self.run_cli("config", "--harness", "codex", "--config-dir", str(self.cfg))
+        user = self.write_config({"settings": {"warn_tokens": 120_000}, "models": {"m": {"block_tokens": 110_000}}}, "user.json")
+        plain = self.run_cli("config", "--harness", "codex", "--user-config", str(user))
         self.assertEqual(plain.returncode, 0)
-        checked = self.run_cli("config", "--harness", "codex", "--config-dir", str(self.cfg), "--validate")
+        checked = self.run_cli("config", "--harness", "codex", "--user-config", str(user), "--validate")
         self.assertEqual(checked.returncode, 2)
         self.assertIn("models.m", checked.stderr)
 
