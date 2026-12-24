@@ -95,8 +95,8 @@ HOME = re.compile(r"/(?:Use[r]s|hom[e])/[^/\s]+")
 # An address is read whole: a shorter one that is allowed does not free it. What RFC 5322 allows before the `@`:
 ATOM = r".!#$%&'*+/=?^_`{|}~-"
 EMAIL = re.compile(r"(?<![\w%s])(?:(?<=:)//|[`'*]*)"           # the end of `://`, or marks around the address
-                   r"((?![`'*])[A-Za-z0-9%s]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]+)(?![\w-]|\.\w)" % (ATOM, ATOM))
-HOST = re.compile(r"""(?:(?<=://)|(?<=@))(?=([^/:?#\s"'`]+))""")
+                   r"((?![`'*])[A-Za-z0-9%s]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]+)(?![\w-]|[.?#]\w)" % (ATOM, ATOM))
+HOST = re.compile(r"""(?:(?<=://)|(?<=@))(?=([^/:\s"'`]+))""")
 # Four groups that are not a part of a longer run of them, and what goes on behind them, as in `<address>-old`.
 ADDRESS = re.compile(r"(?<![0-9])(?<![0-9]\.)(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9]|\.[0-9])[\w.-]*")
 FREE_ADDRESSES = ("127.0.0.1", "0.0.0.0")

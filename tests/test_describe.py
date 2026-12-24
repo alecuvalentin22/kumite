@@ -616,16 +616,29 @@ class ValueTests(Case):
     def test_hosts(self):
         for text in ("https://git.example.org/owner", "(https://git.example.org).", "ssh://localhost/x", "example.net",
                      "https://git.example.org:443", "thanks @jo.", "https://12.5/x", "'https://git.example.org'",
-                     "http://127.0.0.1?q=a", "http://127.0.0.1#a"):
+                     "Is it https://git.example.org?"):
             with self.subTest(text=text):
                 self.judge(text, [])
         for text in ("https://www.example.net/a", "@www.example.net", "https://git.example.org.example.net",
                      "http://127.0.0.1.example.net/", "http://127.0.0.1,www.example.net/",
-                     "https://node-127.0.0.1/", "https://node-127.0.0.1", "https://www.example.net?q=a"):
+                     "https://node-127.0.0.1/", "https://node-127.0.0.1", "https://www.example.net?q=a",
+                     "http://127.0.0.1?q=a", "http://127.0.0.1#a"):
             with self.subTest(text=text):
                 self.judge(text, ["a host name"])
         self.judge("https://me_%swww.example.net/" % AT, ["an email address"])
         self.judge("https://me:pw%sa_b.example.net/" % AT, ["a host name"])
+
+    def test_a_question_or_number_sign_does_not_end_a_host(self):
+        host, name = "git.example.org", "name" + AT + "mail.example"
+        for char in "?#":
+            for value, allowed in ((host + char + "next=x", host), (host + char + "x", host)):
+                with self.subTest(value=value):
+                    self.judge("https://" + value, ["a host name"], allow=[allowed])
+                    self.judge("https://%s/a" % value, [], allow=[value])
+            self.judge("mailto:%s%sx=y" % (name, char), ["a host name"], allow=[name])
+        for end in ("/", ":", " ", "\t", "\"", "'", "`"):
+            with self.subTest(end=end):
+                self.judge("https://www.example.net%sx?y" % end, [], allow=["www.example.net"])
 
     def test_every_value_of_every_line_is_found(self):
         body = self.body(evidence()).replace("The change.", "%s %s\n%s" % (ADDRESS, ADDRESS, EMAIL))
