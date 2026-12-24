@@ -59,7 +59,10 @@ def section(body, heading):
 
 
 def number(body, line):
-    return body.split("\n").index(line) + 1
+    lines = body.split("\n")
+    if line not in lines:
+        raise AssertionError("the body has no line %r" % line)
+    return lines.index(line) + 1
 
 
 class Case(unittest.TestCase):
@@ -297,7 +300,8 @@ not applied yet
 
     def test_the_fence_is_one_longer_than_the_longest_run(self):
         for command, span in (("a", "`a`"), ("a `b` c", "``a `b` c``"), ("a ``` b ` c", "````a ``` b ` c````"),
-                              ("`a` b", "`` `a` b ``"), ("b `a`", "`` b `a` ``")):
+                              ("`a` b", "`` `a` b ``"), ("b `a`", "`` b `a` ``"), (" a ", "`  a  `"), (" a", "` a`"),
+                              ("a ", "`a `"), (" `a`", "``  `a` ``"), ("`a` ", "`` `a`  ``")):
             with self.subTest(command=command):
                 data = evidence(ran=[{"command": command, "result": "ok", "sha": HEAD, "source": "x"}])
                 self.assertEqual(section(self.body(data), "## Evidence")[0], "- %s: ok (a1b2c3d)" % span)
@@ -314,6 +318,8 @@ not applied yet
                                                                       for sha in (OTHER[:12], OTHER[:11] + "e")])
         data = evidence(ran=[{"command": "a", "result": "ok", "sha": HEAD.upper(), "source": "x"}])
         self.assertEqual(section(self.body(data), "## Evidence")[0], "- `a`: ok (a1b2c3d)")
+        body = self.body(evidence(head=HEAD.upper()))
+        self.assertEqual(section(body, "## Evidence")[0], "- `make test`: exit 0, 14 tests (a1b2c3d)")
 
     def test_an_existing_target_stays(self):
         for make in (lambda path: path.write_bytes(b"old"), lambda path: path.symlink_to(self.dir / "nowhere")):
@@ -407,11 +413,12 @@ class SectionTests(Case):
         under = numbered[[line for _, line in numbered].index(heading) + 1:]
         have = list(takewhile(lambda pair: not pair[1].startswith("## "), under))
         out = []
-        for pair, record, line in zip_longest(have, NAMES[heading], section(self.good, heading)):
+        records = zip_longest(have, NAMES[heading], section(self.good, heading))
+        for position, (pair, record, line) in enumerate(records, 1):
             if pair is None:
                 out.append("%s: %s is not there" % (heading, record))
             elif record is None:
-                out.append("%s: body line %d: a line that is no record" % (heading, pair[0]))
+                out.append("%s: body line %d: position %d: a line that is no record" % (heading, pair[0], position))
             elif pair[1] != line:
                 out.append("%s: body line %d: %s differs" % (heading, pair[0], record))
         return out
@@ -437,6 +444,12 @@ class SectionTests(Case):
                         self.assertEqual(reasons[-1], "%s: %s is not there" % (heading, records[-1]))
                         self.assertEqual(len(reasons), len(lines) - lines.index(line))
                         self.fails(self.data, less, reasons)
+
+    def test_each_extra_record_is_named_with_its_position(self):
+        end = len(self.good.split("\n"))
+        self.fails(self.data, self.good + "one\n\ntwo\n",
+                   ["## State: body line %d: position 2: a line that is no record" % end,
+                    "## State: body line %d: position 3: a line that is no record" % (end + 2)])
 
     def test_a_result_or_a_sha_that_goes_while_the_command_stays(self):
         n = number(self.good, "- `make test`: exit 0, 14 tests (a1b2c3d)")
@@ -554,7 +567,10 @@ class ValueTests(Case):
                 ("a host name", ADDRESS, "https://" + ADDRESS + ".example.net"),
                 ("an IP address", ADDRESS, "https://" + ADDRESS + "_"),
                 ("a host name", "www.example.net", "https://www.example.net_"),
-                ("a host name", "www.example.net", "https://www.example.net7/")):
+                ("a host name", "www.example.net", "https://www.example.net7/"),
+                ("a host name", ADDRESS, "https://node-" + ADDRESS),
+                ("a host name", ADDRESS, "git" + AT + "node-" + ADDRESS),
+                ("a host name", "node-" + ADDRESS, "https://node-" + ADDRESS + "4")):
             with self.subTest(text=text):
                 self.judge("See %s now" % text, [kind], allow=[allowed])
         for value in (name, name + "7", HOME + "example_", ADDRESS + "-old"):
@@ -562,14 +578,27 @@ class ValueTests(Case):
                 with self.subTest(value=value, behind=behind):
                     self.judge("See %s%s now" % (value, behind), [], allow=[value])
 
+    def test_an_email_address_is_read_from_its_true_start(self):
+        name = "name" + AT + "mail.example"
+        for char in "!#$%&'*+/=?^_`{|}~.-":
+            with self.subTest(char=char):
+                self.judge("See o%s%s now" % (char, name), ["an email address"], allow=[name])
+                self.judge("See o%s%s now" % (char, name), [], allow=["o" + char + name])
+        for text in ("'%s'", "`%s`", "**%s**", "ssh://%s/x", "mailto:%s", "(%s)", "\"%s\""):
+            with self.subTest(text=text):
+                self.judge(text % name, [], allow=[name])
+                self.judge(text % name, ["an email address"], allow=["mail.example"])
+        self.judge("//" + name, ["an email address"], allow=[name])
+
     def test_an_allowed_home_path_before_other_text(self):
         for text in ("%s/notes.txt", "%s and more", "%s/a, %s/b"):
             self.judge(text.replace("%s", HOME + "jo"), [], allow=[HOME + "jo"])
         self.judge("%sjo/notes and %sjoe/notes" % (HOME, HOME), ["a home path"], allow=[HOME + "jo"])
+        self.judge("%sjo%swww.example.net" % (HOME, AT), ["a home path", "an email address"])
 
     def test_the_host_of_repo_is_free_in_each_form(self):
         for host in (ADDRESS, ADDRESS + "-a.example.org", ADDRESS + ".example.org", "git.example.org",
-                     "git.example.org.", "git-1.example"):
+                     "git.example.org.", "git-1.example", "node-" + ADDRESS, "node-127.0.0.1"):
             for text in ("https://%s/owner/repo", "https://%s:8443/x", "ssh://%s", "(https://%s)"):
                 with self.subTest(host=host, text=text):
                     self.judge(text % host, [], repo=host + "/owner/repo")
@@ -587,11 +616,12 @@ class ValueTests(Case):
     def test_hosts(self):
         for text in ("https://git.example.org/owner", "(https://git.example.org).", "ssh://localhost/x", "example.net",
                      "https://git.example.org:443", "thanks @jo.", "https://12.5/x", "'https://git.example.org'",
-                     "http://127.0.0.1?q=a"):
+                     "http://127.0.0.1?q=a", "http://127.0.0.1#a"):
             with self.subTest(text=text):
                 self.judge(text, [])
         for text in ("https://www.example.net/a", "@www.example.net", "https://git.example.org.example.net",
-                     "http://127.0.0.1.example.net/", "http://127.0.0.1,www.example.net/"):
+                     "http://127.0.0.1.example.net/", "http://127.0.0.1,www.example.net/",
+                     "https://node-127.0.0.1/", "https://node-127.0.0.1", "https://www.example.net?q=a"):
             with self.subTest(text=text):
                 self.judge(text, ["a host name"])
         self.judge("https://me_%swww.example.net/" % AT, ["an email address"])
@@ -640,6 +670,8 @@ class DiffTests(Case):
     SHORT = "diff line %d: the diff ends inside a file: this hunk is shorter than its header says"
     BARE = "diff line %d: the diff ends inside a file: what belongs behind this file header is not there"
     UNKNOWN = "diff line %d: a hunk header that is not of the known form, or not behind a file header"
+    STRAY = ("diff line %d: a line behind a whole hunk that is no hunk or file, "
+             "or a `+++` that is not behind its `---`")
     NO_DIFF = "--diff: no file header, so this is no diff"
 
     def judge(self, diff, reasons):
@@ -677,6 +709,47 @@ class DiffTests(Case):
         self.judge("--- a/x\n+++ b/x\n@@ -1,3 +1", [self.UNKNOWN % 3])
         self.judge("@@ a line of a message\n" + self.DIFF, [self.UNKNOWN % 1])
 
+    def test_the_two_names_of_a_file_come_only_as_a_pair_before_its_hunk(self):
+        hunk = "@@ -1 +1 @@\n-a\n+b\n"
+        for text, reasons in (("+++ b/x\n" + hunk, [self.STRAY % 2]),
+                              ("--- a/x\n" + hunk, [self.UNKNOWN % 3]),
+                              ("+++ b/x\n--- a/x\n" + hunk, [self.STRAY % 2, self.BARE % 1, self.UNKNOWN % 4]),
+                              ("--- a/x\nx\n+++ b/x\n" + hunk, [self.STRAY % 4]),
+                              ("--- a/x\n+++ b/x\nx\n" + hunk, [self.UNKNOWN % 5]),
+                              ("--- a/x\n+++ b/x\n+++ b/x\n" + hunk, [self.STRAY % 4])):
+            with self.subTest(text=text):
+                self.judge("diff --git a/x b/x\n" + text, sorted(reasons))
+        self.judge("+++ b/x\n" + self.DIFF, [self.STRAY % 1])
+        modes = "diff --git a/z b/z\nold mode 100644\nnew mode 100755\n"
+        self.judge(modes + "--- a/z\n+++ b/z\n" + hunk, [])
+        self.judge(modes + "--- a/z\n+++ b/z\n", [self.BARE % 1])
+        for between in ("\ncommit 1\n", "-- \n2.0\n"):
+            for text, reason in (("--- a/x\n", self.BARE), ("--- a/x\n+++ b/x\n", self.BARE),
+                                 ("+++ b/x\n", self.STRAY)):
+                with self.subTest(between=between, text=text):
+                    self.judge(modes + between + text, [reason % 6])
+
+    def test_what_may_stand_behind_a_whole_hunk(self):
+        for line in ("+++ b/x", "x", "+x", "-x", " x", "", "\\ No newline at end of file"):
+            with self.subTest(line=line):          # DIFF ends with a whole hunk; the mark has its place there once
+                first = "\\ No newline at end of file\n" * line.startswith("\\")
+                self.judge(self.DIFF + first + line + "\n", [self.STRAY % (21 if first else 20)])
+                self.judge(self.DIFF + first + line + "\n" + self.DIFF, [self.STRAY % (21 if first else 20)])
+        self.judge(self.DIFF + "-- \n2.0\n+++ b/x\n", [self.STRAY % 22])
+
+    def test_the_mark_of_a_missing_line_end(self):
+        head, mark = "--- a/x\n+++ b/x\n@@ -1 +1 @@\n", "\\ No newline at end of file\n"
+        self.judge(head + "-a\n" + mark + "+b\n" + mark, [])
+        for text in (mark + "-a\n+b\n", "-a\n" + mark * 2 + "+b\n", "-a\n\\No newline\n+b\n", "-a\n\\\n+b\n",
+                     "-a\n\\ \n+b\n"):
+            with self.subTest(text=text):
+                self.judge(head + text, [self.SHORT % 3])
+
+    def test_the_counts_of_a_hunk_that_are_left_out_are_one(self):
+        for header, body in (("@@ -1 +1,2 @@", "-a\n+b\n+c\n"), ("@@ -1,2 +1 @@", "-a\n-b\n+c\n")):
+            with self.subTest(header=header):
+                self.judge("--- a/x\n+++ b/x\n%s\n%s" % (header, body), [])
+
     def test_a_text_that_is_no_diff(self):
         for text in ("", "\n", "fatal: bad revision\n", "+++ b/x\n"):
             with self.subTest(text=text):
@@ -686,6 +759,9 @@ class DiffTests(Case):
     def test_a_hunk_header_that_is_not_known(self):
         self.judge(self.DIFF.replace("@@ -1,3 +1,3 @@ def f", "@@ -1,3 @@"), [self.UNKNOWN % 4])
         self.judge(self.DIFF.replace("@@ -9 +9,2 @@", "@@ -9 +9,x @@"), [self.UNKNOWN % 9])
+        for header in ("@@ -9 +9,2 @@@", "@@ -9 +9,2 @@x", "@@ -9 +9,2 @@ "):
+            with self.subTest(header=header):
+                self.judge(self.DIFF.replace("@@ -9 +9,2 @@", header), [self.UNKNOWN % 9])
         self.judge("diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\n", [self.UNKNOWN % 2])
         combined = "diff --cc x\nindex 1,2..3\n--- a/x\n+++ b/x\n@@@ -1,2 -1,2 +1,2 @@@\n  one\n"
         self.judge(combined, [self.UNKNOWN % 5])
@@ -699,12 +775,16 @@ class DiffTests(Case):
         patch = "GIT binary patch\nliteral 3\nKcmZQzWMT#Y01f~L\n\nliteral 0\nHcmV?d00001\n\n"
         whole = (modes, moved, modes + moved, moved.replace("rename", "copy"),
                  "new file mode 100644\nindex 0000000..e69de29\n", "deleted file mode 100644\nindex e69de29..0000000\n",
-                 "new file mode 100644\nindex 0000000..473a0f4c\n",
+                 "new file mode 100644\nindex 0000000..473a0f4c\n", "new file mode 100644\nindex 0000..e69d\n",
+                 "deleted file mode 100644\nindex 473a0..00000\n",
                  "new file mode 100644\n" + blob + "Binary files /dev/null and b/z differ\n",
                  "index 1234567..89abcde 100644\n" + patch)
         cut = ("", "old mode 100644\n", "old mode 100644\nnew mode 10\n", moved.replace("rename to y\n", ""),
                moved.replace("100%", "90%"), modes + "index 1234567..89abcde\n", "new file mode 100644\n",
-               "new file mode 100644\n" + blob, "index 1234567..89abcde 100644\n",
+               "new file mode 100644\n" + blob, "new file mode 100644\nindex 0000..e69\n",
+               "new file mode 100644\nindex 0000000..e69d123\n", "new file mode 100644\nindex 000..e69d\n",
+               "deleted file mode 100644\nindex 473a..000\n", "deleted file mode 100644\nindex 473a123..0000\n",
+               "index 1234567..89abcde 100644\n",
                blob + "Binary files a/z and\n", blob + patch[:-1], blob + patch[:patch.index("literal 0")])
         for text in whole + tuple(text.replace("\n", "\r\n") for text in whole):
             for behind in ("", self.DIFF, "\ncommit 1\n", "-- \n2.0\n"):
@@ -732,6 +812,13 @@ class TokenTests(Case):
         whole = b"".join(b"%d\n%s" % (len(part), part)
                          for part in (body.encode("utf-8"), raw, data["repo"].encode(), HEAD.encode()))
         self.assertEqual(self.check(data, body), (0, "token %s\n" % hashlib.sha256(whole).hexdigest(), []))
+
+    def test_the_token_is_made_from_the_bytes_of_the_files(self):
+        data = evidence(change="Gr\u00f6\u00dfe \u4e2d \U0001f600.")
+        body = self.body(data).encode("utf-8")
+        raw = b"\n" + json.dumps(data, ensure_ascii=False, indent=3, sort_keys=True).encode("utf-8") + b"\n"
+        whole = b"".join(b"%d\n%s" % (len(part), part) for part in (body, raw, data["repo"].encode(), HEAD.encode()))
+        self.assertEqual(self.check(raw, body), (0, "token %s\n" % hashlib.sha256(whole).hexdigest(), []))
 
     def test_one_byte_of_each_part_and_a_moved_byte_change_it(self):
         parts = [b"body1", b"evidence1", b"repo1", b"head1"]
@@ -809,6 +896,7 @@ class CommandTests(Case):
             self.assertIn("The check does not show that the prose is right", words)
             self.assertIn("Nothing is published", words)
             self.assertIn("a cut exactly between two whole files or two whole hunks cannot be seen", words)
+            self.assertIn("a line that begins with `## ` is a heading wherever it stands", words)
 
     def test_help_as_the_value_of_an_option_is_a_file(self):
         self.assertEqual(self.run_tool("check", "--evidence=--help", "--body=-h"),
@@ -831,10 +919,35 @@ class CommandTests(Case):
         done = program("write", "--evidence", source, "--out", str(out))
         self.assertEqual((done.returncode, done.stdout, done.stderr), (0, b"", b""))
         self.assertEqual(set(self.dir.rglob("*")) - before, {out})
+        files = {path: path.read_bytes() for path in self.dir.rglob("*") if path.is_file()}
         done = program("check", "--evidence", source, "--body", str(out), "--diff", "-")
         self.assertEqual((done.returncode, done.stdout[:6], done.stderr), (0, b"token ", b""))
         self.assertEqual(program("check", "--evidence", source, "--body", source).returncode, 1)
         self.assertEqual(set(self.dir.rglob("*")) - before, {out})
+        self.assertEqual({path: path.read_bytes() for path in self.dir.rglob("*") if path.is_file()}, files)
+
+    def test_no_program_is_started_and_no_connection_opened(self):
+        watch = ("import os, runpy, sys\n"
+                 "events = ('subprocess.Popen', 'os.system', 'os.exec', 'os.posix_spawn', 'os.fork',"
+                 " 'socket.connect')\n"
+                 "sys.addaudithook(lambda event, args: event in events and os._exit(9))\n"
+                 "sys.argv = sys.argv[1:]\n"
+                 "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+
+        def watched(*argv):
+            return subprocess.run([sys.executable, "-B", "-c", watch] + list(argv), timeout=60, input=b"",
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE).returncode
+        for line in ("import subprocess, sys; subprocess.Popen([sys.executable, '-V'])",
+                     "import os; os.system('true')",
+                     "import os; os.execv('/nowhere', ['x'])",
+                     "import os; os.posix_spawn('/nowhere', ['x'], {})",
+                     "import os; os.fork()", "import socket; socket.socket().connect(('127.0.0.1', 9))"):
+            with self.subTest(line=line):          # the watch sees each of them
+                self.assertEqual(watched(self.file(line)), 9)
+        source, out, diff = self.file(evidence()), str(self.dir / "body"), self.file(DiffTests.DIFF)
+        self.assertEqual(watched(str(SOURCE), "write", "--evidence", source, "--out", out), 0)
+        self.assertEqual(watched(str(SOURCE), "check", "--evidence", source, "--body", out, "--diff", diff), 0)
+        self.assertEqual(watched(str(SOURCE), "check", "--evidence", source, "--body", source, "--diff", diff), 1)
 
 
 class DocsTests(Case):

@@ -11,14 +11,16 @@ to change them, change the evidence file and write again.
 
 check fails, with one line for each reason, on:
   - one of the eight headings missing, there twice, out of order or with nothing under it; a
-    code fence or a `<!--` outside the records that its own part of the text does not close
+    code fence or a `<!--` outside the records that its own part of the text does not close;
+    a line that begins with `## ` is a heading wherever it stands, in a fence or comment too
   - a record section that is not what write makes, compared line by line in order; white space
     at the end of a line, line ends and empty lines do not count
   - the form of a secret; a home path, an email address, an IP address or a host name (after
     `://` or `@`) that is not word for word in `allow` and is not the host of `repo`
   - with --diff (- is standard input): a text that is no diff, a hunk header that is not of
-    the two-sided form, a diff that ends inside a file; a cut exactly between two whole files
-    or two whole hunks cannot be seen
+    the two-sided form, `---` and `+++` that are no pair, a line behind a whole hunk that is
+    no hunk, file or `-- `, a diff that ends inside a file; a cut exactly between two whole
+    files or two whole hunks cannot be seen
   - a mention of reviewers, agents or tools that made the change; a name in `subject_tools`
     frees the listed word that it equals
 A `note:` line (a section over 1,500 characters, another heading) changes no exit code.
@@ -89,15 +91,16 @@ SECRETS = tuple(re.compile(pattern) for pattern in (
     r"-----BEGI[N] ([A-Z]+ )*PRIVATE KE[Y]",
 ))
 HOME = re.compile(r"/(?:Use[r]s|hom[e])/[^/\s]+")
-# An address is read to its true end: a shorter one that is allowed does not free it.
-EMAIL = re.compile(r"(?<![\w.%+-])[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]+(?![\w-]|\.\w)")
-GROUPS = r"(?<![0-9])(?<![0-9]\.)(?:[0-9]{1,3}\.){3}[0-9]{1,3}"      # four, not a part of a longer run
-ADDRESS = re.compile(GROUPS + r"(?![\w-]|\.\w)")                     # the full stop of a sentence may follow
-LONGER = re.compile(GROUPS + r"(?![0-9]|\.[0-9])[\w.-]*")            # one that goes on, as in `<address>-old`
+# An address is read whole: a shorter one that is allowed does not free it. What RFC 5322 allows before the `@`:
+ATOM = r".!#$%&'*+/=?^_`{|}~-"
+EMAIL = re.compile(r"(?<![\w%s])(?:(?<=:)//|[`'*]*)"           # the end of `://`, or marks around the address
+                   r"((?![`'*])[A-Za-z0-9%s]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]+)(?![\w-]|\.\w)" % (ATOM, ATOM))
+HOST = re.compile(r"""(?:(?<=://)|(?<=@))(?=([^/:?#\s"'`]+))""")
+# Four groups that are not a part of a longer run of them, and what goes on behind them, as in `<address>-old`.
+ADDRESS = re.compile(r"(?<![0-9])(?<![0-9]\.)(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9]|\.[0-9])[\w.-]*")
 FREE_ADDRESSES = ("127.0.0.1", "0.0.0.0")
-HOST = re.compile(r"""(?:(?<=://)|(?<=@))(?=([^/:\s"'`]+))""")
-VALUES = (("a home path", HOME), ("an email address", EMAIL), ("an IP address", ADDRESS), ("a host name", HOST),
-          ("an IP address", LONGER))        # in this order: what one has read, a later one does not read again
+# In this order: what one has read, a later one does not read again.
+VALUES = (("a home path", HOME), ("an email address", EMAIL), ("a host name", HOST), ("an IP address", ADDRESS))
 CLOSING = ".,;:!?)]}>\"'`*"                 # what may stand right behind a value and is no part of it
 MASK = "***"
 
@@ -110,12 +113,14 @@ ANY_HEADING = re.compile(r" {0,3}#{1,6}(?:\s|$)")
 FENCE = re.compile(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})")
 COMMENT = re.compile(r" {0,3}<!--")
 
-HUNK = re.compile(r"@@ -[0-9]+(?:,([0-9]+))? \+[0-9]+(?:,([0-9]+))? @@")
+HUNK = re.compile(r"@@ -[0-9]+(?:,([0-9]+))? \+[0-9]+(?:,([0-9]+))? @@(?: .+)?")
+NO_LINE_END = re.compile(r"\\ \S")          # "\ No newline at end of file", in any language
 # A file of a diff that is whole without a hunk: a new mode, a rename or copy, an empty file, a binary file.
 MODES = r"old mode [0-7]{6}\nnew mode [0-7]{6}\n"
 SAME = r"similarity index 100%\n(?:rename from .+\nrename to|copy from .+\ncopy to) .+\n"
-NOTHING = r"(?:e69de29|473a0f4)[0-9a-f]*"   # how git names an empty file, by sha1 and by sha256
-EMPTY = r"(?:new|deleted) file mode [0-7]{6}\nindex (?:0+\.\.%s|%s\.\.0+)\n" % (NOTHING, NOTHING)
+# How git names an empty file, by sha1 and by sha256, in four digits or more.
+NOTHING = r"(?:e69d(?:e(?:2(?:9[0-9a-f]*)?)?)?|473a(?:0(?:f(?:4[0-9a-f]*)?)?)?)"
+EMPTY = r"(?:new|deleted) file mode [0-7]{6}\nindex (?:0{4,}\.\.%s|%s\.\.0{4,})\n" % (NOTHING, NOTHING)
 PATCH = r"GIT binary patch\n(?:(?:literal|delta) [0-9]+\n(?:\S+\n)+\n){2}"
 BINARY = r"(?:[a-z].*\n)+(?:Binary files .+ differ\n|%s)" % PATCH
 NO_HUNK = re.compile(r"diff --git .+\n(?:%s(?:%s)?|%s|%s|%s)(?=\n|-- \n|\Z)" % (MODES, SAME, SAME, EMPTY, BINARY))
@@ -274,9 +279,9 @@ def broken_rules(data):
 
 
 def in_code(command):
-    """The command as a code span; a space keeps its own backquote at an end apart from the fence."""
+    """The command as a code span, padded where the page would drop its own spaces or join its backquote."""
     fence = "`" * (max(map(len, re.findall("`+", command)), default=0) + 1)
-    space = " " if command.startswith("`") or command.endswith("`") else ""
+    space = " " if command[0] == command[-1] == " " or "`" in (command[0], command[-1]) else ""
     return fence + space + command + space + fence
 
 
@@ -424,7 +429,7 @@ def differences(have, want):
         if k >= len(have):
             yield "%s is not there" % want[k][0]
         elif k >= len(want):
-            yield "body line %d: a line that is no record" % have[k][0]
+            yield "body line %d: position %d: a line that is no record" % (have[k][0], k + 1)
         elif have[k][1] != want[k][1]:
             yield "body line %d: %s differs" % (have[k][0], want[k][0])
 
@@ -437,7 +442,7 @@ def values_in(line):
     rest = line                             # with a NUL for each character that was read
     for kind, pattern in VALUES:
         for match in pattern.finditer(line if pattern is HOST else rest):
-            start, end = match.span(pattern.groups)             # HOST has its value in group 1
+            start, end = match.span(pattern.groups)             # the value is group 1 where there is one
             unread = rest[start:end].rstrip(CLOSING)
             if pattern is HOST and not ("." in unread and any(char.isalpha() for char in unread)):
                 continue
@@ -464,43 +469,57 @@ def mention_reasons(lines, data):
                 yield "body line %d: a mention of `%s`" % (text.count("\n", 0, match.start()) + 1, word)
 
 
+SHORT = "the diff ends inside a file: this hunk is shorter than its header says"
+STRAY = "a line behind a whole hunk that is no hunk or file, or a `+++` that is not behind its `---`"
+
+
 def diff_reasons(text):
     """A reason for each thing that shows that this is no whole diff."""
     lines = text.split("\n")
     if lines[-1] == "":
         lines.pop()
     out, files, start, old, new = [], [], 0, 0, 0
-    short = "the diff ends inside a file: this hunk is shorter than its header says"
+    place = "text"                          # or "header" of a file, "hunks", "broken": a reason was given
+    signed = False                          # the line before is one of a hunk
     for n, line in enumerate(lines, 1):
+        if signed and NO_LINE_END.match(line):
+            signed = False
+            continue
+        sign = line[:1] or " "              # an empty line that lost its blank
+        signed = bool((sign == " " and old and new) or (sign == "-" and old) or (sign == "+" and new))
+        if signed:
+            old -= sign != "+"
+            new -= sign != "-"
+            continue
         if old or new:
-            if line.startswith("\\"):       # "\ No newline at end of file"
-                continue
-            sign = line[:1] or " "          # an empty line that lost its blank
-            if (sign == " " and old and new) or (sign == "-" and old) or (sign == "+" and new):
-                old -= sign != "+"
-                new -= sign != "-"
-                continue
-            out.append((start, short))
-            old = new = 0
+            out.append((start, SHORT))
+            old, new, place = 0, 0, "broken"
         line = line.rstrip("\r")
-        held = files[-1][1] if files else []                    # the lines of this file so far, without its hunks
-        if line.startswith("diff --") or (line.startswith("--- ")
-                                          and (not held or any(one.startswith("--- ") for one in held))):
+        held = files[-1][1] if place == "header" else [""]      # the lines of this file header so far
+        if line.startswith("diff --") or (line.startswith("--- ") and (
+                place != "header" or any(one.startswith("--- ") for one in held))):
             files.append((n, []))
+            place = "header"
         elif line.startswith("@@"):
-            match = HUNK.match(line)
-            if match and any(one.startswith("+++ ") for one in held):
-                start, old, new = n, int(match.group(1) or 1), int(match.group(2) or 1)
+            match = HUNK.fullmatch(line)
+            if match and (place in ("hunks", "broken") or held[-1].startswith("+++ ")):
+                start, old, new, place = n, int(match.group(1) or 1), int(match.group(2) or 1), "hunks"
             else:
                 out.append((n, "a hunk header that is not of the known form, or not behind a file header"))
+                place = "broken"
+        elif line == "-- " or (line == "" and place == "header"):   # the signature of a patch, or the end of a header
+            place = "text"
+        elif place == "hunks" or (line.startswith("+++ ") and not held[-1].startswith("--- ")):
+            out.append((n, STRAY))
+            place = "broken"
         if files:
             files[-1][1].append(line + "\n")
     if old or new:
-        out.append((start, short))
+        out.append((start, SHORT))
     for n, held in files:
         if not any(line.startswith("@@") for line in held) and not NO_HUNK.match("".join(held)):
             out.append((n, "the diff ends inside a file: what belongs behind this file header is not there"))
-    return (["diff line %d: %s" % reason for reason in sorted(out)]
+    return (["diff line %d: %s" % reason for reason in sorted(out) if files or reason[1] != STRAY]
             + ([] if files else ["--diff: no file header, so this is no diff"]))
 
 
