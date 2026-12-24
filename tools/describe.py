@@ -17,11 +17,11 @@ check fails, with one line for each reason, on:
     at the end of a line, line ends and empty lines do not count
   - the form of a secret; a home path, an email address, an IP address or a host name (after
     `://` or `@`) that is not word for word in `allow` and is not the host of `repo`
-  - with --diff (- is standard input): a text that is not the output of `git diff` (that of
-    `git format-patch` is not), a hunk header that is not of the two-sided form, `---` and
-    `+++` that are no pair of paths, an `index` line of another form, a line behind a whole
-    hunk that is no hunk or file, a diff that ends inside a file; a cut exactly between two
-    whole files or two whole hunks cannot be seen
+  - with --diff (- is standard input): a text that is no output of `git diff` (that of
+    `git format-patch` is not), a hunk header not of the two-sided form, `---` and `+++` that
+    are no pair of paths, another form of `index` line, a line behind a whole hunk that is no
+    hunk or file, an end inside a file; a cut exactly between two whole files or two whole
+    hunks cannot be seen
   - a mention of reviewers, agents or tools that made the change; a name in `subject_tools`
     frees the listed word that it equals
 A `note:` line (a section over 1,500 characters, another heading) changes no exit code.
@@ -100,7 +100,7 @@ EMAIL = re.compile(r"(?<![\w%s])(?:(?<=:)//|((['`*])\2*)(?!\2))?"      # the end
                    r"(?(1)\1(?!\2))(?![\w-]|[.?#]\w)" % (ATOM, ATOM))
 HOST = re.compile(r"""(?:(?<=://)|(?<=@))(?=([^/:\s"'`]+))""")
 GROUPS = r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}"
-# What makes it a host: a dot and a letter, or four groups and something more.
+# A host holds a dot and a letter, or four groups and something more.
 NAMED = re.compile(r"(?=.*\.).*[^\W\d_]|(?!%s\Z).*%s" % (GROUPS, GROUPS))
 # Four groups that are not a part of a longer run of them, and what goes on behind them, as in `<address>-old`.
 ADDRESS = re.compile(r"(?<![0-9])(?<![0-9]\.)%s(?![0-9]|\.[0-9])[\w.-]*" % GROUPS)
@@ -120,7 +120,6 @@ FENCE = re.compile(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})")
 COMMENT = re.compile(r" {0,3}<!--")
 
 HUNK = re.compile(r"@@ -[0-9]+(?:,([0-9]+))? \+[0-9]+(?:,([0-9]+))? @@(?: .+)?")
-OLD_PATH, NEW_PATH = re.compile(r"--- .*\S"), re.compile(r"\+\+\+ .*\S")
 # A file header, which ends at an empty line, with an `index` line that is not of the form of `git diff`.
 BAD_INDEX = re.compile(r"(?:.+\n)*?index\b(?! [0-9a-f]{4,}\.\.[0-9a-f]{4,}(?: [0-7]{6})?\n)")
 NO_LINE_END = re.compile(r"\\ \S")          # "\ No newline at end of file", in any language
@@ -510,14 +509,14 @@ def diff_reasons(text):
             place = "header"
         elif line.startswith("@@"):
             match = HUNK.fullmatch(line)
-            if match and (place in ("hunks", "broken") or NEW_PATH.match(held[-1])):
+            if match and (place in ("hunks", "broken") or re.match(r"\+\+\+ .*\S", held[-1])):
                 start, old, new, place = n, int(match.group(1) or 1), int(match.group(2) or 1), "hunks"
             else:
                 out.append((n, "a hunk header that is not of the known form, or not behind a file header"))
                 place = "broken"
         elif line == "" and place == "header":                  # the end of a header
             place = "text"
-        elif place == "hunks" or (line.startswith("+++ ") and not OLD_PATH.match(held[-1])):
+        elif place == "hunks" or (line.startswith("+++ ") and not re.match(r"--- .*\S", held[-1])):
             out.append((n, STRAY))
             place = "broken"
         if files:
