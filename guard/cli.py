@@ -53,7 +53,7 @@ def _parser() -> argparse.ArgumentParser:
     common(show, state_too=False)
     show.add_argument("--model", help="a model id (matches exact ids, globs and aliases)")
     show.add_argument("--state-dir")
-    show.add_argument("--key", help="a session key, to include its snooze")
+    show.add_argument("--key", help="a session key, to include its snooze and whether its state can be read (with --state-dir)")
     show.add_argument("--validate", action="store_true",
                       help="also resolve every harness and model the files name, to find a bad pair")
     show.add_argument("--json", action="store_true")
@@ -182,14 +182,15 @@ def _line(stream, text: str) -> None:
 
 def _config(args) -> int:
     entry_name = registry.canonical(args.harness)
-    session = state.read_snooze(args.state_dir, args.key) \
-        if args.state_dir and args.key and ids.KEY.fullmatch(args.key) else None
+    session, known = None, True
+    if args.state_dir and args.key and ids.KEY.fullmatch(args.key):
+        session, known = state.read_snooze(args.state_dir, args.key), state.load(args.state_dir, args.key)[1]
     users, pair = config.settle_user(entry_name, args.model, args.user_config, os.environ, session), None
     if args.validate and users.problem is None:     # the user's settings are checked before the project file is read
         pair = _refused_pair(users.layers)
         other = pair and config.settle_user(*pair, args.user_config, os.environ)
     settings, problem, fault, layers, in_force = config.add_project(users, entry_name, args.model, args.config_dir,
-                                                                    os.environ, session)
+                                                                    os.environ, session, known)
     where, unused = "", settings.without_effect
     if args.validate and problem is None:
         found = _project_fault(settings.own, users.layers, layers)

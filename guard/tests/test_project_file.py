@@ -1486,6 +1486,45 @@ class ConfigCommand(Files):
         self.assertRegex(out, r"warn_tokens +150000 +built-in, session: extended by 50000")
         self.assertIn("project file without effect: warn_tokens 150000", out)
 
+    def test_a_limit_has_no_effect_in_a_session_whose_state_cannot_be_read(self):
+        sid = self.new()
+        key, why = ids.session_key(sid), "the state of the session cannot be read"
+        argv = ("--harness", "codex", "--state-dir", str(self.state_dir), "--key", key)
+        path = self.state_dir / ("fillguard-%s.json" % key)
+        state.write_snooze(self.state_dir, key, extend=20_000)
+        for limit, user, value, origin in ((60_000, None, 120_000, "built-in"), (1_000, USER, 90_000, "user file: settings")):
+            self.only({"models": {"mine": {"warn_tokens": limit}}, "aliases": {"mine": "*"}}, user)
+            counted = max(limit, 50_000) + 20_000
+            for text in (None, '{"anchor": 60000}', "{not json", "[]", '{"anchor": "x"}'):
+                path.unlink() if path.exists() else None
+                if text is not None:
+                    self.write(path, text)
+                known = text is None or "60000" in text         # no state yet is no fault
+                with self.subTest(limit=limit, text=text):
+                    told = self.said("codex", counted, sid)     # as the hook: it warns, or its warning came at 60,000
+                    self.assertEqual(told != "", text is None)
+                    if text is not None:
+                        self.write(path, text)
+                    else:
+                        path.unlink()
+                    code, out, err = self.config_command(*argv, "--model", MODEL)
+                    self.assertEqual((code, err), (0, ""))
+                    line = "project file without effect: warn_tokens %d (project file: models.mine): %s\n" % (limit, why)
+                    self.assertEqual(line in out, not known, out)
+                    self.assertRegex(out, r"warn_tokens +%d " % (counted if known else value))
+                    shown = json.loads(self.config_command(*argv, "--model", MODEL, "--json")[1])
+                    self.assertEqual(shown["project_file"], {"refused": None, "without_effect": None if known else {
+                        "value": limit, "from": "project file: models.mine", "why": why}})
+                    if not known:
+                        self.assertEqual(shown["settings"]["warn_tokens"], {
+                            "value": value, "from": origin + ", session: extended by 20000"})
+        self.only({"settings": {"warn_tokens": 150_000}})       # it would have no effect with a state either
+        self.assertIn("without effect: warn_tokens 150000 (project file: settings): it is not below", self.config_command(*argv)[1])
+        self.only({"settings": {MARK: 1}})
+        self.assertIn("project file refused, it does not count", self.config_command(*argv)[1])
+        doc = " ".join((HOOK.parent.parent / "docs" / "context-guard.md").read_text(encoding="utf-8").split())
+        self.assertIn("also one that has none because the state of that session cannot be read.", doc)
+
     def test_a_limit_in_use_says_where_it_came_from(self):
         for limit, value, origin in ((60_000, 60_000, "project file: settings"),
                                      (1_000, 50_000, "project file: settings, counts as 50000")):

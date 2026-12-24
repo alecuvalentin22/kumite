@@ -453,14 +453,14 @@ def _project_groups(project: Layer, harness: str, model, users) -> list:
     return _groups(project, harness, model, aliases)
 
 
-def _unused(own: Settings, project: Layer, harness: str, model) -> Settings:
-    """``own``, which stands for refused settings of the user, with a note on the project's limit: it has no effect."""
-    limits = [(group["warn_tokens"], origin) for group, origin in _project_groups(project, harness, model, [])
+def _unused(own: Settings, project: Layer, harness: str, model, users, why: str) -> Settings:
+    """``own``, the user's result, with a note on the project's limit: it has no effect, and ``why``."""
+    limits = [(group["warn_tokens"], origin) for group, origin in _project_groups(project, harness, model, users)
               if "warn_tokens" in group]
     if not limits:
         return own
     return Settings(own.values, own.origins, None, {
-        "value": limits[-1][0], "from": limits[-1][1], "why": "the user's settings are refused"})
+        "value": limits[-1][0], "from": limits[-1][1], "why": why})
 
 
 def _without_project(harness: str, model, layers, environ) -> Settings:
@@ -561,16 +561,20 @@ def settle_user(harness: str, model, user_file, environ=None, session=None) -> S
     return Settled(own, problem, None, layers, in_force)
 
 
-def add_project(users: Settled, harness: str, model, config_dir, environ=None, session=None) -> Settled:
-    """``users``, the answer of ``settle_user`` for the same harness and model, with the project file applied."""
+def add_project(users: Settled, harness: str, model, config_dir, environ=None, session=None, known=True) -> Settled:
+    """``users``, the answer of ``settle_user`` for the same harness and model, with the project file applied.
+
+    ``known`` is false for a session whose state cannot be read (``state.load``): a lower limit then has no effect."""
     own, problem, _fault, layers, in_force = users
     project, fault = load_project(config_dir)
     if project is None:
         return Settled(own, problem, fault, layers, in_force)
     if problem is not None:
-        noted, fault = _refusing(lambda: _unused(own, project, harness, model))
+        noted, fault = _refusing(lambda: _unused(own, project, harness, model, [], "the user's settings are refused"))
         return Settled(own if fault else noted, problem, fault, layers, in_force)
     settings, fault = with_project(own, project, harness, model, layers, environ, session)
+    if not known and settings is not settings.own:
+        settings = _unused(own, project, harness, model, layers, "the state of the session cannot be read")
     return Settled(settings, None, fault, layers if fault else [*layers, project], in_force)
 
 
