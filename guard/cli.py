@@ -190,10 +190,10 @@ def _line(stream, text: str) -> None:
 
 def _config(args) -> int:
     entry_name = registry.canonical(args.harness)
-    if args.state_dir is not None and args.key is not None and _bad_key(args.key):
-        return 2
     session, known = None, True
-    if args.state_dir and args.key:
+    if args.state_dir is not None and args.key is not None:     # an empty folder is the current one, as in the hook
+        if _bad_key(args.key):
+            return 2
         session, known = state.read_snooze(args.state_dir, args.key), state.load(args.state_dir, args.key)[1]
     users, pair = config.settle_user(entry_name, args.model, args.user_config, os.environ, session), None
     if args.validate and users.problem is None:     # the user's settings are checked before the project file is read

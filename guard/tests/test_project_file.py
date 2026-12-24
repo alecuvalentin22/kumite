@@ -1676,6 +1676,33 @@ class ConfigCommand(Files):
                 self.assertEqual(self.config_command("--harness", "codex", "--key", key)[0], 0)     # no folder: no session is looked up
         self.assertEqual(self.config_command("--harness", "codex", *folder, "--key", good)[0], 0)
 
+    def test_an_empty_state_folder_is_the_current_one_as_in_the_hook(self):
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp)
+        self.only({"settings": {"warn_tokens": 60_000}})
+        argv = ("--harness", "codex", "--state-dir", "", "--key")
+        for key in ("", "xyz"):
+            for more in ((), ("--json",)):
+                with self.subTest(key=key, more=more):
+                    self.assertEqual(self.config_command(*argv, key, *more),
+                                     (2, "", "fillguard: --key must be 16 hex digits, as printed in the warning\n"))
+        key, why = ids.session_key(self.new()), "the state of the session cannot be read"
+        state.write_snooze("", key, extend=20_000)
+        for text, value in (("{}", 80_000), ("{not json", 120_000)):
+            self.write(self.tmp / ("fillguard-%s.json" % key), text)
+            lost = value == 120_000
+            with self.subTest(text=text):
+                code, out, err = self.config_command(*argv, key)
+                self.assertEqual((code, err), (0, ""))
+                self.assertRegex(out, r"warn_tokens +%d .*session: extended by 20000" % value)
+                self.assertEqual("project file without effect: warn_tokens 60000 (project file: settings): %s\n" % why in out, lost, out)
+                code, out, err = self.config_command(*argv, key, "--json")
+                self.assertEqual((code, err), (0, ""))
+                shown = json.loads(out)
+                self.assertEqual(shown["settings"]["warn_tokens"]["value"], value)
+                self.assertEqual(shown["project_file"], {"refused": None, "without_effect": {
+                    "value": 60_000, "from": "project file: settings", "why": why} if lost else None})
+
     def test_a_limit_in_use_says_where_it_came_from(self):
         for limit, value, origin in ((60_000, 60_000, "project file: settings"),
                                      (1_000, 50_000, "project file: settings, counts as 50000")):
