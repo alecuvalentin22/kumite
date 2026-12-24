@@ -662,6 +662,11 @@ class Refused(Files):
                 want = SENTENCE if harness == "copilot" else SENTENCE + "\nmine 75,000 of 70,000"
                 self.assertEqual([self.text(harness, self.run_hook(harness, body)) for _ in range(2)], [want, want])
         self.assertNotIn(self.state_dir.name, os.listdir(self.tmp))
+        doc = " ".join((HOOK.parent.parent / "docs" / "context-guard.md").read_text(encoding="utf-8").split())
+        self.assertIn("The hook says so once per session, also when the file changes later, in one fixed sentence that is the same for "
+                      "each fault and holds no text of the project, beside a warning or a block that is due. Without stored state (with "
+                      "`--no-state`, with neither a session id nor an absolute path of the session's record, or with a state file that "
+                      "cannot be read or written) it can come on each call.", doc)
 
     def test_the_folder_of_the_event_changes_to_such_a_project_between_two_calls(self):
         plain = self.tmp / "plain"
@@ -928,7 +933,8 @@ class Lowers(Files):
             self.assertEqual([self.said(harness, fill, sid) for fill in (60_000, 64_999, 65_000, 63_999, 68_999, 69_999, 70_000)],
                              ["at 60,000", "", "at 65,000", "", "", "", "at 70,000"])
         self.only({"settings": {"warn_tokens": 60_000}}, {"settings": {"warn_action": "none"}})
-        self.assertEqual([self.said(h, 200_000) for h in HARNESSES], ["", "", ""])
+        for fill in (60_000, 99_999, 200_000):                  # up to 99,999 only the project's limit is reached
+            self.assertEqual([self.said(h, fill) for h in HARNESSES], ["", "", ""], fill)
 
 
 class FloorAndBlock(Files):
@@ -1155,6 +1161,25 @@ class State(Files):
             self.assertEqual(self.said("codex", 69_000, sid), "")
             self.assertEqual(self.said("codex", 72_000, sid), "mine 72,000 of 70,000")
 
+    def test_config_does_not_try_whether_the_state_can_be_written_and_the_docs_say_so(self):
+        self.state_dir.mkdir()
+        for harness in HARNESSES:
+            sid = self.new()
+            key = ids.session_key(sid)
+            self.write(self.state_dir / ("fillguard-%s.json" % key), {"anchor": None})          # it can be read
+            with self.subTest(harness=harness), mock.patch.object(state, "save", side_effect=OSError(MARK)) as save:
+                code, out, err = self.config_command("--harness", harness, "--state-dir", str(self.state_dir), "--key", key)
+                self.assertEqual((code, err), (0, ""))
+                self.assertRegex(out, r"warn_tokens +50000 +project file: settings, counts as 50000\n")
+                self.assertNotIn("without effect", out)
+                save.assert_not_called()
+                self.assertEqual([self.said(harness, fill, sid) for fill in (60_000, 69_999, 70_000)],
+                                 ["", "", "mine 70,000 of 70,000"])
+                save.assert_called()
+        doc = " ".join((HOOK.parent.parent / "docs" / "context-guard.md").read_text(encoding="utf-8").split())
+        self.assertIn("`config` does not try whether the state can be written: where it cannot, the project's limit has no effect "
+                      "either, and `config` does not show that.", doc)
+
     def test_after_a_warning_of_the_project_the_users_own_comes_when_the_file_is_gone(self):
         plain = self.tmp / "plain"
         plain.mkdir()
@@ -1362,6 +1387,7 @@ class UserFile(Files):
             self.assertTrue(told.startswith("[fillguard] context at 100,000"), (path, told))
 
     def test_the_texts_of_the_user_file_work_at_every_scope(self):
+        blind = {"claude-code": cases.claude_no_usage(), "codex": cases.codex(0, null_info=True), "copilot": cases.copilot_noise()}
         for section, data in scopes({"warn_text": "mine {figure}", "block_text": "stop {figure}",
                                      "blind_text": "none {harness}", "block_tokens": 200_000}):
             self.only(None, data)
@@ -1373,6 +1399,10 @@ class UserFile(Files):
                         self.assertEqual(data_out["reason"], "stop 250,000")
                     else:
                         self.assertTrue(self.text(harness, data_out).startswith("mine 250,000"))
+                    sid = self.new()                            # such a record names no model, so the event does
+                    body = dict(self.payload(harness, 5_000, sid), model=MODEL)
+                    self.record(harness, 5_000, sid).write_text(cases.encode(blind[harness], sid) * 25, encoding="utf-8")
+                    self.assertEqual(self.text(harness, self.run_hook(harness, body)), "none " + harness)
         layer = config.load_file(self.user_file, "user file")
         self.assertEqual(config.resolve("codex", MODEL, [layer])["blind_text"], "none {harness}")
 

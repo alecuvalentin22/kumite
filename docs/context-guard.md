@@ -140,9 +140,12 @@ Any fault in the project file refuses that whole file: a key or section it may n
 a glob that cannot be used, no valid JSON, more than 16,384 bytes, a link that leads nowhere, or a file that cannot be
 read. Only a path with nothing there is no project file. Your own settings then count as if it were not there. The hook
 says so once per session, also when the file changes later, in one fixed sentence that is the same for each fault
-and holds no text of the project, beside a warning or a block that is due. The `config` command, which you run by hand,
+and holds no text of the project, beside a warning or a block that is due. Without stored state (with `--no-state`, with
+neither a session id nor an absolute path of the session's record, or with a state file that cannot be read or written)
+it can come on each call. The `config` command, which you run by hand,
 shows the fault, and a project limit that has no effect; with `--state-dir` and `--key` also one that has none because
-the state of that session cannot be read. With a refused file it ends with 2. `--json` prints the faults
+the state of that session cannot be read. `config` does not try whether the state can be written: where it cannot, the
+project's limit has no effect either, and `config` does not show that. With a refused file it ends with 2. `--json` prints the faults
 of your settings, with what is in force instead, and of the project file. When you switched the guard off, `config` says
 so. These details quote the project's file; control characters in them are escaped.
 
