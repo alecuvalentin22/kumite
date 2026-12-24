@@ -242,8 +242,10 @@ class HandBackRuleTests(unittest.TestCase):
         bullet, = [ln for ln in running.splitlines() if "Before you write an agent's output into the focus folder" in ln]
         self.assertTrue(bullet.startswith(
             "- Save each agent's final message with `python3 <kit>/tools/save_answer.py` into the scratch folder, never by hand "
-            "(if the tool cannot start: by hand, logged `saved by hand`); a brief never asks a read-only agent for a file. "
-            "Before you write an agent's output into the focus folder or a commit, "), bullet)
+            "(if the tool cannot start or refuses an answer you may still use: by hand, logged `saved by hand`); "
+            "a brief never asks a read-only agent for a file. "
+            "Before you write an agent's output into the focus folder or a commit, "
+            "or use an answer a tool saved there (`codex exec -o`), grep it for the words the owner forbids. "), bullet)
         self.assertTrue(bullet.endswith("Keep that list outside the repo and never print it. Mask each hit."), bullet)
 
     def test_stop_waits_for_tasks(self):
@@ -688,8 +690,12 @@ class LoadedKitRuleTests(unittest.TestCase):
             "`command kit <version>`", "`command kit unknown`", "It is not the version of the kit that a session loaded."]), [])
 
     def test_harness_doc_says_what_the_plugin_install_fetches(self):
-        self.assertIn("The plugin install commands fetch the repository's default branch. By this project's rule that branch "
-                      "moves only with a release.", flat("docs/harnesses.md"))
+        sentences = ("The plugin install commands fetch the repository's default branch. By this project's rule that branch "
+                     "moves only with a release.")
+        self.assertIn("claude plugin install kumite@kumite ``` " + sentences, flat_section("docs/harnesses.md", "## Claude Code"))
+        self.assertIn("copilot plugin install alecuvalentin22/kumite ``` This fetches the default branch, as for Claude Code.",
+                      flat_section("docs/harnesses.md", "## Copilot CLI"))
+        self.assertEqual(flat("docs/harnesses.md").count(sentences), 1)
 
     def test_models_doc_says_that_a_model_can_decline_a_review_and_points_to_the_rule(self):
         self.assertIn("A model can decline a review: in one test (2026-12-24, a made-up agent configuration with planted faults) "

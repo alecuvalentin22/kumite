@@ -54,6 +54,8 @@
   copilot plugin install alecuvalentin22/kumite
   ```
 
+  This fetches the default branch, as for Claude Code.
+
   Copilot reads `.github/plugin/plugin.json`, which points at the composed Copilot skills and agents under
   `harnesses/copilot/composed/.github/` and at `harnesses/copilot/plugin-hooks.json` (the hook command uses
   `${PLUGIN_ROOT}`; this is observed to work on Copilot CLI 1.0.116, and Copilot's documentation names it only for
