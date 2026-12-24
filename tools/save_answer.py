@@ -44,7 +44,7 @@ sys.dont_write_bytecode = _KEEP
 HANDBACK = "SubagentHandback"
 BLOCKS = ("text", "thinking", "redacted_thinking", "tool_use")      # any other one may be a call too
 STATUS = re.compile(rb"(0|[1-9][0-9]*)\n")
-FIELD = r"[ \t]*[-*]?[ \t]*[`*]*%s[`*]*:(.*?)\r?\Z"
+FIELD = r"[ \t]*[-*]?[ \t]*[`*]*%s[`*]*:(.*)"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 SHA = re.compile(r"[0-9a-fA-F]{7,40}")
 
@@ -230,20 +230,27 @@ def head_of(folder):
     return head
 
 
+def words(value):
+    """The words of a field's value: every white space, comma, semicolon, backquote and asterisk separates."""
+    value = value.replace("`", " ").replace("*", " ").strip()
+    if value.endswith("."):
+        value = value[:-1]
+    return value.replace(",", " ").replace(";", " ").split()
+
+
 def findings(text, folder):
     """One line for each thing that the report names wrongly; no text of the message but shas."""
     head, found, values = head_of(folder), [], {}
     for name in ("Head", "Commits"):
         lines = [match.group(1) for match in (re.match(FIELD % name, line) for line in text.split("\n")) if match]
         if len(lines) == 1:
-            values[name] = lines[0].replace("`", " ").replace("*", " ").lstrip()
+            values[name] = words(lines[0])
         else:
             found.append("%s: %d such lines, not one" % (name, len(lines)))
-    value = values.get("Head", head).rstrip()
+    value = " ".join(values.get("Head", [head]))
     if value.lower() != head:                  # git reads a sha in capitals too
         found.append("Head: %s is not the HEAD %s" % (value if SHA.fullmatch(value) else "a value that is no sha", head))
-    # only these separate: a tab or a no-break space is part of a word
-    tokens = re.findall(r"[^ ,;]+", re.sub(r"\.? *\Z", "", values.get("Commits", "none")))
+    tokens = values.get("Commits", ["none"])
     if tokens == ["none"]:
         return found
     if not tokens or not all(SHA.fullmatch(token) for token in tokens):

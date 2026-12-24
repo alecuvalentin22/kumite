@@ -586,7 +586,9 @@ class HeadTests(Case):
         wrong(self.head[:12], self.head[:12])
         wrong(self.old, self.old)
         wrong(self.side, self.side)
-        for value in ("", SECRET, self.head + " (%s)" % SECRET, self.head + "0"):
+        for value in ("", SECRET, self.head + " (%s)" % SECRET, self.head + "0",
+                      ".", self.head + "..", "." + self.head, "%s, %s" % (self.head, self.old), "%s %s" % ((self.head,) * 2),
+                      "%s %s" % (self.head[:20], self.head[20:])):
             wrong(value, "a value that is no sha")
 
     def test_c7_a_sha_in_capitals_is_the_same_sha(self):
@@ -597,14 +599,29 @@ class HeadTests(Case):
         for value in (old, head[:12]):
             self.finds("Head: %s\nCommits: none" % value, "Head: %s is not the HEAD %s" % (value, self.head))
 
-    def test_c7_another_blank_is_no_separator(self):
+    def test_c7_every_blank_and_mark_separates(self):
+        for blank in " \t\f\v\r\x1c\x85\u00a0\u2003\u2028\u3000,;`*":
+            for form in ("{0}%s{0}%s", "%s{0}%s{0}", "%s{0}{0}%s{0}\r", " {0} %s, {0}%s {0}"):
+                commits = form.format(blank) % (self.old, self.head)
+                with self.subTest(commits=commits):
+                    self.assertEqual(self.report("Head: %s\nCommits:%s" % (self.head, commits)), (0, []))
+            for form in ("{0}%s", "%s{0}", "{0}{0}%s.{0}\r" if blank not in ",;" else "{0}{0}%s{0}.\r"):
+                form = form.format(blank)
+                with self.subTest(form=form):
+                    self.assertEqual(self.report("Head:%s\nCommits:%s" % (form % self.head, form % "none")), (0, []))
+
+    def test_c7_any_other_sign_does_not_separate(self):
         form = "Commits: the value is not `none` or a list of shas of 7 to 40 digits"
-        for blank in "\t\f\v\r\x1c\x85\u00a0\u2003\u2028\u3000":
-            for between in (blank, " " + blank, "," + blank, blank + " "):
-                with self.subTest(between=between):
-                    self.finds("Head: %s\nCommits: %s%s%s" % (self.head, self.old, between, self.head), form)
-        for blank in "\t\f\u00a0":
-            self.finds("Head: %s\nCommits: %s%s" % (self.head, self.old, blank), form)
+        for sign in "\u200b\ufeff\0.:|/-_+&()[]<>'\"":
+            with self.subTest(sign=sign):
+                self.finds("Head: %s\nCommits: %s%s%s" % (self.head, self.old, sign, self.head), form)
+                self.finds("Head: %s%s%s\nCommits: none" % (self.head, sign, self.head),
+                           "Head: a value that is no sha is not the HEAD %s" % self.head)
+
+    def test_c7_one_full_stop_at_the_end_of_the_head(self):
+        for value in ("%s.", "`%s`.", "**%s.**", "%s ."):
+            with self.subTest(value=value):
+                self.assertEqual(self.report("Head: %s\nCommits: none" % (value % self.head)), (0, []))
 
     def test_c7_the_report_of_each_kind_is_checked(self):
         forms = (("text", lambda report: report.encode("utf-8"), b"0\n"),
