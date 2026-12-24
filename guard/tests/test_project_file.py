@@ -886,6 +886,15 @@ class Lowers(Files):
             state.write_snooze(self.state_dir, ids.session_key(sid), off=True)
             self.assertEqual(self.said(harness, 300_000, sid), "")
 
+    def test_after_an_extension_a_notice_still_counts_from_the_last_warning_and_not_from_a_fall(self):
+        self.only({"settings": {"warn_tokens": 60_000}},
+                  {"settings": {"warn_tokens": 90_000, "warn_text": "at {figure}", "renotice_tokens": 10_000, "reset_margin_tokens": 5_000}})
+        for harness in HARNESSES:
+            sid = self.new()
+            self.assertEqual([self.said(harness, fill, sid) for fill in (120_000, 95_000)], ["at 120,000", ""])
+            state.write_snooze(self.state_dir, ids.session_key(sid), extend=50_000)     # the limits are 140,000 and 110,000 now
+            self.assertEqual([self.said(harness, fill, sid) for fill in (110_000, 129_999, 130_000)], ["", "", "at 130,000"])
+
     def test_every_other_setting_stays_the_users(self):
         self.only({"settings": {"warn_tokens": 60_000}},
                   {"settings": {"warn_text": "at {figure}", "renotice_tokens": 5_000, "reset_margin_tokens": 1_000}})
