@@ -55,23 +55,31 @@ def plan(harness, target=None):
     return m
 
 
+def _look(path):
+    """True when something is at `path`, False when nothing is, and for a link the path it holds."""
+    try:
+        mode = os.lstat(str(path)).st_mode
+    except FileNotFoundError:
+        return False
+    return os.readlink(str(path)) if stat.S_ISLNK(mode) else True       # an error here is one: the link was there
+
+
 def blocked(target, files):
     """Why nothing may be written, or None: a link among the paths below the target, or one that cannot be looked at."""
-    seen = set()
+    there = {}                                      # each path looked at once: is something there?
     for rel in sorted(files):
         dest = target / rel
         folders = [target / p for p in reversed(Path(rel).parents) if p.parts]
         for path in folders + [dest, dest.with_name(dest.name + ".kumite-bak")]:
-            if path in seen:
-                continue
-            seen.add(path)
-            try:
-                if stat.S_ISLNK(os.lstat(str(path)).st_mode):
-                    return "refusing to write through the link %s -> %s" % (path, os.readlink(str(path)))
-            except FileNotFoundError:
-                continue
-            except OSError as exc:
-                return "cannot look at %s (%s): nothing is written" % (path, exc.__class__.__name__)
+            if path not in there:
+                try:
+                    there[path] = _look(path)
+                except OSError as exc:
+                    return "cannot look at %s (%s): nothing is written" % (path, exc.__class__.__name__)
+            if there[path] not in (True, False):
+                return "refusing to write through the link %s -> %s" % (path, there[path])
+            if not there[path] and path in folders:
+                break                               # nothing can be below a folder that is not there
     return None
 
 

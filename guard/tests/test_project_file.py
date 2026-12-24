@@ -57,31 +57,31 @@ FAULTS = [
     ("version", {"version": MARK}, "version must be 1"),
     ("settings no table", {"settings": MARK}, "must be a table of settings"),
     ("setting name", {"settings": {MARK: 1}}, "unknown setting; known settings: enabled,"),
-    ("bool", {"settings": {"enabled": MARK}}, "key enabled: " + ELSEWHERE),
-    ("bool or null", {"settings": {"block": [MARK]}}, "key block: " + ELSEWHERE),
+    ("a switch it may not hold", {"settings": {"enabled": MARK}}, "key enabled: " + ELSEWHERE),
+    ("a block switch it may not hold", {"settings": {"block": [MARK]}}, "key block: " + ELSEWHERE),
     ("integer", {"settings": {"warn_tokens": MARK}}, "key warn_tokens: " + RANGE),
-    ("integer or null", {"settings": {"block_tokens": {MARK: 1}}}, "key block_tokens: " + ELSEWHERE),
-    ("choice", {"settings": {"warn_action": MARK}}, "key warn_action: " + ELSEWHERE),
-    ("text", {"settings": {"warn_text": MARK}}, "key warn_text: " + ELSEWHERE),
-    ("placeholder", {"settings": {"block_text": "{%s}" % MARK}}, "key block_text: " + ELSEWHERE),
-    ("bad template", {"settings": {"blind_text": "{%s" % MARK}}, "key blind_text: " + ELSEWHERE),
-    ("pair in one group", {"models": {MARK: {"warn_tokens": 5000, "block_tokens": 4000}}},
+    ("a block limit it may not hold", {"settings": {"block_tokens": {MARK: 1}}}, "key block_tokens: " + ELSEWHERE),
+    ("an action it may not hold", {"settings": {"warn_action": MARK}}, "key warn_action: " + ELSEWHERE),
+    ("a warning text it may not hold", {"settings": {"warn_text": MARK}}, "key warn_text: " + ELSEWHERE),
+    ("a block text it may not hold", {"settings": {"block_text": "{%s}" % MARK}}, "key block_text: " + ELSEWHERE),
+    ("a blind text it may not hold", {"settings": {"blind_text": "{%s" % MARK}}, "key blind_text: " + ELSEWHERE),
+    ("a block limit beside a warning limit", {"models": {MARK: {"warn_tokens": 5000, "block_tokens": 4000}}},
      "key block_tokens: " + ELSEWHERE),
-    ("block without tokens", {"models": {MARK: {"block": True, "block_tokens": None}}},
+    ("a block switch in a model", {"models": {MARK: {"block": True, "block_tokens": None}}},
      "key block: " + ELSEWHERE),
     ("aliases no table", {"aliases": [MARK]}, "must map an alias name"),
     ("alias name", {"aliases": {MARK + "*": "m"}}, "must map an alias name"),
     ("alias target", {"aliases": {"a": {MARK: 1}}}, "must map an alias name"),
-    ("harnesses no table", {"harnesses": MARK}, "must be a table"),
+    ("harnesses no table", {"harnesses": MARK}, "harnesses: must be a table"),
     ("harness name", {"harnesses": {MARK + " X": {}}}, NAME_RULE),
     ("harness no table", {"harnesses": {MARK: 1}}, "must be a table of settings"),
     ("setting of a harness", {"harnesses": {MARK: {MARK: 1}}}, "unknown setting"),
-    ("models no table", {"models": MARK}, "must be a table"),
+    ("models no table", {"models": MARK}, "models: must be a table"),
     ("model name", {"models": {MARK + "\n": {}}}, "a model key must be a non-empty text"),
     ("setting of a model", {"models": {MARK: {"warn_tokens": MARK}}}, "key warn_tokens: " + RANGE),
     ("harness_models no table", {"harness_models": MARK}, "must map a harness name"),
     ("nested harness name", {"harness_models": {MARK + " X": {}}}, NAME_RULE),
-    ("nested no table", {"harness_models": {MARK: 1}}, "must be a table"),
+    ("nested no table", {"harness_models": {MARK: 1}}, "harness_models.%s: must be a table" % MARK),
     ("nested model name", {"harness_models": {MARK: {MARK + "\n": {}}}}, "a model key must be"),
     ("nested setting", {"harness_models": {MARK: {MARK: {MARK: 1}}}}, "unknown setting"),
     ("twice at the top", '{"%s": 1, "%s": 2}' % (MARK, MARK), "the key %r appears twice" % MARK),
@@ -96,7 +96,8 @@ FAULTS = [
     ("a glob nobody can use", {"models": {MARK + "[z-a]": {}}}, GLOB),
     ("such a glob, nested", {"harness_models": {"codex": {MARK + "[z-a]": {}}}}, GLOB),
     ("an alias to such a glob", {"aliases": {MARK: MARK + "[z-a]"}}, GLOB),
-    ("too deep to print", '{"settings": {"%s": 1, "warn_tokens": %s1%s}}' % (MARK, "[" * 900, "]" * 900), ""),
+    ("a deeply nested value", '{"settings": {"warn_tokens": %s"%s"%s}}' % ("[" * 100, MARK, "]" * 100),
+     "key warn_tokens: %s, got %s'%s'" % (RANGE, "[" * 100, MARK)),
     ("no valid JSON", "{" + MARK, "is not valid JSON"),
     ("too large", MARK + " " * 16384, "is larger than 16384 bytes"),
     ("twice in version", '{"version": {"%s": 1, "%s": 2}}' % (MARK, MARK), "the key %r appears twice" % MARK),
@@ -249,8 +250,9 @@ class Refused(Files):
             self.assertIn(NOTE, self.text(harness, first))
 
     def test_each_fault_gives_the_fixed_sentence_and_leaves_the_users_settings_in_force(self):
-        for what, data, _words in FAULTS:
+        for what, data, words in FAULTS:
             self.assertIn(MARK, json.dumps(data) + what)
+            self.assertNotEqual(words, "", what)
             self.only(data, USER)
             for harness in HARNESSES:
                 with self.subTest(what=what, harness=harness):
@@ -308,36 +310,53 @@ class Refused(Files):
                     self.in_force(harness)
                 self.assertIn("cannot be used (RuntimeError: %s)" % MARK, self.config_command()[1])
 
+    def test_a_value_that_cannot_be_printed_refuses_the_file(self):
+        class Deep:                         # stands in for a value nested deeper than this Python can print
+            def __repr__(self):
+                raise RecursionError(MARK)
+        real = config.check_value
+        self.only({"settings": {"warn_tokens": [1]}}, USER)
+        with mock.patch.object(config, "check_value", lambda key, value, where: real(
+                key, Deep() if isinstance(value, list) else value, where)):
+            for harness in HARNESSES:
+                self.in_force(harness)
+            self.assertIn("cannot be used (RecursionError: %s)" % MARK, self.config_command()[1])
+        for depth in (900, 8_000):          # the real ones: each Python stops at another place, or at none
+            self.only('{"settings": {"warn_tokens": %s1%s}}' % ("[" * depth, "]" * depth), USER)
+            self.in_force("codex")
+            self.assertRegex(str(config.load_project(self.cfg)[1]), "key warn_tokens: %s|RecursionError|is not valid JSON" % RANGE)
+
     def unreadable(self):
-        """(what, the current folder of the event) of each project file that is there and cannot be read."""
-        def make(name, put, inside=True):
+        """(what, the current folder of the event, the reason) of each project file that is there and cannot be read."""
+        def make(name, put, reason, inside=True):
             folder = self.tmp / name
             (folder / ".kumite").mkdir(parents=True) if inside else folder.mkdir()
             put(folder / ".kumite" / config.FILE_NAME if inside else folder / ".kumite")
-            return name, folder
-        yield "a NUL in the path", "a\0b"
-        yield "a name that is too long", self.tmp / ("n" * 5000)
-        yield make("a folder", lambda p: p.mkdir())
-        yield make("a link to itself", lambda p: p.symlink_to(p.name))
-        yield make("a link to nothing", lambda p: p.symlink_to(MARK))
-        yield make("a link to a path below a file", lambda p: p.symlink_to(self.user_file / MARK))
-        yield make("a linked folder that is not there", lambda p: p.symlink_to(MARK), inside=False)
+            return name, folder, reason
+        nowhere, denied = "is a link that leads nowhere", "cannot be read (PermissionError)"
+        yield "a NUL in the path", "a\0b", "is at a path that cannot be looked at"
+        yield "a name that is too long", self.tmp / ("n" * 5000), "cannot be read (OSError)"
+        yield make("a folder", lambda p: p.mkdir(), "is not a file")
+        yield make("a link to itself", lambda p: p.symlink_to(p.name), nowhere)
+        yield make("a link to nothing", lambda p: p.symlink_to(MARK), nowhere)
+        yield make("a link to a path below a file", lambda p: p.symlink_to(self.user_file / MARK), nowhere)
+        yield make("a linked folder that is not there", lambda p: p.symlink_to(MARK), nowhere, inside=False)
         if hasattr(os, "mkfifo"):
-            name, folder = make("a pipe", os.mkfifo)
+            name, folder, reason = make("a pipe", os.mkfifo, "is not a file")
             other = os.open(str(folder / ".kumite" / config.FILE_NAME), os.O_RDWR | os.O_NONBLOCK)
             self.addCleanup(os.close, other)                    # an open that waits for a writer would hang the test
-            yield name, folder
+            yield name, folder, reason
         if not ROOT:
-            name, folder = make("no right to read", lambda p: (p.write_text("{}"), p.chmod(0)))
-            yield name, folder
-            name, folder = make("no right to enter", lambda p: p.write_text("{}"))
+            yield make("no right to read", lambda p: (p.write_text("{}"), p.chmod(0)), denied)
+            name, folder, reason = make("no right to enter", lambda p: p.write_text("{}"), denied)
             (folder / ".kumite").chmod(0)
             self.addCleanup((folder / ".kumite").chmod, 0o700)
-            yield name, folder
+            yield name, folder, reason
 
     def test_the_users_settings_stay_in_force_for_each_file_that_cannot_be_read(self):
         self.only(None, USER)
-        for what, cwd in self.unreadable():
+        for what, cwd, reason in self.unreadable():
+            self.assertIn(reason, str(config.load_project(Path(cwd) / ".kumite")[1]), what)
             for harness in HARNESSES:
                 with self.subTest(what=what, harness=harness):
                     self.in_force(harness, cwd=cwd)
@@ -475,6 +494,38 @@ class Refused(Files):
                 mock.patch.object(config, "apply_session", lambda *a: (seen.append("session"), session(*a))[1]):
             self.assertEqual(self.said("codex", 5_000), "")
         self.assertEqual(seen[:3], ["user file", "session", "project file"])
+
+    def test_the_project_file_is_not_opened_before_the_users_result_is_complete(self):
+        # In a process of its own: an audit hook sees each open, whatever call makes it, and cannot be taken away again.
+        code = ("import json, os, sys\n"
+                "from guard import cli, config\n"
+                "seen, real = [], config.apply_session\n"
+                "def opened(event, args):\n"
+                "    if event == 'open' and isinstance(args[0], (str, bytes)) and os.path.basename(os.fsdecode(args[0])) == 'fillguard.json':\n"
+                "        seen.append('project file')\n"
+                "def session(*args):\n"
+                "    out = real(*args)\n"
+                "    seen.append('user result')\n"
+                "    return out\n"
+                "config.apply_session = session\n"
+                "sys.addaudithook(opened)\n"
+                "cli.main(sys.argv[1:])\n"
+                "sys.stderr.write(json.dumps(seen))\n")
+        warn, bad = {"settings": {"warn_tokens": 60_000}}, {"settings": {"nope": 1}}
+        for what, user, env in (("a good user file", USER, {}), ("no user file", None, {}), ("a refused user file", bad, {}),
+                                ("a refused pair", {"settings": {"block_tokens": 80_000}}, {}),
+                                ("a refused environment", USER, {"FILLGUARD_WARN_TOKENS": "x"}),
+                                ("a relative path", None, {"KUMITE_USER_CONFIG": "user.json"})):
+            self.only(warn, user)
+            env = self.env(dict(env, PYTHONPATH=str(HOOK.parent.parent), PYTHONDONTWRITEBYTECODE="1"))
+            argv = ["hook", "--harness", "codex", "--config-dir", str(self.cfg), "--state-dir", str(self.state_dir)]
+            if "KUMITE_USER_CONFIG" in env:
+                argv += ["--user-config", env["KUMITE_USER_CONFIG"]]
+            done = subprocess.run([sys.executable, "-c", code] + argv, env=env, capture_output=True, text=True, timeout=60,
+                                  input=json.dumps(self.payload("codex", 5_000, self.new())), cwd=str(self.tmp))
+            with self.subTest(what=what):
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(json.loads(done.stderr)[:2], ["user result", "project file"])
 
     def test_a_glob_of_the_user_that_only_the_project_file_uses_refuses_the_project_file(self):
         user = dict(USER, aliases={"mine": MARK + "[z-a]"})
@@ -615,6 +666,15 @@ class Refused(Files):
         code, out, err = self.check(95_000, environ={"FILLGUARD_OFF": "maybe"})             # no switch: a fault
         self.assertEqual((code, out), (2, ""))
         self.assertIn("FILLGUARD_OFF: must be 1 or 0", err)
+
+    def test_check_names_what_is_in_force_in_the_words_of_the_hook(self):
+        self.only({"settings": {"warn_tokens": 60_000}}, {"settings": {"nope": 1}})
+        relative = {"KUMITE_USER_CONFIG": "user.json", "FILLGUARD_WARN_TOKENS": "80000"}
+        for env, path in (({}, str(self.user_file)), (relative, "user.json")):
+            told = self.said("codex", 5_000, environ=env)
+            self.assertIn(" Using the built-in defaults", told)
+            code, out, err = self.check(95_000, "--user-config", path, environ=env)
+            self.assertEqual((code, out, err), (2, "", told.replace("[fillguard]", "fillguard:") + "\n"))
 
     def test_check_decides_as_the_hook_does_and_says_the_fixed_sentence(self):
         self.only({"settings": {MARK: 1}}, USER)
@@ -1002,6 +1062,59 @@ class UserFile(Files):
             self.assertEqual(self.said(harness, 99_999, sid, env), "")
             self.assertIn("context at 100,000", self.said(harness, 100_000, sid, env))
 
+    def test_a_fault_of_the_users_settings_never_costs_a_block(self):
+        env = {"KUMITE_USER_CONFIG": "user.json", "FILLGUARD_WARN_TOKENS": "80000", "FILLGUARD_BLOCK_TOKENS": "95000"}
+        told = ("[fillguard] settings refused: user file (user.json): the path must be absolute; the file is not read. "
+                "Using the built-in defaults, the environment and the session until it is fixed.")
+        for stored in (True, False):
+            if not stored:
+                (self.tmp / ".git").mkdir()                     # every state folder is in a work tree: --no-state
+            for project, first in (({"settings": {MARK: 1}}, SENTENCE + "\n" + told), ({"settings": {"warn_tokens": 60_000}}, told),
+                                   (None, told)):
+                self.only(project)
+                for harness in HARNESSES:
+                    with self.subTest(stored=stored, harness=harness, project=project):
+                        sid = self.new()
+                        one, two = (self.run_hook(harness, self.payload(harness, 95_000, sid), env) for _ in range(2))
+                        if harness in BLOCKERS:
+                            self.assertEqual((one.get("decision"), two.get("decision")), ("block", "block"))
+                            self.assertTrue(one["reason"].startswith(first + "\n[fillguard] context at 95,000 tokens"), one)
+                            self.assertEqual(two["reason"].startswith("[fillguard] context at 95,000"), stored)
+                            self.assertEqual(two["reason"] == one["reason"], not stored)
+                        else:               # copilot: no block form; a warning waits for the next call, as for any fault
+                            self.assertEqual(self.text(harness, one), first)
+                            self.assertIn(NOTE if stored else first, self.text(harness, two))
+                        sid = self.new()
+                        self.assertEqual(self.said(harness, 85_000, sid, env), first)
+                        if stored:
+                            self.assertTrue(self.said(harness, 86_000, sid, env).startswith("[fillguard] context at 86,000"))
+                            self.assertEqual(self.said(harness, 87_000, sid, env), "")
+
+    def test_a_fault_that_was_mended_is_told_again_when_it_comes_back(self):
+        for harness in HARNESSES:
+            sid = self.new()
+            for user, told in (({"settings": {"nope": 1}}, True), ({"settings": {"nope": 1}}, False), (USER, False),
+                               ({"settings": {"nope": 1}}, True)):
+                self.only(None, user)
+                self.assertEqual("key nope" in self.said(harness, 5_000, sid), told)
+
+    def test_a_relative_path_given_by_hand_counts(self):
+        self.only(None, USER)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp)
+        name, record = self.user_file.name, str(self.record("codex", 75_000, "c"))
+        for env in ({}, {"KUMITE_USER_CONFIG": str(self.user_file)}, {"KUMITE_USER_CONFIG": "other.json"}):
+            for argv, want in ((["config", "--json"], '"value": 70000'), (["check", "--json", "--path", record], '"warn_tokens": 70000'),
+                               (["hook", "--no-state"], "mine 75,000 of 70,000")):
+                out, err = io.StringIO(), io.StringIO()
+                with self.subTest(argv=argv[0], env=env), mock.patch.dict(os.environ, env, clear=True), \
+                        mock.patch.object(Path, "home", return_value=self.tmp), \
+                        mock.patch.object(sys, "stdin", io.StringIO(json.dumps(self.payload("codex", 75_000, "c")))), \
+                        contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    self.assertEqual(cli.main(argv + ["--harness", "codex", "--user-config", name]), 0)
+                    self.assertEqual(err.getvalue(), "")
+                    self.assertIn(want, out.getvalue())
+
     def test_an_empty_name_is_no_user_file(self):
         out = guard.evaluate(self.payload("codex", 100_000, "e"), "codex", self.cfg, user_file="", state_dir=self.state_dir)
         self.assertEqual(out.action, "warn")
@@ -1023,8 +1136,14 @@ class UserFile(Files):
         folder, link = self.tmp / "folder", self.tmp / "link"
         folder.mkdir()
         link.symlink_to(MARK)
-        for path in (folder, link, self.tmp / "missing.json"):
-            self.assertIn("context at 100,000", self.said("codex", 100_000, environ={"KUMITE_USER_CONFIG": str(path)}))
+        (self.tmp / "plain").write_text("", encoding="utf-8")
+        paths = [folder, link, self.tmp / "missing.json", self.tmp / "plain" / "x", os.path.abspath(os.devnull)]
+        if hasattr(os, "mkfifo"):
+            os.mkfifo(str(self.tmp / "pipe"))
+            paths.append(self.tmp / "pipe")
+        for path in paths:
+            told = self.said("codex", 100_000, environ={"KUMITE_USER_CONFIG": str(path)})
+            self.assertTrue(told.startswith("[fillguard] context at 100,000"), (path, told))
 
     def test_the_texts_of_the_user_file_work_at_every_scope(self):
         for section, data in scopes({"warn_text": "mine {figure}", "block_text": "stop {figure}",
@@ -1129,12 +1248,82 @@ class ConfigCommand(Files):
 
     def test_a_relative_user_file_is_told_and_the_environment_counts(self):
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.dict(os.environ, {"FILLGUARD_WARN_TOKENS": "80000"}, clear=True), \
+        env = {"FILLGUARD_WARN_TOKENS": "80000", "KUMITE_USER_CONFIG": "user.json"}
+        with mock.patch.dict(os.environ, env, clear=True), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = cli.main(["config", "--harness", "codex", "--user-config", "user.json", "--json"])
         self.assertEqual(code, 2)
         self.assertIn("user file (user.json): the path must be absolute", err.getvalue())
         self.assertEqual(json.loads(out.getvalue())["settings"]["warn_tokens"]["value"], 80_000)
+
+    def test_with_refused_settings_of_the_user_a_project_limit_is_shown_without_effect(self):
+        relative = {"KUMITE_USER_CONFIG": "user.json", "FILLGUARD_WARN_TOKENS": "80000"}
+        built_in, more = "the built-in defaults", "the built-in defaults, the environment and the session"
+        for user, env, value, in_force in (({"settings": {"nope": 1}}, {}, 100_000, built_in),
+                                           ({"settings": {"block_tokens": 80_000}}, {}, 100_000, built_in),
+                                           (USER, {"FILLGUARD_WARN_TOKENS": "x"}, 100_000, built_in),
+                                           (None, relative, 80_000, more)):
+            for limit in (60_000, 150_000):
+                self.only({"settings": {"warn_tokens": 70_000}, "models": {"m-*": {"warn_tokens": limit}}}, user)
+                argv = ["--harness", "codex", "--model", MODEL] + (["--user-config", "user.json"] if env is relative else [])
+                with self.subTest(user=user, env=env, limit=limit):
+                    code, out, err = self.config_command(*argv, environ=env)
+                    self.assertEqual((code, out), (2, "project file without effect: warn_tokens %d (project file: models.m-*): "
+                                                      "the user's settings are refused\n" % limit))
+                    self.assertTrue(err.startswith("fillguard: settings refused: "), err)
+                    self.assertTrue(err.endswith(". Using %s until it is fixed.\n" % in_force), err)
+                    code, out, again = self.config_command(*argv, "--json", environ=env)
+                    self.assertEqual((code, again), (2, err))
+                    shown = json.loads(out)
+                    self.assertEqual(shown["project_file"], {"refused": None, "without_effect": {
+                        "value": limit, "from": "project file: models.m-*", "why": "the user's settings are refused"}})
+                    self.assertEqual(shown["user_settings"]["in_force"], in_force)
+                    self.assertEqual(shown["settings"]["warn_tokens"]["value"], value)
+        for project in (None, {}, {"models": {"other": {"warn_tokens": 60_000}}}, {"settings": {MARK: 1}}):
+            self.only(project, {"settings": {"nope": 1}})       # no limit for this model, or none that is valid
+            self.assertEqual(self.config_command()[1], "")
+            self.assertIsNone(json.loads(self.config_command("--harness", "codex", "--json")[1])["project_file"]["without_effect"])
+        self.only({"settings": {"warn_tokens": 60_000}}, USER)
+        self.assertEqual(json.loads(self.config_command("--harness", "codex", "--json")[1])["user_settings"],
+                         {"refused": None, "in_force": None})
+
+    def test_validate_says_the_same_of_the_model_for_which_the_users_settings_are_refused(self):
+        user = {"harness_models": {"codex": {"m": {"block_tokens": 50_000}}}}
+        why = "the user's settings are refused (harness codex, model m)"
+        self.only({"settings": {"warn_tokens": 60_000}}, user)
+        code, out, err = self.config_command("--harness", "codex", "--validate")
+        self.assertEqual((code, out), (2, "project file without effect: warn_tokens 60000 (project file: settings): %s\n" % why))
+        self.assertIn("block_tokens=50000", err)
+        self.assertTrue(err.endswith(". Using the built-in defaults until it is fixed. (harness codex, model m)\n"), err)
+        shown = json.loads(self.config_command("--harness", "codex", "--validate", "--json")[1])
+        self.assertEqual(shown["project_file"]["without_effect"], {"value": 60_000, "from": "project file: settings", "why": why})
+        self.assertEqual(shown["user_settings"]["in_force"], "the built-in defaults")
+
+    def test_validate_checks_the_users_settings_with_no_name_of_the_project_file(self):
+        project = {"models": {"m-7": {"warn_tokens": 60_000}}, "aliases": {"m-8": "x"}}
+        user = {"models": {"m-*": {"block_tokens": 50_000}}}    # refused for each such model, and none is named
+        for named, want in ((None, 0), (project, 0)):
+            self.only(named, user)
+            code, _out, err = self.config_command("--harness", "codex", "--validate")
+            self.assertEqual((code, err), (want, ""))
+        self.only(project, dict(user, aliases={"m-9": "x"}))    # the user file names one itself
+        code, _out, err = self.config_command("--harness", "codex", "--validate")
+        self.assertEqual(code, 2)
+        self.assertIn("model m-9)", err)
+
+    def test_it_says_that_the_user_switched_the_guard_off(self):
+        state.write_snooze(self.state_dir, ids.session_key("a"), off=True)
+        snoozed = ("--state-dir", str(self.state_dir), "--key", ids.session_key("a"))
+        for user, env, argv, by in (({"settings": {"enabled": False}}, {}, (), "user file: settings"),
+                                    (USER, {"FILLGUARD_OFF": "1"}, (), "env FILLGUARD_OFF"),
+                                    ({"settings": {"nope": 1}}, {"FILLGUARD_OFF": "1"}, (), "env FILLGUARD_OFF"),
+                                    (USER, {}, snoozed, "session: snooze --off"), (USER, {}, (), None)):
+            self.only(None, user)
+            with self.subTest(by=by, user=user):
+                out = self.config_command("--harness", "codex", *argv, environ=env)[1]
+                self.assertEqual(out.endswith("the guard is switched off (%s)\n" % by), by is not None, out)
+                self.assertEqual("switched off" in out, by is not None)
+                self.assertEqual(json.loads(self.config_command("--harness", "codex", "--json", *argv, environ=env)[1])["switched_off"], by)
 
     def test_what_the_output_cannot_encode_is_shown_escaped(self):
         for project, user in (({"settings": {"caf\u00e9\u4e2d\x1b": 1}}, None), (None, {"settings": {"caf\u00e9\u4e2d\x1b": 1}}),

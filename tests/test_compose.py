@@ -1,4 +1,6 @@
 import contextlib
+import errno
+import io
 import json
 import os
 import re
@@ -749,6 +751,60 @@ class InstallTests(unittest.TestCase):
             (Path(tmp) / "kumite").write_text("mine\n", encoding="utf-8")
             path = Path(tmp) / "kumite" / "guard"
             self.refused_unwritten(tmp, "codex", tmp, "cannot look at %s (NotADirectoryError): nothing is written" % path)
+
+    def blocked(self, target, paths, **patched):
+        """(the answer of `blocked`, the paths it looked at) for these files, with these functions of `os` replaced."""
+        import install
+        looked, real = [], os.lstat
+
+        def lstat(path):
+            looked.append(Path(path).relative_to(target).as_posix())
+            return real(path)
+        with mock.patch.multiple(install.os, lstat=lstat, **patched):
+            return install.blocked(Path(target), paths), looked
+
+    def test_nothing_is_looked_at_below_a_folder_that_is_not_there(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "b").mkdir()
+            for paths, want in ((["a/x/1", "a/x/2", "a/y/3"], ["a"]), (["b/1", "b/x/2", "b/x/y/3", "c"],
+                                ["b", "b/1", "b/1.kumite-bak", "b/x", "c", "c.kumite-bak"])):
+                self.assertEqual(self.blocked(tmp, paths), (None, want))
+            os.symlink("nowhere", str(Path(tmp) / "b" / "x.kumite-bak"))    # a file that is not there hides no backup
+            self.assertIn("refusing to write through the link", self.blocked(tmp, ["a/1", "b/x"])[0])
+
+    @unittest.skipUnless(hasattr(os, "pathconf"), "no limit on the length of a path to ask for")
+    def test_a_target_near_the_limit_of_a_path_is_no_fault_of_the_dry_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target, longest = os.path.realpath(tmp), os.pathconf(tmp, "PC_PATH_MAX")
+            while len(target) < longest - 15:                       # .claude still fits, .claude/agents does not
+                target += "/" + "d" * max(1, min(200, longest - 15 - len(target) - 1))
+            os.lstat(tmp)
+            with self.assertRaises(FileNotFoundError):
+                os.lstat(target + "/.claude")
+            with self.assertRaises(OSError) as caught:
+                os.lstat(target + "/.claude/agents")
+            self.assertEqual(caught.exception.errno, errno.ENAMETOOLONG)
+            r = run("install.py", "--harness", "claude-code", "--target", target)
+            self.assertEqual((r.returncode, r.stderr), (0, ""))
+            self.assertIn("would write .claude/agents/", r.stdout)
+
+    def test_a_link_that_cannot_be_read_stops_before_any_write(self):
+        import install
+        for error in (FileNotFoundError, PermissionError):          # it is gone after the look, or nobody may read it
+            for rel in ("kumite", "hooks.json", "hooks.json.kumite-bak"):
+                with self.subTest(error=error.__name__, rel=rel), tempfile.TemporaryDirectory() as tmp:
+                    link = Path(tmp) / rel
+                    os.symlink("elsewhere", str(link))
+                    before = self.tree(tmp)
+                    for flags in ([], ["--apply"], ["--apply", "--force"]):
+                        out, err = io.StringIO(), io.StringIO()
+                        with mock.patch.object(install.os, "readlink", side_effect=error("x")), \
+                                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                            code = install.main(["--harness", "codex", "--target", tmp] + flags)
+                        self.assertEqual((code, err.getvalue()), (1, "cannot look at %s (%s): nothing is written\n"
+                                                                     % (link, error.__name__)))
+                        self.assertNotIn("would write", out.getvalue())
+                    self.assertEqual(self.tree(tmp), before)
 
     @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "a folder is never unreadable here")
     def test_an_unreadable_folder_stops_before_any_write(self):

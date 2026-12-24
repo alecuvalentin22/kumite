@@ -43,7 +43,7 @@ python3 -m guard hook --harness claude-code --config-dir <folder> --state-dir <f
 | `hook` | what the harness runs; `--harness` names a registered reader |
 | `check --harness H --path FILE` | print the figure, its source and the decision for one transcript, rollout or events file, as the hook decides with a state that works and is empty; says when you switched the guard off; writes nothing |
 | `snooze --key K --state-dir D (--off \| --extend N \| --clear)` | silence or raise the limits for one session; the warning prints the exact command |
-| `config --harness H [--model M]` | print every setting in effect and which layer set it; `--validate` also resolves every harness and model the files name |
+| `config --harness H [--model M]` | print every setting in effect and which layer set it; `--validate` also resolves every harness and model the files name, your own settings only for those of your file |
 | `harnesses` | list the registered harnesses |
 
 In Python: `evaluate(payload, harness, config_dir, state_dir=..., user_file=..., environ=...)` returns
@@ -75,9 +75,10 @@ only `warn_tokens` in a project file.
 threshold: the guard compares absolute tokens, so one setting means the same thing on every tool.
 
 Your own settings live in the user file (`--user-config`; with a wired install, the file that `KUMITE_USER_CONFIG`
-names). The path must be absolute, because a relative one would be looked up in the folder of the repository. A relative
-one is refused as a fault of your settings and the file is not read: the built-in defaults, the environment and the session
-then count. The file holds every setting:
+names). The path in `KUMITE_USER_CONFIG` must be absolute, because a relative one would be looked up in the folder of the
+repository. A relative one is refused as a fault of your settings and the file is not read: the built-in defaults, the
+environment and the session then count. A relative path that you give to `--user-config` by hand counts from the current
+folder, unless it is the text that `KUMITE_USER_CONFIG` holds. The file holds every setting:
 
 ```json
 {
@@ -127,7 +128,9 @@ placeholder that is not listed, `warn_tokens` not below `block_tokens` (also whe
 different scopes: both sources are named), and `block: true` with no `block_tokens`. The hook never
 drops a key silently: it prints one `settings refused` line per session and uses the built-in
 defaults until the fault is fixed. The environment and the project file then change no limit; `FILLGUARD_OFF=1` and the
-session's snooze still count. Only for a relative path of the user file does the environment count as well, and the line says so.
+session's snooze still count. Only for a relative path in `KUMITE_USER_CONFIG` does the environment count as well, and the
+line says so. A block that is then in force comes in the same answer as the line; a warning waits for the next call.
+`check` and `config` say the same words, and `config` shows that a limit of the project file has no effect.
 
 Any fault in the project file refuses that whole file: a key or section it may not hold, a bad value, a duplicate key,
 a glob that cannot be used, no valid JSON, more than 16,384 bytes, a link that leads nowhere, or a file that cannot be
@@ -135,7 +138,8 @@ read. Only a path with nothing there is no project file. Your own settings then 
 says so once per session, also when the file changes later, in one fixed sentence that is the same for each fault
 and holds no text of the project, beside a warning or a block that is due. The `config` command, which you run by hand,
 shows the fault, and a project limit that has no effect; with a refused file it ends with 2. `--json` prints the faults
-of your settings and of the project file. These details quote the project's file; control characters in them are escaped.
+of your settings, with what is in force instead, and of the project file. When you switched the guard off, `config` says
+so. These details quote the project's file; control characters in them are escaped.
 
 Show what is in effect:
 

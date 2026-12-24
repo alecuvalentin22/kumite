@@ -129,8 +129,8 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
     words of ``PROJECT_REFUSED``. Its limit counts only while the state of the session can be read and
     written, or the guard would repeat its warning; ``state_dir`` holds the per-session state (default ``<config_dir>/state``,
     and with neither the state is not kept). ``user_file`` is the optional settings file of the user,
-    with every setting; its path must be absolute. ``environ`` is the environment mapping for ``FILLGUARD_*`` and the
-    harness's own home folder; it defaults to empty, so the library never reads the real one.
+    with every setting; a relative path is refused when it is the one that ``KUMITE_USER_CONFIG`` holds.
+    ``environ`` is the environment mapping for ``FILLGUARD_*``, that variable and the harness's own home folder; it defaults to empty, so the library never reads the real one.
     Raises ``registry.UnknownHarness`` for a name nobody registered; never ``ConfigError``.
     """
     entry = registry.get(harness)
@@ -172,14 +172,17 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
         fields = decide.fields_for(reading, settings, entry, command, extend)
         problem = None if settled.problem is None else str(settled.problem)
         action, text = NONE, None
-        if problem is None:
-            saved["config"] = None          # fixed: a later breakage is news again
-        if problem is not None and saved["config"] != _digest(problem):
-            saved["config"] = _digest(problem)
-            action, text = CONFIG, "[fillguard] settings refused: %s. Using %s until it is fixed." \
-                % (" ".join(problem.split())[:500], settled.in_force)
-        elif settings["enabled"]:
-            action, text = _decide(reading, settings, saved, harness=entry, event_name=event, fields=fields)
+        news = problem is not None and saved["config"] != _digest(problem)
+        saved["config"] = None if problem is None else _digest(problem)     # once fixed, a later breakage is news again
+        due = dict(saved)
+        if settings["enabled"]:
+            action, text = _decide(reading, settings, due, harness=entry, event_name=event, fields=fields)
+        if news:
+            told = "[fillguard] " + config.refusal(" ".join(problem.split())[:500], settled.in_force)
+            # it comes before a warning, which then waits for the next call, but it never costs a block
+            action, text = (BLOCK, "%s\n%s" % (told, text)) if action == BLOCK else (CONFIG, told)
+        if action != CONFIG:
+            saved = due
         if settled.fault is not None and settings["enabled"] and not saved["project"]:
             saved["project"] = True         # once per session, and beside what else is due, never instead of it
             action, text = (CONFIG, PROJECT_REFUSED) if text is None else \
