@@ -1021,11 +1021,13 @@ class CommandTests(Case):
         self.assertEqual(sorted(STARTS), [
             "__import__", "eval", "exec", "fork", "popen", "posix_spawn", "spawn", "startfile", "system"])
         for name in MODULES:
-            for line in ("import %s", "from %s import x", "import os, %s as x", "import %s.x", "from %s.x import y"):
+            for line in ("import %s", "from %s import x", "import os, %s as x", "import %s.x", "from %s.x import y",
+                         "import %s as a", "import %s.x as a", "from %s import y as a"):          # P92
                 with self.subTest(line=line % name):
                     self.assertEqual(names_in(line % name)[2], [name])
         for name in STARTS + ("execv", "spawnv"):
-            for line in ("os.%s(x)", "from os import %s", "%s(x)"):
+            for line in ("os.%s(x)", "from os import %s", "%s(x)",
+                         "from os import %s as a", "from os import path, %s as a"):               # P92
                 with self.subTest(line=line % name):
                     self.assertEqual(names_in(line % name)[2], [name])
 
