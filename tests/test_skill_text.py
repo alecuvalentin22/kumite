@@ -544,7 +544,7 @@ class KitVersionTests(unittest.TestCase):
         self.assertIn("\nKit: ", read_kit("examples/focus/charter.md"))
 
     def test_edited_skills_keep_their_line_counts(self):
-        counts = {"handover": 83, "conduct": 74, "kumite": 50, "quick-lane": 63, "budget": 69, "oversee": 87}
+        counts = {"handover": 84, "conduct": 74, "kumite": 50, "quick-lane": 63, "budget": 69, "oversee": 87}
         for name, count in counts.items():
             self.assertEqual(len(read_kit("kit/skills/%s.md" % name).splitlines()), count, name)
 
@@ -904,7 +904,7 @@ class RoundRuleTests(unittest.TestCase):
         self.assertNotIn("the unit is too big: stop it", split)
 
     def test_one_spar_keeps_two_rounds_and_six_sessions(self):
-        self.assertIn("An extension of a spar is a new spar or a confirm", self.rounds())
+        self.assertIn("An extension of a spar (`spar.md`, \"Rules\") is a new spar or a confirm", self.rounds())
         self.assertNotIn("at most 2 rounds and 6 sessions", self.rounds())       # the limits stand in spar.md, "Rules"
         spar = read_kit("kit/skills/spar.md")
         self.assertEqual(missing_phrases(section(spar, "## Rules"), [
@@ -1858,10 +1858,9 @@ class CleanUpAndLimitsTests(unittest.TestCase):
             "Remove only this unit's temp folders; the feature's scratch folder stays until it is closed.",
             "Log what you keep and why.",
             "Never delete a lock, a log or raw output to make a tree look clean."]), [])
-        # The rule stands in step 12; the close-out no longer repeats it.
+        # The close-out accounts for every worktree, not only landed units, so it holds the rule too.
         close = section(read_kit("kit/skills/integrate.md"), "## Close-out")
-        self.assertIn("kept with a reason (step 12).", close)
-        self.assertNotIn("Never delete", close)
+        self.assertIn("kept with a reason (step 12). Never delete a lock, a log or raw output to make a tree look clean.", close)
 
     def test_clean_up_only_lists_what_others_made(self):
         self.assertIn("Only list what another unit, lead or person made.", self.clean_up())
@@ -2179,3 +2178,60 @@ class FinishedReviewRuleTests(unittest.TestCase):
             "one killed and its feature recovered. Nothing with Agora was run live."]), [])
         self.assertNotIn("Nothing here was run live", body)
         self.assertNotIn("A dead lead was replaced from its folder once, live", body)
+
+
+class RuleStaysAtItsStepTests(unittest.TestCase):
+    """A rule that stood in two places stays, or leaves a pointer, at the step where the reader acts on it."""
+
+    def step_line(self, name, start):
+        found = [ln for ln in read_kit("kit/skills/%s.md" % name).splitlines() if ln.startswith(start)]
+        self.assertEqual(len(found), 1, name + ": " + start)
+        return found[0]
+
+    def test_quick_lane_blocked_list_holds_the_review_nobody_gave(self):
+        rounds = section(read_kit("kit/skills/quick-lane.md"), "## Rounds")
+        self.assertIn("a check that fails for a reason outside the unit, or a review that nobody gave (\"Review labels\").", rounds)
+        self.assertNotIn("or a check that fails for a reason outside the unit.", rounds)
+
+    def test_quick_lane_rounds_point_to_the_chain_count_and_the_spar_limits(self):
+        rounds = section(read_kit("kit/skills/quick-lane.md"), "## Rounds")
+        self.assertIn("The chain's reviews are counted as `split.md`, \"Chain count\", says.", rounds)
+        self.assertIn("An extension of a spar (`spar.md`, \"Rules\") is a new spar or a confirm.", rounds)
+        self.assertIn("The count shows the cost and stops nothing by itself.", read_kit("kit/skills/split.md"))
+
+    def test_split_run_step_and_table_step_keep_their_actions(self):
+        six = self.step_line("split", "6. **Run ready units.**")
+        self.assertIn("Ready units run in parallel (`conduct.md`, \"Launch\").", six)
+        nine = self.step_line("split", "9. **Update the table**")
+        self.assertIn("after every change of state.", nine)
+
+    def test_spar_blind_brief_step_masks_secret_values(self):
+        three = self.step_line("spar", "3. **Round 1, blind.**")
+        self.assertIn("Check output, diffs and reports in the brief never print secret values; mask them.", three)
+
+    def test_spar_step_8_keeps_the_merge_restriction_and_round_two_goes_to_the_arbiter(self):
+        text = read_kit("kit/skills/spar.md")
+        eight = self.step_line("spar", "8. **After the spar.**")
+        self.assertIn("The unit does not merge until both sides give valid answers in its last round.", eight)
+        self.assertIn("It cannot be cross-checked, so it goes to the arbiter route (`arbiter.md`).", section(text, "## Reading answers"))
+
+    def test_spar_merge_yes_is_never_an_owner_decision_or_a_residual(self):
+        last = section(read_kit("kit/skills/spar.md"), "## Table for the owner")
+        self.assertIn("No owner decision or accepted residual makes `merge: yes`; the owner merges on their own word.", last)
+        self.assertIn("The owner merges on their own word, as `spar.md` says.", read_kit("kit/skills/arbiter.md"))
+
+    def test_spar_records_each_sides_figure(self):
+        self.assertIn("Record each side's figure as `conduct.md` says.", section(read_kit("kit/skills/spar.md"), "## Cost"))
+
+    def test_arbiter_brief_says_write_no_files_and_the_lead_runs_the_compare(self):
+        roles = section(read_kit("kit/skills/arbiter.md"), "## Roles")
+        self.assertIn("its brief says \"write no files\", and the lead runs the after-run compare of `conduct.md` against its dispatch Intent's `files:`.", roles)
+
+    def test_oversee_owner_mark_makes_next_md_stale(self):
+        setup = section(read_kit("kit/skills/oversee.md"), "## Setup")
+        self.assertIn("it changes the charter's sha256, so the lead's `next.md` is stale and is rewritten (`handover.md`)", setup)
+
+    def test_several_features_point_to_the_read_set(self):
+        several = section(read_kit("kit/skills/handover.md"), "### Several features at once")
+        self.assertIn("The main session follows each feature as `oversee.md`, \"What the main session reads\", says.", several)
+        self.assertIn("## What the main session reads", read_kit("kit/skills/oversee.md"))

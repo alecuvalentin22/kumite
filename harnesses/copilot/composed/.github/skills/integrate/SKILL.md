@@ -35,7 +35,7 @@ If several agents work in one checkout, read the whole staged diff before every 
 
 ## Close-out
 
-Before you say done, account for every path in `git status` of each worktree: committed, handed over, or kept with a reason (step 12).
+Before you say done, account for every path in `git status` of each worktree: committed, handed over, or kept with a reason (step 12). Never delete a lock, a log or raw output to make a tree look clean.
 
 ## Not for
 

@@ -28,7 +28,7 @@ class SharedClauseTests(unittest.TestCase):
         two, three = step(launch, "2. "), step(launch, "3. ")
         self.assertIn("after a `restart` ruling", two)
         self.assertIn("old worktree and branch", two)
-        self.assertIn("after a `restart` ruling, reuse the old worktree and branch and run no `git worktree add`", three)
+        self.assertIn("after a `restart` ruling, reuse the old worktree and branch as they are and run no `git worktree add`", three)
 
     def test_conduct_before_each_launch_step_5_applies_open_rulings(self):
         before = skill("conduct").split("## Before each launch")[1].split("## Launch")[0]
@@ -69,8 +69,8 @@ class SharedClauseTests(unittest.TestCase):
     def test_handover_several_features_reads_the_oversee_set(self):
         several = skill("handover").split("### Several features at once")[1].split("## Not verified")[0]
         last = [l for l in several.splitlines() if l.startswith("- ")][-1]
-        # The read set and the rule that the main session reads no log line stand in oversee.md; the bullet that said so here is cut.
-        self.assertNotIn("read set", last)
+        # The read set and the rule that the main session reads no log line stand in oversee.md; the bullet points there.
+        self.assertIn("as `oversee.md`, \"What the main session reads\", says", last)
         self.assertNotIn("from its last log entry", last)
         oversee = skill("oversee")
         self.assertIn("without reading their work", oversee)
@@ -82,13 +82,14 @@ class SharedClauseTests(unittest.TestCase):
         self.assertIn("counts toward the cap (`oversee.md`)", states)
 
     def test_split_and_quick_lane_name_reuse(self):
-        # The reuse rule stands in oversee.md and conduct.md; split.md and quick-lane.md no longer repeat it.
+        # The reuse rule stands in oversee.md and conduct.md; the two worktree steps name the exception and point there.
         split = step(skill("split"), "4. **Order them.**")
         lane = step(skill("quick-lane"), "2. **Worktree and baseline.**")
-        self.assertNotIn("`restart`", split)
-        self.assertNotIn("`restart`", lane)
-        self.assertIn("Its worktree and branch are reused: no `git worktree add` runs once the old agent has ended", skill("oversee"))
-        self.assertIn("after a `restart` ruling, reuse the old worktree and branch and run no `git worktree add`", skill("conduct"))
+        pointer = "`restart` ruling (`oversee.md`, \"Rulings and stops\")"
+        self.assertIn("except after a " + pointer, split)
+        self.assertIn("after a `restart` ruling: `oversee.md`, \"Rulings and stops\"", lane)
+        self.assertIn("Its worktree and branch are reused as they are: no `git worktree add` runs once the old agent has ended", skill("oversee"))
+        self.assertIn("after a `restart` ruling, reuse the old worktree and branch as they are and run no `git worktree add`", skill("conduct"))
 
     def test_arbiter_step_5_points_to_questions(self):
         five = step(skill("arbiter"), "5. **Route the rest.**")

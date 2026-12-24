@@ -18,7 +18,7 @@ The owner is asked only for `accepted-residual`, for a design choice (kind c) or
 ## Roles
 
 - **Lead**: starts the arbiter, hands it the input, applies the sort, keeps `units.md` and the budget line.
-- **Arbiter**: a fresh agent run. It is not the author and not a side of the spar. It is read-only and edits nothing: it runs no command that is not a read, a test run included, and uses `could not check` as the reviewer does; its brief and the after-run compare are those of a side (`spar.md`, "Roles"). Prefer a model family that is not the author's, where one is available.
+- **Arbiter**: a fresh agent run. It is not the author and not a side of the spar. It is read-only and edits nothing: it runs no command that is not a read, a test run included, and uses `could not check` as the reviewer does; its brief says "write no files", and the lead runs the after-run compare of `conduct.md` against its dispatch Intent's `files:`. Prefer a model family that is not the author's, where one is available.
 - **Author**: applies the replacement text. It is the same author as before, or a fresh run.
 - **Confirmer**: one fresh reviewer, one side of the spar, not both.
 

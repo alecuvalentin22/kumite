@@ -126,11 +126,7 @@ class SetupTests(Base):
     def test_remote_agora_needs_approved_mark(self):
         self.has(self.setup, "A remote endpoint needs the owner's mark `approved <date> <endpoint>` on the `Agora:` line",
                  "A lead and the main session never write that mark", "every Agora call in this skill, reads included, by both roles",
-                 "dated `## Changes` line (`handover.md`, \"Focus folder\")", "Without the mark, a non-loopback URL is a stop")
-        # That a changed charter makes next.md stale stands in handover.md, "Each new generation"; oversee.md points to "Focus folder".
-        handover = (ROOT / "kit" / "skills" / "handover.md").read_text(encoding="utf-8")
-        self.assertIn("or `charter.md` has another sha256, `next.md` is stale", handover)
-        self.assertNotIn("`next.md` is stale", self.setup)
+                 "dated `## Changes` line; it changes the charter's sha256, so the lead's `next.md` is stale and is rewritten (`handover.md`)", "Without the mark, a non-loopback URL is a stop")
 
     def test_loopback_is_literal_address(self):
         self.has(self.setup, "the literal address `127.0.0.1` or `::1`", "`0.0.0.0`")
