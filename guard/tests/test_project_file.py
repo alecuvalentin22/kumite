@@ -678,8 +678,8 @@ class Refused(Files):
         doc = (HOOK.parent.parent / "docs" / "context-guard.md").read_text(encoding="utf-8")
         row = [line for line in doc.splitlines() if line.startswith("| `check ")]
         self.assertEqual(len(row), 1)
-        self.assertIn("on Copilot it skips each record that names its session, so there its figure and its decision can differ "
-                      "from the hook's", row[0])
+        self.assertIn("on Copilot it leaves out a record that names another session than `check`, so there its figure and its "
+                      "decision can differ from the hook's", row[0])
 
     def test_check_counts_the_projects_limit_as_the_hook_with_a_state_does(self):
         self.only({"settings": {"warn_tokens": 60_000}}, USER)
