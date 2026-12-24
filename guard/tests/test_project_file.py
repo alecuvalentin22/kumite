@@ -699,11 +699,13 @@ class Refused(Files):
                 with self.subTest(by=by, project=project):
                     self.assertEqual(self.said("codex", 95_000, environ=env), "")           # as the hook
                     code, out, err = self.check(95_000, environ=env)
-                    self.assertEqual(code, 0)
+                    self.assertEqual(code, 2 if "nope" in str(user) else 0)       # a fault is told, switched off or not
                     self.assertIn("would do on a prompt: none - the guard is switched off (%s)\n" % by, out)
                     self.assertEqual("key nope" in err, "nope" in str(user))
                     shown = json.loads(self.check(95_000, "--json", environ=env)[1])
                     self.assertEqual((shown["action_on_a_prompt"], shown["block_active"], shown["switched_off"]), ("none", False, by))
+        doc = (HOOK.parent.parent / "docs" / "context-guard.md").read_text(encoding="utf-8")
+        self.assertIn("tells a fault of your settings beside the decision and ends with 2, also when the guard is switched off", doc)
         self.only(None, USER)
         code, out, err = self.check(95_000, environ={"FILLGUARD_OFF": "maybe"})             # no switch: a fault
         self.assertEqual((code, out), (2, self.DECIDED % ("95,000", "config")))

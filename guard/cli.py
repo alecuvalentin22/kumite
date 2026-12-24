@@ -133,7 +133,7 @@ def _check(args) -> int:
                          % (entry.label, figure, reading.source, reading.kind,
                             " - " + reading.note if reading.note else "", action,
                             " - the guard is switched off (%s)" % off if off else ""))
-    return 2 if settled.problem is not None and not off else 0
+    return 2 if settled.problem is not None else 0
 
 
 def _snooze(args) -> int:
