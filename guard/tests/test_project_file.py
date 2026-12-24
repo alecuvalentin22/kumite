@@ -220,6 +220,36 @@ class Files(unittest.TestCase):
     def said(self, harness, fill, sid=None, environ=None, **kw):
         return self.text(harness, self.run_hook(harness, self.payload(harness, fill, sid or self.new(), **kw), environ))
 
+    def traced(self, code, argv, env, payload=None):
+        """What ``cli.main(argv)`` does, in order: ``code`` appends to ``seen``, and each open of a project file does.
+
+        In a process of its own: an audit hook sees each open, whatever call makes it, and cannot be taken away again."""
+        code = ("import json, os, sys\n"
+                "from guard import cli, config\n"
+                "seen = []\n"
+                "def opened(event, args):\n"
+                "    if event == 'open' and isinstance(args[0], (str, bytes)) and os.path.basename(os.fsdecode(args[0])) == 'fillguard.json':\n"
+                "        seen.append('project file')\n"
+                + code +
+                "sys.addaudithook(opened)\n"
+                "cli.main(sys.argv[1:])\n"
+                "sys.stderr.write('\\n' + json.dumps(seen))\n")
+        done = subprocess.run([sys.executable, "-c", code] + argv, capture_output=True, text=True, timeout=60, cwd=str(self.tmp),
+                              input=json.dumps(payload), env=dict(env, PYTHONPATH=str(HOOK.parent.parent), PYTHONDONTWRITEBYTECODE="1"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stderr.splitlines()[-1])
+
+    def said_in_time(self, harness, fill, environ=None, **kw):
+        """``said`` in a process of its own with a time limit: a wrong version that waits for a pipe fails, it does not hang."""
+        try:
+            done = subprocess.run([sys.executable, str(HOOK), "--harness", harness], capture_output=True, text=True, timeout=20,
+                                  input=json.dumps(self.payload(harness, fill, self.new(), **kw)),
+                                  env=dict(self.env(environ), PYTHONDONTWRITEBYTECODE="1"))
+        except subprocess.TimeoutExpired:
+            self.fail("the hook waits for a pipe")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        return self.text(harness, json.loads(done.stdout) if done.stdout else None)
+
     def config_command(self, *argv, environ=None):
         """(exit code, standard output, standard error) of the config command."""
         user = ["--user-config", str(self.user_file)] if self.user_file.exists() else []
@@ -344,7 +374,8 @@ class Refused(Files):
         if hasattr(os, "mkfifo"):
             name, folder, reason = make("a pipe", os.mkfifo, "is not a file")
             other = os.open(str(folder / ".kumite" / config.FILE_NAME), os.O_RDWR | os.O_NONBLOCK)
-            self.addCleanup(os.close, other)                    # an open that waits for a writer would hang the test
+            self.addCleanup(os.close, other)                    # an open that waits for a writer would hang the test,
+            self.assertEqual(self.said_in_time("codex", 5_000, cwd=folder), SENTENCE)       # and so would a read
             yield name, folder, reason
         if not ROOT:
             yield make("no right to read", lambda p: (p.write_text("{}"), p.chmod(0)), denied)
@@ -489,43 +520,37 @@ class Refused(Files):
 
     def test_the_users_result_is_complete_before_the_project_file_is_read(self):
         self.only({"settings": {}}, USER)
+        sid = self.new()
+        state.write_snooze(self.state_dir, ids.session_key(sid), extend=20_000)
         seen, parse, session = [], config.parse_layer, config.apply_session
         with mock.patch.object(config, "parse_layer", lambda data, name, path="": (seen.append(name), parse(data, name, path))[1]), \
-                mock.patch.object(config, "apply_session", lambda *a: (seen.append("session"), session(*a))[1]):
-            self.assertEqual(self.said("codex", 5_000), "")
-        self.assertEqual(seen[:3], ["user file", "session", "project file"])
+                mock.patch.object(config, "apply_session", lambda own, snooze: (seen.append(snooze), session(own, snooze))[1]):
+            self.assertEqual(self.said("codex", 5_000, sid), "")
+        self.assertEqual(seen[:3], ["user file", {"off": False, "extend": 20_000}, "project file"])
 
     def test_the_project_file_is_not_opened_before_the_users_result_is_complete(self):
-        # In a process of its own: an audit hook sees each open, whatever call makes it, and cannot be taken away again.
-        code = ("import json, os, sys\n"
-                "from guard import cli, config\n"
-                "seen, real = [], config.apply_session\n"
-                "def opened(event, args):\n"
-                "    if event == 'open' and isinstance(args[0], (str, bytes)) and os.path.basename(os.fsdecode(args[0])) == 'fillguard.json':\n"
-                "        seen.append('project file')\n"
+        # A result counts as complete only with the stored snooze of the session in it.
+        code = ("real = config.apply_session\n"
                 "def session(*args):\n"
                 "    out = real(*args)\n"
-                "    seen.append('user result')\n"
+                "    whole = 'extended by 20000' in out.origins['warn_tokens']\n"
+                "    seen.append('user result' if whole else 'a result without the session')\n"
                 "    return out\n"
-                "config.apply_session = session\n"
-                "sys.addaudithook(opened)\n"
-                "cli.main(sys.argv[1:])\n"
-                "sys.stderr.write(json.dumps(seen))\n")
+                "config.apply_session = session\n")
         warn, bad = {"settings": {"warn_tokens": 60_000}}, {"settings": {"nope": 1}}
         for what, user, env in (("a good user file", USER, {}), ("no user file", None, {}), ("a refused user file", bad, {}),
                                 ("a refused pair", {"settings": {"block_tokens": 80_000}}, {}),
                                 ("a refused environment", USER, {"FILLGUARD_WARN_TOKENS": "x"}),
                                 ("a relative path", None, {"KUMITE_USER_CONFIG": "user.json"})):
             self.only(warn, user)
-            env = self.env(dict(env, PYTHONPATH=str(HOOK.parent.parent), PYTHONDONTWRITEBYTECODE="1"))
+            env, sid = self.env(env), self.new()
+            state.write_snooze(self.state_dir, ids.session_key(sid), extend=20_000)
             argv = ["hook", "--harness", "codex", "--config-dir", str(self.cfg), "--state-dir", str(self.state_dir)]
             if "KUMITE_USER_CONFIG" in env:
                 argv += ["--user-config", env["KUMITE_USER_CONFIG"]]
-            done = subprocess.run([sys.executable, "-c", code] + argv, env=env, capture_output=True, text=True, timeout=60,
-                                  input=json.dumps(self.payload("codex", 5_000, self.new())), cwd=str(self.tmp))
             with self.subTest(what=what):
-                self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertEqual(json.loads(done.stderr)[:2], ["user result", "project file"])
+                seen = self.traced(code, argv, env, self.payload("codex", 5_000, sid))
+                self.assertEqual(seen[:2], ["user result", "project file"])
 
     def test_a_glob_of_the_user_that_only_the_project_file_uses_refuses_the_project_file(self):
         user = dict(USER, aliases={"mine": MARK + "[z-a]"})
@@ -628,14 +653,16 @@ class Refused(Files):
             self.assertEqual((done.returncode, done.stderr), (0, ""))
             self.assertEqual(self.text(harness, json.loads(done.stdout)), SENTENCE + "\nmine 75,000 of 70,000")
 
-    def check(self, fill, *more, environ=None):
-        """(exit code, standard output, standard error) of ``check`` on a codex record."""
+    DECIDED = "Codex: %s tokens (Codex token_count (last request))\nstatus: ok\nwould do on a prompt: %s\n"
+
+    def check(self, fill, *more, environ=None, harness="codex"):
+        """(exit code, standard output, standard error) of ``check`` on a record of ``harness``."""
         user = ["--user-config", str(self.user_file)] if self.user_file.exists() else []
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, environ or {}, clear=True), \
                 mock.patch.object(Path, "home", return_value=self.tmp), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = cli.main(["check", "--harness", "codex", "--path", str(self.record("codex", fill, "c")),
+            code = cli.main(["check", "--harness", harness, "--path", str(self.record(harness, fill, "check")),
                              "--config-dir", str(self.cfg)] + user + list(more))
         return code, out.getvalue(), err.getvalue()
 
@@ -664,7 +691,7 @@ class Refused(Files):
                     self.assertEqual((shown["action_on_a_prompt"], shown["block_active"], shown["switched_off"]), ("none", False, by))
         self.only(None, USER)
         code, out, err = self.check(95_000, environ={"FILLGUARD_OFF": "maybe"})             # no switch: a fault
-        self.assertEqual((code, out), (2, ""))
+        self.assertEqual((code, out), (2, self.DECIDED % ("95,000", "config")))
         self.assertIn("FILLGUARD_OFF: must be 1 or 0", err)
 
     def test_check_names_what_is_in_force_in_the_words_of_the_hook(self):
@@ -674,7 +701,30 @@ class Refused(Files):
             told = self.said("codex", 5_000, environ=env)
             self.assertIn(" Using the built-in defaults", told)
             code, out, err = self.check(95_000, "--user-config", path, environ=env)
-            self.assertEqual((code, out, err), (2, "", told.replace("[fillguard]", "fillguard:") + "\n"))
+            self.assertEqual((code, out, err), (2, self.DECIDED % ("95,000", "config"), told.replace("[fillguard]", "fillguard:") + "\n"))
+
+    def test_check_decides_beside_a_fault_as_the_first_call_of_the_hook(self):
+        relative = {"KUMITE_USER_CONFIG": "user.json", "FILLGUARD_WARN_TOKENS": "80000", "FILLGUARD_BLOCK_TOKENS": "95000"}
+        nope, refused = {"settings": {"nope": 1}}, {"settings": {MARK: 1}}
+        for project, user, env, fill, want, code in (
+                (None, None, relative, 95_000, "block", 2), (None, None, relative, 94_999, "config", 2),
+                (None, None, relative, 5_000, "config", 2), (refused, None, relative, 95_000, "block", 2),
+                ({"settings": {"warn_tokens": 60_000}}, None, relative, 95_000, "block", 2),
+                (None, nope, {}, 5_000, "config", 2), (None, nope, {}, 150_000, "config", 2),
+                (refused, USER, {}, 5_000, "config", 0), (refused, USER, {}, 75_000, "warn", 0),
+                (refused, USER, {}, 95_000, "block", 0), (None, USER, {}, 5_000, "none", 0)):
+            self.only(project, user)
+            path = "user.json" if env else str(self.user_file)
+            for harness in HARNESSES:
+                with self.subTest(project=project, user=user, env=env, fill=fill, harness=harness):
+                    sid = self.new()
+                    hook = guard.evaluate(self.payload(harness, fill, sid), harness, self.cfg, user_file=path, state_dir=self.state_dir,
+                                          environ=dict(env, COPILOT_HOME=str(self.tmp / ".copilot")))
+                    if harness in BLOCKERS:                     # copilot has no block form: a warning, or the message alone
+                        self.assertEqual(hook.action, want)
+                    found, out, err = self.check(fill, "--user-config", path, "--json", environ=env, harness=harness)
+                    self.assertEqual((found, json.loads(out)["action_on_a_prompt"]), (code, hook.action))
+                    self.assertEqual("settings refused: user file (" in err, code == 2)
 
     def test_check_decides_as_the_hook_does_and_says_the_fixed_sentence(self):
         self.only({"settings": {MARK: 1}}, USER)
@@ -692,10 +742,10 @@ class Refused(Files):
                           "--config-dir", str(self.cfg), "--user-config", str(self.user_file)])
             self.assertEqual(json.loads(out.getvalue())["action_on_a_prompt"], want)
         self.only({"settings": {MARK: 1}}, {"settings": {"nope": 1}})
-        with contextlib.redirect_stderr(io.StringIO()) as err:
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
             code = cli.main(["check", "--harness", "codex", "--path", str(self.record("codex", 75_000, "c")),
                              "--config-dir", str(self.cfg), "--user-config", str(self.user_file)])
-        self.assertEqual(code, 2)
+        self.assertEqual((code, out.getvalue()), (2, self.DECIDED % ("75,000", "config")))
         self.assertTrue(err.getvalue().startswith(SENTENCE + "\nfillguard: settings refused: user file ("), err.getvalue())
 
 
@@ -1140,7 +1190,9 @@ class UserFile(Files):
         paths = [folder, link, self.tmp / "missing.json", self.tmp / "plain" / "x", os.path.abspath(os.devnull)]
         if hasattr(os, "mkfifo"):
             os.mkfifo(str(self.tmp / "pipe"))
-            paths.append(self.tmp / "pipe")
+            told = self.said_in_time("codex", 100_000, {"KUMITE_USER_CONFIG": str(self.tmp / "pipe")})
+            self.assertTrue(told.startswith("[fillguard] context at 100,000"), told)
+            paths.append(self.tmp / "pipe")                     # it does not wait there, so it can run in this process too
         for path in paths:
             told = self.said("codex", 100_000, environ={"KUMITE_USER_CONFIG": str(path)})
             self.assertTrue(told.startswith("[fillguard] context at 100,000"), (path, told))
@@ -1310,6 +1362,26 @@ class ConfigCommand(Files):
         code, _out, err = self.config_command("--harness", "codex", "--validate")
         self.assertEqual(code, 2)
         self.assertIn("model m-9)", err)
+
+    def test_validate_checks_the_users_settings_before_the_project_file_is_read(self):
+        code = ("real = config.resolve\n"
+                "def resolve(harness, model, layers=(), *more):\n"
+                "    if not any(layer.name == config.LAYER_PROJECT for layer in layers):\n"
+                "        seen.append([harness, model])\n"
+                "    return real(harness, model, layers, *more)\n"
+                "config.resolve = resolve\n")
+        project = {"models": {"m-7": {"warn_tokens": 60_000}}, "aliases": {"m-8": "x"}, "harnesses": {"other": {}}}
+        good = {"models": {"m-1": {"warn_tokens": 70_000}, "m-2": {}}, "aliases": {"m-3": "x"}}
+        for what, user, last in (("good settings", good, "m-3"), ("a refused model", dict(good, models={"m-2": {"block_tokens": 50_000}}), "m-2")):
+            self.only(project, user)
+            with self.subTest(what=what):
+                seen = self.traced(code, ["config", "--validate", "--harness", "codex", "--config-dir", str(self.cfg),
+                                          "--user-config", str(self.user_file)], self.env())
+                self.assertIn("project file", seen)
+                first = seen.index("project file")
+                self.assertIn(["claude-code", last], seen[:first])
+                self.assertEqual([one for one in seen[first:] if one != "project file"], [])    # nothing of the user is left
+                self.assertEqual([one for one in seen if one[1] in ("m-7", "m-8") or one[0] == "other"], [])
 
     def test_it_says_that_the_user_switched_the_guard_off(self):
         state.write_snooze(self.state_dir, ids.session_key("a"), off=True)

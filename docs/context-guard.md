@@ -41,7 +41,7 @@ python3 -m guard hook --harness claude-code --config-dir <folder> --state-dir <f
 | Command | Use |
 |---|---|
 | `hook` | what the harness runs; `--harness` names a registered reader |
-| `check --harness H --path FILE` | print the figure, its source and the decision for one transcript, rollout or events file, as the hook decides with a state that works and is empty; says when you switched the guard off; writes nothing |
+| `check --harness H --path FILE` | print the figure, its source and the decision for one transcript, rollout or events file, as the hook decides with a state that works and is empty; says when you switched the guard off; tells a fault of your settings beside the decision and ends with 2; writes nothing |
 | `snooze --key K --state-dir D (--off \| --extend N \| --clear)` | silence or raise the limits for one session; the warning prints the exact command |
 | `config --harness H [--model M]` | print every setting in effect and which layer set it; `--validate` also resolves every harness and model the files name, your own settings only for those of your file |
 | `harnesses` | list the registered harnesses |

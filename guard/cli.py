@@ -113,13 +113,13 @@ def _check(args) -> int:
     if settled.problem is not None:
         sys.stderr.write("fillguard: %s\n" % config.refusal(settled.problem, settled.in_force))
     off = _switched_off(settings)
-    if settled.problem is not None and not off:
-        return 2
     fields = decide.fields_for(reading, settings, entry, "<snooze command>", "<extend command>")
     action = decide.NONE
     if not off:
-        action, _text = _decide(reading, settings, state.load(None, "")[0], harness=entry,
-                                event_name="UserPromptSubmit", fields=fields)
+        action, text = _decide(reading, settings, state.load(None, "")[0], harness=entry,
+                               event_name="UserPromptSubmit", fields=fields)
+        if (settled.problem is not None and action != decide.BLOCK) or (settled.fault is not None and text is None):
+            action = decide.CONFIG          # as in the hook: the message on the fault, beside a block or alone
     info = {"harness": entry.name, "status": reading.kind, "figure": reading.tokens,
             "source": reading.source, "model": model, "note": reading.note,
             "warn_tokens": settings["warn_tokens"], "block_tokens": settings["block_tokens"],
@@ -133,7 +133,7 @@ def _check(args) -> int:
                          % (entry.label, figure, reading.source, reading.kind,
                             " - " + reading.note if reading.note else "", action,
                             " - the guard is switched off (%s)" % off if off else ""))
-    return 0
+    return 2 if settled.problem is not None and not off else 0
 
 
 def _snooze(args) -> int:
@@ -150,7 +150,8 @@ def _snooze(args) -> int:
     return 0
 
 
-def _candidates(layers) -> list:
+def _pairs(layers) -> list:
+    """Each harness and model that ``layers`` name; a glob names no model."""
     harnesses = set(registry.names())
     models = set()
     for layer in layers:
@@ -160,7 +161,7 @@ def _candidates(layers) -> list:
         models.update(layer.aliases)
         for table in layer.harness_models.values():
             models.update(table)
-    return [(h, m) for h in sorted(harnesses) for m in [None] + sorted(models)]
+    return [(h, m) for h in sorted(harnesses) for m in [None] + sorted(m for m in models if not config.has_wildcard(m))]
 
 
 def _printable(text: str, encoding=None) -> str:
@@ -183,16 +184,20 @@ def _config(args) -> int:
     entry_name = registry.canonical(args.harness)
     session = state.read_snooze(args.state_dir, args.key) \
         if args.state_dir and args.key and ids.KEY.fullmatch(args.key) else None
-    settings, problem, fault, layers, in_force = config.settle(entry_name, args.model, args.user_config,
-                                                               args.config_dir, os.environ, session)
+    users, pair = config.settle_user(entry_name, args.model, args.user_config, os.environ, session), None
+    if args.validate and users.problem is None:     # the user's settings are checked before the project file is read
+        pair = _refused_pair(users.layers)
+        other = pair and config.settle_user(*pair, args.user_config, os.environ)
+    settings, problem, fault, layers, in_force = config.add_project(users, entry_name, args.model, args.config_dir,
+                                                                    os.environ, session)
     where, unused = "", settings.without_effect
     if args.validate and problem is None:
-        pair, found = _validate(layers)
+        found = _project_fault(settings.own, users.layers, layers)
         fault = fault or found
         if found:
             settings, unused = settings.own, None       # refused for one model is refused for each
         if pair:                            # told as the hook tells it for that harness and model
-            other = config.settle(*pair, args.user_config, args.config_dir, os.environ)
+            other = config.add_project(other, *pair, args.config_dir, os.environ)
             problem, in_force, where = other.problem, other.in_force, " (harness %s, model %s)" % (pair[0], pair[1] or "(none)")
             if other.settings.without_effect and not fault:
                 unused = dict(other.settings.without_effect, why=other.settings.without_effect["why"] + where)
@@ -236,22 +241,24 @@ def _rows(harness: str, model, rows) -> None:
         _line(sys.stdout, "  %-*s  %-42s  %s" % (width, key, shown, origin))
 
 
-def _validate(layers):
-    """``(pair, fault)``: the first harness and model of the user file for which the user's settings are refused, and
-    the first fault of the project file over every harness and model that the files name."""
-    users, pair, fault = [layer for layer in layers if layer.name != config.LAYER_PROJECT], None, None
-    for named in (users, layers):           # the user's settings by themselves: no name of the project file takes part
-        for harness, model in _candidates(named):
-            model = model if model and not config.has_wildcard(model) else None
-            try:
-                own = config.resolve(harness, model, users, os.environ)
-            except config.ConfigError:
-                if named is users:
-                    pair = pair or (harness, model)
-                continue
-            for project in layers[len(users):] if named is layers else ():
-                fault = fault or config.with_project(own, project, harness, model, users, os.environ)[1]
-    return pair, fault
+def _refused_pair(users):
+    """The first harness and model of the user file for which the user's settings are refused, or ``None``."""
+    for harness, model in _pairs(users):
+        try:
+            config.resolve(harness, model, users, os.environ)
+        except config.ConfigError:
+            return harness, model
+    return None
+
+
+def _project_fault(own, users, layers):
+    """The first fault of the project file over every harness and model that the files name, or ``None``."""
+    for project in layers[len(users):]:
+        for harness, model in _pairs(layers):
+            fault = config.project_fault(own, project, harness, model, users, os.environ)
+            if fault:
+                return fault
+    return None
 
 
 def _harnesses(_args) -> int:

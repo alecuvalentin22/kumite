@@ -537,7 +537,13 @@ class Settled(NamedTuple):
 
 
 def settle(harness: str, model, user_file, config_dir, environ=None, session=None) -> Settled:
-    """The settings in effect. The user's own result is complete before the project file is looked at.
+    """The settings in effect. The user's own result is complete before the project file is looked at."""
+    users = settle_user(harness, model, user_file, environ, session)
+    return add_project(users, harness, model, config_dir, environ, session)
+
+
+def settle_user(harness: str, model, user_file, environ=None, session=None) -> Settled:
+    """The user's own result, with nothing of a project file.
 
     A relative ``user_file`` is refused when it is the value of ``KUMITE_USER_CONFIG``; one given by hand counts."""
     layers, problem, in_force = [], None, "the built-in defaults"
@@ -552,6 +558,12 @@ def settle(harness: str, model, user_file, config_dir, environ=None, session=Non
         problem = exc if problem is None else ConfigError("%s; %s" % (problem, exc))
         layers, in_force = [], "the built-in defaults"
         own = apply_session(defaults(), session)
+    return Settled(own, problem, None, layers, in_force)
+
+
+def add_project(users: Settled, harness: str, model, config_dir, environ=None, session=None) -> Settled:
+    """``users``, the answer of ``settle_user`` for the same harness and model, with the project file applied."""
+    own, problem, _fault, layers, in_force = users
     project, fault = load_project(config_dir)
     if project is None:
         return Settled(own, problem, fault, layers, in_force)
@@ -566,6 +578,13 @@ def with_project(own: Settings, project: Layer, harness: str, model, layers, env
     """``(settings, fault)``: the project layer applied, or ``own`` and why it was refused. It never raises."""
     settings, fault = _refusing(lambda: resolve(harness, model, [*layers, project], environ, session))
     return (own if fault else settings), fault
+
+
+def project_fault(own: Settings, project: Layer, harness: str, model, users, environ=None):
+    """Why the project layer cannot be applied for ``harness`` and ``model``, or ``None``. It never raises.
+
+    ``own`` is any complete result of the user: the user's settings are not resolved for a name of the project."""
+    return _refusing(lambda: _lowered(own, _project_groups(project, harness, model, users), environ))[1]
 
 
 def load_project(config_dir):
