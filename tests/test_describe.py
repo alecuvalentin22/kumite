@@ -586,7 +586,8 @@ class ValueTests(Case):
 
     def test_hosts(self):
         for text in ("https://git.example.org/owner", "(https://git.example.org).", "ssh://localhost/x", "example.net",
-                     "https://git.example.org:443", "thanks @jo.", "https://12.5/x", "'https://git.example.org'"):
+                     "https://git.example.org:443", "thanks @jo.", "https://12.5/x", "'https://git.example.org'",
+                     "http://127.0.0.1?q=a"):
             with self.subTest(text=text):
                 self.judge(text, [])
         for text in ("https://www.example.net/a", "@www.example.net", "https://git.example.org.example.net",
