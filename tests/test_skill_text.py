@@ -966,7 +966,7 @@ class RoundRuleTests(unittest.TestCase):
         self.assertNotIn("stall sign inside one round", self.rounds())
         self.assertNotIn("The chain keeps one count", self.rounds())     # the count stands in split.md, "Chain count"
         self.assertIn("If nothing changed and no finding was answered, stop: the piece is blocked, no progress.", read_kit("kit/skills/quick-lane.md"))
-        doc = " ".join(section(read_kit("docs/quick-lane.md"), "## Rounds").split())
+        doc = flat_section("docs/quick-lane.md", "## Rounds")
         self.assertEqual(missing_phrases(doc, [
             "In the review rounds a piece is blocked, with the reason, only for no progress",
             "a check that fails for a reason outside the unit, or a review that nobody gave: a reviewer declined or was stopped "
@@ -1307,8 +1307,9 @@ class AcceptedResidualTests(unittest.TestCase):
         step9 = self.with_start("kit/skills/integrate.md", "9. **Review the result.**")
         self.assertEqual(missing_phrases(step9, [
             "An `accepted-residual` on that sha stands in for the `PASS`, the passing spar and a closed finding; "
-            "the review or spar must be finished.",
+            "the review, or the spar where the route used one, must be finished.",
             "An incomplete review, or one with open findings not accepted, is not a pass: fix and review again."]), [])
+        self.assertNotIn("counts as in step 1", step9)
 
     def test_integrate_lands_an_accepted_residual_only_on_the_owners_word(self):
         step11 = self.with_start("kit/skills/integrate.md", "11. **Hand over**")
