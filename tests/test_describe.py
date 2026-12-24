@@ -668,7 +668,7 @@ class DiffTests(Case):
             "diff --git a/y b/y\n--- /dev/null\n+++ b/y\n@@ -0,0 +1,2 @@\n+a\r\n+\x0cb\n")
 
     SHORT = "diff line %d: the diff ends inside a file: this hunk is shorter than its header says"
-    BARE = "diff line %d: the diff ends inside a file: what belongs behind this file header is not there"
+    BARE = "diff line %d: what belongs behind this file header is not there, or its `index` line is of another form"
     UNKNOWN = "diff line %d: a hunk header that is not of the known form, or not behind a file header"
     STRAY = ("diff line %d: a line behind a whole hunk that is no hunk or file, "
              "or a `+++` that is not behind its `---`")
@@ -685,6 +685,34 @@ class DiffTests(Case):
                      self.DIFF.replace("\r", "").replace("\n", "\r\n"),
                      self.DIFF.replace("diff --git a/x b/x\n", "").replace("diff --git a/y b/y\n", "")):
             self.judge(diff, [])
+
+    def test_an_empty_context_line_in_a_diff_with_other_line_ends(self):
+        for line in ("", " "):
+            self.judge("--- a/x\r\n+++ b/x\r\n@@ -1,3 +1,3 @@\r\n a\r\n%s\r\n-b\r\n+c\r\n" % line, [])
+        self.judge("--- a/x\r\n+++ b/x\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n\r\n", [self.STRAY % 6])
+
+    def test_the_two_names_of_a_file_need_a_path(self):
+        hunk = "@@ -1 +1 @@\n-a\n+b\n"
+        for blank in ("", " ", "\t", "\r"):
+            with self.subTest(blank=blank):
+                self.judge("--- %s\n+++ b/x\n%s" % (blank, hunk), [self.STRAY % 2])
+                self.judge("--- a/x\n+++ %s\n%s" % (blank, hunk), [self.UNKNOWN % 3])
+                self.judge("--- %s\n+++ %s\n%s" % (blank, blank, hunk), [self.STRAY % 2])
+        self.judge("diff --git a/x b/x\n--- \n--- a/x\n+++ b/x\n" + hunk, [self.BARE % 1])
+
+    def test_the_index_line_of_a_file_header(self):
+        rest = "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-index 1\n+b\n"
+        binary = "Binary files a/x and b/x differ\n"
+        for index, good in (("1234..abcd", True), ("1234567..89abcde 100644", True), ("a" * 64 + ".." + "b" * 64, True),
+                            ("123..4567 100644", False), ("1234..567 100644", False), ("123..456 100644", False),
+                            ("1234.5678", False), ("1234..567g", False), ("1234..5678 10064", False),
+                            ("1234..5678 1006444", False), ("1234..5678 ", False), ("1234..5678 100644 x", False),
+                            ("1234,5678..9abc", False), ("", False)):
+            for behind in (rest, rest.replace("\n", "\r\n"), binary):
+                with self.subTest(index=index, behind=behind):
+                    self.judge("diff --git a/x b/x\nindex %s\n%s" % (index, behind), [] if good else [self.BARE % 1])
+        moved = "similarity index 100%\nrename from z\nrename to y\n"
+        self.judge("diff --git a/z b/y\n" + moved + "\nindex of a message\n" + self.DIFF, [])
 
     def test_a_diff_cut_at_each_line(self):
         lines = [line + "\n" for line in self.DIFF.split("\n")[:-1]]
@@ -765,7 +793,8 @@ class DiffTests(Case):
                 self.judge(self.DIFF.replace("@@ -9 +9,2 @@", header), [self.UNKNOWN % 9])
         self.judge("diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\n", [self.UNKNOWN % 2])
         combined = "diff --cc x\nindex 1,2..3\n--- a/x\n+++ b/x\n@@@ -1,2 -1,2 +1,2 @@@\n  one\n"
-        self.judge(combined, [self.UNKNOWN % 5])
+        self.judge(combined, [self.BARE % 1, self.UNKNOWN % 5])
+        self.judge(combined.replace("1,2..3", "1234..5678"), [self.UNKNOWN % 5])
         self.judge(self.DIFF + "diff --cc x\nindex 1,2..3\n", [self.BARE % 20])
 
     def test_a_file_without_a_hunk(self):

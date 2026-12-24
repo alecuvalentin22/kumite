@@ -19,8 +19,9 @@ check fails, with one line for each reason, on:
     `://` or `@`) that is not word for word in `allow` and is not the host of `repo`
   - with --diff (- is standard input): a text that is not the output of `git diff` (that of
     `git format-patch` is not), a hunk header that is not of the two-sided form, `---` and
-    `+++` that are no pair, a line behind a whole hunk that is no hunk or file, a diff that
-    ends inside a file; a cut exactly between two whole files or two whole hunks cannot be seen
+    `+++` that are no pair of paths, an `index` line of another form, a line behind a whole
+    hunk that is no hunk or file, a diff that ends inside a file; a cut exactly between two
+    whole files or two whole hunks cannot be seen
   - a mention of reviewers, agents or tools that made the change; a name in `subject_tools`
     frees the listed word that it equals
 A `note:` line (a section over 1,500 characters, another heading) changes no exit code.
@@ -114,6 +115,9 @@ FENCE = re.compile(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})")
 COMMENT = re.compile(r" {0,3}<!--")
 
 HUNK = re.compile(r"@@ -[0-9]+(?:,([0-9]+))? \+[0-9]+(?:,([0-9]+))? @@(?: .+)?")
+OLD_PATH, NEW_PATH = re.compile(r"--- .*\S"), re.compile(r"\+\+\+ .*\S")
+# A file header, which ends at an empty line, with an `index` line that is not of the form of `git diff`.
+BAD_INDEX = re.compile(r"(?:.+\n)*?index\b(?! [0-9a-f]{4,}\.\.[0-9a-f]{4,}(?: [0-7]{6})?\n)")
 NO_LINE_END = re.compile(r"\\ \S")          # "\ No newline at end of file", in any language
 # A file of a diff that is whole without a hunk: a new mode, a rename or copy, an empty file, a binary file.
 MODES = r"old mode [0-7]{6}\nnew mode [0-7]{6}\n"
@@ -482,6 +486,7 @@ def diff_reasons(text):
     place = "text"                          # or "header" of a file, "hunks", "broken": a reason was given
     signed = False                          # the line before is one of a hunk
     for n, line in enumerate(lines, 1):
+        line = line.rstrip("\r")
         if signed and NO_LINE_END.match(line):
             signed = False
             continue
@@ -494,7 +499,6 @@ def diff_reasons(text):
         if old or new:
             out.append((start, SHORT))
             old, new, place = 0, 0, "broken"
-        line = line.rstrip("\r")
         held = files[-1][1] if place == "header" else [""]      # the lines of this file header so far
         if line.startswith("diff --") or (line.startswith("--- ") and (
                 place != "header" or any(one.startswith("--- ") for one in held))):
@@ -502,14 +506,14 @@ def diff_reasons(text):
             place = "header"
         elif line.startswith("@@"):
             match = HUNK.fullmatch(line)
-            if match and (place in ("hunks", "broken") or held[-1].startswith("+++ ")):
+            if match and (place in ("hunks", "broken") or NEW_PATH.match(held[-1])):
                 start, old, new, place = n, int(match.group(1) or 1), int(match.group(2) or 1), "hunks"
             else:
                 out.append((n, "a hunk header that is not of the known form, or not behind a file header"))
                 place = "broken"
         elif line == "" and place == "header":                  # the end of a header
             place = "text"
-        elif place == "hunks" or (line.startswith("+++ ") and not held[-1].startswith("--- ")):
+        elif place == "hunks" or (line.startswith("+++ ") and not OLD_PATH.match(held[-1])):
             out.append((n, STRAY))
             place = "broken"
         if files:
@@ -517,8 +521,9 @@ def diff_reasons(text):
     if old or new:
         out.append((start, SHORT))
     for n, held in files:
-        if not any(line.startswith("@@") for line in held) and not NO_HUNK.match("".join(held)):
-            out.append((n, "the diff ends inside a file: what belongs behind this file header is not there"))
+        header = "".join(held)
+        if BAD_INDEX.match(header) or not ("\n@@" in header or NO_HUNK.match(header)):
+            out.append((n, "what belongs behind this file header is not there, or its `index` line is of another form"))
     return (["diff line %d: %s" % reason for reason in sorted(out) if files or reason[1] != STRAY]
             + ([] if files else ["--diff: no file header, so this is no diff"]))
 
