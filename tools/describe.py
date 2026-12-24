@@ -579,12 +579,13 @@ def check(args):
 def parse(argv):
     parser = QuietParser(prog="describe.py", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, needed in (("write", ("--evidence", "--out")), ("check", ("--evidence", "--body"))):
-        command = commands.add_parser(name, allow_abbrev=False)
-        for option in needed:
-            command.add_argument(option, required=True)
-        if name == "check":
-            command.add_argument("--diff")
+    write = commands.add_parser("write", allow_abbrev=False)
+    write.add_argument("--evidence", required=True)
+    write.add_argument("--out", required=True)
+    checked = commands.add_parser("check", allow_abbrev=False)
+    checked.add_argument("--evidence", required=True)
+    checked.add_argument("--body", required=True)
+    checked.add_argument("--diff")
     return parser.parse_args(argv)
 
 
