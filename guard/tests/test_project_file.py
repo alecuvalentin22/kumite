@@ -123,6 +123,7 @@ USER_DETAILS = [
     ({"settings": {"warn_text": "{%s" % MARK}}, "key warn_text: not a valid template (expected '}'"),
     ({"models": {MARK: {"warn_tokens": 5000, "block_tokens": 4000}}}, "models.%s: key block_tokens" % MARK),
     ({"harnesses": {MARK + " X": {}}}, "harness name %r must match" % (MARK + " X")),
+    ({"aliases": {MARK + "*": "m"}}, "): aliases: must map an alias name (no wildcard) to a model id or glob"),
     ({"harness_models": {"codex": {MARK: {"block": 1}}}}, "harness_models.codex.%s: key block" % MARK),
     ('{"settings": {"%s": 1, "%s": 2}}' % (MARK, MARK), "): the key %r appears twice" % MARK),
 ]
@@ -559,6 +560,44 @@ class Refused(Files):
                 seen = self.traced(code, argv, env, self.payload("codex", 5_000, sid))
                 self.assertEqual(seen[:2], ["user result", "project file"])
 
+    def test_check_and_config_do_not_open_the_project_file_before_the_users_result_is_complete(self):
+        code = ("real = config.apply_session\n"
+                "def session(own, snooze):\n"
+                "    out = real(own, snooze)\n"
+                "    seen.append(['user result', out.origins['warn_tokens']])\n"
+                "    return out\n"
+                "config.apply_session = session\n")
+        key = ids.session_key("a")
+        state.write_snooze(self.state_dir, key, extend=20_000)
+        commands = ((["check", "--path", str(self.record("codex", 5_000, "check"))], ""),
+                    (["config", "--state-dir", str(self.state_dir), "--key", key], ", session: extended by 20000"))
+        for what, user, origin in (("a good user file", USER, "user file: settings"), ("no user file", None, "built-in"),
+                                   ("a refused user file", {"settings": {"nope": 1}}, "built-in"),
+                                   ("a refused pair", {"settings": {"block_tokens": 80_000}}, "built-in")):
+            self.only({"settings": {"warn_tokens": 60_000}}, user)
+            for argv, more in commands:
+                argv = argv + ["--harness", "codex", "--config-dir", str(self.cfg)] + (["--user-config", str(self.user_file)] if user else [])
+                with self.subTest(what=what, command=argv[0]):
+                    self.assertEqual(self.traced(code, argv, self.env())[:2], [["user result", origin + more], "project file"])
+
+    def test_the_docs_say_what_a_project_file_can_do_and_where_the_rest_goes(self):
+        doc, security = (" ".join((HOOK.parent.parent / name).read_text(encoding="utf-8").split())
+                         for name in ("docs/context-guard.md", "SECURITY.md"))
+        for told in ("it can do one thing: lower the warning limit.",
+                     "It cannot switch the guard off, block a prompt, change another number or give the guard a text. Set those in the "
+                     "user file, or in the environment: `FILLGUARD_OFF`, `FILLGUARD_WARN_TOKENS`, `FILLGUARD_BLOCK_TOKENS`.",
+                     "They count only in the user file: a project file that holds one is refused.",
+                     "A project file can neither set nor move a block.",
+                     "The path in `KUMITE_USER_CONFIG` must be absolute, because a relative one would be looked up in the folder of the "
+                     "repository. A relative one is refused as a fault of your settings and the file is not read: the built-in "
+                     "defaults, the environment and the session then count."):
+            self.assertIn(told, doc)
+        for told in ("A project's `.kumite/fillguard.json` can only lower the guard's warning limit, to 50,000 tokens at the lowest. It "
+                     "cannot switch the guard off, block a prompt or give the guard words to print.",
+                     "Every other setting belongs in your own file (named by `KUMITE_USER_CONFIG`, an absolute path) or in "
+                     "`FILLGUARD_OFF`, `FILLGUARD_WARN_TOKENS` and `FILLGUARD_BLOCK_TOKENS`."):
+            self.assertIn(told, security)
+
     def test_a_glob_of_the_user_that_only_the_project_file_uses_refuses_the_project_file(self):
         user = dict(USER, aliases={"mine": MARK + "[z-a]"})
         self.only(None, user)
@@ -834,6 +873,11 @@ class Lowers(Files):
             self.assertEqual(self.said(harness, 134_999, sid), "")
             last = self.run_hook(harness, self.payload(harness, 179_999, sid))              # the block moved by it too
             self.assertEqual(self.text(harness, last), "179,999 of 110,000")
+            if harness == "copilot":                            # 25,000 after that warning, and it names the block limit in use
+                self.assertEqual(self.said(harness, 204_998, sid), "")
+                told = self.said(harness, 204_999, sid)
+                self.assertTrue(told.startswith("204,999 of 110,000 (block_tokens=180,000 is set, "), told)
+                self.assertIn(NOTE, told)
             last = self.run_hook(harness, self.payload(harness, 180_000, self.new() if harness == "copilot" else sid))
             if harness in BLOCKERS:
                 self.assertEqual(last, {"decision": "block", "reason": "stop"})
