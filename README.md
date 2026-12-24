@@ -22,7 +22,7 @@ The kit calls these tools: `python3`, a POSIX shell, `git`, `find`, `ps`, `shasu
 
 Use it for work that comes in small units: each with a hard list of files, one check run before and after the change, and a review. The repo-pattern question (the reviewer asks how the repo already does the same thing) and the design choices that go to the owner serve maintenance and rewrites as well as new features.
 
-Do not use it for work that changes no file in a git repo (design talk, a lookup, the setup of an account or a service), for work you want in your own checkout, or for a small change that is not risky, in a repo whose PRs already get CI and a person's review: that needs no lane. kumite steps aside there with one line; "kumite full" runs it anyway. A risky change (hard to undo, or one that touches security or data) still comes under kumite, even in such a repo.
+Do not use it for work that changes no file in a git repo (design talk, a lookup, the setup of an account or a service), for work you want in your own checkout, or for a small change that is not risky, in a repo whose PRs already get CI and a person's review: that needs no lane. kumite steps aside there with one line; "kumite full" runs it anyway. A risky change (hard to undo, or one that touches security or data) still comes under kumite, even in such a repo, unless you want it in your own checkout.
 
 One number on cost. A live run on 2026-12-23 (once, on one harness, without Agora) built two features of 13 and 24 lines of code, one lead each. Together they took 17.6 million tokens, most of them cache reads, the leads included: about 9.45 dollars at the list prices of that day. So a focus folder and a lead are not for work of that size. Use one quick lane.
 

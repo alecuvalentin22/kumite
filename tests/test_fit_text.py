@@ -164,6 +164,15 @@ class ReadmeTests(unittest.TestCase):
         self.assertIn("A risky change (hard to undo, or one that touches security or data) still comes under kumite", text)
         self.assertNotRegex(text, r"a small change in a repo")
 
+    def test_a_risky_change_stays_under_kumite_except_in_the_users_own_checkout(self):
+        # Wrong version: the sentence on a risky change with no word on the own checkout, which reads as if kumite also
+        # runs on risky work that the user wants in their own checkout, against line 1 of "Does it fit".
+        text = " ".join(do_not_use_sentence(README).split())
+        self.assertIn("still comes under kumite, even in such a repo, unless you want it in your own checkout.", text)
+        # The own checkout is named first (line 1), then the small change (line 2), then the risky one.
+        self.assertLess(text.index("your own checkout"), text.index("a small change that is not risky"))
+        self.assertLess(text.index("a small change that is not risky"), text.index("A risky change"))
+
     def test_the_call_promises_a_worktree_and_a_review_only_when_the_work_fits(self):
         # Wrong version: the old text under `use kumite: <task>`, which says the lead works in a new worktree and has every
         # change reviewed, for every request, with no word on a step aside.
