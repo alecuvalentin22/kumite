@@ -14,6 +14,7 @@ import json
 import os
 import random
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -260,6 +261,21 @@ class Files(unittest.TestCase):
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = cli.main(["config", "--config-dir", str(self.cfg)] + user + list(argv or ("--harness", "codex")))
         return code, out.getvalue(), err.getvalue()
+
+    def tree(self, folder):
+        """{path: (kind, size, modification time)} of the folder and every entry below it; links are not followed.
+
+        What cannot be listed or looked at is an error, never a missing entry."""
+        def look(info):
+            return stat.S_IFMT(info.st_mode), info.st_size, info.st_mtime_ns
+        found, todo = {str(folder): look(os.lstat(str(folder)))}, [str(folder)]
+        while todo:
+            with os.scandir(todo.pop()) as entries:
+                for entry in entries:
+                    found[entry.path] = look(entry.stat(follow_symlinks=False))
+                    if stat.S_ISDIR(found[entry.path][0]):
+                        todo.append(entry.path)
+        return found
 
 
 USER = {"settings": {"warn_tokens": 70_000, "block_tokens": 90_000, "warn_text": "mine {figure} of {warn_tokens}",
@@ -667,6 +683,25 @@ class Refused(Files):
                       "each fault and holds no text of the project, beside a warning or a block that is due. Without stored state (with "
                       "`--no-state`, with neither a session id nor an absolute path of the session's record, or with a state file that "
                       "cannot be read or written) it can come on each call.", doc)
+
+    def test_a_state_that_cannot_be_written_or_read_never_costs_the_sentence(self):
+        self.only({"settings": {MARK: 1}}, USER)
+
+        def on_each_call(harness, sid):
+            for fill, want in ((5_000, SENTENCE), (70_000, SENTENCE + "\nmine 70,000 of 70,000")):
+                self.assertEqual([self.said(harness, fill, sid) for _ in range(2)], [want, want])
+        for harness in HARNESSES:
+            with self.subTest("each save fails", harness=harness), \
+                    mock.patch.object(state, "save", side_effect=OSError(MARK)) as save:
+                on_each_call(harness, self.new())
+                self.assertEqual(save.call_count, 4)
+            with self.subTest("a folder in the place of the state file", harness=harness):
+                sid = self.new()
+                path = self.state_dir / ("fillguard-%s.json" % ids.session_key(sid))
+                path.mkdir(parents=True)
+                self.assertFalse(state.load(self.state_dir, ids.session_key(sid))[1])
+                on_each_call(harness, sid)
+                self.assertTrue(path.is_dir())
 
     def test_the_folder_of_the_event_changes_to_such_a_project_between_two_calls(self):
         plain = self.tmp / "plain"
@@ -1161,18 +1196,80 @@ class State(Files):
             self.assertEqual(self.said("codex", 69_000, sid), "")
             self.assertEqual(self.said("codex", 72_000, sid), "mine 72,000 of 70,000")
 
+    def test_the_tree_sees_each_change_and_fails_on_what_it_cannot_look_at(self):
+        sub = self.state_dir / "sub"
+        sub.mkdir(parents=True)
+        path = sub / "a"
+
+        def fresh():
+            self.write(path, "a")
+            for each in (path, sub, self.state_dir):
+                os.utime(str(each), (1_000_000_000, 1_000_000_000))
+            return self.tree(self.state_dir)
+
+        def keeping_times(change):
+            change()
+            for each in (path, sub, self.state_dir):
+                os.utime(str(each), (1_000_000_000, 1_000_000_000))
+        before = fresh()
+        self.assertEqual(sorted(before), sorted(map(str, (self.state_dir, sub, path))))
+        for what, change in (("size", lambda: keeping_times(lambda: self.write(path, "ab"))),
+                             ("name", lambda: keeping_times(lambda: self.write(sub / "b", ""))),
+                             ("time of a file", lambda: os.utime(str(path))),
+                             ("time of a folder below", lambda: os.utime(str(sub))),
+                             ("time of the folder", lambda: os.utime(str(self.state_dir)))):
+            with self.subTest(what):
+                change()
+                self.assertNotEqual(self.tree(self.state_dir), before)
+                if (sub / "b").exists():
+                    (sub / "b").unlink()
+                self.assertEqual(fresh(), before)
+        with self.subTest("kind"):
+            self.write(path, "")
+            os.utime(str(path), (1_000_000_000, 1_000_000_000))
+            kinds = [self.tree(self.state_dir)[str(path)]]
+            path.unlink()
+            path.mkdir()
+            os.utime(str(path), (1_000_000_000, 1_000_000_000))
+            kinds.append(self.tree(self.state_dir)[str(path)])
+            self.assertEqual([stat.S_ISREG(kinds[0][0]), stat.S_ISDIR(kinds[1][0])], [True, True])
+        real = os.scandir
+        with mock.patch("os.scandir", lambda name: real(name if name == str(self.state_dir) else name + "-gone")), \
+                self.assertRaises(OSError):
+            self.tree(self.state_dir)                           # a folder that cannot be listed
+
+        @contextlib.contextmanager
+        def listed(name):                                       # it is listed, and its entry cannot be looked at
+            yield [mock.Mock(path=str(sub), stat=mock.Mock(side_effect=PermissionError(str(sub))))]
+        with mock.patch("os.scandir", listed), self.assertRaises(PermissionError):
+            self.tree(self.state_dir)
+
     def test_config_does_not_try_whether_the_state_can_be_written_and_the_docs_say_so(self):
         self.state_dir.mkdir()
         for harness in HARNESSES:
             sid = self.new()
             key = ids.session_key(sid)
-            self.write(self.state_dir / ("fillguard-%s.json" % key), {"anchor": None})          # it can be read
+            path = self.state_dir / ("fillguard-%s.json" % key)
+            self.write(path, {"anchor": None})                  # it can be read
             with self.subTest(harness=harness), mock.patch.object(state, "save", side_effect=OSError(MARK)) as save:
-                code, out, err = self.config_command("--harness", harness, "--state-dir", str(self.state_dir), "--key", key)
-                self.assertEqual((code, err), (0, ""))
-                self.assertRegex(out, r"warn_tokens +50000 +project file: settings, counts as 50000\n")
-                self.assertNotIn("without effect", out)
-                save.assert_not_called()
+                for more in ((), ("--json",)):
+                    with self.subTest(more=more):
+                        for each in (path, self.state_dir):     # old times: a file made and removed again shows in the folder's
+                            os.utime(str(each), (1_000_000_000, 1_000_000_000))
+                        before = self.tree(self.state_dir)
+                        code, out, err = self.config_command("--harness", harness, "--state-dir", str(self.state_dir), "--key", key, *more)
+                        self.assertEqual(self.tree(self.state_dir), before)
+                        save.assert_not_called()
+                        self.assertEqual((code, err), (0, ""))
+                        if more:
+                            shown = json.loads(out)
+                            self.assertEqual(shown["settings"]["warn_tokens"], {
+                                "value": 50_000, "from": "project file: settings, counts as 50000"})
+                            self.assertEqual(shown["project_file"], {"refused": None, "without_effect": None})
+                        else:
+                            self.assertRegex(out, r"warn_tokens +50000 +project file: settings, counts as 50000\n")
+                            self.assertNotIn("project file refused", out)
+                            self.assertNotIn("without effect", out)
                 self.assertEqual([self.said(harness, fill, sid) for fill in (60_000, 69_999, 70_000)],
                                  ["", "", "mine 70,000 of 70,000"])
                 save.assert_called()
