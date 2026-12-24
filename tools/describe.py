@@ -97,8 +97,11 @@ ATOM = r".!#$%&'*+/=?^_`{|}~-"
 EMAIL = re.compile(r"(?<![\w%s])(?:(?<=:)//|[`'*]*)"           # the end of `://`, or marks around the address
                    r"((?![`'*])[A-Za-z0-9%s]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]+)(?![\w-]|[.?#]\w)" % (ATOM, ATOM))
 HOST = re.compile(r"""(?:(?<=://)|(?<=@))(?=([^/:\s"'`]+))""")
+GROUPS = r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}"
+# What makes it a host: a dot and a letter, or four groups and something more.
+NAMED = re.compile(r"(?=.*\.).*[^\W\d_]|(?!%s\Z).*%s" % (GROUPS, GROUPS))
 # Four groups that are not a part of a longer run of them, and what goes on behind them, as in `<address>-old`.
-ADDRESS = re.compile(r"(?<![0-9])(?<![0-9]\.)(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9]|\.[0-9])[\w.-]*")
+ADDRESS = re.compile(r"(?<![0-9])(?<![0-9]\.)%s(?![0-9]|\.[0-9])[\w.-]*" % GROUPS)
 FREE_ADDRESSES = ("127.0.0.1", "0.0.0.0")
 # In this order: what one has read, a later one does not read again.
 VALUES = (("a home path", HOME), ("an email address", EMAIL), ("a host name", HOST), ("an IP address", ADDRESS))
@@ -447,8 +450,7 @@ def values_in(line):
     for kind, pattern in VALUES:
         for match in pattern.finditer(line if pattern is HOST else rest):
             start, end = match.span(pattern.groups)             # the value is group 1 where there is one
-            unread = rest[start:end].rstrip(CLOSING)
-            if pattern is HOST and not ("." in unread and any(char.isalpha() for char in unread)):
+            if pattern is HOST and not NAMED.match(rest[start:end].rstrip(CLOSING)):
                 continue
             yield kind, line[start:end]
             if pattern is not HOME:

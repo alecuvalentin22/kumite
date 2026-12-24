@@ -565,12 +565,16 @@ class ValueTests(Case):
                 ("an IP address", ADDRESS, ADDRESS + "_"), ("an IP address", ADDRESS, ADDRESS + "x"),
                 ("an IP address", ADDRESS, ADDRESS + "-old"), ("an IP address", ADDRESS, ADDRESS + ".example.net"),
                 ("a host name", ADDRESS, "https://" + ADDRESS + ".example.net"),
-                ("an IP address", ADDRESS, "https://" + ADDRESS + "_"),
+                ("a host name", ADDRESS, "https://" + ADDRESS + "_"),
                 ("a host name", "www.example.net", "https://www.example.net_"),
                 ("a host name", "www.example.net", "https://www.example.net7/"),
                 ("a host name", ADDRESS, "https://node-" + ADDRESS),
                 ("a host name", ADDRESS, "git" + AT + "node-" + ADDRESS),
-                ("a host name", "node-" + ADDRESS, "https://node-" + ADDRESS + "4")):
+                ("a host name", "node-" + ADDRESS, "https://node-" + ADDRESS + "4"),
+                ("a host name", ADDRESS, "https://1-" + ADDRESS + "/x"),
+                ("a host name", ADDRESS, "git" + AT + "1-" + ADDRESS),
+                ("a host name", ADDRESS, "https://1." + ADDRESS), ("a host name", ADDRESS, "https://%s-1" % ADDRESS),
+                ("a host name", "1-" + ADDRESS, "https://1-" + ADDRESS + "4")):
             with self.subTest(text=text):
                 self.judge("See %s now" % text, [kind], allow=[allowed])
         for value in (name, name + "7", HOME + "example_", ADDRESS + "-old"):
@@ -598,7 +602,8 @@ class ValueTests(Case):
 
     def test_the_host_of_repo_is_free_in_each_form(self):
         for host in (ADDRESS, ADDRESS + "-a.example.org", ADDRESS + ".example.org", "git.example.org",
-                     "git.example.org.", "git-1.example", "node-" + ADDRESS, "node-127.0.0.1"):
+                     "git.example.org.", "git-1.example", "node-" + ADDRESS, "node-127.0.0.1",
+                     "1-" + ADDRESS, "1-127.0.0.1", ADDRESS + "-1", "1." + ADDRESS):
             for text in ("https://%s/owner/repo", "https://%s:8443/x", "ssh://%s", "(https://%s)"):
                 with self.subTest(host=host, text=text):
                     self.judge(text % host, [], repo=host + "/owner/repo")
@@ -615,13 +620,15 @@ class ValueTests(Case):
 
     def test_hosts(self):
         for text in ("https://git.example.org/owner", "(https://git.example.org).", "ssh://localhost/x", "example.net",
-                     "https://git.example.org:443", "thanks @jo.", "https://12.5/x", "'https://git.example.org'",
+                     "https://git.example.org:443", "thanks @jo.", "https://12.5/x",
+                     "name@1.5.0", "https://1-5.0.0/", "'https://git.example.org'",
                      "Is it https://git.example.org?"):
             with self.subTest(text=text):
                 self.judge(text, [])
         for text in ("https://www.example.net/a", "@www.example.net", "https://git.example.org.example.net",
                      "http://127.0.0.1.example.net/", "http://127.0.0.1,www.example.net/",
                      "https://node-127.0.0.1/", "https://node-127.0.0.1", "https://www.example.net?q=a",
+                     "https://1-127.0.0.1/", "https://127.0.0.1-1", "name" + AT + "1-127.0.0.1",
                      "http://127.0.0.1?q=a", "http://127.0.0.1#a"):
             with self.subTest(text=text):
                 self.judge(text, ["a host name"])
