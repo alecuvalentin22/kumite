@@ -787,8 +787,8 @@ class DiffTests(Case):
     def test_which_side_each_line_of_a_hunk_counts_on(self):
         mark = "\\ No newline at end of file"
         for line, old, new in (("", 1, 1), ("\r", 1, 1), (" ", 1, 1), (" a", 1, 1), (" \r", 1, 1), ("-", 1, 0),
-                               ("--- a", 1, 0), ("-a", 1, 0), ("+", 0, 1), ("+++ b", 0, 1), ("+a\r", 0, 1), (mark, 0, 0),
-                               ("\\", 0, 0)):
+                               ("--- a", 1, 0), ("-a", 1, 0), ("+", 0, 1), ("+++ b", 0, 1), ("+a\r", 0, 1),
+                               (mark, 0, 0), ("\\", 0, 0)):
             with self.subTest(line=line):
                 self.judge(self.FILE + "@@ -1,%d +1,%d @@\n%s\n-z\n" % (old + 1, new, line), [])
                 self.judge(self.FILE + "@@ -1,%d +1,%d @@\n%s\n+z\n" % (old, new + 1, line), [])
