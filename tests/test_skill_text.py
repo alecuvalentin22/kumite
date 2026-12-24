@@ -969,7 +969,8 @@ class RoundRuleTests(unittest.TestCase):
         doc = " ".join(read_kit("docs/quick-lane.md").split())
         self.assertEqual(missing_phrases(doc, [
             "In the review rounds a piece is blocked, with the reason, only for no progress",
-            "a check that fails for a reason outside the unit, or a review that nobody gave (",
+            "a check that fails for a reason outside the unit, or a review that nobody gave: a reviewer declined or was stopped "
+            "by a safeguard, and the other permitted model gave no answer;",
             "`kit/skills/conduct.md` and `kit/skills/oversee.md` name other reasons to block"]), [])
         split = read_kit("kit/skills/split.md")
         self.assertIn("one count of its reviews, kept in `log.md` by the lead", split)
@@ -2204,6 +2205,10 @@ class RuleStaysAtItsStepTests(unittest.TestCase):
         self.assertIn("Ready units run in parallel (`conduct.md`, \"Launch\").", six)
         nine = self.step_line("split", "9. **Update the table**")
         self.assertIn("after every change of state.", nine)
+
+    def test_kumite_step_4_says_why_the_compare_lists_the_scratch_folder_only(self):
+        four = self.step_line("kumite", "4. **Make a worktree.**")
+        self.assertIn("the compare lists the scratch folder only (no focus folder yet), against `start.stamp`.", four)
 
     def test_spar_blind_brief_step_masks_secret_values(self):
         three = self.step_line("spar", "3. **Round 1, blind.**")

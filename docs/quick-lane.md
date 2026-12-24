@@ -50,7 +50,7 @@ important fixes.
 While a real blocker or important finding is open and can be fixed, the lead adds a round with one log line
 and no owner question. A nit never adds one. In the review rounds a piece is blocked, with the reason, only for no
 progress, a finding that cannot be fixed inside the brief, a check that fails for a reason outside the unit, or
-a review that nobody gave (a reviewer, and then another permitted model, declined or was stopped by a safeguard);
+a review that nobody gave: a reviewer declined or was stopped by a safeguard, and the other permitted model gave no answer;
 `kit/skills/conduct.md` and `kit/skills/oversee.md` name other reasons to block. When a token, dollar or
 time cap of the charter is reached, it stops with its findings open and the owner is asked. A class of finding that
 comes back a second time gets a design question, not another case fix. One spar still has at most 2 rounds. Only the owner's recorded word can accept a blocker or important finding as an `accepted-residual`; the verdict stays `ISSUES`, the finding stays open, and the merge is the owner's.
