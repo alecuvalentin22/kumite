@@ -541,7 +541,7 @@ class KitVersionTests(unittest.TestCase):
         self.assertIn("\nKit: ", read_kit("examples/focus/charter.md"))
 
     def test_edited_skills_keep_their_line_counts(self):
-        counts = {"handover": 84, "conduct": 74, "kumite": 49, "quick-lane": 62, "budget": 69, "oversee": 87}
+        counts = {"handover": 84, "conduct": 74, "kumite": 49, "quick-lane": 63, "budget": 69, "oversee": 87}
         for name, count in counts.items():
             self.assertEqual(len(read_kit("kit/skills/%s.md" % name).splitlines()), count, name)
 
@@ -1943,8 +1943,8 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         self.assertIn("Merging into the lead's own branch " + exception + ".", self.one_line(conduct, "- Merge rule"))
         self.assertIn("That is allowed without approval, except with an accepted residual (`quick-lane.md`, \"Rounds\").",
                       self.one_line(read_kit("kit/skills/kumite.md"), "6. **Run**"))
-        self.assertIn("Merging into the lead's own branch needs no approval, except with an accepted residual (\"Rounds\").",
-                      self.one_line(read_kit("kit/skills/quick-lane.md"), "8. **Merge.**"))
+        # The step points to the merge rule and no longer repeats it (`tests/test_sources_text.py` pins both).
+        self.assertIn("The target is set by the merge rule in `conduct.md`.", self.one_line(read_kit("kit/skills/quick-lane.md"), "8. **Merge.**"))
 
     def test_oversee_replaces_a_handed_back_lead_in_the_tool_order(self):
         body = self.replace_lead()
