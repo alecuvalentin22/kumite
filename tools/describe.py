@@ -24,9 +24,9 @@ check fails, with one line for each reason, on:
     piece into `allow`
   - with --diff (- is standard input), the output of `git diff`: no line feed at the end, no
     line that begins with `diff --git `, a hunk header not of the form
-    `@@ -a[,b] +c[,d] @@`, with or without a space and text behind it, a hunk whose lines are
-    not those that its header counts. Nothing else of it is judged: a cut at the end of a line
-    inside a file header, between two hunks or between two files is not seen
+    `@@ -a[,b] +c[,d] @@`, with or without a space and text behind it, a hunk that is shorter
+    than its header says. Nothing else of it is judged: a cut at the end of a line inside a file
+    header, between two hunks or between two files is not seen
   - a mention of reviewers, agents or tools that made the change; a name in `subject_tools`
     frees the listed word that it equals
 A `note:` line (a section over 1,500 characters, another heading) changes no exit code.

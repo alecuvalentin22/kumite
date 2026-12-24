@@ -35,6 +35,10 @@ NAME = "name" + AT + "mail.example"
 HOST = "an address or host name"            # the reason for each of them
 SECRETS = ("s" + "k-" + "Ab1_" * 4, "gh" + "p_" + "Q7" * 8, "AK" + "IA" + "Z9" * 8, "xo" + "xb-" + "12ab" * 4,
            "-----BEG" + "IN RSA PRIVATE KE" + "Y-----")
+# What the tool may not import, and how no name that it uses may begin.
+MODULES = ("socket", "_socket", "urllib", "http", "requests", "ssl", "ftplib", "smtplib", "subprocess",
+           "multiprocessing", "asyncio", "pty", "ctypes", "importlib", "runpy")
+STARTS = ("system", "popen", "exec", "spawn", "posix_spawn", "fork", "startfile", "eval", "__import__")
 
 
 def evidence(**changes):
@@ -69,6 +73,23 @@ def number(body, line):
     if line not in lines:
         raise AssertionError("the body has no line %r" % line)
     return lines.index(line) + 1
+
+
+def names_in(source):
+    """The modules and names of a source, and those of them that are forbidden."""
+    modules, names = set(), set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            modules.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            modules.add(node.module.split(".")[0])
+            names.update(a.name for a in node.names)
+        elif isinstance(node, ast.Attribute):
+            names.add(node.attr)
+        elif isinstance(node, ast.Name):
+            names.add(node.id)
+    return modules, names, sorted(modules.intersection(MODULES)) + [
+        name for name in sorted(names) if name.startswith(STARTS)]
 
 
 class Case(unittest.TestCase):
@@ -770,14 +791,31 @@ class DiffTests(Case):
                        "@@ -1 +1 @@ x\r", "@@ -1234,1 +56789,1 @@"):
             with self.subTest(header=header):
                 self.judge(self.FILE + header + "\n-a\n+b\n", [])
-        for header in ("@@", "@@ -1 @@", "@@ -1,x +1 @@", "@@ -1 +1,x @@", "@@ -1, +1 @@", "@@ -1 +1", "@@ -1 +1 @@@",
-                       "@@ -1 +1 @@x", "@@ -1 +1 @@ ", "@@ -1 +1 @@\r", "@@@ -1 -1 +1 @@@", "@@ +1 -1 @@", "@@-1 +1 @@",
+        for header in ("@@", "@@ -1 @@", "@@ -1,x +1 @@", "@@ -1 +1,x @@", "@@ -1, +1 @@", "@@ -1 +1, @@", "@@ -1 +1",
+                       "@@ -1 +1 @@@", "@@ -1 +1 @@x", "@@ -1 +1 @@ ", "@@ -1 +1 @@\r", "@@@ -1 -1 +1 @@@",
+                       "@@ +1 -1 @@", "@@-1 +1 @@",
                        "@@ -\u0661 +1 @@", "@@ -1 +\u0661 @@", "@@ -1,\u0661 +1 @@", "@@ -1 +1,\u0661 @@",
                        "@@ - +1 @@", "@@ -1 + @@", "@@ -1+1 @@", "@@ -1 +1@@", "@@ a line of a message"):
             with self.subTest(header=header):       # it opens no hunk, so what follows is not judged
                 self.judge(self.FILE + header + "\n-a\n+b\n", [self.UNKNOWN % 2])
                 self.judge(self.DIFF + header + "\n" + self.DIFF, [self.UNKNOWN % 20])
         self.judge(self.FILE + " @@ -1\n", [])
+
+    def test_a_hunk_header_changed_at_each_place(self):                        # P80
+        parts = ("@@", " ", "-", "1", ",", "1", " ", "+", "1", ",", "1", " ", "@@")
+        good = {"@@ -11 +1,1 @@": [], "@@ -1,1 +11 @@": [],                    # a comma missing: a longer number
+                "@@ -11,1 +1,1 @@": [], "@@ -1,1 +11,1 @@": [],                # the number of a line doubled
+                "@@ -1,11 +1,1 @@": [self.COUNT % 2], "@@ -1,1 +1,11 @@": [self.COUNT % 2],    # a count doubled
+                " -1,1 +1,1 @@": [], "@ -1,1 +1,1 @@": [], "x -1,1 +1,1 @@": []}      # no `@@` first: not judged
+        made = set()
+        for k, part in enumerate(parts):
+            for other in ("", part[:-1], part * 2, "x"):                       # missing, cut, doubled, a letter
+                header = "".join(parts[:k] + (other,) + parts[k + 1:])
+                made.add(header)
+                with self.subTest(header=header):
+                    self.judge(self.FILE + header + "\n-a\n+b\n", good.get(header, [self.UNKNOWN % 2]))
+        self.assertEqual(set(good) - made, set())
+        self.judge(self.FILE + "".join(parts) + "\n-a\n+b\n", [])
 
     def test_the_counts_of_a_hunk_that_are_left_out_are_one(self):
         for header, body in (("@@ -1 +1,2 @@", "-a\n+b\n+c\n"), ("@@ -1,2 +1 @@", "-a\n-b\n+c\n"),
@@ -930,7 +968,8 @@ class CommandTests(Case):
             self.assertIn("The check does not show that the prose is right", words)
             self.assertIn("Nothing is published", words)
             self.assertIn("a hunk header not of the form `@@ -a[,b] +c[,d] @@`, with or without a space and "
-                          "text behind it, a hunk whose lines", words)
+                          "text behind it, a hunk that is shorter than its header says. Nothing else of it is "
+                          "judged:", words)
             self.assertIn("a cut at the end of a line inside a file header, between two hunks or between two "
                           "files is not seen", words)
             self.assertIn("a version such as `name@1.5.0` too", words)
@@ -970,36 +1009,25 @@ class CommandTests(Case):
         self.assertEqual(files(), written)
 
     def test_the_source_imports_and_calls_nothing_that_starts_a_program_or_connects(self):
-        def read(source):
-            """The modules and names of a source, and those of them that are forbidden."""
-            modules, names = set(), set()
-            for node in ast.walk(ast.parse(source)):
-                if isinstance(node, ast.Import):
-                    modules.update(a.name.split(".")[0] for a in node.names)
-                elif isinstance(node, ast.ImportFrom) and node.module:
-                    modules.add(node.module.split(".")[0])
-                    names.update(a.name for a in node.names)
-                elif isinstance(node, ast.Attribute):
-                    names.add(node.attr)
-                elif isinstance(node, ast.Name):
-                    names.add(node.id)
-            starts = ("system", "popen", "exec", "spawn", "posix_spawn", "fork", "startfile", "eval", "__import__")
-            return modules, names, sorted(modules & {
-                "socket", "_socket", "urllib", "http", "requests", "ssl", "ftplib", "smtplib", "subprocess",
-                "multiprocessing", "asyncio", "pty", "ctypes", "importlib", "runpy"}) + [
-                    name for name in sorted(names) if name.startswith(starts)]
-        modules, names, forbidden = read(SOURCE.read_text(encoding="utf-8"))
+        modules, names, forbidden = names_in(SOURCE.read_text(encoding="utf-8"))
         self.assertIn("os", modules)
         self.assertIn("unlink", names)
         self.assertEqual(forbidden, [])
-        for name in ("socket", "_socket", "subprocess"):
-            for line in ("import %s", "from %s import x", "import os, %s as x"):
+
+    def test_the_static_check_sees_each_name_that_it_forbids(self):            # P81
+        self.assertEqual(sorted(MODULES), [
+            "_socket", "asyncio", "ctypes", "ftplib", "http", "importlib", "multiprocessing", "pty", "requests",
+            "runpy", "smtplib", "socket", "ssl", "subprocess", "urllib"])
+        self.assertEqual(sorted(STARTS), [
+            "__import__", "eval", "exec", "fork", "popen", "posix_spawn", "spawn", "startfile", "system"])
+        for name in MODULES:
+            for line in ("import %s", "from %s import x", "import os, %s as x", "import %s.x", "from %s.x import y"):
                 with self.subTest(line=line % name):
-                    self.assertEqual(read(line % name)[2], [name])
-        for name in ("system", "popen", "execv", "spawnv", "posix_spawn", "fork"):
-            for line in ("os.%s(x)", "from os import %s"):
+                    self.assertEqual(names_in(line % name)[2], [name])
+        for name in STARTS + ("execv", "spawnv"):
+            for line in ("os.%s(x)", "from os import %s", "%s(x)"):
                 with self.subTest(line=line % name):
-                    self.assertEqual(read(line % name)[2], [name])
+                    self.assertEqual(names_in(line % name)[2], [name])
 
     def test_no_program_is_started_no_connection_made_and_nothing_else_opened_for_writing(self):
         watch = ("import os, runpy, sys\n"
@@ -1030,6 +1058,8 @@ class CommandTests(Case):
                            # raised by name: a real call is stopped before it, when its socket is made
                            ("import sys; sys.audit('socket.connect', None, None)", 9),
                            ("import sys; sys.audit('socket.sendto', None, None)", 9),
+                           # no event of this name exists: every one below `socket.` counts, not a list (P82)
+                           ("import sys; sys.audit('socket.made_up', None)", 9),
                            ("import os, sys; open(sys.argv[1], 'x').close(); os.unlink(sys.argv[1])", 8),
                            ("import sys; open(sys.argv[1], 'w')", 8), ("import sys; open(sys.argv[1], 'ab')", 8),
                            ("import sys; open(sys.argv[0], 'r+')", 8),
@@ -1066,8 +1096,8 @@ class DocsTests(Case):
         named = [(len(row), row[3].strip()) for row in rows if len(row) > 3 and "tools/describe.py" in row[3]]
         self.assertEqual(named, [(6, "`tools/describe.py`")])
         row = next(row for row in rows if "tools/describe.py" in row[3])
-        self.assertIn("a diff that was cut inside a line or a hunk (a cut at the end of a line inside a file header, "
-                      "between two hunks or between two files is not seen)", row[2])
+        self.assertIn("a diff that was cut inside a line, a hunk that is shorter than its header says (a cut at the "
+                      "end of a line inside a file header, between two hunks or between two files is not seen)", row[2])
         self.assertTrue(any("Example inputs:" in line for line in lines))
         self.assertIn("`examples/evidence.json`", "\n".join(lines[start + len(rows):]))
 
