@@ -41,6 +41,7 @@ MAX_FILE_BYTES = 256 * 1024
 MAX_PROJECT_BYTES = 16 * 1024               # so that matching its globs stays far below the hook's time limit
 # The open of the project file must not wait for a writer (a FIFO) or take a terminal.
 _OPEN_FLAGS = os.O_RDONLY | (os.O_NONBLOCK | os.O_NOCTTY if os.name != "nt" else os.O_BINARY)
+_NOT_THERE = (FileNotFoundError, NotADirectoryError)
 LAYER_BUILTIN, LAYER_USER, LAYER_PROJECT, LAYER_ENV, LAYER_SESSION = (
     "built-in", "user file", "project file", "env", "session")
 
@@ -244,10 +245,8 @@ def _project_bytes(path: Path):
     The checks are made on the thing opened, not on the path, and no more than the limit is read."""
     try:
         fd = os.open(path, _OPEN_FLAGS)
-    except (FileNotFoundError, NotADirectoryError):
-        link = _broken_link(path)
-        if link is not None:
-            raise ConfigError("%s is a link that leads nowhere" % link) from None
+    except OSError as exc:
+        _nothing_there(path, exc)
         return None
     except ValueError:
         raise ConfigError("is at a path that cannot be looked at") from None      # a NUL in it
@@ -270,19 +269,26 @@ def _project_bytes(path: Path):
     return raw
 
 
-def _broken_link(path: Path):
-    """The first part of ``path``, from the top, that is a link to nothing; ``None`` when the path is only not
-    there, a file in the place of a folder above it included. Any other error is raised as it is."""
+def _nothing_there(path: Path, error: OSError) -> None:
+    """Return when nothing is at ``path``, a file in the place of a folder above it included. Else say why the
+    open failed with ``error``: the first part, from the top, that is a link to nothing, or the error itself."""
     for part in [*reversed(path.parents), path]:
         try:
             os.stat(part)
-        except (FileNotFoundError, NotADirectoryError):
+        except OSError as exc:
             try:
-                os.lstat(part)
-            except (FileNotFoundError, NotADirectoryError):
-                return None
-            return part
-    raise ConfigError("cannot be opened, and nothing on the way to it is missing")
+                link = stat.S_ISLNK(os.lstat(part).st_mode)
+            except _NOT_THERE:
+                if isinstance(exc, _NOT_THERE):
+                    return
+                raise exc from None
+            if not link:
+                raise
+            if isinstance(exc, PermissionError):        # what is behind it nobody can tell
+                raise ConfigError("%s is a link that leads nowhere or to a place that cannot be looked at (%s)"
+                                  % (part, exc.__class__.__name__)) from None
+            raise ConfigError("%s is a link that leads nowhere" % part) from None
+    raise error
 
 
 def parse_layer(data, name: str, path: str = "") -> Layer:
@@ -504,29 +510,31 @@ def apply_session(settings: Settings, session) -> Settings:
 class Settled(NamedTuple):
     """``settle``'s answer. Each fault is a ``ConfigError`` or ``None``."""
     settings: Settings
-    problem: object             # the fault of the user's own settings; built-in defaults then stand for them
+    problem: object             # the fault of the user's own settings; ``in_force`` then stands for them
     fault: object               # the fault of the project file, which then does not count
     layers: list                # what was read and not refused, the user file first
+    in_force: str               # what counts while there is a ``problem``, in words
 
 
 def settle(harness: str, model, user_file, config_dir, environ=None, session=None) -> Settled:
     """The settings in effect. The user's own result is complete before the project file is looked at."""
-    layers, problem = [], None
-    if user_file is not None and not os.path.isabs(user_file):
+    layers, problem, in_force = [], None, "the built-in defaults"
+    if user_file and not os.path.isabs(user_file):
         # it would be looked up in the current folder, which can be the one of the repository
         problem = ConfigError("the path must be absolute; the file is not read", where="%s (%s)" % (LAYER_USER, user_file))
-        user_file = None
+        user_file, in_force = None, "the built-in defaults, the environment and the session"
     try:
         layers = [layer for layer in [load_file(user_file, LAYER_USER)] if layer is not None]
         own = resolve(harness, model, layers, environ, session)
     except ConfigError as exc:
-        problem, layers = problem or exc, []
+        problem = exc if problem is None else ConfigError("%s; %s" % (problem, exc))
+        layers, in_force = [], "the built-in defaults"
         own = apply_session(defaults(), session)
     project, fault = load_project(config_dir)
     if project is None or problem is not None:
-        return Settled(own, problem, fault, layers)
+        return Settled(own, problem, fault, layers, in_force)
     settings, fault = with_project(own, project, harness, model, layers, environ, session)
-    return Settled(settings, None, fault, layers if fault else [*layers, project])
+    return Settled(settings, None, fault, layers if fault else [*layers, project], in_force)
 
 
 def with_project(own: Settings, project: Layer, harness: str, model, layers, environ=None, session=None):

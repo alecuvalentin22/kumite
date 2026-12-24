@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import re
@@ -681,6 +682,14 @@ class InstallTests(unittest.TestCase):
             with mock.patch("os.scandir", lambda path: real(path if str(path) == tmp else str(path) + "-gone")), \
                     self.assertRaises(OSError):
                 self.tree(tmp)                      # a folder that cannot be listed
+
+            @contextlib.contextmanager
+            def listed(path):                       # each entry is listed, and one of them cannot be looked at
+                with real(path) as entries:
+                    yield [mock.Mock(path=e.path, stat=mock.Mock(side_effect=PermissionError(e.path)))
+                           if e.path == str(file) else e for e in entries]
+            with mock.patch("os.scandir", listed), self.assertRaises(PermissionError):
+                self.tree(tmp)
             if hasattr(os, "mkfifo"):
                 os.mkfifo(str(sub / "pipe"))
                 with self.assertRaises(AssertionError), mock.patch.object(Path, "read_bytes", return_value=b""):

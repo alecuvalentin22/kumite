@@ -41,7 +41,7 @@ python3 -m guard hook --harness claude-code --config-dir <folder> --state-dir <f
 | Command | Use |
 |---|---|
 | `hook` | what the harness runs; `--harness` names a registered reader |
-| `check --harness H --path FILE` | print the figure, its source and the decision for one transcript, rollout or events file, as the hook decides with an empty state; writes nothing |
+| `check --harness H --path FILE` | print the figure, its source and the decision for one transcript, rollout or events file, as the hook decides with a state that works and is empty; says when you switched the guard off; writes nothing |
 | `snooze --key K --state-dir D (--off \| --extend N \| --clear)` | silence or raise the limits for one session; the warning prints the exact command |
 | `config --harness H [--model M]` | print every setting in effect and which layer set it; `--validate` also resolves every harness and model the files name |
 | `harnesses` | list the registered harnesses |
@@ -112,7 +112,9 @@ Resolution, in this order. A later step overrides an earlier one, key by key, ex
 5. the session: the `snooze` command
 
 Steps 1, 2, 4 and 5 are first resolved and checked without the project file, before it is read, and every block comes
-from that result alone. The project's limit counts only where the guard keeps state: with `--no-state`, with no session id,
+from that result alone. From your own warning limit on, the notices come at the same calls as without the project file:
+the project's limit only adds notices below it, each `renotice_tokens` of growth after the one before. It counts only
+where the guard keeps state: with `--no-state`, with neither a session id nor an absolute path of the session's record,
 or with a state file that cannot be read or written it has no effect, because the guard could not tell that it has warned
 already. The most specific scope wins. In a `models` table an exact id beats a glob or an alias, and a glob with
 more literal characters beats one with fewer. The aliases of the project file resolve only its own model keys, never
@@ -124,7 +126,8 @@ section, a value out of range or of the wrong type (a boolean is not an integer)
 placeholder that is not listed, `warn_tokens` not below `block_tokens` (also when the two come from
 different scopes: both sources are named), and `block: true` with no `block_tokens`. The hook never
 drops a key silently: it prints one `settings refused` line per session and uses the built-in
-defaults until the fault is fixed.
+defaults until the fault is fixed. The environment and the project file then change no limit; `FILLGUARD_OFF=1` and the
+session's snooze still count. Only for a relative path of the user file does the environment count as well, and the line says so.
 
 Any fault in the project file refuses that whole file: a key or section it may not hold, a bad value, a duplicate key,
 a glob that cannot be used, no valid JSON, more than 16,384 bytes, a link that leads nowhere, or a file that cannot be

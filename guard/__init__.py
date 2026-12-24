@@ -97,29 +97,25 @@ def _identity(payload: dict, harness: str):
 
 
 def _decide(reading, settings, saved: dict, *, harness, event_name, fields: dict):
-    """``decide.decide`` for the limit in use, with every block taken from the user's own settings.
+    """``decide.decide`` for the limit in use, which never changes what the user's own settings give.
 
-    The own settings are followed with an anchor of their own, so a limit of the project file moves neither
-    a block nor the note that a harness without blocks adds to its warning."""
+    The own settings are followed with an anchor of their own. From their warning limit on (every block lies
+    above it) the answer is theirs alone; a limit of the project file only adds notices below it."""
     own = settings.own
     followed = {"anchor": saved["own_anchor"], "blind": saved["blind"]}
     action, text = decide.decide(reading, own, followed, harness=harness, event_name=event_name, fields=fields)
-    before, saved["own_anchor"] = saved["own_anchor"], followed["anchor"]
-    if settings is own:                     # no project limit in use: the own answer is the answer
-        lower = min(own["warn_tokens"], config.PROJECT_WARN_FLOOR)
-        if saved["anchor"] == before or (reading.kind == measure.OK and reading.tokens < lower):
-            saved["anchor"] = followed["anchor"]
-        elif followed["anchor"] not in (None, before):
-            saved["anchor"] = followed["anchor"]
-        # else the anchor of a project's warning stays, so that it is not said again on the way back
-        saved["blind"] = followed["blind"]
+    saved["own_anchor"], saved["blind"] = followed["anchor"], followed["blind"]
+    if reading.kind != measure.OK:
         return action, text
-    over_block = own.block_active and reading.kind == measure.OK and reading.tokens >= own["block_tokens"]
-    if action == BLOCK or (action == WARN and over_block and not harness.can_block):
-        saved["anchor"] = reading.tokens
+    if reading.tokens >= own["warn_tokens"]:
+        saved["anchor"] = followed["anchor"]        # the notices below the limit count from the last one above it
         return action, text
-    without_block = config.Settings(dict(settings.values, block=False), settings.origins)
-    return decide.decide(reading, without_block, saved, harness=harness, event_name=event_name, fields=fields)
+    if settings is not own:
+        return decide.decide(reading, settings, saved, harness=harness, event_name=event_name, fields=fields)
+    if reading.tokens < config.PROJECT_WARN_FLOOR:
+        saved["anchor"] = None
+    # else the anchor of a project's warning stays, so that it is not said again on the way back
+    return action, text
 
 
 def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, user_file=None,
@@ -180,8 +176,8 @@ def evaluate(payload: dict, harness: str, config_dir=None, *, state_dir=None, us
             saved["config"] = None          # fixed: a later breakage is news again
         if problem is not None and saved["config"] != _digest(problem):
             saved["config"] = _digest(problem)
-            action, text = CONFIG, "[fillguard] settings refused: %s. Using the built-in defaults until it is fixed." \
-                % " ".join(problem.split())[:500]
+            action, text = CONFIG, "[fillguard] settings refused: %s. Using %s until it is fixed." \
+                % (" ".join(problem.split())[:500], settled.in_force)
         elif settings["enabled"]:
             action, text = _decide(reading, settings, saved, harness=entry, event_name=event, fields=fields)
         if settled.fault is not None and settings["enabled"] and not saved["project"]:

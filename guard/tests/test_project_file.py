@@ -127,17 +127,14 @@ USER_DETAILS = [
 ]
 
 
-def glob_fails():
-    """Newer Pythons take ``[z-a]`` for a set that holds nothing."""
-    try:
-        fnmatch.fnmatchcase("", "[z-a]")
-    except re.error:
-        return True
-    return False
+MATCH = fnmatch.fnmatchcase
 
 
-if not glob_fails():
-    FAULTS = [fault for fault in FAULTS if fault[2] != GLOB]
+def match(name, pattern):
+    """Stands in for ``fnmatch.fnmatchcase``: some Pythons cannot compile ``[z-a]``, others take it for an empty set."""
+    if "[z-a]" in pattern:
+        raise re.error("bad character range z-a")
+    return MATCH(name, pattern)
 
 
 class Files(unittest.TestCase):
@@ -145,6 +142,9 @@ class Files(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(os.path.realpath(tmp.name))
+        globs = mock.patch("fnmatch.fnmatchcase", match)
+        globs.start()
+        self.addCleanup(globs.stop)
         self.project = self.tmp / "project"
         self.cfg = self.project / ".kumite"
         self.cfg.mkdir(parents=True)
@@ -346,6 +346,51 @@ class Refused(Files):
             self.assertEqual(config.load_project(self.cfg)[0], None)
             self.assertIn("cannot be read (PermissionError)", self.config_command()[1])
 
+    def test_a_link_that_leads_nowhere_is_named_whatever_the_look_up_says(self):
+        self.only(None, USER)
+        nowhere = [MARK, "n" * 300, str(self.user_file / "x"), None]        # None: a link to itself
+        for number, to in enumerate(nowhere):
+            for inside in (True, False):                        # the file, and the folder that should hold it
+                folder = self.tmp / ("%d%s" % (number, inside)) / ".kumite"
+                (folder if inside else folder.parent).mkdir(parents=True)
+                link = folder / config.FILE_NAME if inside else folder
+                link.symlink_to(to or link.name)
+                with self.subTest(to=to and to[:20], inside=inside):
+                    self.assertEqual(self.said("codex", 5_000, cwd=folder.parent), SENTENCE)
+                    self.cfg = folder
+                    code, out, err = self.config_command()
+                    self.assertEqual(code, 2)
+                    for told in (out, err):
+                        self.assertIn("%s is a link that leads nowhere\n" % link, told)
+
+    def test_a_link_to_a_place_that_cannot_be_looked_at_says_so(self):
+        self.project_file.symlink_to(MARK)
+        real = os.stat
+
+        def deny(path, *args, **kw):
+            if str(path) == str(self.project_file):
+                raise PermissionError(MARK)
+            return real(path, *args, **kw)
+        for opened in (PermissionError(MARK), FileNotFoundError(MARK)):
+            with mock.patch("os.open", side_effect=opened), mock.patch("os.stat", deny):
+                layer, fault = config.load_project(self.cfg)
+            self.assertIsNone(layer)
+            self.assertIn("%s is a link that leads nowhere or to a place that cannot be looked at (PermissionError)"
+                          % self.project_file, str(fault))
+        self.project_file.unlink()
+        self.only({})                                           # a file of its own, no link
+        with mock.patch("os.open", side_effect=PermissionError(MARK)), mock.patch("os.stat", deny):
+            self.assertEqual(str(config.load_project(self.cfg)[1]),
+                             "project file (%s): cannot be read (PermissionError)" % self.project_file)
+
+    def test_an_open_that_fails_with_nothing_missing_refuses_the_file(self):
+        self.only({})
+        for error in (FileNotFoundError(MARK), PermissionError(MARK)):
+            with mock.patch("os.open", side_effect=error):
+                layer, fault = config.load_project(self.cfg)
+            self.assertIsNone(layer)
+            self.assertIn("cannot be read (%s)" % type(error).__name__, str(fault))
+
     def test_nothing_at_the_path_is_no_project_file_and_no_message(self):
         (self.tmp / "file").write_text("", encoding="utf-8")
         (self.tmp / "to-file").symlink_to("file")
@@ -432,25 +477,18 @@ class Refused(Files):
         self.assertEqual(seen[:3], ["user file", "session", "project file"])
 
     def test_a_glob_of_the_user_that_only_the_project_file_uses_refuses_the_project_file(self):
-        real = fnmatch.fnmatchcase
-
-        def match(name, pattern):                               # as a Python that cannot compile such a glob
-            if "[z-a]" in pattern:
-                raise re.error("bad character range z-a")
-            return real(name, pattern)
         user = dict(USER, aliases={"mine": MARK + "[z-a]"})
-        with mock.patch("fnmatch.fnmatchcase", match):
-            self.only(None, user)
-            self.assertEqual(self.said("codex", 70_000), "mine 70,000 of 70,000")
-            for project in ({"models": {"mine": {"warn_tokens": 60_000}}},
-                            {"harness_models": {h: {"mine": {"warn_tokens": 60_000}} for h in HARNESSES}}):
-                self.only(project, user)
-                for harness in HARNESSES:
-                    self.in_force(harness)
-                for argv in ((), ("--validate",)):              # refused for each model, so also with none
-                    code, out, _err = self.config_command("--harness", "codex", *argv)
-                    self.assertEqual(code, 2)
-                    self.assertIn("project file refused, it does not count: project file (%s): the glob" % self.project_file, out)
+        self.only(None, user)
+        self.assertEqual(self.said("codex", 70_000), "mine 70,000 of 70,000")
+        for project in ({"models": {"mine": {"warn_tokens": 60_000}}},
+                        {"harness_models": {h: {"mine": {"warn_tokens": 60_000}} for h in HARNESSES}}):
+            self.only(project, user)
+            for harness in HARNESSES:
+                self.in_force(harness)
+            for argv in ((), ("--validate",)):              # refused for each model, so also with none
+                code, out, _err = self.config_command("--harness", "codex", *argv)
+                self.assertEqual(code, 2)
+                self.assertIn("project file refused, it does not count: project file (%s): the glob" % self.project_file, out)
 
     def test_the_sentence_never_comes_again_in_a_session(self):
         for harness in HARNESSES:
@@ -538,6 +576,45 @@ class Refused(Files):
                                   env=self.env({"PYTHONDONTWRITEBYTECODE": "1"}))
             self.assertEqual((done.returncode, done.stderr), (0, ""))
             self.assertEqual(self.text(harness, json.loads(done.stdout)), SENTENCE + "\nmine 75,000 of 70,000")
+
+    def check(self, fill, *more, environ=None):
+        """(exit code, standard output, standard error) of ``check`` on a codex record."""
+        user = ["--user-config", str(self.user_file)] if self.user_file.exists() else []
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, environ or {}, clear=True), \
+                mock.patch.object(Path, "home", return_value=self.tmp), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["check", "--harness", "codex", "--path", str(self.record("codex", fill, "c")),
+                             "--config-dir", str(self.cfg)] + user + list(more))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_check_counts_the_projects_limit_as_the_hook_with_a_state_does(self):
+        self.only({"settings": {"warn_tokens": 60_000}}, USER)
+        for fill, action in ((59_999, "none"), (60_000, "warn"), (90_000, "block")):
+            shown = json.loads(self.check(fill, "--json")[1])
+            self.assertEqual((shown["action_on_a_prompt"], shown["warn_tokens"], shown["switched_off"]), (action, 60_000, None))
+            data = self.run_hook("codex", self.payload("codex", fill, self.new()))
+            self.assertEqual("none" if data is None else data.get("decision", "warn"), action)
+        self.assertNotIn("switched off", self.check(90_000)[1])
+
+    def test_check_says_that_the_user_switched_the_guard_off_and_gives_no_block(self):
+        off = {"settings": dict(USER["settings"], enabled=False)}
+        for user, env, by in ((off, {}, "user file: settings"), (USER, {"FILLGUARD_OFF": "1"}, "env FILLGUARD_OFF"),
+                              ({"settings": {"nope": 1}}, {"FILLGUARD_OFF": "1"}, "env FILLGUARD_OFF")):
+            for project in (None, {"settings": {"warn_tokens": 60_000}}):
+                self.only(project, user)
+                with self.subTest(by=by, project=project):
+                    self.assertEqual(self.said("codex", 95_000, environ=env), "")           # as the hook
+                    code, out, err = self.check(95_000, environ=env)
+                    self.assertEqual(code, 0)
+                    self.assertIn("would do on a prompt: none - the guard is switched off (%s)\n" % by, out)
+                    self.assertEqual("key nope" in err, "nope" in str(user))
+                    shown = json.loads(self.check(95_000, "--json", environ=env)[1])
+                    self.assertEqual((shown["action_on_a_prompt"], shown["block_active"], shown["switched_off"]), ("none", False, by))
+        self.only(None, USER)
+        code, out, err = self.check(95_000, environ={"FILLGUARD_OFF": "maybe"})             # no switch: a fault
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("FILLGUARD_OFF: must be 1 or 0", err)
 
     def test_check_decides_as_the_hook_does_and_says_the_fixed_sentence(self):
         self.only({"settings": {MARK: 1}}, USER)
@@ -708,14 +785,42 @@ class FloorAndBlock(Files):
         self.assertEqual(self.steps("copilot", (60_000, 80_000, 81_000, 86_000), project, user), ["warn", "note", "", ""])
         user["settings"]["warn_tokens"] = 70_000                # the user's own notice was at 70,000, with no note
         self.assertEqual(self.steps("copilot", (60_000, 70_000, 85_000), None, user), ["", "warn", ""])
-        self.assertEqual(self.steps("copilot", (60_000, 70_000, 85_000), project, user), ["warn", "", "warn"])
+        self.assertEqual(self.steps("copilot", (60_000, 70_000, 85_000), project, user), ["warn", "warn", ""])
 
-    def test_the_users_limit_adds_no_second_warning_where_no_note_is_due(self):
+    def test_from_the_users_limit_on_the_notices_come_as_without_the_project_file(self):
+        user = {"settings": {"warn_tokens": 90_000, "renotice_tokens": 10_000, "reset_margin_tokens": 5_000}}
+        project = {"settings": {"warn_tokens": 60_000}}
+        for harness in HARNESSES:
+            for fills, plain, lowered in (
+                    # below the user's limit each 10,000 after the one before, one of the user's own included
+                    ((60_000, 69_999, 70_000, 79_999, 80_000, 89_999, 90_000, 99_999, 100_000),
+                     ("", "", "", "", "", "", "warn", "", "warn"), ("warn", "", "warn", "", "warn", "", "warn", "", "warn")),
+                    ((90_000, 89_000, 90_000, 91_000), ("warn", "", "warn", ""), ("warn", "", "warn", "")),
+                    ((120_000, 80_000, 89_999), ("warn", "", ""), ("warn", "", "")),
+                    ((120_000, 75_000, 85_000), ("warn", "", ""), ("warn", "", "warn")),
+                    ((120_000, 95_000, 89_000), ("warn", "", ""), ("warn", "", "")),
+                    ((85_000, 90_000, 59_999, 60_000), ("", "warn", "", ""), ("warn", "warn", "", "warn"))):
+                with self.subTest(harness=harness, fills=fills):
+                    self.assertEqual(self.steps(harness, fills, None, user), list(plain))
+                    self.assertEqual(self.steps(harness, fills, project, user), list(lowered))
+
+    def test_from_the_users_limit_on_nothing_depends_on_the_project_file_whatever_the_figures_are(self):
+        user = {"settings": {"block_tokens": 100_000, "warn_tokens": 70_000, "renotice_tokens": 10_000, "reset_margin_tokens": 5_000}}
+        pick = random.Random(2)
+        for _ in range(25):
+            fills = [pick.choice((40_000, 55_000, 65_000, 69_999, 70_000, 79_000, 81_000, 92_000, 110_000)) for _ in range(7)]
+            for harness in ("copilot", "codex"):
+                plain, lowered = (self.steps(harness, fills, project, user) for project in (None, {"settings": {"warn_tokens": 50_000}}))
+                self.assertEqual([got for fill, got in zip(fills, lowered) if fill >= 70_000],
+                                 [got for fill, got in zip(fills, plain) if fill >= 70_000], (harness, fills))
+
+    def test_the_users_own_warning_comes_after_one_of_the_project_where_no_note_is_due(self):
         project = {"settings": {"warn_tokens": 60_000}}
         for harness, block, event in (("claude-code", True, "PostToolUse"), ("codex", True, "PostToolUse"),
                                       ("copilot", False, "UserPromptSubmit")):
             user = {"settings": {"block_tokens": 80_000, "warn_tokens": 79_000, "block": block}}
-            self.assertEqual(self.steps(harness, (60_000, 80_000), project, user, event), ["warn", ""])
+            self.assertEqual(self.steps(harness, (60_000, 80_000, 81_000), None, user, event), ["", "warn", ""])
+            self.assertEqual(self.steps(harness, (60_000, 80_000, 81_000), project, user, event), ["warn", "warn", ""])
 
     def test_the_text_of_a_block_and_of_a_note_shows_the_limit_in_use(self):
         self.only({"settings": {"warn_tokens": 60_000}}, {"settings": {
@@ -795,6 +900,14 @@ class State(Files):
             self.silent_until_the_users_limit(harness, nameless)
         self.assertNotIn(self.state_dir.name, os.listdir(self.tmp))
 
+    def test_the_limit_counts_with_no_session_id_where_an_absolute_path_names_the_session(self):
+        for harness in BLOCKERS:                                # copilot: its record is not found without an id
+            sid = self.new()
+            for fill, want in ((60_000, "mine 60,000 of 50,000"), (61_000, ""), (70_000, "mine 70,000 of 50,000")):
+                body = self.payload(harness, fill, sid)
+                del body["session_id"]
+                self.assertEqual(self.text(harness, self.run_hook(harness, body)), want, (harness, fill))
+
     def test_no_effect_with_a_state_that_cannot_be_read(self):
         def spoil(text):
             def put(sid):
@@ -868,6 +981,43 @@ class UserFile(Files):
         env = {"KUMITE_USER_CONFIG": "user.json"}
         self.assertIn("settings refused", self.said("codex", 500_000, "z", env))
         self.assertEqual(self.said("codex", 500_000, "z", env), "")                         # the session counts too
+
+    def test_the_message_names_what_is_in_force(self):
+        built_in = " Using the built-in defaults until it is fixed."
+        env = {"KUMITE_USER_CONFIG": "user.json", "FILLGUARD_WARN_TOKENS": "80000"}
+        for harness in HARNESSES:
+            told = self.said(harness, 5_000, environ=env)
+            self.assertTrue(told.endswith(". Using the built-in defaults, the environment and the session until it is fixed."), told)
+            sid, bad = self.new(), dict(env, FILLGUARD_BLOCK_TOKENS="70000")                # the environment has a fault too
+            told = self.said(harness, 5_000, sid, bad)
+            self.assertIn("the path must be absolute", told)
+            self.assertIn("warn_tokens=80000 (env FILLGUARD_WARN_TOKENS) must be below block_tokens=70000", told)
+            self.assertTrue(told.endswith(built_in), told)
+            self.assertEqual(self.said(harness, 99_999, sid, bad), "")
+            self.assertIn("context at 100,000", self.said(harness, 100_000, sid, bad))
+        self.only({"settings": {"warn_tokens": 60_000}}, {"settings": {"nope": 1}})
+        for harness in HARNESSES:                               # any other fault: the built-in defaults alone
+            sid, env = self.new(), {"FILLGUARD_WARN_TOKENS": "80000"}
+            self.assertTrue(self.said(harness, 5_000, sid, env).endswith(built_in))
+            self.assertEqual(self.said(harness, 99_999, sid, env), "")
+            self.assertIn("context at 100,000", self.said(harness, 100_000, sid, env))
+
+    def test_an_empty_name_is_no_user_file(self):
+        out = guard.evaluate(self.payload("codex", 100_000, "e"), "codex", self.cfg, user_file="", state_dir=self.state_dir)
+        self.assertEqual(out.action, "warn")
+
+    def test_the_user_file_is_looked_at_with_is_file_and_its_errors_are_told(self):
+        self.only(None, USER)
+        for error in (PermissionError(MARK), OSError(MARK)):    # on a Python where is_file hides them it says "absent"
+            with mock.patch.object(Path, "is_file", side_effect=error):
+                self.assertIn("user file (%s): cannot be read (%s)" % (self.user_file, type(error).__name__), self.said("codex", 5_000))
+        loop = self.tmp / "loop"
+        loop.symlink_to(loop.name)
+        try:
+            absent = not loop.is_file()
+        except OSError:
+            absent = False
+        self.assertEqual(self.said("codex", 5_000, environ={"KUMITE_USER_CONFIG": str(loop)}) == "", absent)
 
     def test_what_counts_as_no_user_file(self):
         folder, link = self.tmp / "folder", self.tmp / "link"

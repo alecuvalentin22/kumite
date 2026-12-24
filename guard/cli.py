@@ -87,6 +87,16 @@ def _hook(args) -> int:
     return 0
 
 
+def _switched_off(settings):
+    """What switches the guard off, in words, or ``None``. As in the hook, FILLGUARD_OFF wins over a fault."""
+    try:
+        if config.env_off(os.environ):
+            return "env FILLGUARD_OFF"
+    except config.ConfigError:
+        pass                                # a malformed switch is a fault of the settings, told as one
+    return None if settings["enabled"] else settings.origins["enabled"]
+
+
 def _check(args) -> int:
     from . import PROJECT_REFUSED, _decide
     entry = registry.get(args.harness)
@@ -102,23 +112,27 @@ def _check(args) -> int:
         sys.stderr.write(PROJECT_REFUSED + "\n")
     if settled.problem is not None:
         sys.stderr.write("fillguard: settings refused: %s\n" % settled.problem)
+    off = _switched_off(settings)
+    if settled.problem is not None and not off:
         return 2
     fields = decide.fields_for(reading, settings, entry, "<snooze command>", "<extend command>")
     action = decide.NONE
-    if settings["enabled"]:
+    if not off:
         action, _text = _decide(reading, settings, state.load(None, "")[0], harness=entry,
                                 event_name="UserPromptSubmit", fields=fields)
     info = {"harness": entry.name, "status": reading.kind, "figure": reading.tokens,
             "source": reading.source, "model": model, "note": reading.note,
             "warn_tokens": settings["warn_tokens"], "block_tokens": settings["block_tokens"],
-            "block_active": settings.block_active and entry.can_block, "action_on_a_prompt": action}
+            "block_active": settings.block_active and entry.can_block and not off, "action_on_a_prompt": action,
+            "switched_off": off}
     if args.json:
         sys.stdout.write(json.dumps(info, sort_keys=True) + "\n")
     else:
         figure = "%s tokens" % "{:,}".format(reading.tokens) if reading.tokens is not None else "no figure"
-        sys.stdout.write("%s: %s (%s)\nstatus: %s%s\nwould do on a prompt: %s\n"
+        sys.stdout.write("%s: %s (%s)\nstatus: %s%s\nwould do on a prompt: %s%s\n"
                          % (entry.label, figure, reading.source, reading.kind,
-                            " - " + reading.note if reading.note else "", action))
+                            " - " + reading.note if reading.note else "", action,
+                            " - the guard is switched off (%s)" % off if off else ""))
     return 0
 
 
@@ -169,8 +183,8 @@ def _config(args) -> int:
     entry_name = registry.canonical(args.harness)
     session = state.read_snooze(args.state_dir, args.key) \
         if args.state_dir and args.key and ids.KEY.fullmatch(args.key) else None
-    settings, problem, fault, layers = config.settle(entry_name, args.model, args.user_config, args.config_dir,
-                                                     os.environ, session)
+    settings, problem, fault, layers, _in_force = config.settle(entry_name, args.model, args.user_config,
+                                                                args.config_dir, os.environ, session)
     if args.validate and problem is None:
         problem, found = _validate(layers)
         fault = fault or found
