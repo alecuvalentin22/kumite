@@ -161,14 +161,17 @@ class ReadmeTests(unittest.TestCase):
         # so that a risky change in such a repo also looks like it needs no lane.
         text = " ".join(do_not_use_sentence(README).split())
         self.assertRegex(text, r"a small change that is not risky, in a repo whose PRs already get CI and a person's review")
-        self.assertIn("A risky change (hard to undo, or one that touches security or data) still comes under kumite", text)
+        self.assertIn("A risky change to files (hard to undo, or one that touches security or data) still comes under kumite", text)
         self.assertNotRegex(text, r"a small change in a repo")
 
     def test_a_risky_change_stays_under_kumite_except_in_the_users_own_checkout(self):
         # Wrong version: the sentence on a risky change with no word on the own checkout, which reads as if kumite also
         # runs on risky work that the user wants in their own checkout, against line 1 of "Does it fit".
         text = " ".join(do_not_use_sentence(README).split())
-        self.assertIn("still comes under kumite, even in such a repo, unless you want it in your own checkout.", text)
+        self.assertIn("still comes under kumite in such a repo, unless you want it in your own checkout.", text)
+        self.assertNotIn("even in such a repo", text)
+        self.assertTrue(text.endswith("A risky change to files (hard to undo, or one that touches security or data) "
+                                      "still comes under kumite in such a repo, unless you want it in your own checkout."))
         # The own checkout is named first (line 1), then the small change (line 2), then the risky one.
         self.assertLess(text.index("your own checkout"), text.index("a small change that is not risky"))
         self.assertLess(text.index("a small change that is not risky"), text.index("A risky change"))
