@@ -17,10 +17,10 @@ check fails, with one line for each reason, on:
     at the end of a line, line ends and empty lines do not count
   - the form of a secret; a home path, an email address, an IP address or a host name (after
     `://` or `@`) that is not word for word in `allow` and is not the host of `repo`
-  - with --diff (- is standard input): a text that is no diff, a hunk header that is not of
-    the two-sided form, `---` and `+++` that are no pair, a line behind a whole hunk that is
-    no hunk, file or `-- `, a diff that ends inside a file; a cut exactly between two whole
-    files or two whole hunks cannot be seen
+  - with --diff (- is standard input): a text that is not the output of `git diff` (that of
+    `git format-patch` is not), a hunk header that is not of the two-sided form, `---` and
+    `+++` that are no pair, a line behind a whole hunk that is no hunk or file, a diff that
+    ends inside a file; a cut exactly between two whole files or two whole hunks cannot be seen
   - a mention of reviewers, agents or tools that made the change; a name in `subject_tools`
     frees the listed word that it equals
 A `note:` line (a section over 1,500 characters, another heading) changes no exit code.
@@ -123,7 +123,7 @@ NOTHING = r"(?:e69d(?:e(?:2(?:9[0-9a-f]*)?)?)?|473a(?:0(?:f(?:4[0-9a-f]*)?)?)?)"
 EMPTY = r"(?:new|deleted) file mode [0-7]{6}\nindex (?:0{4,}\.\.%s|%s\.\.0{4,})\n" % (NOTHING, NOTHING)
 PATCH = r"GIT binary patch\n(?:(?:literal|delta) [0-9]+\n(?:\S+\n)+\n){2}"
 BINARY = r"(?:[a-z].*\n)+(?:Binary files .+ differ\n|%s)" % PATCH
-NO_HUNK = re.compile(r"diff --git .+\n(?:%s(?:%s)?|%s|%s|%s)(?=\n|-- \n|\Z)" % (MODES, SAME, SAME, EMPTY, BINARY))
+NO_HUNK = re.compile(r"diff --git .+\n(?:%s(?:%s)?|%s|%s|%s)(?=\n|\Z)" % (MODES, SAME, SAME, EMPTY, BINARY))
 
 # The messages of argparse that hold no value of the command line.
 OWN_WORDS = re.compile(r"the following arguments are required: |argument --[a-z]+: expected one argument$")
@@ -507,7 +507,7 @@ def diff_reasons(text):
             else:
                 out.append((n, "a hunk header that is not of the known form, or not behind a file header"))
                 place = "broken"
-        elif line == "-- " or (line == "" and place == "header"):   # the signature of a patch, or the end of a header
+        elif line == "" and place == "header":                  # the end of a header
             place = "text"
         elif place == "hunks" or (line.startswith("+++ ") and not held[-1].startswith("--- ")):
             out.append((n, STRAY))

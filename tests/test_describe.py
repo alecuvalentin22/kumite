@@ -682,7 +682,7 @@ class DiffTests(Case):
     def test_a_whole_diff_passes(self):
         for diff in (self.DIFF, self.DIFF.replace("\n one\n", "\n\n"), self.DIFF.rstrip("\n"),
                      "A message.\n" + self.DIFF,
-                     self.DIFF.replace("\r", "").replace("\n", "\r\n"), self.DIFF + "-- \n2.0\n\n",
+                     self.DIFF.replace("\r", "").replace("\n", "\r\n"),
                      self.DIFF.replace("diff --git a/x b/x\n", "").replace("diff --git a/y b/y\n", "")):
             self.judge(diff, [])
 
@@ -723,19 +723,20 @@ class DiffTests(Case):
         modes = "diff --git a/z b/z\nold mode 100644\nnew mode 100755\n"
         self.judge(modes + "--- a/z\n+++ b/z\n" + hunk, [])
         self.judge(modes + "--- a/z\n+++ b/z\n", [self.BARE % 1])
-        for between in ("\ncommit 1\n", "-- \n2.0\n"):
-            for text, reason in (("--- a/x\n", self.BARE), ("--- a/x\n+++ b/x\n", self.BARE),
-                                 ("+++ b/x\n", self.STRAY)):
-                with self.subTest(between=between, text=text):
-                    self.judge(modes + between + text, [reason % 6])
+        for text, reason in (("--- a/x\n", self.BARE), ("--- a/x\n+++ b/x\n", self.BARE), ("+++ b/x\n", self.STRAY)):
+            with self.subTest(text=text):
+                self.judge(modes + "\ncommit 1\n" + text, [reason % 6])
 
     def test_what_may_stand_behind_a_whole_hunk(self):
-        for line in ("+++ b/x", "x", "+x", "-x", " x", "", "\\ No newline at end of file"):
+        for line in ("+++ b/x", "x", "+x", "-x", " x", "", "-- ", "\\ No newline at end of file"):
             with self.subTest(line=line):          # DIFF ends with a whole hunk; the mark has its place there once
                 first = "\\ No newline at end of file\n" * line.startswith("\\")
                 self.judge(self.DIFF + first + line + "\n", [self.STRAY % (21 if first else 20)])
                 self.judge(self.DIFF + first + line + "\n" + self.DIFF, [self.STRAY % (21 if first else 20)])
-        self.judge(self.DIFF + "-- \n2.0\n+++ b/x\n", [self.STRAY % 22])
+        hunk = "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"
+        for behind in ("-- \n2.0\n\n", "-- \n-more\n+more\n", "-- \n"):
+            with self.subTest(behind=behind):
+                self.judge(hunk + behind, [self.STRAY % 6])
 
     def test_the_mark_of_a_missing_line_end(self):
         head, mark = "--- a/x\n+++ b/x\n@@ -1 +1 @@\n", "\\ No newline at end of file\n"
@@ -787,9 +788,10 @@ class DiffTests(Case):
                "index 1234567..89abcde 100644\n",
                blob + "Binary files a/z and\n", blob + patch[:-1], blob + patch[:patch.index("literal 0")])
         for text in whole + tuple(text.replace("\n", "\r\n") for text in whole):
-            for behind in ("", self.DIFF, "\ncommit 1\n", "-- \n2.0\n"):
+            for behind in ("", self.DIFF, "\ncommit 1\n"):
                 with self.subTest(text=text, behind=behind):
                     self.judge(self.DIFF + head + text + behind, [])
+            self.judge(self.DIFF + head + text + "-- \n2.0\n", [self.BARE % 20])
         for text in cut:
             for behind in ("", self.DIFF):
                 with self.subTest(text=text, behind=behind):
@@ -896,6 +898,7 @@ class CommandTests(Case):
             self.assertIn("The check does not show that the prose is right", words)
             self.assertIn("Nothing is published", words)
             self.assertIn("a cut exactly between two whole files or two whole hunks cannot be seen", words)
+            self.assertIn("(that of `git format-patch` is not)", words)
             self.assertIn("a line that begins with `## ` is a heading wherever it stands", words)
 
     def test_help_as_the_value_of_an_option_is_a_file(self):
