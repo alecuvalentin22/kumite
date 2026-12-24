@@ -1395,6 +1395,18 @@ class ConfigCommand(Files):
         self.assertEqual(code, 2)
         self.assertIn("model m-9)", err)
 
+    def test_validate_does_not_try_the_target_of_an_alias_and_the_help_and_the_docs_say_so(self):
+        self.only(None, {"models": {"m-*": {"block_tokens": 50_000}}, "aliases": {"mine": "m-7"}})
+        self.assertEqual([self.config_command("--harness", "codex", *more)[0] for more in (("--validate",), ("--model", "m-7"))], [0, 2])
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"COLUMNS": "400"}), contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            cli.main(["config", "--help"])
+        doc = (HOOK.parent.parent / "docs" / "context-guard.md").read_text(encoding="utf-8")
+        row = "".join(line for line in doc.splitlines() if line.startswith("| `config "))
+        for text in (" ".join(out.getvalue().split()), row.replace("`", "")):
+            self.assertIn("the harnesses, the models and the alias names that the files hold", text)
+            self.assertIn("try a model id that stands only as the target of an alias with --model", text)
+
     def test_validate_checks_the_users_settings_before_the_project_file_is_read(self):
         code = ("real = config.resolve\n"
                 "def resolve(harness, model, layers=(), *more):\n"

@@ -55,7 +55,8 @@ def _parser() -> argparse.ArgumentParser:
     show.add_argument("--state-dir")
     show.add_argument("--key", help="a session key, to include its snooze and whether its state can be read (with --state-dir)")
     show.add_argument("--validate", action="store_true",
-                      help="also resolve every harness and model the files name, to find a bad pair")
+                      help="also resolve the harnesses, the models and the alias names that the files hold, to find a bad "
+                           "pair; try a model id that stands only as the target of an alias with --model")
     show.add_argument("--json", action="store_true")
     sub.add_parser("harnesses", help="list the registered harnesses")
     return parser
