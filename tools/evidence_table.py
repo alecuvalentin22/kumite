@@ -55,12 +55,15 @@ RESULTS = {
     "shared": ("n/a",),
     "pair": ("skipped", "interrupted"),
 }
+ENDED = ("clean", "did not converge")
 NUMBER = re.compile(r"[0-9]+\.?[0-9]*|\.[0-9]+")
 COUNT = re.compile(r"[0-9]{1,9}")
 SHA = re.compile(r"[0-9a-f]{64}")
 LISTED = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
-REGISTER = re.compile(r"evidence list: ([0-9]{1,9}) ([0-9a-f]{64})(?![0-9A-Za-z])")
-# What REGISTER refuses is never skipped in silence: the words in any form, then a colon and a digit, or a long hash.
+REGISTER = re.compile(r"evidence list: ([0-9]{1,9}) ([0-9a-f]{64})(?![0-9a-f])")
+# What REGISTER refuses is never skipped in silence: the exact words with their colon always count as an entry,
+# the words in another form when a colon and a digit, or a long hash, come after them.
+REGISTER_EXACT = "evidence list:"
 REGISTER_WORDS = re.compile(r"evidence[\s_-]*list", re.IGNORECASE)
 REGISTER_LOOSE = re.compile(r"[^\w:]*:.*[0-9]|.*[0-9a-f]{32}", re.IGNORECASE | re.DOTALL)
 OTHER_MODEL = "another model"
@@ -104,7 +107,7 @@ def read_table(folder, name):
     rows, prefixes, done, data = [], [], 0, b""
     try:
         header = next(reader, None)
-        if header is None or sorted(header) != sorted(COLUMNS[name].split(",")):
+        if header != COLUMNS[name].split(","):
             raise Unusable("%s: line 1: the columns are not %s" % (path, COLUMNS[name]))
         while True:
             data += "".join(lines[done:reader.line_num]).encode("utf-8")
@@ -121,14 +124,14 @@ def read_table(folder, name):
 
 
 def split_page(path):
-    """(lines before the block, its lines, lines after it, the line end of the block)."""
+    """(lines before the block, its lines, lines after it); a marker line that ends with CR LF is none."""
     lines = read(path).split("\n")
-    begins = [n for n, line in enumerate(lines) if line in (BEGIN, BEGIN + "\r")]
-    ends = [n for n, line in enumerate(lines) if line in (END, END + "\r")]
+    begins = [n for n, line in enumerate(lines) if line == BEGIN]
+    ends = [n for n, line in enumerate(lines) if line == END]
     if len(begins) != 1 or len(ends) != 1 or begins[0] > ends[0]:
         raise Unusable("%s: needs one line %s and below it one line %s" % (path, BEGIN, END))
     begin, end = begins[0], ends[0]
-    return lines[:begin + 1], lines[begin + 1:end], lines[end:], "\r" if lines[begin].endswith("\r") else ""
+    return lines[:begin + 1], lines[begin + 1:end], lines[end:]
 
 
 # ---- the rules E1 to E3 and C5; each function returns the broken ones, one text each
@@ -262,7 +265,7 @@ def check_register(text, prefixes, path):
             entry = REGISTER.match(line, this.start())
             if entry:
                 values.append(("row %d" % number,) + entry.groups())
-            elif REGISTER_LOOSE.match(line[this.end():end].replace("<sha256>", "")):    # the bare form is no value
+            elif line.startswith(REGISTER_EXACT, this.start()) or REGISTER_LOOSE.match(line[this.end():end]):
                 values.append(("row %d" % number, None, None))
                 broken.append("%s: row %d: C5: not `evidence list: <count> <sha256>`" % (path, number))
     return broken + check_values(values, prefixes, path)
@@ -368,21 +371,24 @@ def opening(pairs):
                names("reviewer_models", split=True), names("kit_version"), names("protocol_version")), ""]
 
 
-def outcomes(pairs, compared):
-    rows = []
+def outcomes(pairs):
+    rows, ended = [], []
     for pair in pairs:
         single = pair.arms.get("pair")
         results = [(single or pair.arms[arm])["result"] for arm in ("L", "H")]
-        remarks = ["%s%s: %s" % ("" if single else arm + " ", column, cell(pair.arms[arm][column]))
+        remarks = ["%s %s: %s" % (arm, column, cell(pair.arms[arm][column]))
                    for arm in ("L", "H", "shared", "pair") if arm in pair.arms
                    for column in ("deviation", "note") if pair.arms[arm][column] not in ("", "n/a")]
         rows.append([name_of(pair), cell(pair.run["unit"]), pair.run["kind"], day(pair)] + results
                     + ["; ".join(remarks)])
-    states = [(clean(pair, "L"), clean(pair, "H")) for pair in compared]
+        if all(result in ENDED for result in results):
+            ended.append(pair)
+    states = [(clean(pair, "L"), clean(pair, "H")) for pair in ended]
     lines = ["### Outcomes", ""]
     lines += table(["pair", "unit", "kind", "date", "result L", "result H", "deviation or note"], rows)
-    lines += ["Of the %d pairs in the comparison: both arms clean %d, only L clean %d, only H clean %d, neither %d."
-              % (len(compared), states.count((True, True)), states.count((True, False)),
+    lines += ["Of the %d pairs whose two results are `clean` or `did not converge`, also those left out for another "
+              "model: both arms clean %d, only L clean %d, only H clean %d, neither %d."
+              % (len(ended), states.count((True, True)), states.count((True, False)),
                  states.count((False, True)), states.count((False, False))), ""]
     lost = ["- %s: %s" % (name_of(pair), cell("; ".join(pair.reasons))) for pair in pairs if pair.reasons]
     lines += ["Left out of the comparison (%d of %d pairs)%s" % (len(lost), len(pairs), ":" if lost else "."), ""]
@@ -493,7 +499,7 @@ def make_block(runs, results, kept):
     pairs = make_pairs(runs, results)
     compared = [pair for pair in pairs if not pair.reasons]
     both = [pair for pair in pairs if clean(pair, "L") and clean(pair, "H")]
-    lines = [""] + opening(pairs) + outcomes(pairs, compared) + audit(both) + cost(compared) + rounds(compared)
+    lines = [""] + opening(pairs) + outcomes(pairs) + audit(both) + cost(compared) + rounds(compared)
     lines += reading(compared, [pair for pair in both if not pair.reasons]) + ["### Kept values of the run list", ""]
     lines += table(["date", "count", "sha256"],
                    [[cell(row.cells[name]) for name in ("date", "count", "sha256")] for row in kept])
@@ -516,8 +522,10 @@ def remove(temp):
     """Remove the temporary file; a text for the error line when it stays."""
     try:
         os.unlink(temp)
-    except OSError as err:
-        return "; %s is left behind: %s: %s" % (temp, type(err).__name__, err)
+    except FileNotFoundError:           # the rename was done already: nothing stays
+        return ""
+    except BaseException as err:        # a second interrupt too: the file is named, and the run ends all the same
+        return "%s is left behind: %s: %s" % (temp, type(err).__name__, err)
     return ""
 
 
@@ -536,8 +544,17 @@ def write_page(path, text):
     except BaseException as err:
         left = "" if temp is None else remove(temp)
         if not isinstance(err, (OSError, RuntimeError)):
+            if left:                    # an interrupt goes on as it is, so the file is named here
+                put(sys.stderr, "error: %s" % left)
             raise
-        raise Unusable("%s: not written: %s: %s%s" % (path, type(err).__name__, err, left))
+        raise Unusable("%s: not written: %s: %s%s" % (path, type(err).__name__, err, "; " + left if left else ""))
+
+
+def same_file(page, register):
+    try:
+        return os.path.samefile(page, register)
+    except (OSError, ValueError) as err:
+        raise Unusable("%s: not compared with %s: %s: %s" % (page, register, type(err).__name__, err))
 
 
 def work(args):
@@ -554,23 +571,20 @@ def work(args):
             unusable.append(str(err))
     if unusable:
         raise Unusable("\n".join(unusable))
+    if "register" in got and same_file(args.page, args.register):
+        raise Usage("--page and --register name the same file: %s" % args.register)
 
     (runs, prefixes), (results, _), (kept, _) = [got[name] for name in COLUMNS]
-    before, have, after, line_end = got["page"]
+    before, have, after = got["page"]
     problems = check_runs(runs, prefixes) + check_results(results, runs)
-    want = None if problems else [line + line_end for line in make_block(runs, results, kept)]
+    want = None if problems else make_block(runs, results, kept)
     problems += check_kept(kept, prefixes)
     if "register" in got:
         problems += check_register(got["register"], prefixes, args.register)
     if args.write:
         if problems:
             return problems, "nothing written: a rule is broken"
-        text = "\n".join(before + want + after)
-        if "register" in got and os.path.samefile(args.page, args.register):    # the write changes the register too
-            problems = check_register(text, prefixes, "%s, as the write would leave it" % args.register)
-            if problems:
-                return problems, "nothing written: the write would break a rule of the register"
-        write_page(args.page, text)
+        write_page(args.page, "\n".join(before + want + after))
         return [], "written: %s, %d pairs" % (args.page, len(runs))
     if want is None:
         return problems, "the page was not compared: a rule of the records is broken"
@@ -592,7 +606,8 @@ def parse(argv):
     parser.add_argument("--records", required=True, metavar="<folder>", help="runs.csv, results.csv and kept.csv")
     parser.add_argument("--page", required=True, metavar="<file>", help="the Markdown page with the two marker lines")
     parser.add_argument("--register", metavar="<file>",
-                        help="also compare its lines `evidence list: <count> <sha256>` with runs.csv")
+                        help="another file than the page: also compare its lines `evidence list: <count> <sha256>` "
+                             "with runs.csv; any other line with `evidence list:` is a broken rule")
     parser.add_argument("--write", action="store_true", help="replace the lines between the markers")
     return parser.parse_args(argv)
 
@@ -607,6 +622,9 @@ def main(argv=None):
         with localcontext() as context:
             context.prec = MAX_PREC         # sums and differences are exact: no rounding at 28 digits
             problems, note = work(args)
+    except Usage as err:
+        put(sys.stderr, "usage error: %s" % err)
+        return 2
     except Unusable as err:
         for line in str(err).split("\n"):
             put(sys.stderr, "error: %s" % line)

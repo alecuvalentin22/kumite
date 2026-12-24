@@ -228,7 +228,7 @@ class PageTests(Case):
 
     def test_the_text_outside_the_block_stays_byte_for_byte(self):
         w = World(self)
-        head, tail = "\ufeffa\r\nb \u2028 c\x0c\n`%s`\n" % BEGIN, "\r\n\r\nz\x85\t \n\n"
+        head, tail = "\ufeffa\r\nb \u2028 c\x0c\n`%s`\n" % BEGIN, "\n\r\nz\x85\t \n\n"
         w.page.write_bytes((head + BEGIN + "\nold\n" + END + tail).encode("utf-8"))
         text = w.run("--write")
         self.assertEqual(text[0], 0, text)
@@ -237,12 +237,11 @@ class PageTests(Case):
         self.assertTrue(data.endswith("\n" + END + tail))
         self.assertEqual(w.run()[0], 0)
 
-    def test_a_page_with_crlf_keeps_it_in_the_block(self):
-        w = World(self)
-        w.page.write_bytes(("a\r\n%s\r\n%s\r\n" % (BEGIN, END)).encode("utf-8"))
-        self.assertEqual(w.run("--write")[0], 0)
-        self.assertNotRegex(w.page.read_bytes().decode("utf-8"), r"(?<!\r)\n")
-        self.assertEqual(w.run()[0], 0)
+    def test_a_marker_line_with_crlf_is_none(self):
+        for first, second in (("\r", "\r"), ("\r", ""), ("", "\r")):
+            w = World(self)
+            w.page.write_bytes(("a\r\n%s%s\n%s%s\nb\r\n" % (BEGIN, first, END, second)).encode("utf-8"))
+            self.unusable(w, "page.md", "needs one line")
 
     def test_a_page_without_the_two_lines_in_order_is_exit_2(self):
         for lines in ([], [BEGIN], [END], [END, BEGIN], [BEGIN, BEGIN, END], [BEGIN, END, END], [BEGIN + " x", END]):
@@ -280,6 +279,37 @@ class PageTests(Case):
             with self.assertRaises(KeyboardInterrupt):
                 w.run("--write")
         self.assertEqual(w.page.read_bytes(), before)
+        self.assertEqual(sorted(os.listdir(str(w.root))), ["page.md", "records"])
+
+    def test_an_interrupted_write_names_a_temporary_file_that_stays(self):
+        for stop in (KeyboardInterrupt, SystemExit):
+            for refusal in (OSError("no removal"), KeyboardInterrupt("no removal")):
+                w = World(self)
+                before = w.page.read_bytes()
+                out, err = io.StringIO(), io.StringIO()
+                with mock.patch.object(evidence_table.os, "replace", side_effect=stop), \
+                        mock.patch.object(evidence_table.os, "unlink", side_effect=refusal), \
+                        contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    with self.assertRaises(stop):
+                        evidence_table.main(["--records", str(w.records), "--page", str(w.page), "--write"])
+                left = [name for name in os.listdir(str(w.root)) if name.startswith(".evidence_table.")]
+                self.assertEqual(len(left), 1)
+                self.assertEqual((out.getvalue(), err.getvalue()), ("", "error: %s is left behind: %s: no removal\n" % (
+                    w.root / left[0], type(refusal).__name__)))
+                self.assertEqual(w.page.read_bytes(), before)
+
+    def test_an_interrupt_after_the_rename_names_no_file(self):
+        w = World(self)
+        real = os.replace
+
+        def replace(source, target):
+            real(source, target)
+            raise KeyboardInterrupt
+        err = io.StringIO()
+        with mock.patch.object(evidence_table.os, "replace", replace), contextlib.redirect_stderr(err):
+            with self.assertRaises(KeyboardInterrupt):
+                evidence_table.main(["--records", str(w.records), "--page", str(w.page), "--write"])
+        self.assertEqual(err.getvalue(), "")
         self.assertEqual(sorted(os.listdir(str(w.root))), ["page.md", "records"])
 
     def test_the_new_page_comes_from_a_file_beside_it(self):
@@ -495,7 +525,6 @@ class KeptTests(Case):
                     "evidence list:2 " + "0" * 64):
             more = self.register(w, text=bad + "\n" + whole)
             self.broken(w, "register.md", "row 1", "C5", "not `evidence list", more=more)
-        self.assertEqual(w.run("--write", *self.register(w, text="the evidence list: see below\n" + whole))[0], 0)
 
     def test_a_register_entry_that_cannot_be_parsed_is_a_broken_rule(self):
         w = World(self)
@@ -507,7 +536,9 @@ class KeptTests(Case):
                     "evidence list:  2 " + value, "evidence list: 1234567890 " + value, "Evidence List: 2 " + value,
                     "evidence  list: 2 " + value, "evidence-list: 2 " + value, "evidence list 2 " + value,
                     "evidence list 2 " + value.upper(), "evidence list : 2", "evidence list: 2",
-                    "evidence list: count 2 abc", "evidence list = 2 " + value):
+                    "evidence list: count 2 abc", "evidence list = 2 " + value, "evidence list: two abc",
+                    "evidence list:", "evidence list: ", "the evidence list: see below", "2026: evidence list: none",
+                    "form: `evidence list: <count> <sha256>`"):
             for text, row in ((bad + "\n" + whole, 1), (whole + "\n" + bad, 2), (whole + "; " + bad, 1),
                               (bad + "; " + whole, 1)):
                 with self.subTest(text=text):
@@ -519,46 +550,44 @@ class KeptTests(Case):
         text = "evidence list: 2 %s\nevidence list: -5 %s\n" % (value, sha(w.ends[5]))
         self.assertEqual(w.run("--write", *self.register(w, text=text))[2].count("C5"), 1)    # row 1 is not the last
         self.assertEqual(w.run("--write", *self.register(w, text="my evidence list (%s)\n" % whole))[0], 0)
-        for prose in ("the evidence list has 5 rows", "form: `evidence list: <count> <sha256>`",
-                      "2026: evidence list: none"):
-            self.assertEqual(w.run("--write", *self.register(w, text=prose + "\n" + whole))[::2], (0, ""), prose)
+        prose = "the evidence list has 5 rows"
+        self.assertEqual(w.run("--write", *self.register(w, text=prose + "\n" + whole))[::2], (0, ""))
+        for after in ("", "\r", ".", ", kept 2 times", "x", "Z", "_", " evidence", ": see the list"):
+            self.assertEqual(w.run("--write", *self.register(w, text=whole + after + "\n"))[::2], (0, ""), after)
 
     def test_two_values_on_one_line_are_both_compared(self):
         w = World(self)
         text = "evidence list: 2 %s, evidence list: 5 %s\n" % ("0" * 64, sha(w.ends[5]))
         self.broken(w, "register.md", "row 1", "first 2 rows", "another sha256", more=self.register(w, text=text))
 
-    def test_a_write_never_takes_the_value_out_of_its_register(self):
-        for link in (False, True):
-            w = World(self)
-            path = w.page
-            if link:
-                path = w.root / "register.md"
-                path.symlink_to(w.page)
-            more = ("--register", str(path))
-            line = "evidence list: 5 %s" % sha(w.ends[5])
-            w.swap("page", "old", line)
-            before = w.page.read_bytes()
-            code, out, err = w.run("--write", *more)
-            self.assertEqual(code, 1)
-            self.assertIn("as the write would leave it: C5: no value", err)
-            self.assertIn("nothing written", out)
-            self.assertEqual(w.page.read_bytes(), before)
-            w.swap("page", "tail", line + "\ntail")
-            self.assertEqual(w.run("--write", *more)[::2], (0, ""))
-            self.assertEqual(w.run(*more)[::2], (0, ""))
+    def test_the_page_as_its_own_register_is_a_usage_error(self):
+        for make in (None, os.symlink, os.link):
+            for old in ("old", "tail"):         # the value inside the block, and outside of it
+                w = World(self)
+                w.text()
+                path = w.page
+                if make:                        # after the write: its rename would part a hard link
+                    path = w.root / "register.md"
+                    make(str(w.page), str(path))
+                w.swap("page", KEPT if old == "old" else old, "evidence list: 5 %s" % sha(w.ends[5]))
+                self.unusable(w, "usage error: --page and --register name the same file",
+                              more=("--register", str(path)))
+        w = World(self)
+        more = self.register(w, (5, sha(w.ends[5])))
+        w.swap("page", "tail", "evidence list: 5 %s\ntail" % sha(w.ends[5]))
+        (w.root / "register.md").write_bytes(w.page.read_bytes())
+        self.assertEqual(w.run("--write", *more)[0], 0)         # a copy is another file
 
-    def test_a_write_never_puts_a_wrong_value_into_its_register(self):
+    def test_a_page_and_register_that_cannot_be_compared_are_exit_2(self):
+        w = World(self)
+        with mock.patch.object(evidence_table.os.path, "samefile", side_effect=OSError("no stat")):
+            self.unusable(w, "page.md", "register.md", "no stat", more=self.register(w, (5, sha(w.ends[5]))))
+
+    def test_a_note_with_the_words_of_the_register_does_not_matter(self):
         w = World(self)
         w.results[1]["note"] = "evidence list: 2 " + "0" * 64
         w.save_results()
-        w.swap("page", "tail", "evidence list: 5 %s\ntail" % sha(w.ends[5]))
-        before = w.page.read_bytes()
-        code, _, err = w.run("--write", "--register", str(w.page))
-        self.assertEqual(code, 1)
-        self.assertIn("another sha256", err)
-        self.assertEqual(w.page.read_bytes(), before)
-        self.assertEqual(w.run("--write", *self.register(w, (5, sha(w.ends[5]))))[0], 0)     # another file: no matter
+        self.assertEqual(w.run("--write", *self.register(w, (5, sha(w.ends[5]))))[0], 0)
 
     def test_a_malformed_row_of_kept_hides_no_other_row(self):
         w = World(self)
@@ -626,9 +655,10 @@ class BlockTests(Case):
                                                         "clean", "H note: merged; shared note: lead and audit"])
         self.assertEqual(w.cells("Outcomes", "demo-2")[2:6], ["private", "2026-01-06", "clean", "did not converge"])
         self.assertEqual(w.cells("Outcomes", "demo-3")[6], "L deviation: another model answered one run")
-        self.assertEqual(w.cells("Outcomes", "demo-5")[4:], ["skipped", "skipped", "note: the unit was dropped"])
-        self.assertIn("Of the 3 pairs in the comparison: both arms clean 2, only L clean 1, only H clean 0, neither 0.",
-                      part)
+        self.assertEqual(w.cells("Outcomes", "demo-5")[4:], ["skipped", "skipped",
+                                                            "pair note: the unit was dropped"])
+        self.assertIn("Of the 3 pairs whose two results are `clean` or `did not converge`, also those left out for "
+                      "another model: both arms clean 2, only L clean 1, only H clean 0, neither 0.", part)
         self.assertIn("Left out of the comparison (2 of 5 pairs):\n\n"
                       "- demo-3: L is void; H is void; L: another model answered one run\n"
                       "- demo-5: skipped: the unit was dropped\n", part)
@@ -637,6 +667,41 @@ class BlockTests(Case):
         rows = [arm("a", "L", "did not converge"), arm("a", "H"), arm("b", "L", "did not converge"),
                 arm("b", "H", "did not converge"), arm("c", "L", "did not converge"), arm("c", "H")]
         self.assertIn("both arms clean 0, only L clean 0, only H clean 2, neither 1.", World(self, rows).text())
+
+    def test_a_pair_left_out_for_another_model_is_still_counted(self):
+        for low, high, want in (("clean", "clean", (2, 0, 0, 0)), ("clean", "did not converge", (1, 1, 0, 0)),
+                                ("did not converge", "clean", (1, 0, 1, 0)),
+                                ("did not converge", "did not converge", (1, 0, 0, 1))):
+            for row in range(3):
+                rows = [arm("a", "L", low), arm("a", "H", high), shared("a"), arm("b", "L"), arm("b", "H")]
+                rows[row]["deviation"] = "another model in round 2"
+                text = World(self, rows).text()
+                self.assertIn("Of the 2 pairs whose two results", text)
+                self.assertIn("both arms clean %d, only L clean %d, only H clean %d, neither %d." % want, text)
+                self.assertIn("(1 of 2 pairs):\n\n- a: %s: another model in round 2\n" % rows[row]["arm"], text)
+        for void in (0, 1):
+            rows = [arm("a", "L"), arm("a", "H"), arm("b", "L"), arm("b", "H")]
+            rows[void]["result"] = "void"
+            self.assertIn("Of the 1 pairs whose two results", World(self, rows).text())
+
+    def test_another_model_is_the_exact_start(self):
+        for text in (" another model", "Another model", "not another model", "another  model"):
+            for row in range(3):
+                w = World(self)
+                w.results[row]["deviation"] = text
+                w.save_results()
+                self.assertIn("(2 of 5 pairs)", w.text(), (text, row))
+
+    def test_the_deviation_and_the_note_of_each_row_are_shown(self):
+        w = World(self)
+        for row, name in enumerate(("L", "H", "shared")):
+            w.results[row].update(deviation="d-" + name, note="n-" + name)
+        w.results[11]["deviation"] = "late"
+        w.save_results()
+        self.assertEqual(w.cells("Outcomes", "demo-1")[6], "L deviation: d-L; L note: n-L; H deviation: d-H; "
+                                                           "H note: n-H; shared deviation: d-shared; "
+                                                           "shared note: n-shared")
+        self.assertEqual(w.cells("Outcomes", "demo-5")[6], "pair deviation: late; pair note: the unit was dropped")
 
     def test_one_void_arm_or_another_model_leaves_the_pair_out(self):
         for change in ({"result": "void"}, {"deviation": "another model in round 2"}):
@@ -826,6 +891,7 @@ class ReadingTests(Case):
         self.assertEqual(self.rules(text), ["yes", "yes", "unknown"])
         self.assertIn(INCONCLUSIVE, text)
         self.assertIn("Why: b has an unknown cost.", text)
+        self.assertNotIn(SEPARATED, text)           # an unknown cost of an arm alone does not say it
 
     def test_inconclusive_on_a_missing_audit_figure(self):
         for value in ("unknown", "n/a"):
@@ -851,6 +917,9 @@ class ReadingTests(Case):
         self.assertNotIn(SEPARATED, text)
         text = self.reading(*self.pair("a", lead="5") + self.pair("b", low=("5", "5"), lead="5"))
         self.assertIn("differ by 8.00, and the shared figures sum to 10.00", text)
+        text = self.reading(*self.pair("a", low=("1", "0"), high=("7", "2"), lead="5",
+                                       results=("did not converge", "clean")))
+        self.assertIn("differ by 1.00, and the shared figures sum to 5.00", text)      # the sums of rule 3
 
 
 class UnusableTests(Case):
@@ -933,14 +1002,19 @@ class UnusableTests(Case):
             w.put(name, b"".join(w.row(row + ["more"]) for row in rows))
             self.unusable(w, name, "the columns are not")
 
-    def test_the_columns_go_by_name(self):
-        w = World(self)
-        text = w.text()
-        rows = [dict(row) for row in w.results]
-        order = list(reversed(RESULTS))
-        w.put("results.csv", b"".join([w.row(order)] + [w.row([row[name] for name in order]) for row in rows]))
-        self.assertEqual(w.run()[0], 0)
-        self.assertEqual(w.text(), text)
+    def test_columns_in_another_order_are_exit_2(self):
+        for name in ("runs.csv", "results.csv", "kept.csv"):
+            w = World(self)
+            w.text()
+            rows = list(csv.reader(io.StringIO((w.records / name).read_text(encoding="utf-8"), newline="")))
+            size = len(rows[0])
+            orders = [list(reversed(range(size)))]
+            for at in range(size - 1):
+                orders.append(list(range(size)))
+                orders[-1][at:at + 2] = [at + 1, at]
+            for order in orders:
+                w.put(name, b"".join(w.row([row[at] for at in order]) for row in rows))
+                self.unusable(w, name, "line 1: the columns are not")
 
     def test_exit_2_wins_over_a_broken_rule(self):
         w = World(self)
