@@ -1,10 +1,6 @@
 # Conduct
 
-Run the ready units of a feature at the same time, each as its own quick lane, and keep them moving without watching them. The lead follows it by hand; no command checks it.
-
-## When to use
-
-- A feature has a unit table (`split.md`) with two or more units that do not depend on each other.
+Run the ready units of a feature at the same time, each as its own quick lane, and keep them moving without watching them.
 
 ## Before each launch
 
@@ -75,4 +71,4 @@ Before each action the lead writes one Intent line in `log.md`, after it one Res
 
 ## Not verified
 
-The revised text, the start-needs-an-id rule included, has not been run live. Nothing checks the cap, the load rule, the `Loaded kit:` compare, the `HALT` file, the start id, the sha pin, the word scan, the rerun rule, a runner's `PARTIAL` report or its output files, or the shas cited in a merged or not-started report, nor that an Intent was written before its action, that each action has one, or that `new files:` is true. The compare uses `-cnewer`, which compares a file's ctime with the stamp's modification time, is not in POSIX and was tested on 2026-12-23 on BSD `find` and `bfs`, not yet on Linux `find`: chmod, extended-attribute and (system-dependent) rename changes are listed; a file whose ctime equals the stamp's time, and the old files of a folder moved whole with `mv`, are not listed; same-name outputs of runs open together are not told apart. Oversee shows the `Intent:` line of `next.md`, which while a writing agent runs is the lead's dispatch Intent.
+Nothing checks that a lead follows this skill, nor that an Intent was written before its action, that each action has one, or that `new files:` is true. The compare uses `-cnewer` (a file's ctime against the stamp's time): a file whose ctime equals the stamp's time, the old files of a folder moved whole with `mv`, and which of two open runs wrote a file of the same name are not shown. While a writing agent runs, the `Intent:` line of `next.md` is the lead's dispatch Intent. More: https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md

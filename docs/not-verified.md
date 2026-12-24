@@ -1,0 +1,49 @@
+# Not verified
+
+This page says what was run live and when, and what nobody checks, for each skill.
+Each part holds the whole "Not verified" text of that skill at v0.1.10.
+The skills keep only the limits a lead needs while working, and point here.
+
+## arbiter
+
+This text is new and not run live, the chain count and the confirm as batch evidence (`integrate.md`) included. Nothing checks it or the after-run compare (limits: `conduct.md`, "Not verified").
+
+## budget
+
+Two leads wrote cost records by an earlier text once. The harness figures above are copied from earlier text and not checked here. Nothing checks that a lead writes its own line, picks the models correctly or subtracts a resumed total right.
+
+## conduct
+
+The revised text, the start-needs-an-id rule included, has not been run live. Nothing checks the cap, the load rule, the `Loaded kit:` compare, the `HALT` file, the start id, the sha pin, the word scan, the rerun rule, a runner's `PARTIAL` report or its output files, or the shas cited in a merged or not-started report, nor that an Intent was written before its action, that each action has one, or that `new files:` is true. The compare uses `-cnewer`, which compares a file's ctime with the stamp's modification time, is not in POSIX and was tested on 2026-12-23 on BSD `find` and `bfs`, not yet on Linux `find`: chmod, extended-attribute and (system-dependent) rename changes are listed; a file whose ctime equals the stamp's time, and the old files of a folder moved whole with `mv`, are not listed; same-name outputs of runs open together are not told apart. Oversee shows the `Intent:` line of `next.md`, which while a writing agent runs is the lead's dispatch Intent.
+
+## correct
+
+This skill has not been run in a live session.
+
+## handover
+
+Run live once, on one harness, before the last changes: a hand-back with nothing running, and a lead killed with no marker (its agent and process ended with it). By hand once: the resume of interrupted agents. `tools/lead_handover.py` checks forms, hashes, task states it is told and pids, not whether an entry or an answer is true, and `ps -p` cannot tell a pid that another process took. Not run live: `WAIT` and a hand-back with agents or processes running (resume, wrapper restart, `no-file`, late files). Checked by nothing: `next.md`'s size, and whether every running agent and process was passed to `mark`. Not tested on any harness: whether the next lead can read the state or transcript of another lead's agent, whether the end of a transcript shows how an agent ended, whether a resumed agent returns its result to the lead that resumed it, whether a message resumes a stopped lead, and whether an interrupted wrapper leaves `codex` running to write the old file late. `tools/focus_check.py` checks the form of the Intent and Result lines and of `Intent:` in `next.md` (K1 to K5), `tools/kit_version_check.py` the `Kit:` lines and old paths; it prints a `Kit kept:` line as a `note:` and warns when a charter or brief has no `Kit:`. Neither judges truth; the main session decides.
+
+## integrate
+
+This skill, the batch rule in step 1 and step 12 have not been run live. Nothing checks it or the merger's record lines (limits of the compare: `conduct.md`, "Not verified").
+
+## kumite
+
+This skill ran live once (2026-12-22, `use kumite:` on a scratch clone, one unit). Not verified: more than one unit; the first-worktree Intent in the scratch folder and the researcher route were not run live.
+
+## oversee
+
+Run live once, without Agora, before the last changes of this text: two small features, one lead replaced after a hand-back, one killed and its feature recovered. Nothing with Agora was run live. Tried call by call over REST, not as a run of this skill: a release keeps the thread's `progress` messages; one participant can end an older session of its own; `holding_session` and `offered_at` (decimal epoch seconds); a main session can close its own discussion with an outcome line; `states=["open"]` on `agora_threads` returns discussions. Not tried: that the harness lists a lead's task after a resume. The holder check narrows the two-leads case but does not close it. A read-only observer can accept an invitation. Whether `install.py` installs `tools/` is not checked.
+
+## quick-lane
+
+Nothing enforces the round rule, the recurring class rule, the merge gate or the reviewer's read-only rule. The revised steps, fix rounds, verdict rule, fix-pass baseline and implementer-start rule have not been run live.
+
+## spar
+
+The lead follows this by hand. Run live on 2026-12-22, before the later fixes. Nothing checks the scope rule, the masking, the `HOME` rule or the model a side ran ("Pick the pair" step 5 is the lead's check by hand), or the after-run compare (limits: `conduct.md`, "Not verified").
+
+## split
+
+The lead follows this by hand. Run live on 2026-12-22, before the later fixes. Nothing checks the table, the order or the checker rule.

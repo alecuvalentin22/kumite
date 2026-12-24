@@ -84,4 +84,4 @@ Without an `Agora:` line, "Portfolio", "Limits", "What the main session reads" a
 
 ## Not verified
 
-Run live once, without Agora, before the last changes of this text: two small features, one lead replaced after a hand-back, one killed and its feature recovered. Nothing with Agora was run live. Tried call by call over REST, not as a run of this skill: a release keeps the thread's `progress` messages; one participant can end an older session of its own; `holding_session` and `offered_at` (decimal epoch seconds); a main session can close its own discussion with an outcome line; `states=["open"]` on `agora_threads` returns discussions. Not tried: that the harness lists a lead's task after a resume. The holder check narrows the two-leads case but does not close it. A read-only observer can accept an invitation. Whether `install.py` installs `tools/` is not checked.
+Nothing with Agora was run live. The holder check narrows the two-leads case but does not close it. A read-only observer can accept an invitation. More: https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md

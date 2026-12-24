@@ -91,4 +91,4 @@ Ideas from `cnp-review`; no text used.
 
 ## Not verified
 
-The lead follows this by hand. Run live on 2026-12-22, before the later fixes. Nothing checks the scope rule, the masking, the `HOME` rule or the model a side ran ("Pick the pair" step 5 is the lead's check by hand), or the after-run compare (limits: `conduct.md`, "Not verified").
+Nothing checks the scope rule, the masking, the HOME rule, the model a side ran or the after-run compare. More: https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md

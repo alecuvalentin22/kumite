@@ -29,6 +29,7 @@ Start here to find the file to read first. "Works alone" says whether the part i
 | Models reader | prints the model chosen for a role | `kumite_models/` (use page: `docs/models.md`) | yes, run from the kit root |
 | Harness layers | per-tool front matter, hook files and composed files | `harnesses/` (use page: `docs/harnesses.md`) | no, they wrap the kit files |
 | Installer | puts the kit into a project | `install.py` | no, it needs the other parts |
+| Not verified | what each skill's text was run live and when, and what nobody checks | `docs/not-verified.md` | yes |
 
 How to use the quick lane: `docs/quick-lane.md`. Example inputs: `examples/lane-brief.md`,
 `examples/transcript-claude.jsonl`. Focus folder templates: `examples/focus/`.

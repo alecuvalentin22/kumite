@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+NOT_VERIFIED_URL = "https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md"      # the pointer at the end of each skill
 SKILL = (ROOT / "kit" / "skills" / "oversee.md").read_text(encoding="utf-8")
 USE_PAGE = (ROOT / "docs" / "oversee.md").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -374,7 +375,7 @@ class DocsAndTemplateTests(Base):
 
     def test_kit_text_has_no_agora_link(self):
         for path in sorted((ROOT / "kit").rglob("*.md")):
-            text = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8").replace(NOT_VERIFIED_URL, "")      # the one pointer to docs/not-verified.md is no Agora link
             self.assertNotIn("http", text, path.name)
             self.assertNotIn("0.13", text, path.name)
             self.assertNotIn("knaisoma", text, path.name)

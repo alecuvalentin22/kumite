@@ -269,7 +269,7 @@ class HandBackRuleTests(unittest.TestCase):
     def test_old_stop_text_is_gone(self):
         hand_back, _ = self.sections()
         handover = (ROOT / "kit" / "skills" / "handover.md").read_text(encoding="utf-8")
-        not_verified = section(handover, NOT_VERIFIED)
+        not_verified = not_verified_page("handover")      # moved: the run history stands on the page
         self.assertNotIn("and each `no file` agent (the harness's stop", hand_back)
         self.assertNotIn("is never run again", hand_back)
         self.assertNotIn("shows as running or unknown", hand_back)
@@ -288,6 +288,11 @@ class HandBackRuleTests(unittest.TestCase):
 
 def read_kit(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
+
+
+def not_verified_page(name):
+    """The part of docs/not-verified.md for one skill: what its "Not verified" part held at v0.1.10, whole."""
+    return section(read_kit("docs/not-verified.md"), "## " + name)
 
 
 class IntentLineTests(unittest.TestCase):
@@ -533,7 +538,7 @@ class KitVersionTests(unittest.TestCase):
         self.assertIn("\nKit: ", read_kit("examples/focus/charter.md"))
 
     def test_edited_skills_keep_their_line_counts(self):
-        counts = {"handover": 84, "conduct": 78, "kumite": 57, "quick-lane": 67, "budget": 69, "oversee": 87}
+        counts = {"handover": 84, "conduct": 74, "kumite": 49, "quick-lane": 62, "budget": 69, "oversee": 87}
         for name, count in counts.items():
             self.assertEqual(len(read_kit("kit/skills/%s.md" % name).splitlines()), count, name)
 
@@ -622,7 +627,7 @@ class LoadedKitRuleTests(unittest.TestCase):
         self.assertEqual(missing_phrases(self.answer_rule(), [
             "An agent's line never changes your `Kit:` value. Exceptions: `quick-lane.md`, \"Roles\"."]), [])
         self.assertNotIn("exempt", self.answer_rule())     # rule 9 stands once, in quick-lane.md
-        self.assertIn("the `Loaded kit:` compare", section(read_kit("kit/skills/conduct.md"), NOT_VERIFIED))
+        self.assertIn("the `Loaded kit:` compare", not_verified_page("conduct"))      # moved: the list of what nothing checks stands on the page
 
     def test_spar_answer_form_lets_the_line_stand_first(self):
         step = self.one_line("kit/skills/spar.md", "## Steps", "3. **Round 1, blind.**")
@@ -647,8 +652,10 @@ class LoadedKitRuleTests(unittest.TestCase):
                       self.one_line("kit/skills/conduct.md", "## Launch", "2. "))
         self.assertIn("No model is named in this file.",
                       self.one_line("kit/skills/quick-lane.md", "## Roles", "The lead passes the printed model"))
-        # The headless rule stands once, in quick-lane.md; kumite.md points there.
-        self.assertIn('See `quick-lane.md`, "Roles".', section(read_kit("kit/skills/kumite.md"), "## Headless lead"))
+        # The headless rule stands once, in quick-lane.md; kumite.md no longer has a part that points there.
+        self.assertIn("a headless `claude -p` lead started from another Claude Code session can be refused by its auto mode",
+                      section(read_kit("kit/skills/quick-lane.md"), "## Roles"))
+        self.assertNotIn("## Headless lead", read_kit("kit/skills/kumite.md"))
 
     def test_docs_say_what_the_two_lines_mean(self):
         self.assertEqual(missing_phrases(flat("docs/harnesses.md"), [
@@ -667,15 +674,15 @@ class KitCheckTextTests(unittest.TestCase):
         self.assertEqual(missing_phrases(gen, phrases), [])
 
     def test_not_verified_lines_name_the_check_and_say_what_ran_live(self):
-        for rel in ("kit/skills/handover.md",):          # quick-lane.md leaves these limits to handover.md
-            text = section(read_kit(rel), NOT_VERIFIED)
+        for rel in ("docs/not-verified.md",):          # moved: handover's run history stands on the page; quick-lane.md leaves these limits to it
+            text = not_verified_page("handover")
             self.assertIn("`tools/kit_version_check.py`", text, rel)
             self.assertIn("Run live once, on one harness", text, rel)
             self.assertNotIn("only in its tests", text, rel)
             self.assertNotIn("nothing checks them", text, rel)
 
     def test_handover_says_the_check_does_not_judge_a_kept_line(self):
-        text = section(read_kit("kit/skills/handover.md"), NOT_VERIFIED)
+        text = not_verified_page("handover")      # moved: the run history stands on the page
         phrases = ["it prints a `Kit kept:` line as a `note:`",
                    "warns when a charter or brief has no `Kit:`", "Neither judges truth; the main session decides."]
         self.assertEqual(missing_phrases(text, phrases), [])
@@ -1394,7 +1401,7 @@ class AcceptedResidualTests(unittest.TestCase):
         body = section(read_kit("kit/skills/quick-lane.md"), NOT_VERIFIED)
         for name in ("focus_check.py", "kit_version_check.py"):
             self.assertNotIn(name, body)
-        handover = section(read_kit("kit/skills/handover.md"), NOT_VERIFIED)
+        handover = not_verified_page("handover")      # moved: the tool limits stand on the page, not in the skill
         named = handover[handover.index("`tools/focus_check.py`"):]
         self.assertTrue(re.search(r"\bform\b.*\bNeither judges truth\b", named), named)
 
@@ -1412,8 +1419,9 @@ class AcceptedResidualTests(unittest.TestCase):
         self.assertIn("the finding stays open", read_kit("kit/skills/spar.md"))
 
 
-BASE_KIT_LINES, BASE_KIT_WORDS = 844, 22457     # kit/skills and kit/agents at 1a68f82, before the researcher
-KIT_WORD_LIMIT = 22200                          # kit/skills and kit/agents with the `Loaded kit:` rules, the tried Agora calls and the focus doctor at a lead's start; 22125 before them
+KIT_WORD_LIMIT = 22200                          # kit/skills and kit/agents together, as at the v0.1.10 tag
+KIT_LINE_LIMIT = 846                            # the same, in lines
+KIT_LOCATION_WORD_LIMIT, KIT_LOCATION_LINE_LIMIT = 622, 22     # harnesses/*/kit-location.md together, as at the v0.1.10 tag
 
 
 def flat(rel):
@@ -1585,15 +1593,77 @@ class ResearcherTextTests(unittest.TestCase):
         self.assertIn("this total minus the last one shown", steps[3])
         self.assertIn("write `unknown`", steps[3])
 
-    def test_the_kit_text_with_the_researcher_and_the_clean_up_grows_by_at_most_850_words_and_2_lines_and_no_skill_passes_90_lines(self):
-        # Wrong version: any kit file with 3 more lines or 851 more words than the base total allows (560 for the researcher, 290 for the clean-up).
+    def test_the_kit_text_has_the_researcher_and_no_skill_passes_90_lines(self):
+        # Wrong version: a skill with 91 lines. The size of the kit total stands in the size gate below.
         paths = sorted((ROOT / "kit" / "skills").glob("*.md")) + sorted((ROOT / "kit" / "agents").glob("*.md"))
         self.assertIn("researcher.md", [p.name for p in paths])
-        texts = [p.read_text(encoding="utf-8") for p in paths]
-        self.assertLessEqual(sum(len(t.splitlines()) for t in texts), BASE_KIT_LINES + 2)
-        self.assertLessEqual(sum(len(t.split()) for t in texts), KIT_WORD_LIMIT)
         for p in sorted((ROOT / "kit" / "skills").glob("*.md")):
             self.assertLessEqual(len(p.read_text(encoding="utf-8").splitlines()), 90, p.name)
+
+
+class SizeGateTests(unittest.TestCase):
+    """The text budget: run history moved out of the skills, so the kit text may not grow past the v0.1.10 tag."""
+
+    def test_the_kit_text_and_the_kit_locations_stay_within_the_size_of_the_tag_each_limit_alone(self):
+        # Wrong version: one more word in a kit file, or one more line in a kit location, passes a test that adds the limits.
+        kit = sorted((ROOT / "kit" / "skills").glob("*.md")) + sorted((ROOT / "kit" / "agents").glob("*.md"))
+        places = sorted((ROOT / "harnesses").glob("*/kit-location.md"))
+        self.assertTrue(kit)
+        self.assertEqual(len(places), 2)
+        counts = (("kit words", sum(len(p.read_text(encoding="utf-8").split()) for p in kit), KIT_WORD_LIMIT),
+                  ("kit lines", sum(len(p.read_text(encoding="utf-8").splitlines()) for p in kit), KIT_LINE_LIMIT),
+                  ("kit-location words", sum(len(p.read_text(encoding="utf-8").split()) for p in places), KIT_LOCATION_WORD_LIMIT),
+                  ("kit-location lines", sum(len(p.read_text(encoding="utf-8").splitlines()) for p in places), KIT_LOCATION_LINE_LIMIT))
+        for label, count, limit in counts:
+            with self.subTest(limit=label):
+                self.assertLessEqual(count, limit)
+
+
+NOT_VERIFIED_URL = "https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md"
+
+
+def skill_names():
+    return [p.stem for p in sorted((ROOT / "kit" / "skills").glob("*.md"))]
+
+
+class NotVerifiedPageTests(unittest.TestCase):
+    """Run history stands on docs/not-verified.md; each skill keeps only the limits a lead needs while working."""
+
+    def test_the_page_has_one_part_for_each_skill_in_the_order_of_the_folder(self):
+        # Wrong version: a skill without a part, or two parts swapped.
+        page = read_kit("docs/not-verified.md")
+        self.assertEqual([ln[3:] for ln in page.splitlines() if ln.startswith("## ")], skill_names())
+        for name in skill_names():
+            self.assertTrue(not_verified_page(name).strip(), name)
+
+    def test_each_skills_not_verified_part_ends_with_the_pointer_to_the_page(self):
+        # Wrong version: a skill whose last line has no pointer, or a pointer to another page.
+        for name in skill_names():
+            body = section(read_kit("kit/skills/%s.md" % name), NOT_VERIFIED).strip()
+            self.assertTrue(body.endswith("More: " + NOT_VERIFIED_URL), name)
+            self.assertEqual(body.count("More: "), 1, name)
+
+    def test_three_limits_stand_in_the_skill_and_on_the_page(self):
+        # Wrong version: a limit that only the page holds, or only the skill.
+        for name, limit in (("conduct", "`-cnewer`"), ("oversee", "The holder check narrows the two-leads case but does not close it."),
+                            ("quick-lane", "the merge gate")):
+            with self.subTest(skill=name):
+                self.assertIn(limit, section(read_kit("kit/skills/%s.md" % name), NOT_VERIFIED))
+                self.assertIn(limit, not_verified_page(name))
+
+    def test_the_parts_cut_from_the_skills_are_gone_and_the_others_keep_theirs(self):
+        # Wrong version: a "When to use" part left in a skill that lost it, or taken from one that keeps it.
+        for name in ("quick-lane", "split", "conduct"):
+            self.assertNotIn("## When to use", read_kit("kit/skills/%s.md" % name), name)
+        for name in ("arbiter", "budget", "correct", "handover", "kumite", "oversee", "spar"):      # integrate never had one
+            self.assertIn("## When to use", read_kit("kit/skills/%s.md" % name), name)
+        for heading in ("## Headless lead", "## Cost"):
+            self.assertNotIn(heading, read_kit("kit/skills/kumite.md"))
+        split = read_kit("kit/skills/split.md").split("\n\n")[1]
+        self.assertTrue(split.endswith("Split a piece too when its reviews keep finding new important problems."))
+        self.assertNotIn("The lead follows it by hand; no command checks it.", read_kit("kit/skills/conduct.md"))
+        self.assertNotIn("The lead follows this by hand", read_kit("kit/skills/budget.md"))
+        self.assertIn(" Only `cost_table.py` computes.", read_kit("kit/skills/budget.md"))
 
 
 class CleanUpAndLimitsTests(unittest.TestCase):
@@ -1715,7 +1785,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             self.assertNotIn(gone, body)
 
     def test_not_verified_is_the_tool_text(self):
-        body = section(read_kit("kit/skills/handover.md"), NOT_VERIFIED)
+        body = not_verified_page("handover")      # moved: the tool text stands on the page
         self.assertEqual(missing_phrases(body, [
             "`tools/lead_handover.py` checks forms, hashes, task states it is told and pids, not whether an entry or an answer is true",
             "`ps -p` cannot tell a pid that another process took",
@@ -1936,7 +2006,7 @@ class FinishedReviewRuleTests(unittest.TestCase):
 
     def test_budget_not_verified_says_that_two_leads_wrote_cost_records(self):
         # Wrong version: "No lead was run against these rules."
-        body = section(read_kit("kit/skills/budget.md"), NOT_VERIFIED)
+        body = not_verified_page("budget")      # moved: the run history stands on the page
         self.assertIn("Two leads wrote cost records by an earlier text once.", body)
         self.assertNotIn("No lead was run", body)
 
@@ -1949,7 +2019,7 @@ class FinishedReviewRuleTests(unittest.TestCase):
         self.assertNotIn("zeros", line)
 
     def test_handover_not_verified_says_what_ran_live_and_what_did_not(self):
-        body = section(read_kit("kit/skills/handover.md"), NOT_VERIFIED)
+        body = not_verified_page("handover")      # moved: the run history stands on the page
         self.assertEqual(missing_phrases(body, [
             "Run live once, on one harness, before the last changes: a hand-back with nothing running, and a lead killed with no marker",
             "Not run live: `WAIT` and a hand-back with agents or processes running"]), [])
@@ -1957,7 +2027,7 @@ class FinishedReviewRuleTests(unittest.TestCase):
             self.assertNotIn(gone, body)
 
     def test_oversee_not_verified_says_what_ran_live_and_that_agora_did_not(self):
-        body = section(read_kit("kit/skills/oversee.md"), NOT_VERIFIED)
+        body = not_verified_page("oversee")      # moved: the run history stands on the page
         self.assertEqual(missing_phrases(body, [
             "Run live once, without Agora, before the last changes of this text: two small features, one lead replaced after a hand-back, "
             "one killed and its feature recovered. Nothing with Agora was run live."]), [])

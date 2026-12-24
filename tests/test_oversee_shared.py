@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+NOT_VERIFIED_URL = "https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md"      # the pointer at the end of each skill
 
 
 def skill(name):
@@ -92,7 +93,7 @@ class SharedClauseTests(unittest.TestCase):
 
     def test_no_shared_skill_links_to_agora(self):
         for name in ("conduct", "handover", "kumite", "split", "quick-lane", "arbiter"):
-            text = skill(name)
+            text = skill(name).replace(NOT_VERIFIED_URL, "")      # the one pointer to docs/not-verified.md is no Agora link
             self.assertNotIn("http", text, name)
             self.assertNotIn("0.13", text, name)
 

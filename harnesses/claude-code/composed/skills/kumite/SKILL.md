@@ -46,14 +46,6 @@ Under kumite the focus folder `.kumite/focus/<feature>/` lives in the lead's own
 
 Ask only when a required fact is missing. Send one message with every question, each with a recommended default, so the user can answer "yes" to all of it. Never ask which route to use.
 
-## Headless lead
-
-See `quick-lane.md`, "Roles".
-
-## Cost
-
-Cost mode makes only the reviewer cheaper on Claude Code and both roles on Copilot: see `docs/models.md`, section "Cost mode".
-
 ## Not for
 
 - A task that needs no change to files, such as a question.
@@ -61,7 +53,7 @@ Cost mode makes only the reviewer cheaper on Claude Code and both roles on Copil
 
 ## Not verified
 
-This skill ran live once (2026-12-22, `use kumite:` on a scratch clone, one unit). Not verified: more than one unit; the first-worktree Intent in the scratch folder and the researcher route were not run live.
+More than one unit, and the researcher route, were not run live. More: https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md
 
 Kit location. The kit root is the folder that holds `kumite_models/` and `tools/`; `<kit>` in a skill means this folder.
 After a plugin install, the kit root is five folders above this skill's folder (the loaded root), and the command runs from any folder:

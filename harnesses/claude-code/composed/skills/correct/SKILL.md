@@ -32,4 +32,4 @@ Structure adapted from the pstack /correct skill (MIT, Copyright (c) 2026 Lauren
 
 ## Not verified
 
-This skill has not been run in a live session.
+Not run in a live session. More: https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md

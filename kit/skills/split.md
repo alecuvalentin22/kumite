@@ -1,11 +1,6 @@
 # Split
 
-Before any spec or lane, the lead splits a task into small units. Small units review in one round, merge alone, and can run side by side.
-
-## When to use
-
-- A task touches more files, or more ideas, than one short brief can hold.
-- A review of one piece keeps finding new important problems.
+Before any spec or lane, the lead splits a task into small units. Small units review in one round, merge alone, and can run side by side. Split a piece too when its reviews keep finding new important problems.
 
 ## What a unit is
 
@@ -66,4 +61,4 @@ Splitting a unit is the lead's choice, not a stop. Each cut of a spec unit adds 
 
 ## Not verified
 
-The lead follows this by hand. Run live on 2026-12-22, before the later fixes. Nothing checks the table, the order or the checker rule.
+Nothing checks the table, the order or the checker rule. More: https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md

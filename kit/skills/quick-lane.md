@@ -2,11 +2,6 @@
 
 A fast way to do bounded work: a lead briefs, an implementer works in its own isolated worktree, one check runs, one review follows.
 
-## When to use
-
-- The work fits a short brief with a hard list of files.
-- One command can tell pass from fail.
-
 ## Roles
 
 - **Lead**: plans, briefs, merges. The lead never writes the change.
@@ -64,4 +59,4 @@ A round is one implement or fix pass with its check, and the review of that resu
 
 ## Not verified
 
-Nothing enforces the round rule, the recurring class rule, the merge gate or the reviewer's read-only rule. The revised steps, fix rounds, verdict rule, fix-pass baseline and implementer-start rule have not been run live.
+Nothing enforces the round rule, the recurring class rule, the merge gate or the reviewer's read-only rule. More: https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md

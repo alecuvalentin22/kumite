@@ -80,4 +80,4 @@ Record each arbiter run and each confirm run with its figure as `conduct.md`'s b
 
 ## Not verified
 
-This text is new and not run live, the chain count and the confirm as batch evidence (`integrate.md`) included. Nothing checks it or the after-run compare (limits: `conduct.md`, "Not verified").
+Nothing checks this skill or the after-run compare. More: https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md

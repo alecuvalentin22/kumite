@@ -43,4 +43,4 @@ Before you say done, account for every path in `git status` of each worktree: co
 
 ## Not verified
 
-This skill, the batch rule in step 1 and step 12 have not been run live. Nothing checks it or the merger's record lines (limits of the compare: `conduct.md`, "Not verified").
+Nothing checks this skill or the merger's record lines. More: https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md

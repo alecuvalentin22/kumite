@@ -7,7 +7,7 @@ Loaded kit: 0.1.10
 
 # Budget
 
-Keep a record of what each agent run cost, check the room left before each start, and print a cost table at each checkpoint. The lead follows this by hand; only `cost_table.py` computes. Standalone quick lane: the lead first makes `.kumite/lane/<branch>/cost`, writes the same lines there and checks with `--focus .kumite/lane/<branch>`, without caps.
+Keep a record of what each agent run cost, check the room left before each start, and print a cost table at each checkpoint. Only `cost_table.py` computes. Standalone quick lane: the lead first makes `.kumite/lane/<branch>/cost`, writes the same lines there and checks with `--focus .kumite/lane/<branch>`, without caps.
 
 ## When to use
 
@@ -73,7 +73,7 @@ Print the table at each state change in `units.md`, each hand-back and the final
 
 ## Not verified
 
-Two leads wrote cost records by an earlier text once. The harness figures above are copied from earlier text and not checked here. Nothing checks that a lead writes its own line, picks the models correctly or subtracts a resumed total right.
+Nothing checks that a lead writes its own line, picks the models correctly or subtracts a resumed total right. More: https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md
 
 Kit location. The kit root is the folder that holds `kumite_models/` and `tools/`; `<kit>` in a skill means this folder.
 After a plugin install, the kit root is five folders above this skill's folder (the loaded root), and the command runs from any folder:
