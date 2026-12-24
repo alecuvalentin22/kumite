@@ -50,10 +50,10 @@ class SharedClauseTests(unittest.TestCase):
         questions = skill("conduct").split("## Questions for the owner")[1].split("## Not for")[0]
         third = [l for l in questions.splitlines() if l.startswith("- Keep the other units moving")]
         self.assertEqual(len(third), 1)
-        self.assertIn("post each as one Agora decision", third[0])
+        self.assertIn("post each as one Agora decision instead (`oversee.md`, \"Questions\").", third[0])
         # The rule that only a decided thread is an answer stands in oversee.md, "Questions"; conduct.md points there.
         self.assertNotIn("decided", third[0])
-        self.assertIn("Only a thread in state `decided` is an answer.", skill("oversee"))
+        self.assertIn("Only a thread in state `decided` is an answer.", skill("oversee").split("\n## Questions\n")[1].split("\n## ")[0])
 
     def test_remote_endpoint_clause_is_in_kumite_step_7_and_conduct(self):
         clause = "A call to an endpoint with the owner's recorded approval (`oversee.md`"

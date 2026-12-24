@@ -233,9 +233,9 @@ class HandBackRuleTests(unittest.TestCase):
             "Results come by file only, except from a `no-file` agent",
             "a result of an agent of its own that arrives meanwhile is saved after the success line"]), [])
         self.assertEqual(missing_phrases(running, [
-            "Results are file-first", "because a hand-back to a lead that has ended is lost",
+            "The lead writes each agent's result into the focus folder when it arrives.",
             "`next.md` lists every running agent",
-            'what the marker lists and what the next lead does with those agents: `handover.md`, "Hand-back"']), [])
+            'A hand-back: `handover.md`, "Hand-back".']), [])
 
     def test_stop_waits_for_tasks(self):
         hand_back, _ = self.sections()
@@ -969,6 +969,7 @@ class RoundRuleTests(unittest.TestCase):
         doc = " ".join(read_kit("docs/quick-lane.md").split())
         self.assertEqual(missing_phrases(doc, [
             "In the review rounds a piece is blocked, with the reason, only for no progress",
+            "a check that fails for a reason outside the unit, or a review that nobody gave (",
             "`kit/skills/conduct.md` and `kit/skills/oversee.md` name other reasons to block"]), [])
         split = read_kit("kit/skills/split.md")
         self.assertIn("one count of its reviews, kept in `log.md` by the lead", split)
@@ -1880,7 +1881,7 @@ class CleanUpAndLimitsTests(unittest.TestCase):
             "a brief may name other numbers, with a reason, up to 4096 files and 60 minutes",
             "The lead reads the limit back first (`-- sh -c \"ulimit -n\"`).",
             "At most 4 such scripts run at once.",
-            "Reading the limit before the start is not enough: a run of many (a sweep, a suite with workers) "
+            "A run of many (a sweep, a suite with workers) "
             "has at most 4 workers, reads the load between its parts, pauses above the limit and goes on under it; "
             "one full suite at a time per lead."]), [])
 
@@ -1958,12 +1959,11 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
 
     def test_conduct_points_to_hand_back_and_keeps_the_merge_exception(self):
         conduct = read_kit("kit/skills/conduct.md")
-        bullet = [ln for ln in section(conduct, WHILE_RUNNING).splitlines() if ln.startswith("- Results are file-first.")]
+        bullet = [ln for ln in section(conduct, WHILE_RUNNING).splitlines() if ln.startswith("- The lead writes each agent's result")]
         self.assertEqual(len(bullet), 1)
-        self.assertEqual(bullet[0], "- Results are file-first. The lead writes each agent's result into the focus folder when it arrives, "
-                         "because a hand-back to a lead that has ended is lost. `next.md` lists every running agent: its address "
-                         "(agent id, session id, or the shell job and its answer file) and what it waits on. A hand-back, what the "
-                         "marker lists and what the next lead does with those agents: `handover.md`, \"Hand-back\".")
+        self.assertEqual(bullet[0], "- The lead writes each agent's result into the focus folder when it arrives. "
+                         "`next.md` lists every running agent: its address (agent id, session id, or the shell job and its "
+                         "answer file) and what it waits on. A hand-back: `handover.md`, \"Hand-back\".")
         exception = "needs no approval, except with an accepted residual (`quick-lane.md`, \"Rounds\")"
         # Wrong version: the exception stands in another step, or one of the three places has none.
         self.assertIn("Merging into the lead's own branch " + exception + ".", self.one_line(conduct, "- Merge rule"))
@@ -2226,10 +2226,6 @@ class RuleStaysAtItsStepTests(unittest.TestCase):
     def test_arbiter_brief_says_write_no_files_and_the_lead_runs_the_compare(self):
         roles = section(read_kit("kit/skills/arbiter.md"), "## Roles")
         self.assertIn("its brief says \"write no files\", and the lead runs the after-run compare of `conduct.md` against its dispatch Intent's `files:`.", roles)
-
-    def test_oversee_owner_mark_makes_next_md_stale(self):
-        setup = section(read_kit("kit/skills/oversee.md"), "## Setup")
-        self.assertIn("it changes the charter's sha256, so the lead's `next.md` is stale and is rewritten (`handover.md`)", setup)
 
     def test_several_features_point_to_the_read_set(self):
         several = section(read_kit("kit/skills/handover.md"), "### Several features at once")

@@ -40,7 +40,7 @@ The arbiter gives each open finding exactly one kind.
 - **(c) A design choice.** It becomes one owner question: the options and a recommendation; also a departure that the brief orders with no owner's decision, and a finding whose fix would start or widen a departure; never (a).
 - **(d) Wrong.** It quotes the line that disproves the finding, with file and place.
 
-Replacement text belongs to kind (a) only. The arbiter writes no text for (b), (c) or (d); if it does, the lead ignores that text.
+The arbiter writes replacement text for kind (a) only; the lead ignores any other.
 
 ## Answer form
 
@@ -59,7 +59,7 @@ One exception: under a `Pn (a)` line, the replacement text may follow as a fence
 
 ## Sibling units
 
-One arbiter may cover several sibling units of one chain at once. It then says which unit owns each item. Each spar numbers from `P1`, so every answer line starts with the source unit, as `A1 P3 (a)`, and step 2 counts numbers per source unit. It also checks whether a sibling's text already meets a finding, because a sibling's spar copy may not hold that text. Pin every sibling's head sha.
+One arbiter may cover several sibling units of one chain at once. It then says which unit owns each item. Each spar numbers from `P1`, so every answer line starts with the source unit, as `A1 P3 (a)`, and step 2 counts numbers per source unit. It also checks whether a sibling's text already meets a finding. Pin every sibling's head sha.
 
 ## Rules
 

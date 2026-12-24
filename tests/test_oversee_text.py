@@ -243,7 +243,7 @@ class QuestionTests(Base):
         self.has(self.questions, "Only a thread in state `decided` is an answer", "An agent vote is advice", "A timeout is no answer")
 
     def test_decision_has_no_named_approver(self):
-        self.has(self.questions, "audience `everyone`, with no named approver", "private to its two parties")
+        self.has(self.questions, "audience `everyone`, with no named approver", "The decider is then the lead's owner, and the main session can read the thread.")
 
     def test_open_decisions_line_holds_only_open_ids(self):
         self.has(self.questions, "`Open decisions:`, with only the ids still open", "when it posts a decision and when it reads one `decided`")

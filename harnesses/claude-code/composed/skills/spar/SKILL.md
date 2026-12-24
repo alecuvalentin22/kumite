@@ -22,10 +22,10 @@ Two reviewers from different model families review the same change, then each an
 
 ## Pick the pair
 
-1. Take the family from the model id each side runs with, never from the tool: an id that starts with `claude-` is one family, an id that starts with `gpt-` is another. A Claude Code alias counts as `claude-`.
+1. Take the family from the model id each side runs with, never from the tool: ids that start with `claude-` are one family, with `gpt-` another. A Claude Code alias counts as `claude-`.
 2. Refuse a pair from the same family. Refuse an id whose family you cannot tell; do not guess.
 3. Pick the two sides from different families and, where available, from different vantage points: repo-only versus live read-only access. For a change that will be applied live, one side should have live read-only access, used only where the owner already allows it; never grant it for the spar. For missing facts follow `quick-lane.md`, step 8 (a rerun, not round 2: "Reading answers"). Under kumite, the lead never runs the live query itself; the owner runs it or supplies its output.
-4. Start each side as its own session with the model set at start. A model line in an agent file may be ignored (see `docs/models.md`, Cost mode), and then one family passes as two.
+4. Start each side as its own session with the model set at start. A model line in an agent file may be ignored (see `docs/models.md`, Cost mode).
 5. A side counts only when the tool's own model record shows the model it was started with (or that model's resolved id) with nonzero output. The records: for `claude -p --output-format json`, the keys of the top-level `modelUsage` object with nonzero `outputTokens`; for the Agent tool, the subagent transcript; for `codex exec`, the `model:` line of its header. Write down every model the record shows. A reviewer's own claim is not proof. If the record lacks that model, or shows another family, stop: the pair is not two families. A proxy or a provider setting that maps a name to another backend defeats this check; do not spar through one.
 6. Write down for each side: the tool, the start command and the model the tool showed.
 
@@ -59,7 +59,7 @@ Put these lines in the round 2 brief, as written. Each answer is one finding lin
 
 ## Rules
 
-- One spar has at most 2 rounds: round 1 and round 2. It has at most 6 reviewer sessions, every started session counted, failed ones too; the spare sessions are only for reruns. A spar's round 2 or a rerun is a new start under the load rule (`conduct.md`); a start refused for load is no session. A launch proven to fail before the model started is a lead error and counts neither as a session nor in the chain; if unsure, it counts.
+- One spar has at most 2 rounds and at most 6 reviewer sessions, every started session counted, failed ones too; the spare sessions are only for reruns. A spar's round 2 or a rerun is a new start under the load rule (`conduct.md`); a start refused for load is no session. A launch proven to fail before the model started is a lead error and counts neither as a session nor in the chain; if unsure, it counts.
 - Silence on a point is "no answer", never agreement.
 - A finding stays open until every side that raised it withdraws it, or the owner decides it is wrong or no longer applies. A withdrawal closes it only if the other side's valid answer also covers that number; an omitted number never closes a finding. An owner decision that leaves a blocker or important finding unfixed is an accepted residual (`quick-lane.md`, "Rounds"): it takes that form, and the finding stays open. A dispute without a quoted line is shown as "dispute, no quote".
 - Never retry a reviewer with weaker safety settings. When the 2 rounds or 6 sessions are used up and no side still runs, the spar ends: make the table, then step 8.
