@@ -27,6 +27,9 @@ CASES = {
     "a\tb": r'"a\u0009b"', "a\nb": r'"a\u000ab"', "a\u202eb": r'"a\u202eb"', "a\u200bb": r'"a\u200bb"', "a\u00a0b": r'"a\u00a0b"',
     "a\U000e0001b": r'"a\udb40\udc01b"', '"a"': r'"\"a\""', 'a"b': None, "a\\b": r'"a\\b"', "a?b": None, "a    b": r'"a\u0020\u0020\u0020\u0020b"',
 }
+# printable for Python, and yet they draw nothing: the first and the last of each run in model._UNSEEN
+CASES.update(("a%cb" % n, r'"a\u%04xb"' % n) for n in (0x34f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x180b, 0x180f, 0x2800, 0x3164, 0xfe00, 0xfe0f, 0xffa0))
+CASES.update({"a\U000e0100b": r'"a\udb40\udd00b"', "a\U000e01efb": r'"a\udb40\uddefb"'})
 ASCII = dict(CASES, **{"\u00e9": r'"\u00e9"', "\U0001f600": r'"\ud83d\ude00"'})
 
 

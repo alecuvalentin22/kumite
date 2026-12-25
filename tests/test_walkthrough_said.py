@@ -1,6 +1,7 @@
 """What git, the system or an exception says goes through term.said, and a name through model.shown, before it
 enters a message. The first test reads the code: a new way into a message fails until somebody has looked at it."""
 import ast
+import io
 import os
 import re
 import shutil
@@ -12,7 +13,9 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from kumite_walkthrough import Problem, gitrun  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+import test_walkthrough_mask as corpus  # noqa: E402
+from kumite_walkthrough import Problem, cli, gitrun, mask, term  # noqa: E402
 
 OWN = ROOT / "kumite_walkthrough"
 SAFE = {"said", "shown", "name"}  # not path_text: it leaves a line break or a bidi control as it is
@@ -95,6 +98,65 @@ class SourceTests(unittest.TestCase):
         self.assertEqual([v for _, _, v in unsafe(ast.parse("def f(p):\n    w = str(p)\n    raise GitExit('x %s' % w, 1)"))], ["w"])
         for text in ("'x'", "CHANGED", "untracked.CHANGED", "'x %s' % said(err)", "'x %d%%' % n", "'x: ' + (said(a) if a else 'y %d' % n)", "w"):
             self.assertEqual(unsafe(ast.parse("def f(p):\n    w = model.shown(p)\n    raise Problem(%s)\n" % text)), [], text)
+
+
+def secrets():
+    """(text, where its first secret starts) for every text that the tests of mask.py mask, taken from their calls."""
+    found = {}
+
+    def record(real, lines):
+        def call(value):
+            out = real(value)
+            old, new = ["\n".join(line[1:] for line in v) if lines else v for v in (value, out[0])]
+            if old != new and len(old) < 5000:
+                start = len(new[:new.index("***")].rstrip(" ")) if lines else new.index("***")
+                if start == 0 and corpus.MIXED in old:  # rule 6 takes the name before the = too
+                    start = old.index(corpus.MIXED)
+                found[old] = max(start, found.get(old, 0))
+            return out
+        return call
+    with mock.patch.multiple(mask, **{n: record(getattr(mask, n), n in ("hunk", "block")) for n in ("command", "text", "hunk", "block")}):
+        names = [n for n in unittest.defaultTestLoader.getTestCaseNames(corpus.MaskTests) if "linear" not in n]
+        ran = unittest.TestResult()
+        unittest.TestSuite(map(corpus.MaskTests, names)).run(ran)
+    return sorted(found.items()), ran
+
+
+def refusal(*argv):
+    err = io.StringIO()
+    with mock.patch.object(sys, "stderr", err):
+        code = cli.main(list(argv))
+    return code, err.getvalue()
+
+
+class CorpusTests(unittest.TestCase):
+    """Nothing from the start of the first secret on gets out, neither of a text nor of the form argparse gives it."""
+
+    def test_every_secret_of_the_corpus(self):
+        texts, ran = secrets()
+        self.assertTrue(ran.wasSuccessful() and len(texts) > 50, len(texts))
+        head, tail = "unrecognized arguments: ", "; see walkthrough --help\n"
+        for text, start in texts:
+            with self.subTest(text=text):
+                quote = repr(text)[0]
+                before = quote + "".join("\\" + c if c == quote else c if c in "'\"" else repr(c)[1:-1] for c in text[:start])
+                code, usage = refusal("hunks", text)
+                self.assertEqual((code, usage[:13], usage[-len(tail):]), (2, "walkthrough: ", tail))
+                for said, most in ((term.said(text), term.clean(text[:start], True)), (term.said(repr(text)), before),
+                                   (usage[13:-len(tail)], head + term.clean(text[:start], True))):
+                    self.assertEqual(said[-3:], "***")
+                    self.assertTrue(most.startswith(said[:-3].rstrip(" ")), said)
+                why = "the following arguments are required: COMMAND" if text[0] == "-" and " " not in text else "argument COMMAND: invalid choice: ***"
+                self.assertEqual(refusal(text), (2, "walkthrough: " + why + tail))
+
+    def test_a_secret_that_only_the_quoted_form_hides_from_mask(self):
+        word = "short" + "-value"
+        for text in ("--password " + word, "x\n--password " + word, "x\tBearer " + word):
+            self.assertIn(word, term.said(repr(text)))
+            self.assertEqual(refusal(text)[1], "walkthrough: argument COMMAND: invalid choice: ***; see walkthrough --help\n")
+            self.assertEqual(refusal("hunks", "--worktree=" + text)[1],
+                             "walkthrough: argument --worktree: ignored explicit argument ***; see walkthrough hunks --help\n")
+        self.assertIn("invalid choice: 'chekc'", refusal("chekc")[1])
 
 
 @unittest.skipIf(os.name == "nt", "needs a shell script as git")

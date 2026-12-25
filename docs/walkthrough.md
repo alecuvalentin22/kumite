@@ -80,11 +80,13 @@ one, so the flag changes nothing. With FILE `-` the lines are read from the term
 ## Names
 
 A path or id is shown as it is, or as a JSON string where it could pass for another one: with blanks at an end or side
-by side, a backslash, a quote at the start, accents stored apart from their letter, or a character that is invisible or
-that the output cannot write.
+by side, a backslash, a quote at the start, accents stored apart from their letter, or a character that the output
+cannot write, that Python does not count as printable, or that is on a fixed list of invisible ones (`_UNSEEN` in
+`kumite_walkthrough/model.py`). An invisible character outside these is shown as it is.
 
 Two outputs of `render` whose names differ only by case, or by the way an accent is stored, count as one and are
-refused. So is a name such as `D:out.md`, which has a drive and no folder.
+refused, also when both files exist. The same holds for an output and the tour file. A name with a drive and no
+separator after it, such as `D:out.md`, is refused as an output and as the tour file of `render`.
 
 ## The copy of the index
 
@@ -99,7 +101,8 @@ folder, or into the git folder when the temp folder is inside the work tree.
 | 1 | the tour failed a rule, or the change is not the one of `--diff-sha256`; standard error names each failure |
 | 2 | wrong usage, or something could not be read, run or written |
 
-When git takes too long, and on Ctrl-C, git and all that it started are ended.
+When git takes too long, and on Ctrl-C, git is ended, with all it started that is still in its process group. A process
+that left the group stays. On Windows only git itself is ended.
 
 A complaint of git during the diff is exit 2, also when git itself ends well.
 
@@ -146,7 +149,7 @@ keys. The output says how many lines hold masked values. File names and ids are 
 
 ## Not verified
 
-- Nothing was run on Windows.
+- Nothing was run on Windows. What git started there can go on after git was ended.
 - Masking hides what the fixed corpus of the tests holds (`tests/test_walkthrough_mask.py`). Beyond that it is best
   effort: a secret of another form is shown. The sure way to hide a file is `masked_paths`.
 - A masked file that is renamed to an ordinary name is shown under the new name, unless that name is listed too.

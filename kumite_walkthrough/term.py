@@ -39,8 +39,10 @@ def show(value, kind):
 
 def said(value):
     """What git, the system or another program says (its error text, an exception's), for a message of ours: one
-    line, masked by the rules for commands (a git filter is one), then cleaned. A name inside a message goes through model.shown instead, and is never masked."""
-    return show(str(value), "command")[0]
+    line, masked by the rules for commands (a git filter is one), then cleaned, and cut after the first ***: the rest
+    of a secret could follow it. A name inside a message goes through model.shown instead, and is never masked."""
+    before, stars, _ = show(str(value), "command")[0].partition("***")
+    return before + stars
 
 
 def paint(text, color, on):

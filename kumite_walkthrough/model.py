@@ -10,6 +10,8 @@ from kumite_walkthrough import term
 MAX_BYTES = 2 * 1024 * 1024
 MAX_DIGITS = 4300  # newer Pythons refuse a longer whole number, older ones take minutes over it
 _BLANKS = re.compile(r"\A +| {2,}| +\Z")
+# printable for Python, and yet they draw nothing
+_UNSEEN = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
 Error = collections.namedtuple("Error", "code location text")
 _codes = ("utf-8",)  # the encodings of what the current command writes to, see writing_to
 
@@ -43,7 +45,7 @@ def writable(stream, text):
 
 def _plain(char):
     """May this character of a name stand as it is? Some encodings write two characters as one, so it must come back."""
-    if not char.isprintable() or term.clean(char, True) != char:
+    if not char.isprintable() or _UNSEEN.match(char) or term.clean(char, True) != char:
         return False
     try:
         return char.isascii() or all(char.encode(code).decode(code) == char for code in _codes)

@@ -21,7 +21,14 @@ class Parser(argparse.ArgumentParser):
             kwargs["color"] = False
         super().__init__(allow_abbrev=False, **kwargs)
 
+    def parse_known_args(self, args=None, namespace=None):
+        self.given = sys.argv[1:] if args is None else list(args)
+        return super().parse_known_args(args, namespace)
+
     def error(self, message):
+        for part in [p for arg in self.given for p in (arg, arg.partition("=")[2])]:
+            if "***" in term.said(part):  # argparse quotes it, and in that form mask can miss the secret
+                message = message.replace(repr(part), "***")
         raise Problem("%s; see %s --help" % (term.said(message), self.prog))
 
     def print_help(self, file=None):

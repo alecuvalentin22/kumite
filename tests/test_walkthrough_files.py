@@ -193,6 +193,22 @@ class WriteTests(Base):
             files.write(self.top, "range", files.read(self.file, self.top), [(self.at("caf\u00e9"), b"1"), (self.at("cafe\u0301"), b"2")])
         self.assertEqual(os.listdir(self.out), ["t.json"])
 
+    def test_two_files_that_exist_and_differ_only_by_case_or_accent_form_are_refused(self):
+        """On a file system that keeps both spellings apart; lstat stands in for it."""
+        real, ids, out = os.lstat, {}, os.path.realpath(self.out)
+
+        def lstat(path):
+            if os.path.dirname(path) != out:
+                return real(path)
+            return mock.Mock(st_mode=stat.S_IFREG | 0o644, st_dev=1, st_ino=ids.setdefault(path, len(ids) + 1))
+        tour = files.Tour(b"", None, mock.Mock(st_dev=0, st_ino=0))
+        for one, two in (("caf\u00e9", "cafe\u0301"), ("x", "X")):
+            with mock.patch.object(os, "lstat", lstat), mock.patch.object(os, "access", return_value=True), mock.patch.object(os, "replace") as moved:
+                with self.assertRaisesRegex(Problem, "^--md and --html name the same file: "):
+                    files.write(self.top, "range", tour, [(self.at(one), b"1"), (self.at(two), b"2")])
+            self.assertEqual((moved.called, len(ids)), (False, 2))
+            ids.clear()
+
     def test_a_windows_name_with_a_drive_and_no_separator_is_refused(self):
         folder, link = mock.Mock(st_mode=stat.S_IFDIR), mock.Mock(st_mode=stat.S_IFLNK)
         base = "C:\\work"
@@ -209,6 +225,9 @@ class WriteTests(Base):
             for name, path in (("D:\\new.md", "D:\\new.md"), ("D:/new.md", "D:\\new.md"), ("new.md", "C:\\work\\new.md"),
                                ("\\\\host\\share\\new.md", "\\\\host\\share\\new.md")):
                 self.assertEqual(files._walk(name).path, path)
+            for name in (".\\C:new.md", ".\\D:new.md", "sub\\C:new.md", "C:\\work\\D:\\new.md"):
+                with self.assertRaisesRegex(OSError, "a drive can only come first"):
+                    files._walk(name)
             for target in ("D:new.md", "D:"):
                 with self.assertRaisesRegex(OSError, "a drive needs"):
                     files._walk("C:\\link")

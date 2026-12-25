@@ -94,6 +94,8 @@ def _walk(name):
         if part == os.pardir:
             above = above[:-1] or above
             continue
+        if os.path.splitdrive(part)[0]:  # the join would go to that drive
+            raise OSError(errno.EINVAL, "a drive can only come first")
         path = os.path.join(above[-1][0], part)
         try:
             st = os.lstat(path)
@@ -125,11 +127,9 @@ def _parts(tail):
 
 
 def _same(a, b):
-    """Are two places one file (4.7)? With one of them missing, names that differ only by case
-    or by the way an accent is written count as one."""
-    if a.stat and b.stat:
-        return a.path == b.path or os.path.samestat(a.stat, b.stat)
-    return _fold(a.path) == _fold(b.path)
+    """Are two places one file (4.7)? Names that differ only by case or by the way an accent is written count as
+    one, also when both files exist."""
+    return bool(a.stat and b.stat and os.path.samestat(a.stat, b.stat)) or _fold(a.path) == _fold(b.path)
 
 
 def _fold(path):

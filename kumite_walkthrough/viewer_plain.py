@@ -114,7 +114,8 @@ def _write(out, rows):
 
 def run(result, keys, out, width=80):
     """Show the tour of a cover.Result on `out`, led by the lines of `keys`, until q or the end of the input.
-    With any error in the check the problems and the uncovered hunks come first. The exit code is the caller's."""
+    With any error in the check the problems and the uncovered hunks come first. The exit code is the caller's.
+    The result comes from cover.again, called inside writing_to(out): the names in its errors are text already."""
     with writing_to(out):
         pages = Pages(result, width, diagram.can_encode(out))
     player = Player(result.tour, Silent(), gaps=bool(result.errors))
