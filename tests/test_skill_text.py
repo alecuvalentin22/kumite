@@ -263,7 +263,7 @@ class HandBackRuleTests(unittest.TestCase):
         hand_back, running = self.sections()
         self.assertEqual(missing_phrases(hand_back, [
             "it reads the state itself, from the harness or the end of the transcript",
-            "log its `Settling` line, resume it at once by its id with only the message `go on`, read its state again, log its `resumed` line with that state",
+            "log its `Settling` line, resume it at once by its id with only the message `go on`, read its state again, log its `resumed` line if it runs",
             "A `Settling` with no `Settled` after it is finished the same way",
             "One that still runs gets its `resumed` line and no message",
             "A resume is not a start: no new tag, run number or charge",
@@ -1136,7 +1136,7 @@ class TestAndLaunchTextTests(unittest.TestCase):
     def test_hand_back_takes_no_result_from_a_side_ended_by_the_limit(self):
         body = section(read_kit("kit/skills/handover.md"), HAND_BACK)
         limit = "no result (exit code 124 or above 128, whatever the file holds: `spar.md`, step 2)"
-        saved = "open (no `.exit`, no number in it, or two spellings that differ), saved (only as `check` judges it)"
+        saved = "open (no `.exit`, no number in it, or its spellings name two files), saved (only as `check` judges it)"
         self.assertEqual(missing_phrases(body, [
             limit, saved, "`no valid review` (missing or empty)"]), [])
         self.assertLess(body.index(limit), body.index(saved))
@@ -2264,7 +2264,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
                 # Wrong versions: a quiet note for a write, for a lead that runs, for one that started something or with a
                 # stop that is no success any more; the order to record `stop failed` before its exception.
                 "After a success line, only note a mere message of the old lead if the harness shows it ended again, its "
-                "transcript's end shows it wrote and started nothing, and a fresh `check` (marker not yet renamed) says "
+                "transcript's end shows it wrote and started nothing, and a fresh `check` (`--marker HANDED-BACK.<n>` once renamed) says "
                 "`DONE` with no late line or newer file. On anything else from it record `stop failed`: `<tool> stopline --before`, "
                 "then `--after --lead-state running`",
                 "A `stop failed` line: do step 4 again; after a second failure, tell the owner."]}
@@ -2297,19 +2297,19 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
                        "It runs `check` again, with `--marker HANDED-BACK.<n>` after the rename, "
                        "and starts nothing before the second answer is `YES`."],
             (new, 3): ["For each listed agent it reads the state itself", "not only its result file",
-                       "log its `Settling` line", "log its `resumed` line with that state",
+                       "log its `Settling` line", "log its `resumed` line if it runs",
                        "The agent keeps its row in `next.md`, with the wait \"state of <id>\".",
                        "an ordinary failure takes the ladder",
                        "and so does a `no-file` agent not of these that ended before its final answer"],
             (new, 4): ["`- Correction: written after hand-back <n>, writer not known`",
                        "then each `- Late` line that `check` prints",
-                       "exit code 124 or above 128", "or a run of step 6, else open (no `.exit`, no number in it, or two spellings that differ)",
+                       "exit code 124 or above 128", "or a run of step 6, else open (no `.exit`, no number in it, or its spellings name two files)",
                        "holds the Intent of the rename to `HANDED-BACK.<n>`",
                        "If no later correction is needed, an entry of its own holds that Intent",
                        "Late lines and files are never edited or removed."],
             (new, 5): ["a state read (step 3, before each new start, or when the session resumes)",
                        "it is saved only after step 4", "it does not poll"],
-            (new, 6): ["a wrapper that a stop line shows ended, with no `.exit` of one number older than that line's time, or",
+            (new, 6): ["a wrapper that a stop line shows ended, with no single numeric `.exit` older than that line's time, or",
                        "is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`",
                        "starts again by the usual rules (`spar.md`, step 2)",
                        "under a fresh tag", "the 8th too, recorded as \"no result\"", "the spar's 6 sessions",

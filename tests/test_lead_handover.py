@@ -1188,7 +1188,7 @@ class ADoubtNeverStopsALead(Base):
         for state in ("interrupted", "finished before the stop"):
             for texts, clock, saved in (({real: "0"}, "10:15", True), ({real: "0"}, "10:25", False),
                                         ({real: "words"}, "10:15", False), ({real: ""}, "10:15", False),
-                                        ({real: "\n"}, "10:15", False), ({plain: "0", real: "0\n"}, "10:15", True),
+                                        ({real: "\n"}, "10:15", False), ({plain: "0", real: "0\n"}, "10:15", False),
                                         ({plain: "0", real: "1"}, "10:15", False), ({plain: "1", real: "0"}, "10:15", False),
                                         ({plain: "0", real: "words"}, "10:15", False)):
                 with self.subTest(state=state, texts=texts, clock=clock):
@@ -1204,13 +1204,13 @@ class ADoubtNeverStopsALead(Base):
                     self.assertEqual(self.to_write(out),
                                      ([counts] if state == "interrupted" else []) if saved else [none])
 
-    def test_rule_6_each_exit_at_a_spelling_of_the_path_is_a_complete_one(self):
+    def test_rule_6_only_one_exit_file_beside_the_answer_is_a_complete_one(self):
         self.put_marker(agents=["agents:", "- agent a1: caf\\xe9.txt"])
         self.write("caf\u00e9.txt", "answer")
         plain, real = "caf\\xe9.txt.exit", "caf\u00e9.txt.exit"
         for texts, ended in (({plain: "0", real: "words"}, False), ({plain: "words", real: "0"}, False),
                              ({plain: "0", real: ""}, False), ({plain: "0", real: "1"}, False), ({plain: "", real: "0"}, False),
-                             ({plain: "0", real: "0"}, True), ({plain: "0"}, True), ({real: "0"}, True)):
+                             ({plain: "0", real: "0"}, False), ({plain: "0"}, False), ({real: "0"}, True)):
             with self.subTest(texts=texts):
                 for name in (plain, real):
                     if name in texts:
@@ -1222,6 +1222,7 @@ class ADoubtNeverStopsALead(Base):
     def test_rule_6_an_exit_that_is_a_link_to_nothing_is_not_a_complete_one(self):
         plain, real = "caf\\xe9.txt.exit", "caf\u00e9.txt.exit"
         self.write("caf\u00e9.txt", "answer")
+        (self.focus / "caf\\xe9.txt").symlink_to("caf\u00e9.txt")
         self.put_marker(agents=["agents:", "- agent a1: caf\\xe9.txt"])
         for link, other in ((real, plain), (plain, real)):
             (self.focus / link).symlink_to("nowhere")
@@ -1248,7 +1249,7 @@ class ADoubtNeverStopsALead(Base):
                 for code in ("0", "124"):
                     with self.subTest(bad=bad, what=what, code=code):
                         self.write(good + "/a1.txt.exit", code)
-                        self.assertEqual(self.stop(), ("WAIT", [ask("a1", NO_EXIT)]))
+                        self.assertEqual(self.check()[:2], (2, ()))
                 (self.focus / bad).unlink()
             self.write(good + "/a1.txt.exit", "0")
             self.assertEqual(self.stop(), ("YES", []))
@@ -1518,7 +1519,9 @@ class AnAnswerWithNoExitFile(Base):
         self.write("x-3.exit", "0", -90)
         self.assertEqual(self.recover("--task", "a1=ended"), ([self.NEAR], []))
         self.assertEqual(self.stop(), ("WAIT", [ask("a1", NO_EXIT)]))       # the near name alone shows no end
+        self.assertEqual(self.recover("--task", "a1=unreadable"), ([], []))
         self.stop_line("a1 finished before the stop")
+        self.assertEqual(self.recover("--task", "a1=unreadable"), ([self.NEAR], [self.NONE]))
         self.assertEqual(self.recover(), ([self.NEAR], [self.NONE]))
         self.assertIn("write in log.md for HANDED-BACK, " + lead_handover.IN_RESUME + ":", self.check()[2])
         self.assertNotIn("cp -p", self.check()[2])
@@ -1544,11 +1547,13 @@ class AnAnswerWithNoExitFile(Base):
 
     def test_whatever_stands_at_the_near_name_is_only_told(self):
         # Wrong version: a file there is judged by what it holds, or by who else can own it.
-        self.stop_line("a1 finished before the stop")
+        self.put_marker(agents=["agents:", "- agent a1: x-3.json", "- agent a2: x-3.exit"],
+                        processes=["processes:", "- pid 7: c | x-3.exit"])
+        self.stop_line("a1 finished before the stop", "a2 running", "pid 7 running")
         path = self.focus / "x-3.exit"
         for text in ("", "words", "0", "124"):
             self.write("x-3.exit", text, -90)
-            self.assertEqual(self.recover(), ([self.NEAR], [self.NONE]))
+            self.assertEqual(self.recover("--task", "a2=running"), ([self.NEAR], [self.NONE]))
         path.unlink()
         self.assertEqual(self.recover(), ([no_exit("a1", "x-3.json")], [self.NONE]))
         path.symlink_to("nowhere")
@@ -1594,28 +1599,63 @@ class AnAnswerWithNoExitFile(Base):
 
 
 class OneReadingOfTheExitFile(Base):
+    SPLIT = "note: agent a1: its paths do not lead to one answer file and one .exit beside it: no answer counts"
     NONE = "- Settled: run stopped at hand-back, no result: a1 (stop line 1)"
     COUNTS = "- Settled: not resumed a1: its answer counts (stop line 1)"
 
-    def test_the_latest_time_of_all_spellings_counts(self):
-        # Wrong version: the time of the first spelling, or of the first one that is filled.
+    def test_only_one_exit_file_beside_the_one_answer_file_counts(self):
+        # Wrong versions: two files that agree count, by any of their times; the `.exit` of one answer file goes with the
+        # text of another; two names of one file are taken for two files.
         self.put_marker(agents=["agents:", "- agent a1: caf\\xe9.txt"])
-        self.at("caf\u00e9.txt", "answer", "10:14")
         self.stop_line("a1 interrupted")        # at 10:20
-        for one, two, want in (("10:15", "10:16", self.COUNTS), ("10:15", "10:25", self.NONE), ("10:25", "10:15", self.NONE)):
-            with self.subTest(one=one, two=two):
-                self.at("caf\\xe9.txt.exit", "0", one)
-                self.at("caf\u00e9.txt.exit", "0", two)
-                self.assertEqual(self.to_write(self.check()[2]), [want])
+        plain, real = "caf\\xe9.txt", "caf\u00e9.txt"
+        yes, no = {real: ("x", "10:14"), real + ".exit": ("0", "10:15")}, {plain: ("x", "10:14"), real + ".exit": ("0", "10:15")}
+        for files, links, want in (
+                (yes, (), True), (no, (), False), (dict(no, **{real: ("", "10:14")}), (), False), (dict(yes, **no), (), False),
+                (yes, (".exit",), True), (yes, ("",), True), (yes, ("", ".exit"), True),
+                *[(dict(yes, **{plain + ".exit": ("0", clock)}), (), False) for clock in ("10:14", "10:15", "10:16", "10:25")]):
+            with self.subTest(files=files, links=links):
+                for path in self.focus.glob("caf*"):
+                    path.unlink()
+                for name, (text, clock) in files.items():
+                    self.at(name, text, clock)
+                for end in links:       # a link of each kind
+                    (os.link if end else os.symlink)(str(self.focus / (real + end)), str(self.focus / (plain + end)))
+                out = self.check()[2]
+                self.assertEqual((self.to_write(out), self.SPLIT in out.splitlines()),
+                                 ([self.COUNTS if want else self.NONE], not want))
+
+    def test_evidence_that_cannot_be_read_is_exit_2(self):
+        # Wrong version: the answer is asked for its size only; a code is kept whose time could not be read.
+        self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
+        self.at("a1.txt", "answer", "10:14")
+        self.at("a1.txt.exit", "0", "10:15")
+        self.stop_line("a1 interrupted")
+        self.append(entry(13, self.COUNTS))
+        self.assertEqual(self.check()[:2], (0, ("DONE", "YES")))
+        real_open, real_stat, seen = os.open, os.stat, []
+
+        def shut(path, *args, **kw):
+            if str(path).endswith("a1.txt"):
+                raise PermissionError(13, "no")
+            return real_open(path, *args, **kw)
+
+        def gone(fd):
+            seen.append(real_stat(fd).st_size)
+            return real_stat(fd if seen.count(1) < 2 else "gone")       # the second look at the `.exit` file fails
+        for name, fault in (("open", shut), ("fstat", gone)):
+            with self.subTest(name=name), mock.patch.object(os, name, fault):
+                self.assertEqual(self.check()[:2], (2, ()))
 
     def test_the_file_is_opened_once_for_all_that_is_said_of_it(self):
-        # Wrong version: the time, the code and the no-result code are read apart, so another file can stand there between them.
+        # Wrong version: the time, the code or the no-result code is read apart, from the file that stands there by then.
         self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
         self.at("a1.txt", "answer", "10:14")
         self.stop_line("a1 interrupted")
         real = os.open
-        for first, then, want in (("0", "124", self.COUNTS), ("124", "0", self.NONE)):
-            self.at("a1.txt.exit", first, "10:15")
+        for first, clock, then, later, want in (("0", "10:15", "124", "10:25", self.COUNTS), ("124", "10:15", "0", "10:16", self.NONE),
+                                                ("0", "10:25", "0", "10:15", self.NONE)):
+            self.at("a1.txt.exit", first, clock)
             opened = []
 
             def swap(path, *args, **kw):
@@ -1624,9 +1664,9 @@ class OneReadingOfTheExitFile(Base):
                     opened.append(path)
                     (self.focus / "a1.txt.exit").unlink()
                     with mock.patch.object(os, "open", real):
-                        self.at("a1.txt.exit", then, "10:15")
+                        self.at("a1.txt.exit", then, later)
                 return fd
-            with self.subTest(first=first), mock.patch.object(os, "open", swap):
+            with self.subTest(first=first, clock=clock), mock.patch.object(os, "open", swap):
                 self.assertEqual((self.to_write(self.check()[2]), len(opened)), ([want], 1))
 
     def test_an_exit_file_that_is_no_regular_file_is_an_error_and_no_wait_for_a_writer(self):
@@ -1706,19 +1746,38 @@ class TheLastLineSettles(Base):
     def test_a_wrapper_is_settled_only_by_a_form_for_what_is_left_of_it(self):
         self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
         self.at("a1.txt", "answer", "10:14")
+        # Wrong version: any reason but `its answer counts` is one for every kind.
         resumed, free = "- Settled: resumed a1: running (stop line 1)", "- Settled: not resumed a1: ended (stop line 1)"
-        for state, code, good, bad in (("interrupted", None, [self.NONE], [self.COUNTS, resumed, free]),
-                                       ("interrupted", "0", [self.COUNTS, free], [self.NONE, resumed]),
-                                       ("unknown before, running after", None, [free], [self.COUNTS, self.NONE, resumed])):
+        lines = [self.NONE, resumed, free] + [free.replace("ended", why) for why in lead_handover.WHY.values()]
+        runs, unknown, done = "unknown before, running after", "unknown before and after", "finished before the stop"
+        for state, code, answer, good in (
+                ("interrupted", None, "x", self.NONE), ("interrupted", "0", "x", self.COUNTS), ("interrupted", "0", "", self.FAILED),
+                (done, None, "x", self.NONE), (done, "0", "x", self.COUNTS), (runs, None, "x", lines[5]), (unknown, None, "x", lines[6])):
             self.write("inbox.md", "")
+            self.at("a1.txt", answer, "10:14")
             self.stop_line("a1 " + state)
             if code:
                 self.at("a1.txt.exit", code, "10:15")
             elif (self.focus / "a1.txt.exit").exists():
                 (self.focus / "a1.txt.exit").unlink()
-            for line in good + bad:
+            for line in lines:
                 with self.subTest(state=state, code=code, line=line):
-                    self.assertEqual(self.judge(line)[0], "YES" if line in good else "NO")
+                    self.assertEqual(self.judge(line), ("YES", []) if line == good else ("NO", [good]))
+                    self.assertEqual(self.judge(line, good), ("YES", []))
+
+    def test_a_line_on_an_agent_with_no_file_fits_the_state_that_was_given(self):
+        # Wrong version: every line settles an agent with no answer file, whatever --task says.
+        self.put_marker(agents=["agents:", "- agent a1: no file"])
+        runs, unread, free = ["- Settled: %s (stop line 1)" % text for text in (
+            "resumed a1: running", "not resumed a1: its state cannot be read", "not resumed a1: out of turns")]
+        for stop in ("interrupted", "finished before the stop"):
+            self.write("inbox.md", "")
+            self.stop_line("a1 " + stop)
+            for state, good in (("running", [runs]), ("unreadable", [unread]), ("ended", [runs, unread, free])):
+                with self.subTest(stop=stop, state=state):
+                    for line in (runs, unread, free, self.NONE, runs.replace("running", "ended")):
+                        self.write("log.md", LOG + entry(13, line))
+                        self.assertEqual(self.next("--task", "a1=" + state)[0], "YES" if line in good else "NO", line)
 
     def test_a_resumed_chain_keeps_working(self):
         # Wrong version: a `Settling` that was cut off is taken as settled by the line before it.
@@ -1727,7 +1786,7 @@ class TheLastLineSettles(Base):
         settling, runs = "- Settling: resume a1 (stop line 1)", "- Settled: resumed a1: running (stop line 1)"
         final = "- Settled: not resumed a1: it ended with its final answer (stop line 1)"
         for lines, want in (((settling,), "NO"), ((settling, runs), "YES"), ((settling, runs, final), "YES"),
-                            ((settling, runs, self.NONE), "YES"), ((settling, runs, settling), "NO"),
+                            ((settling, runs, self.NONE), "YES"), ((runs, self.NONE), "NO"), ((settling, runs, settling), "NO"),
                             ((settling, runs, settling, runs), "YES")):
             with self.subTest(lines=lines):
                 self.assertEqual(self.judge(*lines)[0], want)
@@ -1853,14 +1912,14 @@ class NextLead(Base):
             return [re.search(r"stop line (\d)", r).group(1) for r in self.next()[1] if "not settled" in r]
         self.assertEqual(failing(), ["1", "2"])
         for text, want in (
-                (entry(13, "- Settled: resumed a1: runs (stop line 1)"), ["2"]),
-                (entry(13, "- Settled: resumed a1: runs (stop line 2)"), ["1"]),
-                (entry(13, "- Settled: resumed a1: runs (stop line 1) (stop line 2)"), ["1"]),
+                (entry(13, "- Settled: resumed a1: running (stop line 1)"), ["2"]),
+                (entry(13, "- Settled: resumed a1: running (stop line 2)"), ["1"]),
+                (entry(13, "- Settled: not resumed a1: runs (stop line 1) (stop line 2)"), ["1"]),
                 (entry(13, "- Settled: resumed a1: runs (stop line 12)"), ["1", "2"]),
                 (entry(13, "- Settled: resumed a11: runs (stop line 1)"), ["1", "2"]),
                 (entry(13, "- Settling: resume a1 (stop line 1)"), ["1", "2"]),
                 (entry(13, *["- Settled: not resumed a1: ended (stop line %d)" % k for k in (1, 2)]), []),
-                (entry(13, "- Settled: run stopped at hand-back, no result: a1 (stop line 2)"), ["1"]),
+                (entry(13, "- Settling: resume a1 (stop line 2)", "- Settled: run stopped at hand-back, no result: a1 (stop line 2)"), ["1"]),
                 (entry(13, "- Settled: run stopped at hand-back, no result: a11 (stop line 2)"), ["1", "2"])):
             with self.subTest(text=text):
                 self.write("log.md", LOG + text)
@@ -1876,11 +1935,10 @@ class NextLead(Base):
         self.put_marker()
         self.stop_line("a9 interrupted", "a8 running")
         self.assertReason("agent a9: `interrupted` in stop line 1, not settled in log.md, not listed in the marker")
-        for text in (entry(13, "- Settled: not resumed a9: ended (stop line 1)"),
-                     entry(13, "- Settled: run stopped at hand-back, no result: a9 (stop line 1)")):
-            with self.subTest(text=text):
-                self.write("log.md", LOG + text)
-                self.assertEqual(self.next(), ("YES", []))
+        for line, want in (("not resumed a9: ended", "YES"), ("run stopped at hand-back, no result: a9", "NO")):
+            with self.subTest(line=line):
+                self.write("log.md", LOG + entry(13, "- Settled: %s (stop line 1)" % line))
+                self.assertEqual(self.next()[0], want)
         self.write("log.md", LOG + entry(13, "a9: run stopped at hand-back, no result, stop line 1"))
         self.assertEqual(self.next()[0], "NO")
         self.write("log.md", LOG + entry(13, "- Settled: not resumed a7: ended (stop line 1)"))
@@ -1941,7 +1999,7 @@ class NextLead(Base):
     def test_resume_entries_need_no_correction(self):
         self.put_marker(agents=["agents:", "- agent a1: no file"])
         self.stop_line("a1 interrupted")
-        resumed = "\n" + entry(13, "- Settled: resumed a1: runs (stop line 1)")
+        resumed = "\n" + entry(13, "- Settled: resumed a1: running (stop line 1)")
         self.write("log.md", LOG + resumed)
         self.assertEqual(self.next(), ("YES", []))
         after = COUNT + resumed.count("\n")
@@ -2616,7 +2674,7 @@ class Brief(Base):
             "unsettled": ["log its `resumed` line below and send it nothing", "ended before its final answer",
                           "by no ordinary failure",
                           "the log does not show it started again under a fresh tag or run number",
-                          "log its `resume` line, resume it by its id", "log its `resumed` line with the state it then shows",
+                          "log its `resume` line, resume it by its id", "log its `resumed` line if it then runs",
                           "log its `not resumed` line with the reason that holds"],
             "after": ["in one correction entry by its lines below", "never edit or remove it"]}
         self.assertEqual(set(words), set(lead_handover.ACTIONS))
@@ -2716,7 +2774,9 @@ class Brief(Base):
         self.assertEqual((code, lines[:-2], self.to_write("\n".join(lines))), (0, facts, [want]))
         checked, answers, out, _ = self.check()
         self.assertEqual((checked, answers, self.to_write(out)), (0, ("DONE", "YES"), [want]))
-        self.append(entry(13, want))
+        self.append(entry(13, "- Settled: not resumed a1: its answer counts (stop line 1)"))
+        self.assertEqual((self.next()[0], self.to_write(self.check()[2])), ("NO", [want]))
+        self.append(entry(14, want))
         code, lines, _ = self.brief()
         self.assertEqual((code, lines[2:]), (0, facts[2:]))
 
