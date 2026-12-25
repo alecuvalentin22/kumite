@@ -67,18 +67,24 @@ def from_disk(top, path):
     try:
         st = os.lstat(full)
         if path.endswith(b"/"):
+            if not stat.S_ISDIR(st.st_mode):
+                raise OSError("no longer a folder")
             content = None
         elif stat.S_ISLNK(st.st_mode):
             content = os.fsencode(os.readlink(full))
         else:  # never follow a link or wait on a FIFO: a file swapped after lstat fails to open, or is not the same file
             fd = os.open(full, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
                          | getattr(os, "O_BINARY", 0))
-            with open(fd, "rb") as handle:
+            try:
                 now = os.fstat(fd)
                 if not stat.S_ISREG(now.st_mode) or (
                         os.name != "nt" and (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino)):
                     raise OSError("the file changed during the read")
-                content = handle.read()
+                with open(fd, "rb", closefd=False) as handle:
+                    content = handle.read()
+                st = now  # the mode that goes with these bytes
+            finally:
+                os.close(fd)
     except OSError:
         raise Problem(CHANGED)
     return block(path, content, mode_of(st.st_mode))

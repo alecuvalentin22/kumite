@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from kumite_walkthrough import Problem, diff  # noqa: E402
+from kumite_walkthrough import Problem, diff, untracked  # noqa: E402
 
 
 def lines(*parts):
@@ -88,7 +88,7 @@ class DiffTests(unittest.TestCase):
                  '\\"': 34, "\\\\": 92, "\\033": 27}
         for esc, byte in cases.items():
             self.assertEqual(diff.unquote(('"b/x%sy"' % esc).encode()), b"b/x" + bytes([byte]) + b"y")
-            text = ('diff --git "a/x%s" "b/x%s"\nBinary files a/x%s and b/x%s differ\n' % ((esc,) * 4)).encode()
+            text = ('diff --git "a/x%s" "b/x%s"\nBinary files "a/x%s" and "b/x%s" differ\n' % ((esc,) * 4)).encode()
             self.assertEqual(diff.parse(text)[0].path, "x" + chr(byte))
         self.assertEqual(diff.unquote(b'"\\1"'), b"\x01")
         for bad in (b'"\\q"', b'"\\777"', b'"abc\\"'):
@@ -135,6 +135,130 @@ class DiffTests(unittest.TestCase):
         self.assertEqual([(h.id, h.file) for h in got],
                          [("emptied.txt#1", "changed"), ("gone.txt#1", "deleted"),
                           ("made.txt#1", "new"), ("e.txt#0", "deleted")])
+
+    def refused(self, text, words=""):
+        with self.assertRaises(Problem, msg=repr(text)) as ctx:
+            diff.parse(text)
+        self.assertIn(words, str(ctx.exception), text)
+
+    def test_moved_binary_mode_and_deleted_together(self):
+        """One change with everything: a moved file is a removal and an addition (renames are off)."""
+        a, b, c, d = ("%x" % n * 40 for n in (1, 2, 3, 4))
+        zero, pin = "0" * 40, "kumite-content-sha256 " + "5" * 64
+        parts = ["diff --git a/gone.txt b/gone.txt", "deleted file mode 100644", "index %s..%s" % (a, zero),
+                 "--- a/gone.txt", "+++ /dev/null", "@@ -1,2 +0,0 @@", "-one", "-two",
+                 "diff --git a/new name.py b/new name.py", "new file mode 100644", "index %s..%s" % (zero, b),
+                 "--- /dev/null", "+++ b/new name.py\t", "@@ -0,0 +1,2 @@", "+x = 1", "+y = 2",
+                 "diff --git a/old.py b/old.py", "deleted file mode 100644", "index %s..%s" % (b, zero),
+                 "--- a/old.py", "+++ /dev/null", "@@ -1,2 +0,0 @@", "-x = 1", "-y = 2",
+                 "diff --git a/pic.bin b/pic.bin", "index %s..%s 100644" % (c, d),
+                 "Binary files a/pic.bin and b/pic.bin differ", pin,
+                 "diff --git a/run.sh b/run.sh", "old mode 100644", "new mode 100755",
+                 "diff --git a/tool.py b/tool.py", "old mode 100644", "new mode 100755", "index %s..%s" % (a, c),
+                 "--- a/tool.py", "+++ b/tool.py", "@@ -4 +4 @@ def f():", "-a", "+b", "@@ -9,0 +10 @@", "+c"]
+        got = diff.parse(lines(*parts))
+        self.assertEqual([tuple(h)[:11] + (h.file,) for h in got], [
+            ("gone.txt#1", "gone.txt", 1, 1, 2, 0, 0, 0, 2, "text", b"@@ -1,2 +0,0 @@", "deleted"),
+            ("new name.py#1", "new name.py", 1, 0, 0, 1, 2, 2, 0, "text", b"@@ -0,0 +1,2 @@", "new"),
+            ("old.py#1", "old.py", 1, 1, 2, 0, 0, 0, 2, "text", b"@@ -1,2 +0,0 @@", "deleted"),
+            ("pic.bin#0", "pic.bin", 0, None, None, None, None, 0, 0, "binary", None, "changed"),
+            ("run.sh#0", "run.sh", 0, None, None, None, None, 0, 0, "mode", None, "changed"),
+            ("tool.py#1", "tool.py", 1, 4, 1, 4, 1, 1, 1, "text", b"@@ -4 +4 @@ def f():", "changed"),
+            ("tool.py#2", "tool.py", 2, 9, 0, 10, 1, 1, 0, "text", b"@@ -9,0 +10 @@", "changed")])
+        exact = lines(*parts).replace(b" def f():", b"")
+        self.assertEqual(diff.canonical(lines(*parts)), exact)
+        self.assertEqual(diff.digest(lines(*parts)), hashlib.sha256(exact).hexdigest())
+        self.assertEqual([h.id for h in diff.parse(exact)], [h.id for h in got])
+
+    def test_content_that_looks_like_a_header_stays_content(self):
+        body = ["--- a/other.py", "-diff --git a/z b/z", "-@@ -1 +1 @@ x", "+++ b/other.py",
+                "+Binary files a/z and b/z differ", "+@@ -1 +1 @@ x", " @@ -5 +5 @@ kept",
+                " kumite-kind empty"]
+        raw = lines(text_block("a.py", ["@@ -1,5 +1,5 @@ cut"] + body), text_block("b.py", HUNK))
+        got = diff.parse(raw)
+        self.assertEqual([h.id for h in got], ["a.py#1", "b.py#1"])
+        self.assertEqual(got[0].lines, [ln.encode() for ln in body])
+        self.assertEqual((got[0].added, got[0].removed, got[0].kind), (3, 3, "text"))
+        self.assertEqual(diff.canonical(raw), raw.replace(b"@@ cut\n", b"@@\n"))
+
+    def test_counts_must_match_the_lines(self):
+        for hunk in (["@@ -1,2 +1,3 @@", " keep", "-old", "+new"], ["@@ -1,3 +1,2 @@", " keep", "-old", "+new"],
+                     ["@@ -1,2 +1,1 @@", " keep", "-old", "+new"], ["@@ -1 +1,2 @@", " keep", "-old", "+new"],
+                     ["@@ -1,2 +1,2 @@", " keep", "-old", "+new", ""], ["@@ -0,0 +0,0 @@"], ["@@ -1 +1 @@"]):
+            for after in ((), (text_block("b.py", HUNK),)):
+                self.refused(lines(text_block("a.py", hunk), *after), "git failed: ")
+        for header in ("@@ -1,2 +1,2", "@@ -1,2 +1,2 @@x", "@@ -%s +1 @@" % ("9" * 5000)):
+            self.refused(lines(text_block("a.py", [header] + HUNK[1:])), "bad hunk header")
+
+    def test_every_cut_inside_a_block_is_refused(self):
+        """A text cut at any byte is an error, unless the cut falls where a shorter diff is whole."""
+        first, zero = lines(text_block("a.py", HUNK)), "0" * 40
+        for block in (lines(text_block("b.py", HUNK, ["@@ -9 +9 @@", "-x", "+y"])),
+                      lines("diff --git a/n b/n", "new file mode 100644", "index %s..%s" % (zero, "2" * 40),
+                            "--- /dev/null", "+++ b/n", "@@ -0,0 +1,2 @@", "+a", "+b"),
+                      lines("diff --git a/n b/n", "deleted file mode 100644", "index %s..%s" % ("2" * 40, zero),
+                            "Binary files a/n and /dev/null differ"),
+                      lines("diff --git a/n b/n", "old mode 100644", "new mode 100755", "index 1..2",
+                            "--- a/n", "+++ b/n", "@@ -1 +1 @@", "-a", "+b"),
+                      untracked.block(b"n", b"a\nb\n", "100644"), untracked.block(b"n", b"\0", "100644"),
+                      untracked.block(b"n", b"", "100644")):
+            whole = [n for n in range(1, len(block))
+                     if block[:n].endswith((b"\n+new\n", b"new mode 100755\n"))]
+            for n in range(1, len(block)):
+                if n in whole:
+                    diff.parse(first + block[:n])
+                else:
+                    self.refused(first + block[:n])
+            diff.parse(first + block)
+
+    def test_unknown_lines_are_refused(self):
+        good = ["diff --git a/x b/x", "index 1..2 100644", "--- a/x", "+++ b/x", "@@ -1 +1 @@", "-a", "+b"]
+        diff.parse(lines(*good))
+        for at in range(len(good) + 1):
+            for line in ("* Unmerged path y", "warning: x", "", "similarity index 90%", "\\ something else"):
+                if (at, line) != (len(good), ""):
+                    self.refused(lines(*(good[:at] + [line] + good[at:])), "git failed: ")
+        self.refused(lines("diff --git a/x b/x", "new file mode 100644", "kumite-kind text"))
+
+    def test_no_final_newline_marker_only_where_a_side_ends(self):
+        mark = "\\ No newline at end of file"
+        ok = diff.parse(lines(text_block("x", ["@@ -1,2 +1,2 @@", " k", "-a", mark, "+b", mark]),
+                              text_block("y", ["@@ -1 +1,2 @@", "+n", " k", mark])))
+        self.assertEqual([(h.added, h.removed, len(h.lines)) for h in ok], [(1, 1, 5), (1, 0, 3)])
+        for body in ((mark, " k", "-a", "+b"), (" k", mark, "-a", "+b"), (" k", "-a", "+b", mark, mark)):
+            self.refused(lines(text_block("x", ("@@ -1,2 +1,2 @@",) + body)), "git failed: ")
+
+    def test_names_and_sides_of_a_block_must_agree(self):
+        hunk = ["@@ -1 +0,0 @@", "-a"]
+        for block in (["diff --git a/x b/y", "--- a/x", "+++ b/y", "@@ -1 +1 @@", "-a", "+b"],
+                      ["diff --git a/x b/x", "--- a/x", "+++ b/y", "@@ -1 +1 @@", "-a", "+b"],
+                      ["diff --git a/x b/x", "--- /dev/null", "+++ /dev/null"] + hunk,
+                      ["diff --git a/x b/x", "deleted file mode 100644", "--- a/x", "+++ b/x"] + hunk,
+                      ["diff --git a/x b/x", "new file mode 100644", "--- a/x", "+++ /dev/null"] + hunk,
+                      ["diff --git a/x b/x", "--- a/x", "+++ /dev/null", "@@ -1 +1 @@", "-a", "+b"],
+                      ["diff --git a/x b/x", "Binary files a/x and b/y differ"],
+                      ["diff --git x x", "Binary files x and x differ"],
+                      ['diff --git "a/x" "b/y"', 'Binary files "a/x" and "b/y" differ'],
+                      ['diff --git "a/x"y" "b/x"y"', 'Binary files "a/x"y" and "b/x"y" differ']):
+            self.refused(lines(*block))
+        self.refused(lines(text_block("x", HUNK), text_block("x", HUNK)), "not a removal and an addition: x")
+
+    def test_binary_file_named_like_a_deletion_is_not_one(self):
+        name = "x and /dev/null"
+        got = diff.parse(lines("diff --git a/%s b/%s" % (name, name), "index 1..2 100644",
+                               "Binary files a/%s and b/%s differ" % (name, name),
+                               "diff --git a/y b/y", "Binary files a/y and /dev/null differ",
+                               "diff --git a/z b/z", "Binary files /dev/null and b/z differ"))
+        self.assertEqual([(h.path, h.file) for h in got], [(name, "changed"), ("y", "deleted"), ("z", "new")])
+
+    def test_untracked_blocks_are_read_back(self):
+        blocks = [(b"a b", b"--- a\n@@ -1 +1 @@ x\n\nend"), (b'q"\t\\', b"x\r\n"), (b"e", b""), (b"n", b"\0")]
+        text = b"".join(untracked.block(p, c, "100644") for p, c in blocks) + untracked.block(b"sub/", None, "")
+        got = diff.parse(text)
+        self.assertEqual([(h.path, h.kind, h.added, h.file) for h in got],
+                         [("a b", "text", 4, "new"), ('q"\t\\', "text", 1, "new"), ("e", "empty", 0, "new"),
+                          ("n", "binary", 0, "new"), ("sub/", "other", 0, "new")])
+        self.assertEqual(diff.canonical(text), text)
 
 
 if __name__ == "__main__":

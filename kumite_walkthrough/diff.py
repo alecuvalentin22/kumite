@@ -1,4 +1,7 @@
-"""Read canonical diff text into hunks (spec 3.6). Bytes in, no git is run."""
+"""Read canonical diff text into hunks (spec 3.6). Bytes in, no git is run.
+
+The reader is strict: a line it does not know, counts that do not match the lines, or a text that
+is cut off is a Problem, never a shorter diff."""
 import collections
 import hashlib
 import re
@@ -7,16 +10,29 @@ from kumite_walkthrough import Problem
 
 # kind: text (an @@ hunk), binary, mode, empty or other. header: the @@ line or None. lines: the
 # content lines, or the block's own lines for a block with no hunk (its old_*, new_* are None).
-# file: "new" (the old side is /dev/null), "deleted" (the new side is /dev/null) or "changed", so an
-# emptied file and a deleted file differ although both end in a hunk with no new lines.
+# file: "new" (no old side), "deleted" (no new side) or "changed". new_count == 0 does not mean that
+# the file is gone: an emptied file has it too. Only file == "deleted" says that.
 Hunk = collections.namedtuple(
-    "Hunk", "id path n old_start old_count new_start new_count added removed kind header lines file",
-    defaults=("changed",))
+    "Hunk", "id path n old_start old_count new_start new_count added removed kind header lines file")
 
-_HEADER = re.compile(rb"@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@")
+_N = rb"([0-9]{1,18})(?:,([0-9]{1,18}))?"
+_HEADER = re.compile(rb"@@ -" + _N + rb" \+" + _N + rb" @@(?: .*)?", re.S)
 _HEADING = re.compile(rb"(?m)^(@@ -[0-9]+(?:,[0-9]+)? \+[0-9]+(?:,[0-9]+)? @@)[^\n]*")
 _NAMED = {ord(c): v for c, v in (("a", 7), ("b", 8), ("t", 9), ("n", 10), ("v", 11), ("f", 12),
                                  ("r", 13), ('"', 34), ("\\", 92))}
+# The lines of a file block before its first hunk, in the order git (or untracked.py) writes them.
+_HEAD = re.compile(
+    rb"(?:(?P<mode>old mode )[0-7]{6}\nnew mode [0-7]{6}\n|(?P<made>new|deleted) file mode (?P<bits>[0-7]{6})\n)?"
+    rb"(?:index (?P<old>[0-9a-f]+)\.\.(?P<new>[0-9a-f]+)(?: [0-7]{6})?\n)?"
+    rb"(?:kumite-content-sha256 (?:-|[0-9a-f]{64})\n)?"
+    rb"(?:--- (?P<a>[^\n]*)\n\+\+\+ (?P<b>[^\n]*)\n"
+    rb"|(?P<binary>Binary files [^\n]* differ)\n(?:kumite-content-sha256 (?:-|[0-9a-f]{64})\n)?"
+    rb"|kumite-kind (?P<kind>binary|empty|other)\n)?")
+_NULL = b"/dev/null"
+_NO_NEWLINE = b"\\ No newline at end of file"
+# The id of a file with no bytes, in the two object formats of git.
+_NO_BYTES = (b"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+             b"473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813")
 _BAD_ESCAPE = "git failed: unknown escape in a quoted path"
 
 
@@ -38,6 +54,8 @@ def unquote(token):
     while i < len(body):
         c = body[i]
         i += 1
+        if c == 0x22:
+            raise Problem("git failed: a quote inside a quoted path")
         if c != 0x5C:
             out.append(c)
             continue
@@ -60,26 +78,22 @@ def unquote(token):
     return bytes(out)
 
 
-def _strip_prefix(name):
-    return name[2:] if name[:2] in (b"a/", b"b/") else name
-
-
-def _marker_name(rest):
-    """The name on a --- or +++ line."""
-    if rest.endswith(b"\t"):
-        rest = rest[:-1]
-    return _strip_prefix(unquote(rest) if rest.startswith(b'"') else rest)
-
-
-def _git_line_name(rest):
-    """The name on a diff --git line; both names are equal because renames are off."""
+def _names(rest):
+    """The two names of a diff --git line as they are written there, and the path they both hold;
+    they hold the same one because renames are off."""
     if rest.startswith(b'"'):
         i = 1
         while i < len(rest) and rest[i:i + 1] != b'"':
             i += 2 if rest[i:i + 1] == b"\\" else 1
-        return _strip_prefix(unquote(rest[:i + 1]))
-    n = (len(rest) - 5) // 2
-    return rest[2:n + 2]
+        old, new = rest[:i + 1], rest[i + 2:]
+        name, twin = unquote(old), unquote(new)
+    else:
+        n = (len(rest) - 5) // 2
+        old = name = rest[:n + 2]
+        new = twin = rest[n + 3:]
+    if rest != old + b" " + new or name[:2] != b"a/" or twin != b"b/" + name[2:] or not name[2:]:
+        raise Problem("git failed: the two names of a file block differ")
+    return old, new, name[2:]
 
 
 def path_text(raw):
@@ -91,87 +105,131 @@ def path_text(raw):
 
 
 class _Block:
+    """One file block. head holds its lines before the first hunk, hunks the hunks."""
+
     def __init__(self, line):
-        self.git_line = line[len(b"diff --git "):]
+        self.names = _names(line[len(b"diff --git "):])
         self.head = []
-        self.hunks = []  # [match, header line, content lines]
+        self.hunks = []  # [the four numbers, header line, content lines]
 
     def path(self):
-        for marker in (b"+++ ", b"--- "):
-            for ln in self.head:
-                if ln.startswith(marker) and ln[4:] != b"/dev/null":
-                    return _marker_name(ln[4:])
-        return _git_line_name(self.git_line)
+        return self.names[2]
 
-    def file(self):
-        for ln in self.head:
-            if ln.startswith(b"new file mode ") or ln == b"--- /dev/null":
-                return "new"
-            if ln.startswith(b"deleted file mode ") or ln == b"+++ /dev/null":
-                return "deleted"
-        return "changed"
+    def check(self):
+        """Hold the head against its grammar and the hunks; returns (file, kind of a block with no hunk)."""
+        where = path_text(self.path())
+        m = _HEAD.fullmatch(b"".join(ln + b"\n" for ln in self.head))
+        if not m:
+            raise Problem("git failed: the block of %s is cut off or has an unknown line" % where)
+        if bool(self.hunks) != (m["a"] is not None):
+            raise Problem("git failed: the block of %s is cut off" % where)
+        old, new = self.names[:2]
+        made = {b"new": "new", b"deleted": "deleted"}.get(m["made"], "changed")
+        if m["a"] is not None or m["binary"]:
+            for file, a, b in (("changed", old, new), ("new", _NULL, new), ("deleted", old, _NULL)):
+                # git ends a name with a space in it with one tab, on these two lines only
+                if m["binary"] == b"Binary files " + a + b" and " + b + b" differ" or (
+                        m["a"] in (a, a + b"\t") and m["b"] in (b, b + b"\t")):
+                    break
+            else:
+                raise Problem("git failed: the names in the block of %s differ" % where)
+            if m["made"] and made != file:
+                raise Problem("git failed: the mode line and the names of %s disagree" % where)
+            for nums, _, _ in self.hunks:
+                if (file == "new" and nums[1]) or (file == "deleted" and nums[3]):
+                    raise Problem("git failed: a hunk of %s has lines on a side that does not exist" % where)
+            return file, "binary"
+        if m["kind"]:
+            if made != "new":
+                raise Problem("git failed: the block of %s has a kind line and is not a new file" % where)
+            return made, m["kind"].decode("ascii")
+        if m["mode"] and m["old"] is None:
+            return made, "mode"
+        if m["bits"] == b"160000":
+            return made, "other"
+        # What is left is a file with no bytes, and only its id tells it from a text that was cut here.
+        oid = m["new" if made == "new" else "old"]
+        if m["made"] and oid and any(e.startswith(oid) for e in _NO_BYTES):
+            return made, "empty"
+        raise Problem("git failed: the block of %s is cut off" % where)
 
-    def kind(self):
-        heads = self.head
-        for ln in heads:
-            if ln.startswith(b"kumite-kind "):
-                return ln[len(b"kumite-kind "):].decode("ascii", "replace").strip()
-        if any(ln.startswith(b"Binary files ") for ln in heads):
-            return "binary"
-        if any(ln.startswith(b"old mode ") for ln in heads):
-            return "mode"
-        for ln in heads:
-            for mark in (b"new file mode ", b"deleted file mode "):
-                if ln.startswith(mark) and ln[len(mark):].strip() != b"160000":
-                    return "empty"
-        return "other"
+
+def _hunk(lines, i):
+    """The hunk whose header is lines[i], read by its counts, and the index of the line after it."""
+    header, body, last = lines[i], [], None
+    m = _HEADER.fullmatch(header)
+    if not m:
+        raise Problem("git failed: bad hunk header")
+    nums = [int(g) if g is not None else 1 for g in m.groups()]
+    old, new = nums[1], nums[3]
+    i += 1
+    while i < len(lines) and (old or new or lines[i] == _NO_NEWLINE):
+        line = lines[i]
+        mark = line[:1] or b" "  # an empty line is an empty context line
+        if line == _NO_NEWLINE:  # only after the last line of a side
+            if last is None or (last != b"+" and old) or (last != b"-" and new):
+                raise Problem("git failed: a no-newline line in the middle of a hunk")
+            mark = None
+        elif mark not in (b" ", b"-", b"+"):
+            raise Problem("git failed: a hunk is cut off or has an unknown line")
+        else:
+            old -= mark != b"+"
+            new -= mark != b"-"
+            if old < 0 or new < 0:
+                raise Problem("git failed: the counts of a hunk do not match its lines")
+        body.append(line)
+        last = mark
+        i += 1
+    if old or new or not body:
+        raise Problem("git failed: a hunk has fewer lines than its header says")
+    return [nums, header, body], i
 
 
 def _blocks(text):
     lines = text.split(b"\n")
-    if lines and lines[-1] == b"":
-        lines.pop()
-    blocks, hunk = [], None
-    for ln in lines:
-        if ln.startswith(b"diff --git "):
-            blocks.append(_Block(ln))
-            hunk = None
+    if lines.pop() != b"":
+        raise Problem("git failed: the diff text is cut off in a line")
+    blocks, i = [], 0
+    while i < len(lines):
+        if lines[i].startswith(b"diff --git "):
+            blocks.append(_Block(lines[i]))
         elif not blocks:
             raise Problem("git failed: the diff text does not start with a file block")
-        elif ln.startswith(b"@@ "):
-            m = _HEADER.match(ln)
-            if not m:
-                raise Problem("git failed: bad hunk header")
-            hunk = [m, ln, []]
+        elif lines[i].startswith(b"@@ "):
+            hunk, i = _hunk(lines, i)
             blocks[-1].hunks.append(hunk)
-        elif hunk is not None:
-            hunk[2].append(ln)  # an empty line here is a context line
+            continue
+        elif blocks[-1].hunks:
+            raise Problem("git failed: a line after a hunk belongs to no hunk")
         else:
-            blocks[-1].head.append(ln)
+            blocks[-1].head.append(lines[i])
+        i += 1
     return blocks
 
 
 def parse(text):
     """The hunks of diff text (canonical or raw), in output order, each with its id (3.6)."""
-    counts, out, ids = {}, [], set()
+    counts, out, ids = {}, [], set()  # counts: blocks seen, hunks counted, what the first block was
     for block in _blocks(text):
         raw_path = block.path()
         shown = path_text(raw_path)
-        state = counts.setdefault(raw_path, [0, 0])  # blocks seen, hunks counted
+        file, kind = block.check()
+        state = counts.setdefault(raw_path, [0, 0, file])
         if state[0] == 2:
             raise Problem("more than two blocks for one path: %s" % shown)
         state[0] += 1
+        if state[0] == 2 and {state[2], file} != {"new", "deleted"}:
+            raise Problem("two blocks for one path are not a removal and an addition: %s" % shown)
         found = []
-        for m, header, body in block.hunks:
+        for nums, header, body in block.hunks:
             state[1] += 1
-            nums = [int(g) if g is not None else 1 for g in m.groups()]
             added = sum(1 for b in body if b.startswith(b"+"))
             removed = sum(1 for b in body if b.startswith(b"-"))
             found.append(Hunk("%s#%d" % (shown, state[1]), shown, state[1], nums[0], nums[1],
-                              nums[2], nums[3], added, removed, "text", header, body, block.file()))
+                              nums[2], nums[3], added, removed, "text", header, body, file))
         if not found:
             hid = "%s#%s" % (shown, "0" if state[0] == 1 else "0b")
-            found.append(Hunk(hid, shown, 0, None, None, None, None, 0, 0, block.kind(), None, block.head, block.file()))
+            found.append(Hunk(hid, shown, 0, None, None, None, None, 0, 0, kind, None, block.head, file))
         for h in found:
             if h.id in ids:
                 raise Problem("two paths give the same hunk id: %s" % h.id)

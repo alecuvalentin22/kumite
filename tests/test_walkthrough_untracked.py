@@ -87,6 +87,29 @@ class UntrackedTests(unittest.TestCase):
                     return
                 self.assertEqual(untracked.from_disk(top, b"l"), untracked.block(b"l", b"f.txt", "120000"))
 
+    def test_a_path_that_changed_its_type_is_refused(self):
+        """The list said nested repository (a final slash) or file; the disk now holds the other."""
+        with tempfile.TemporaryDirectory() as top:
+            os.mkdir(os.path.join(top, "sub"))
+            Path(top, "f").write_bytes(b"x\n")
+            self.assertEqual(untracked.from_disk(top, b"sub/"), untracked.block(b"sub/", None, "160000"))
+            for path in (b"f/", b"sub", b"gone/"):
+                with self.assertRaises(Problem, msg=path) as ctx:
+                    untracked.from_disk(top, path)
+                self.assertEqual(str(ctx.exception), untracked.CHANGED)
+
+    @unittest.skipIf(os.name == "nt", "the execute bit is POSIX")
+    def test_mode_is_the_one_of_the_bytes_read(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as top:
+            full = os.path.join(top, "f")
+            Path(full).write_bytes(b"x\n")
+            os.chmod(full, 0o644)
+            before = os.lstat(full)
+            os.chmod(full, 0o755)
+            with mock.patch.object(untracked.os, "lstat", return_value=before):
+                self.assertEqual(untracked.from_disk(top, b"f"), untracked.block(b"f", b"x\n", "100755"))
+
     @unittest.skipIf(os.name == "nt", "O_NOFOLLOW is POSIX")
     def test_file_swapped_for_link_after_lstat_is_not_followed(self):
         from unittest import mock
