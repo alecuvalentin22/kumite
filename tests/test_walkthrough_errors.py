@@ -35,6 +35,7 @@ HANDLERS = {
     ("files.py", "read", "FileNotFoundError"): (1, RAISES),
     ("files.py", "read", "(OSError, ValueError)"): (2, RAISES),
     ("files.py", "_walk", "FileNotFoundError"): (1, "a new output file; a folder that is missing is raised"),
+    ("files.py", "write", "FileExistsError"): (1, RAISES),
     ("files.py", "write", "OSError"): (1, RAISES),
     ("files.py", "_checked", "(OSError, ValueError)"): (1, RAISES),
     ("files.py", "_checked", "OSError"): (1, RAISES),

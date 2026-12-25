@@ -61,7 +61,7 @@ folder of the work tree, and refuses when there is none or more than one.
 `render [FILE]` checks, then writes the tour as a document: `--md OUT` for markdown, `--html OUT` for one HTML page
 with no script, or both. It refuses to write over the tour file, through a link or into the git folder. A document of
 a worktree tour must be outside the work tree or ignored by git, or it would become part of the change. The folder
-must exist.
+must exist. On Windows an existing file is never replaced; run on Windows itself: not verified.
 
 ### `view`
 

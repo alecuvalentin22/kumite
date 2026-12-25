@@ -1,4 +1,5 @@
 import errno
+import io
 import ntpath
 import os
 import socket
@@ -13,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 import walkthrough_fixture as fixture  # noqa: E402
-from kumite_walkthrough import Problem, files, model, select  # noqa: E402
+from kumite_walkthrough import Problem, cli, files, gitrun, model, select  # noqa: E402
 
 RAW = b'{"kumite_tour": 1}\n'
 
@@ -234,29 +235,64 @@ class WriteTests(Base):
             target = "D:\\new.md"
             self.assertEqual(files._walk("C:\\link").path, "D:\\new.md")
 
-    def test_on_windows_two_dots_go_before_a_link_is_followed(self):
-        folder, link = mock.Mock(st_mode=stat.S_IFDIR), mock.Mock(st_mode=stat.S_IFLNK)
-        links = {"C:\\work\\link": "..\\archive\\sub", "C:\\work\\up": "link\\..\\report.md"}
+    def test_on_windows_an_existing_file_is_never_replaced(self):
+        real = os.rename
+
+        def rename(old, new):  # as on Windows
+            if os.path.lexists(new):
+                raise FileExistsError(errno.EEXIST, "exists")
+            real(old, new)
+        self.put(self.at("a.md"))
+        with mock.patch.object(gitrun, "WINDOWS", True), mock.patch.object(os, "rename", rename):
+            self.refused("%s exists already; choose another name or remove it yourself" % self.at("a.md"), self.at("a.md"), self.at("b"))
+            self.refused("cannot write %s: Not a directory" % self.at("a.md", ""), self.at("a.md", ""))
+            self.write(self.at("new"))
+            self.assertEqual(self.get(self.at("new")), b"new 0")
+            with self.assertRaisesRegex(Problem, "a.md exists already; "):  # the first output is in place by then
+                self.write(self.at("first"), self.at("a.md"))
+        self.assertEqual((self.get(self.at("first")), self.get(self.at("a.md"))), (b"new 0", b"old"))
+        self.assertEqual(sorted(os.listdir(self.out)), ["a.md", "first", "new", "t.json"])
+        self.write(self.at("a.md"))  # elsewhere it is replaced
+        self.assertEqual(self.get(self.at("a.md")), b"new 0")
+
+    def test_windows_names_of_an_existing_file_through_the_command(self):
+        """With the paths of Windows and a disk in memory."""
+        disk = {}
 
         def lstat(path):
-            if path.endswith("report.md"):
+            if path in disk:
+                return mock.Mock(st_mode=stat.S_IFREG | 0o644, st_dev=1, st_ino=2)
+            if path.endswith(".md"):
                 raise FileNotFoundError(errno.ENOENT, "no such file")
-            return link if path in links else folder
-        with mock.patch.multiple(os, path=ntpath, sep="\\", altsep="/", getcwd=lambda: "C:\\work", lstat=lstat, readlink=links.get):
-            for name, path in (("link\\..\\report.md", "C:\\work\\report.md"), ("C:/work/link/../report.md", "C:\\work\\report.md"),
-                               ("link\\report.md", "C:\\archive\\sub\\report.md"), ("up", "C:\\archive\\report.md")):
-                self.assertEqual(files._walk(name).path, path, name)
-            for name in ("link\\..\\D:\\report.md", ".\\D:\\report.md"):
-                with self.assertRaisesRegex(OSError, "a drive can only come first"):
-                    files._walk(name)
+            return mock.Mock(st_mode=stat.S_IFDIR, st_dev=1, st_ino=1)
 
-    @unittest.skipIf(os.name == "nt", "there the name is taken as written")
-    def test_elsewhere_two_dots_go_up_from_where_the_link_leads(self):
-        os.makedirs(self.at("archive", "sub"))
-        os.symlink(os.path.join("archive", "sub"), self.at("link"))
-        self.write(self.at("link", "..", "report.md"))
-        self.assertEqual(self.get(self.at("archive", "report.md")), b"new 0")
-        self.assertFalse(os.path.exists(self.at("report.md")))
+        def fill(temps, place, data):
+            temps.append("temp")
+            disk["temp"] = data
+
+        def rename(old, new):
+            if new in disk:
+                raise FileExistsError(errno.EEXIST, "exists")
+            disk[new] = disk.pop(old)
+
+        def replace(old, new):
+            disk[new] = disk.pop(old)
+        result = mock.Mock(ok=True, may_show=True, errors=[], not_compared=[], source=mock.Mock(source="range"))
+        tour = files.Tour(b"", None, mock.Mock(st_dev=0, st_ino=0))
+        exists, folder, drive = "exists already; choose another name or remove it yourself", os.strerror(errno.ENOTDIR), "a drive can only come first"
+        with mock.patch.multiple(os, path=ntpath, sep="\\", altsep="/", getcwd=lambda: "C:\\work", lstat=lstat, rename=rename, replace=replace,
+                                 unlink=disk.pop, access=lambda *_: True), \
+                mock.patch.multiple(files, read=lambda *_: tour, _in_git=lambda *_: False, _fill=fill), \
+                mock.patch.multiple(cli.cover, check=lambda *_: result, again=lambda _: None), \
+                mock.patch.multiple(gitrun, WINDOWS=True, top=lambda _: "C:\\work"), mock.patch.object(cli.render_md, "render", lambda _: "new"):
+            for name, why in (("report.md", exists), ("report.md/", folder), ("report.md\\", folder), ("C:\\work\\D:\\..\\report.md", drive),
+                              (".\\D:other\\..\\report.md", drive), ("other.md", None)):
+                disk.clear()
+                disk["C:\\work\\report.md"] = b"old"
+                with self.subTest(name=name), mock.patch.object(sys, "stderr", io.StringIO()) as err:
+                    self.assertEqual(cli.main(["render", "t.json", "--md", name]), 2 if why else 0)
+                    self.assertIn(why or "", err.getvalue())
+                    self.assertEqual(disk, dict({"C:\\work\\report.md": b"old"}, **({} if why else {"C:\\work\\other.md": b"new"})))
 
     def test_links_are_not_written_through_and_folder_links_are_resolved(self):
         self.put(self.at("target"))

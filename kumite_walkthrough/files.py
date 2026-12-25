@@ -82,11 +82,9 @@ def _split(name):
 
 def _walk(name):
     """The _Place of a name. Each part is asked for with lstat, as os.path.realpath does, but an error is
-    raised (realpath hides it): only the last part may be missing. Windows takes `..` and the part before it out of the
-    name as written, before it follows a link; the `..` of a link's own target comes after the link everywhere."""
+    raised (realpath hides it): only the last part may be missing."""
     _split(name)  # before the join, which drops a drive that is the current one
-    name = os.path.join(os.getcwd(), name)
-    drive, tail = _split(os.path.normpath(name) if os.sep == "\\" else name)
+    drive, tail = _split(os.path.join(os.getcwd(), name))
     root = drive + os.sep
     above, rest, links, link = [(root, os.lstat(root))], _parts(tail), 0, False
     while rest:
@@ -141,7 +139,8 @@ def _fold(path):
 def write(top, source, tour, outs):
     """Write the outputs of a tour of the work tree `top`. source: the tour's; tour: what read() gave;
     outs: a list of (name, bytes), for --md and --html. Every name is checked before the first byte is
-    written. An existing file is replaced as a whole and keeps its mode; a folder is never made."""
+    written. An existing file is replaced as a whole and keeps its mode, but never on Windows: there a name can
+    lead to another file than _walk found. A folder is never made."""
     places = []
     for name, _ in outs:
         place = _checked(top, source, tour, name)
@@ -153,7 +152,10 @@ def write(top, source, tour, outs):
         for (name, data), place in zip(outs, places):
             _fill(temps, place, data)
         for (name, _), place in zip(outs, places):
-            os.replace(temps[0], place.path)
+            try:  # on Windows rename fails when the target exists; no look beforehand decides
+                (os.rename if gitrun.WINDOWS else os.replace)(temps[0], place.path)
+            except FileExistsError:
+                raise Problem("%s exists already; choose another name or remove it yourself" % shown(name))
             del temps[0]
     except OSError as err:
         raise Problem("cannot write %s: %s" % (shown(name), _why(err)))
