@@ -11,6 +11,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -70,8 +71,12 @@ def _tmux(args, stdout=subprocess.DEVNULL, timeout=None):
 def _inner(args, name, top, folder):
     """The command in the popup. join, not abspath: that would take `link/..` for the folder of the link."""
     flags = [flag for flag, on in (("--plain", args.plain), ("--auto", args.auto), ("--no-color", args.no_color)) if on]
-    return [sys.executable, TOOL, "view", os.path.join(os.getcwd(), name), "--repo", top] + flags + [
+    words = [sys.executable, TOOL, "view", os.path.join(os.getcwd(), name), "--repo", top] + flags + [
         "--auto-seconds", str(args.auto_seconds), "--status-dir", folder]
+    for word in words:
+        if "\\" in word:  # tmux takes the user's shell, and in fish \' does not end a quoted text
+            raise Problem("--popup cannot name %s: some shells read a backslash in quotes in their own way" % shown(word))
+    return words
 
 
 class Ended(KeyboardInterrupt):
@@ -187,6 +192,19 @@ def _end(folder, wait):
     return True
 
 
+def _made(folder):
+    """Whether this is a folder as run() makes it, not used yet: report() replaces files in it."""
+    if os.name != "posix" or os.path.basename(folder) in ("", ".", ".."):  # after `link/` lstat would follow the link
+        return False
+    try:
+        own, caller = os.lstat(folder), os.lstat(os.path.join(folder, "caller"))
+        names = {name.casefold() for name in os.listdir(folder)}  # to some file systems `Said` is `said`
+    except OSError:
+        return False
+    return (stat.S_ISDIR(own.st_mode) and own.st_uid == os.geteuid() and stat.S_ISREG(caller.st_mode)
+            and names.isdisjoint(("started", "said", "status")))
+
+
 def report(folder, coded, show):
     """The inner run: show() with the caller's environment; coded(work) gives the exit code of work, whatever happens,
     also when the popup is closed from outside."""
@@ -203,6 +221,8 @@ def report(folder, coded, show):
                 os.environ[key] = value
         with model.writing_to(*[argparse.Namespace(encoding=code) for code in codes]):
             return show()
+    if not _made(folder):
+        raise Problem("%s is not a new folder of view --popup" % shown(folder))
     with signals():
         _write(folder, "started", b"%d" % os.getpid())
         _write(folder, "said", b"")

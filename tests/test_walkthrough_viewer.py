@@ -45,17 +45,41 @@ class Window:
     """A stub window: cells of the screen it lies on, and what a real one refuses."""
 
     def __init__(self, lib, h, w, y=0, x=0):
-        self.lib, self.h, self.w, self.y, self.x = lib, h, w, y, x
+        self.lib, self.h, self.w, self.y, self.x, self.at = lib, h, w, y, x, (0, 0)
 
     def addstr(self, y, x, text, attr=0):
         assert text == term.clean(text, True), ascii(text)
         assert 0 <= y < self.h and x + diagram.columns(text) < self.w, (y, x, text, self.w)
+        self.at = (y, x)
         for c, n in diagram._steps(text):
             if n == 0:
                 self.lib.cells[self.y + y][self.x + x - 1][0] += c
+            n += c in self.lib.wide
+            if x + n > self.w:
+                self._next_row()
+            y, x = self.at
             for k in range(n):
                 self.lib.cells[self.y + y][self.x + x + k] = [c if k == 0 else "", attr]
             x += n
+            self.at = (y, x)
+            if x == self.w:
+                self._next_row()
+                y, x = self.at
+
+    def _next_row(self):
+        """As curses does it: a text goes on in the next row, and in the last one that is an error."""
+        if self.at[0] + 1 == self.h:
+            raise curses.error("addwstr() returned ERR")
+        self.at = (self.at[0] + 1, 0)
+
+    def getyx(self):
+        return self.at
+
+    def clrtobot(self):
+        y, x = self.at
+        for row in range(y, self.h):
+            for column in range(x if row == y else 0, self.w):
+                self.lib.cells[self.y + row][self.x + column] = [" ", 0]
 
     def derwin(self, h, w, y, x):
         assert h > 0 and w > 0 and y + h <= self.h and x + w <= self.w
@@ -108,7 +132,8 @@ class Lib:
     A_BOLD, A_REVERSE, A_DIM = curses.A_BOLD, curses.A_REVERSE, curses.A_DIM
     KEY_LEFT, KEY_RIGHT, KEY_ENTER, KEY_RESIZE = curses.KEY_LEFT, curses.KEY_RIGHT, curses.KEY_ENTER, curses.KEY_RESIZE
 
-    def __init__(self, keys, size=(24, 80), colors=True):
+    def __init__(self, keys, size=(24, 80), colors=True, wide=""):
+        self.wide = wide  # characters that take one cell more here than Unicode says
         self.keys, self.size, self.colors, self.clock = iter(keys), size, colors, Clock()
         self.calls, self.shots, self.looks, self.cells, self.wait = [], [], [], [], 0
 
@@ -150,7 +175,7 @@ class Speaker:
 
 def walk(result, *keys, **kw):
     """The stub after the viewer ran with these keys: shots[k] is what was seen before key k."""
-    lib = Lib(keys, kw.pop("size", (24, 80)), kw.pop("colors", True))
+    lib = Lib(keys, kw.pop("size", (24, 80)), kw.pop("colors", True), kw.pop("wide", ""))
     kw.setdefault("alive", lambda: True)
     kw.setdefault("environ", {})
     viewer_curses.run(result, kw.pop("speaker", None) or viewer_plain.Silent(), lib, clock=lib.clock, **kw)
@@ -247,7 +272,14 @@ class DrawTests(Base):
             lib = walk(self.result(title="caf\u00e9"), "q", size=(60, 100))
         self.assertIn("Tour: caf\\xe9", "\n".join(lib.shots[0]))
 
-    def test_a_terminal_with_wider_characters_loses_only_the_end_of_a_row(self):
+    def marked(self, lib, row, text):
+        """This row of the right side of the first screen holds the text and then the mark, and the status line says why."""
+        self.assertEqual(right(lib.shots[0])[row].rsplit(None, 1), [text, "~"])
+        y, x = row, len("".join(c for c in lib.shots[0][row]).rstrip()) - 1
+        self.assertEqual(lib.shots[0][y][x], "~")
+        self.assertTrue(lib.shots[0][-1].startswith("a line does not fit here; --plain shows it  diff "), lib.shots[0][-1])
+
+    def test_a_row_that_cannot_be_written_ends_with_a_mark_and_the_status_line_says_so(self):
         real = Window.addstr
 
         def addstr(window, y, x, text, attr=0):
@@ -256,7 +288,28 @@ class DrawTests(Base):
             real(window, y, x, text, attr)
         with mock.patch.object(Window, "addstr", addstr):
             lib = walk(self.result(after={"a.py": "fresh\n", "b.py": "new\n"}), "q")
-        self.assertIn("-1", right(lib.shots[0]))
+        rows = right(lib.shots[0])
+        self.marked(lib, rows.index("-1") + 1, "+")
+        self.assertNotIn("does not fit", walk(self.result(), "q").shots[0][-1])
+
+    def test_a_character_with_more_cells_than_unicode_says_is_not_written_over(self):
+        omega = "\u03a9"
+        result = self.result(after={"a.py": omega + "=1\n" + omega * 40 + "\nx\n", "b.py": "new\n"})
+        lib = walk(result, "q", wide=omega)
+        rows = right(lib.shots[0])
+        at = rows.index("-1") + 1
+        self.marked(lib, at, "+" + omega + "=1")
+        self.assertRegex(rows[at + 1], "^\\+" + omega + "+ *~$")
+        self.assertEqual(rows[at + 2], "+x")  # nothing of the row above ran into it
+        self.assertEqual({lib.cells[y][20][0] for y in range(23)}, {"|"})
+        self.assertNotIn("does not fit", walk(result, "q").shots[0][-1])
+
+    def test_a_row_that_is_full_before_its_last_piece_ends_with_a_mark(self):
+        repo, got = change(self, {"a.py": "1\n"}, {"a.py": "2\n"})
+        parts = [{"id": "P%d" % n, "name": name} for n, name in enumerate(("a" * 35, "b" * 36, "last"), 1)]
+        lib = walk(check(repo, tour_of(got, parts=parts)), "q")
+        self.assertEqual(lib.shots[0][0].rstrip(), "Parts: " + "a" * 35 + " " + "b" * 35 + "~")
+        self.assertIn("does not fit", lib.shots[0][-1])
 
     def test_colours_of_a_diff_line_and_of_its_words(self):
         line = Line("diff", "+x = 'two'  # why", "a.py")
@@ -313,6 +366,12 @@ class DrawTests(Base):
         self.assertEqual(lib.shots[1][0].rstrip(), "terminal too small: need 80x24, have 60x20")
         self.assertEqual(lib.shots[3], lib.shots[0])
         self.assertIn("Stop 2 of 2, S2", lib.shots[5][0])
+
+    def test_the_timer_waits_while_the_terminal_is_too_small(self):
+        lib = walk(self.result(), (20, 60), 12, (24, 80), 4, 2, "q", auto=True, auto_seconds=5)
+        self.assertIn("Stop 1 of 2, S1", "\n".join(lib.shots[3]))
+        self.assertIn("Stop 1 of 2, S1", "\n".join(lib.shots[4]))
+        self.assertIn("Stop 2 of 2, S2", "\n".join(lib.shots[5]))
 
     def test_a_smaller_text_after_a_resize_is_still_shown(self):
         lib = walk(self.result(after={"a.py": "word " * 400 + "\n", "b.py": "new\n"}), *("j" * 45), (24, 300), "q")
@@ -454,7 +513,9 @@ sys.exit(cli.main(sys.argv[1:]))
 """
 
     # The leader of the terminal's session: when that one ends the terminal is taken away, so the tool is its child.
-    LEADER = """import fcntl, json, signal, subprocess, sys, termios
+    LEADER = """import fcntl, json, resource, signal, subprocess, sys, termios
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+signal.signal(signal.SIGQUIT, lambda number, frame: None)
 fcntl.ioctl(1, termios.TIOCSCTTY, 0)
 signal.signal(signal.SIGINT, lambda number, frame: None)
 before = termios.tcgetattr(1)
@@ -519,7 +580,7 @@ with open(sys.argv[1], "w") as out:
 
         def sends(number):
             return lambda pid, master: os.kill(pid, number)
-        for name, act, want in (("q", types(b"q"), 0), ("Ctrl-C", types(b"\x03"), 0), ("SIGTERM", sends(signal.SIGTERM), 2),
+        for name, act, want in (("q", types(b"q"), 0), ("Ctrl-C", types(b"\x03"), 0), ("Ctrl-\\", types(b"\x1c"), -signal.SIGQUIT), ("SIGTERM", sends(signal.SIGTERM), 2),
                                 ("SIGHUP", sends(signal.SIGHUP), 2)):
             with self.subTest(name):
                 code, shown = self.real(self.args, act)

@@ -59,17 +59,19 @@ folder of the work tree, and refuses when there is none or more than one.
 ### `render`
 
 `render [FILE]` checks, then writes the tour as a document: `--md OUT` for markdown, `--html OUT` for one HTML page
-with no script, or both. It refuses to write over the tour file, through a link or into the git folder. A document of
-a worktree tour must be outside the work tree or ignored by git, or it would become part of the change. The folder
-must exist. On Windows an existing file is never replaced; run on Windows itself: not verified.
+with no script, or both. It refuses to write over the tour file, through a link or into the git folder. A document of a
+worktree tour must be outside the work tree or ignored by git, or it would become part of the change. The folder must
+exist. On Windows an existing file is never replaced; when the second output is refused, the first stays written. Run
+on Windows itself: not verified.
 
 ### `view`
 
 `view [FILE]` checks, then shows the tour stop by stop. In a terminal it takes the full screen: the stops with their
 risk on the left, the diff and the text on the right, and the parts of the tour above when it names any. It needs 80
-columns and 24 rows, and says so in a smaller window. Without a terminal, without the curses module or with a terminal
-type that cannot do it, it prints lines instead; the last two are said in one line on standard error. With FILE `-` the
-keys are read from the terminal.
+columns and 24 rows, and says so in a smaller window; `--auto` waits meanwhile. Long names in the diagram are cut with
+`~`. A row that the terminal cannot show in full ends with a `~` in its last column, and the status line then says so.
+Without a terminal, without the curses module or with a terminal type that cannot do it, it prints lines instead; the
+last two are said in one line on standard error. With FILE `-` the keys are read from the terminal.
 
 | Flag | Does |
 |---|---|
@@ -82,12 +84,14 @@ keys are read from the terminal.
 `KUMITE_NO_MOTION=1` stops only the slow blinking of the parts of the current stop.
 
 `--popup` needs a tmux session with a terminal attached, and tmux 3.2 or later. The popup takes 90% of the window, so
-the full screen needs a window of about 92 columns and 29 rows. What the viewer has for standard error comes when
-the popup has closed, in the same words as without a popup. The tour is checked once, in the popup, as the change is then. A popup has the environment of
-the tmux server; `PATH`, `HOME`, `XDG_CONFIG_HOME`, `TMPDIR`, `NO_COLOR`, `KUMITE_NO_MOTION` and the variables of git
-that the tool reads are taken from the caller instead. Others, such as the language settings and those of Python,
-are not. When the command outside is interrupted, the popup closes too. A popup that does not start, or is closed from
-outside, is exit 2.
+the full screen needs a window of about 92 columns and 29 rows. What the viewer has for standard error comes when the
+popup has closed, in the same words as without a popup, but a popup names the tour by its full path. `--popup` refuses
+a path with a backslash, for tmux runs the command in your shell, and some shells read it otherwise. The tour is
+checked once, in the popup, as the change is then. A popup has the environment of the tmux server; `PATH`, `HOME`,
+`XDG_CONFIG_HOME`, `TMPDIR`, `NO_COLOR`, `KUMITE_NO_MOTION` and the variables of git that the tool reads are taken from
+the caller instead. Others, such as the language settings and those of Python, are not. When the command outside is
+interrupted, the popup closes too; a viewer in it that does not end within a second is ended with SIGKILL. A popup that
+does not start, or is closed from outside, is exit 2.
 
 | Key, or line with `--plain` | Does |
 |---|---|
@@ -132,7 +136,8 @@ that left the group stays. On Windows only git itself is ended.
 
 A closed terminal or popup (SIGHUP, SIGTERM) ends every command in the same way: git is ended, the temp files are
 removed, and the exit code is 2, also in the middle of `view`. A signal that was ignored before, as `nohup` does, stays
-ignored. After SIGKILL nothing is cleaned up: git, what it started and temp files can stay.
+ignored. After SIGKILL nothing is cleaned up: git, what it started and temp files can stay. A signal in the very moment
+in which git is started or a temp file is made can leave that one too.
 
 A complaint of git during the diff is exit 2, also when git itself ends well. A message of git that may hold a secret is
 not shown, only git's exit status; what the system says ends at the first `***`. A usage error does not repeat what was

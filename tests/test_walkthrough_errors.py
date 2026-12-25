@@ -59,6 +59,7 @@ HANDLERS = {
     ("popup.py", "_write", "OSError"): (1, RAISES),
     ("popup.py", "_read", "FileNotFoundError"): (1, "not written yet; without a status the end is a Problem"),
     ("popup.py", "_read", "OSError"): (1, RAISES),
+    ("popup.py", "_made", "OSError"): (1, "not a folder of the outer run: refused with a Problem"),
     ("popup.py", "_alive", "(ProcessLookupError, PermissionError)"): (1, "the viewer is gone; without a status that is a Problem"),
     ("select.py", "_resolve", "gitrun.GitExit"): (1, RAISES),
     ("select.py", "_merge_base", "gitrun.GitExit"): (1, "both ways raise a Problem"),
@@ -81,7 +82,7 @@ HANDLERS = {
     ("term.py", "open_keys", "OSError"): (1, RAISES),
     ("untracked.py", "from_disk", "OSError"): (1, RAISES),
     ("viewer_curses.py", "refusal", "lib.error"): (1, "the terminal type is not known: the plain viewer, and a line that says so"),
-    ("viewer_curses.py", "Viewer._put", "self.lib.error"): (1, "display: the end of one row, on a terminal with wider characters than Unicode says"),
+    ("viewer_curses.py", "Viewer._put", "self.lib.error"): (1, "display: the row ends with a mark, and the status line says so"),
     ("viewer_curses.py", "_styles", "lib.error"): (1, "display: colours on black"),
     ("viewer_plain.py", "run", "(OSError, ValueError)"): (1, RAISES),
 }

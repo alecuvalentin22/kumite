@@ -219,6 +219,45 @@ class PopupTests(Base):
         popup._write(folder, "caller", b'[["utf-8"], {}]')
         return folder
 
+    def test_a_folder_that_popup_did_not_make_is_not_touched(self):
+        repo, tour = self.ready("")
+
+        def files(*names):
+            folder = tempfile.mkdtemp(dir=str(self.dir))
+            for name in names:
+                Path(folder, name).write_text("mine", encoding="utf-8")
+            return folder
+        real, odd = self.meeting(), files()
+        os.symlink(real, str(self.dir / "link"))
+        os.symlink(os.path.join(real, "caller"), os.path.join(odd, "caller"))
+        dangling = self.meeting()
+        os.symlink("nowhere", os.path.join(dangling, "said"))
+        cases = [files("started", "said", "status"), files(), odd, dangling, str(self.dir / "none")]
+        cases += [str(self.dir / "link") + end for end in ("", "/", "/.")]
+        for name in ("started", "said", "status"):
+            cases.append(self.meeting())
+            Path(cases[-1], name).write_text("mine", encoding="utf-8")
+
+        def state():
+            return {str(p): p.lstat().st_mtime_ns if p.is_symlink() or p.is_dir() else p.read_bytes() for p in self.dir.rglob("*") if "repo" not in p.parts}
+        before = state()
+        for folder in cases:
+            with self.subTest(folder=folder):
+                self.assertEqual(tool("view", tour, "--plain", "--repo", repo.top, "--status-dir", folder),
+                                 (2, "", "walkthrough: %s is not a new folder of view --popup\n" % popup.shown(folder)))
+                self.assertEqual(state(), before)
+        with mock.patch.object(popup.os, "geteuid", return_value=os.geteuid() + 1), self.assertRaises(Problem):
+            popup.report(real, self.fail, self.fail)
+        self.assertEqual(state(), before)
+
+    def test_a_backslash_in_a_word_of_the_command_is_refused_before_the_popup(self):
+        repo, tour = self.ready(WAITS)
+        bad = os.path.join(repo.dir, "a\\'b'c.json")
+        os.rename(tour, bad)
+        want = "walkthrough: --popup cannot name %s: some shells read a backslash in quotes in their own way\n"
+        self.assertEqual(self.view(repo, bad), (2, "", want % popup.shown(bad)))
+        self.assertFalse((self.dir / "seen").exists())
+
     def test_a_popup_closed_from_outside_ends_the_viewer_as_ctrl_c_does(self):
         self.ready("")
         note, hup, term = self.hangs(), signal.SIGHUP, signal.SIGTERM

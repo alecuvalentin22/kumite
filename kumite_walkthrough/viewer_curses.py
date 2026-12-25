@@ -104,7 +104,7 @@ class Viewer:
     def __init__(self, screen, lib, screens, styles, motion, clock):
         self.screen, self.lib, self.screens, self.styles, self.motion, self.clock = screen, lib, screens, styles, motion, clock
         self.encoding, self.boxes = getattr(screen, "encoding", None) or "utf-8", diagram.can_encode(screen)
-        self.tour, self.player, self.folded = screens.tour, None, {}
+        self.tour, self.player, self.folded, self.short = screens.tour, None, {}, False
 
     def layout(self):
         rows, cols = self.screen.getmaxyx()
@@ -129,18 +129,33 @@ class Viewer:
         return text.encode(self.encoding, "backslashreplace").decode(self.encoding)
 
     def _put(self, window, y, parts, width):
-        """The only place that writes text: one row of [(text, colour or attribute)], cut at `width` columns with a ~."""
-        x = 0
+        """The only place that writes text: one row of [(text, colour or attribute)], cut at `width` columns with a ~.
+        Where curses gives a character other cells than we count, or refuses a text, the row ends with a ~ in its last
+        column and `short` is set. The rows of a window are written from the top down, so what ran on below goes."""
+        x, whole = 0, True
         for text, look in parts:
             text = term.clean(text, True)
+            if not text:
+                continue
+            if x >= width:
+                whole = False
+                break
             if diagram.columns(text) > width - x:
-                text = diagram._cut(text, width - x + 4) if width > x else ""
-            if text:
-                try:
-                    window.addstr(y, x, text, look if isinstance(look, int) else self.styles.get(look, 0))
-                except self.lib.error:
-                    return  # the terminal draws a character wider than Unicode says: the row ends at the pane's edge
-                x += diagram.columns(text)
+                text = diagram._cut(text, width - x + 4)
+            want = (y, x + diagram.columns(text))
+            try:
+                window.addstr(y, x, text, look if isinstance(look, int) else self.styles.get(look, 0))
+            except self.lib.error:
+                whole = False
+                break
+            whole = whole and window.getyx() == want
+            row, x = window.getyx()
+            if row != y:
+                break
+        if not whole and width > 0:
+            self.short = True
+            window.addstr(y, width - 1, "~", self.lib.A_REVERSE)
+            window.clrtobot()
 
     def _pane(self, pane, rows, top=0):
         """The rows from `top` on, in a window of their own: no row can run into another pane."""
@@ -192,6 +207,7 @@ class Viewer:
     def draw(self):
         player, screen, lay = self.player, self.screen, self.layout()
         screen.erase()
+        self.short = False
         if lay is None:
             rows, cols = screen.getmaxyx()
             self._put(screen, 0, [(layout.too_small_message(cols, rows), None)], cols - 1)
@@ -208,7 +224,8 @@ class Viewer:
         else:
             where = player.screen + " " + self._scrolled(lay.diff._replace(h=lay.diff.h + lay.text.h), upper, player.diff_top)
         said = "go to stop: " + player.entry if player.entry is not None else player.status
-        self._pane(lay.status, [[(where + "  ", None), ("auto  " * player.auto, "strong"), (said or HELP, "strong" if said else None)]])
+        short = "a line does not fit here; --plain shows it  " * self.short
+        self._pane(lay.status, [[(short, "strong"), (where + "  ", None), ("auto  " * player.auto, "strong"), (said or HELP, "strong" if said else None)]])
         screen.touchwin()  # the panes share its cells, but it does not know what they changed
         screen.refresh()
 
@@ -245,7 +262,7 @@ class Signals:
 
     def __init__(self):
         self.got, self.old = None, {}
-        for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"):
             number = getattr(signal, name, None)
             if number is not None and signal.getsignal(number) not in (signal.SIG_IGN, None):
                 self.old[number] = signal.signal(number, self._note)
@@ -285,13 +302,16 @@ def _loop(viewer, signals, alive):
                 player.status = viewer_plain.ABSENT[name]
             else:
                 player.key(name)
-        player.tick()
+        if viewer.layout():
+            player.tick()
+        else:  # no stop is on the screen: the timer starts again when one is
+            player.shown = viewer.clock()
 
 
 def run(result, speaker, lib, auto=False, auto_seconds=20, color=True, environ=None, clock=time.monotonic, alive=lambda: os.isatty(0)):
     """Show the tour of a cover.Result until q. lib: the curses module, after refusal(lib) gave None. On every way out
-    the terminal is restored and the speaker stopped. Ctrl-C raises KeyboardInterrupt; SIGTERM and SIGHUP then do
-    what they do without a viewer."""
+    the terminal is restored and the speaker stopped. Ctrl-C raises KeyboardInterrupt; SIGTERM, SIGHUP and
+    SIGQUIT then do what they do without a viewer."""
     environ = os.environ if environ is None else environ
     signals = Signals()
     try:
