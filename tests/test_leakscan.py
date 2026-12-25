@@ -28,16 +28,18 @@ def scan(test, text, root_name=None, env=None):
     repo = Path(tmp.name) / root_name if root_name else Path(tmp.name)
     repo.mkdir(exist_ok=True)
     (repo / "note.txt").write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
-    subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(repo), "add", "note.txt"], check=True, capture_output=True)
+    git(repo, "init", "-q")
+    git(repo, "add", "note.txt")
     r = subprocess.run(["sh", str(SCRIPT), "--root", root_name or str(repo), "--generic-only"],
                        cwd=tmp.name, env=env, capture_output=True, text=True)
     return r.returncode, r.stdout.splitlines()
 
 
 def git(folder, *args):
+    """Run git for a fixture, without the user's and the system's configuration."""
+    env = dict(os.environ, HOME=os.devnull, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t", "-C", str(folder)] + list(args), check=True,
-                   capture_output=True)
+                   env=env, capture_output=True)
 
 
 class RefusalTests(unittest.TestCase):
@@ -60,7 +62,7 @@ class RefusalTests(unittest.TestCase):
     def run_scan(self, *args, root=None, **env):
         r = subprocess.run(["sh", str(SCRIPT), "--root", str(self.repo if root is None else root)]
                            + list(args or ["--generic-only"]), cwd=str(self.repo), env=dict(os.environ, **env),
-                           capture_output=True, text=True)
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
         return r.returncode, r.stdout, r.stderr
 
     def refused(self, answer, text):
@@ -120,6 +122,32 @@ class RefusalTests(unittest.TestCase):
                 self.refused(self.run_scan(), ": sub/two.txt")
                 path.chmod(mode)
                 self.scanned(self.run_scan(), *self.BOTH)
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root looks into a folder without permission")
+    def test_a_link_whose_target_cannot_be_looked_up(self):
+        out = self.tmp / "out"
+        out.mkdir()
+        self.addCleanup(out.chmod, 0o755)
+        os.symlink("../out/absent", str(self.repo / "link"))
+        git(self.repo, "add", ".")
+        out.chmod(0)
+        self.refused(self.run_scan(), "cannot be read: link")
+        out.chmod(0o755)
+        self.scanned(self.run_scan(), *self.BOTH)      # the twin: the target is really absent
+
+    def test_grep_options_hides_no_hit(self):
+        # Of use only where grep reads the variable (macOS does); a grep that ignores it passes without the "unset" too.
+        self.write("token.txt", "gh" + "p_" + "A1b2" * 3 + "\n")
+        git(self.repo, "add", ".")
+        for given in ({}, {"GREP_OPTIONS": "-q"}):
+            with self.subTest(given=given):
+                self.scanned(self.run_scan(**given), *self.BOTH, "token.txt:1: token")
+
+    def test_a_denylist_with_the_name_of_an_option(self):
+        for name in ("terms", "-n"):
+            with self.subTest(name=name):
+                self.write(name, "clean\n")
+                self.scanned(self.run_scan("--denylist", name), *self.BOTH, "sub/two.txt:1: denylist")
 
     def test_what_is_no_file_is_not_scanned(self):
         os.symlink("nowhere", str(self.repo / "link"))
@@ -248,18 +276,18 @@ class NumberRuleTests(unittest.TestCase):
     def test_a_variable_for_another_repository_changes_no_list(self):
         decoy = tempfile.TemporaryDirectory()
         self.addCleanup(decoy.cleanup)
-        subprocess.run(["git", "init", "-q", decoy.name], check=True, capture_output=True)
+        git(decoy.name, "init", "-q")
         Path(decoy.name, "note2.txt").write_text("clean\n", encoding="utf-8")
-        subprocess.run(["git", "-C", decoy.name, "add", "note2.txt"], check=True, capture_output=True)
-        git = os.path.join(decoy.name, ".git")
-        for given in ({"GIT_DIR": git}, {"GIT_INDEX_FILE": os.path.join(git, "index")},
-                      {"GIT_DIR": git, "GIT_WORK_TREE": decoy.name}):
+        git(decoy.name, "add", "note2.txt")
+        store = os.path.join(decoy.name, ".git")
+        for given in ({"GIT_DIR": store}, {"GIT_INDEX_FILE": os.path.join(store, "index")},
+                      {"GIT_DIR": store, "GIT_WORK_TREE": decoy.name}):
             with self.subTest(given=sorted(given)):
                 code, out = scan(self, "id %s\n" % REAL_12, env=dict(os.environ, **given))
                 self.assertEqual((code, out), (1, ["note.txt:1: number-12", "leakscan: 1 hits"]))
         with tempfile.TemporaryDirectory() as plain:         # no repository of its own: no list, so no "0 hits"
-            r = subprocess.run(["sh", str(SCRIPT), "--root", plain, "--generic-only"], env=dict(os.environ, GIT_DIR=git),
-                               capture_output=True, text=True)
+            r = subprocess.run(["sh", str(SCRIPT), "--root", plain, "--generic-only"],
+                               env=dict(os.environ, GIT_DIR=store), capture_output=True, text=True)
             self.assertEqual((r.returncode, r.stdout), (2, ""))
 
     def test_the_worktree_has_no_generic_hit(self):
