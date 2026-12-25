@@ -479,12 +479,6 @@ class Release0111Tests(unittest.TestCase):
         for text in (latest(), flat("docs/not-verified.md")):
             self.assertIn("No comparison of kumite with a plain session was made for this version.", text)
 
-
-class NewestEntryTests(unittest.TestCase):
-    def test_the_word_count_of_the_newest_entry_is_the_count_of_the_kit(self):
-        kit = sorted((ROOT / "kit" / "skills").glob("*.md")) + sorted((ROOT / "kit" / "agents").glob("*.md"))
-        self.assertIn("hold {:,} words".format(sum(len(p.read_text(encoding="utf-8").split()) for p in kit)), newest())
-
     def test_the_route_picture_and_its_alt_text_start_with_does_it_fit(self):
         # Wrong version: a picture in which every task gets a worktree.
         for text in (described("docs/images/route.svg"), alt_of("route.svg")):
@@ -493,6 +487,12 @@ class NewestEntryTests(unittest.TestCase):
 
     def test_the_fourth_reason_to_block_stands_in_the_readme(self):
         self.assertIn("or for a review that nobody gave", readme_section("Rounds, repeated findings and accepted residuals"))
+
+
+class NewestEntryTests(unittest.TestCase):
+    def test_the_word_count_of_the_newest_entry_is_the_count_of_the_kit(self):
+        kit = sorted((ROOT / "kit" / "skills").glob("*.md")) + sorted((ROOT / "kit" / "agents").glob("*.md"))
+        self.assertIn("hold {:,} words".format(sum(len(p.read_text(encoding="utf-8").split()) for p in kit)), newest())
 
 
 class CommandLineSideFixTests(unittest.TestCase):

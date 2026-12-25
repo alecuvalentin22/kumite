@@ -8,7 +8,7 @@ All notable changes are listed here, in the keep-a-changelog style.
   - What could happen: a lead could start a read-only agent (a reviewer, a side of a spar or an arbiter) with `claude -p` or `codex exec`, and the kit's text did not say that it needs two settings. When such an agent was started on a checkout or a text of others, two things were possible. With `claude -p`, a path written with `@` in the text put that file into the request to the model. With both, the checkout's own settings, hooks or rule files could load, which could run a command on your machine or steer the agent.
   - Who is affected: anyone who started such an agent from the command line on a checkout or a text of others as the kit said. The texts of 0.1.4 to 0.1.11 name command-line reviewers. An agent started with the Agent tool is not meant here.
   - What to do: update the kit and restart running sessions. If you keep a start command of your own, add the settings below to it. Until then start no reviewer, spar side or arbiter from the command line on work of others.
-  - What changed: every command-line reviewer, spar side and arbiter now starts with both settings of its CLI. For `claude -p` they are `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` and `--setting-sources ""`; for `codex exec` they are `--ignore-user-config` and `-c project_doc_max_bytes=0`. A CLI that refuses one of them is not used for these roles. Your own settings do not load in such an agent either; give one that it needs on the command line. A `claude -p` implementer or runner gets at least the first setting.
+  - What changed: every command-line reviewer, spar side and arbiter now starts with both settings of its CLI. For `claude -p` they are the environment variable `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`, set for that command, and `--setting-sources ""`; for `codex exec` they are `--ignore-user-config` and `-c project_doc_max_bytes=0`. A CLI that refuses one of them is not used for these roles. Your own settings do not load in such an agent either; give one that it needs on the command line. A `claude -p` implementer or runner gets at least the first setting.
 - Copilot: no setting was found that stops a checkout's hooks in `copilot -p` (CLI 1.0.116), so the kit no longer uses it for a read-only role. Use a side started with the Agent tool, or none.
 - `kit/skills` and `kit/agents` hold 21,819 words, against 21,679 in 0.1.11.
 
@@ -17,7 +17,7 @@ All notable changes are listed here, in the keep-a-changelog style.
 - The lead sets the settings by hand; no tool of the kit checks that they are there.
 - A `claude -p` implementer or runner still loads the settings of its worktree.
 - With both settings, Codex still reads your own `AGENTS.md`.
-- The settings were measured with a stub in place of the model, on Claude Code 2.1.352 and 2.1.358 and on Codex 0.177.4. Not measured: other versions, managed settings, and a brief that a person pastes by hand into an interactive session (treat an `@` path in it as expanded). No live run of a whole spar with this text is recorded.
+- The settings were measured (`docs/not-verified.md`, "spar") with a stub in place of the model, on Claude Code 2.1.352 and 2.1.358 and on Codex 0.177.4. Not measured: other versions, managed settings, and a brief that a person pastes by hand into an interactive session (treat an `@` path in it as expanded). No live run of a whole spar with this text is recorded.
 
 ## [0.1.11] - 2026-12-24
 
