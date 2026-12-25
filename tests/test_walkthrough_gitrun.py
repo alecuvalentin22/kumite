@@ -2,8 +2,11 @@ import hashlib
 import os
 import re
 import shutil
+import signal
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -175,6 +178,72 @@ class GitRunTests(unittest.TestCase):
         with self.program("exec /bin/sleep 20\n"), mock.patch.object(gitrun, "TIMEOUT", 0.2):
             self.fails("git failed: no answer", gitrun.top, repo.top)
 
+    def helper(self, repo, line, stop=None):
+        """Calls a git that starts a helper with `line`, which writes its number to the file $P. The wait for git
+        begins when the helper runs. Gives (number of the helper, what was raised, the seconds of the wait, the child)."""
+        note, seen = os.path.join(repo.dir, "pid"), []
+        real = subprocess.Popen.communicate
+
+        def communicate(child, *args, **kw):
+            end = time.monotonic() + 20
+            while not (os.path.exists(note) and Path(note).read_text().endswith("\n")):
+                self.assertLess(time.monotonic(), end, "the helper did not start")
+                time.sleep(0.01)
+            pid = int(Path(note).read_text())
+            self.addCleanup(self.kill, pid)
+            seen.extend((pid, child, time.monotonic()))
+            if stop:
+                raise stop
+            return real(child, *args, **kw)
+        with self.program("P='%s'\n%s\nwait\n" % (note, line)), mock.patch.object(gitrun, "TIMEOUT", 0.2), \
+                mock.patch.object(subprocess.Popen, "communicate", communicate), self.assertRaises(BaseException) as ctx:
+            gitrun.run(repo.top, ["x"])
+        return seen[0], ctx.exception, time.monotonic() - seen[2], seen[1]
+
+    def kill(self, pid):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    def gone(self, pid):
+        """Is the helper gone within a second? It sleeps for longer, so not by itself."""
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            time.sleep(0.01)
+        return False
+
+    @unittest.skipIf(os.name == "nt", "on Windows git itself is killed")
+    def test_what_git_started_is_gone_after_a_time_out_or_ctrl_c(self):
+        for stop in (None, KeyboardInterrupt()):
+            with self.subTest(stop=stop):
+                pid, err, _, child = self.helper(fixture.make(self), '/bin/sleep 8 & echo $! > "$P"', stop)
+                self.assertTrue(self.gone(pid))
+                self.assertIsNotNone(child.returncode)
+                if stop:
+                    self.assertIs(err, stop)
+                else:
+                    self.assertEqual((type(err), str(err)), (Problem, "git failed: no answer after 0.2 seconds"))
+
+    @unittest.skipIf(os.name == "nt", "on Windows git itself is killed")
+    def test_a_process_outside_the_group_does_not_hold_the_call(self):
+        code = "import os, time; os.setsid(); print(os.getpid(), file=open(os.environ[chr(80)], chr(119))); time.sleep(8)"
+        pid, err, seconds, child = self.helper(fixture.make(self), "export P\n'%s' -c '%s' &" % (sys.executable, code))
+        self.assertIsInstance(err, Problem)
+        self.assertLess(seconds, 4)
+        os.kill(pid, 0)  # it is there still, and holds its end of the pipes
+        self.assertIsNotNone(child.returncode)
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    @unittest.skipIf(os.name == "nt", "needs a shell script as git")
+    def test_large_input_and_output_at_the_same_time(self):
+        repo, data = fixture.make(self), b"0123456789abcdef" * 200000
+        with self.program("exec /bin/cat\n"):
+            self.assertEqual(gitrun.run(repo.top, ["x"], stdin=data), data)
+
     @unittest.skipIf(os.name == "nt", "no such name on Windows")
     def test_top_folder_keeps_its_last_space_and_ignores_a_ceiling(self):
         repo = fixture.make(self)
@@ -248,15 +317,13 @@ class GitRunTests(unittest.TestCase):
         repo, base, head = two_commits(self)
         repo.write("b.bin", b"\0")
         tip = repo.commit("three")
-        real = gitrun.subprocess.run
+        real = gitrun._call
 
         def said(word, text):
-            def call(args, **kw):
-                done = real(args, **kw)
-                if word in args:
-                    done.stderr += text
-                return done
-            return mock.patch.object(gitrun.subprocess, "run", call)
+            def call(folder, args, env, stdin):
+                out, err = real(folder, args, env, stdin)
+                return out, err + text if word in args else err
+            return mock.patch.object(gitrun, "_call", call)
         for word in ("diff", "blob"):
             for text in (b"error: bad\n", b"chat\nwarning: bad\n", b"50%\rfatal: bad", b"hint: x\nerror: bad\n"):
                 with self.subTest(word=word, text=text), said(word, text), self.assertRaises(Problem) as ctx:

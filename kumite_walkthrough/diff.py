@@ -6,7 +6,7 @@ import collections
 import hashlib
 import re
 
-from kumite_walkthrough import Problem
+from kumite_walkthrough import Problem, model
 
 # kind: text (an @@ hunk), binary, mode, empty or other. header: the @@ line or None. lines: the
 # content lines, or the block's own lines for a block with no hunk (its old_*, new_* are None).
@@ -120,7 +120,7 @@ class _Block:
 
     def check(self):
         """Hold the head against its grammar and the hunks; returns (file, kind of a block with no hunk)."""
-        where = path_text(self.path())
+        where = model.shown(path_text(self.path()))
         m = _HEAD.fullmatch(b"".join(ln + b"\n" for ln in self.head))
         if not m:
             raise Problem("git failed: the block of %s is cut off or has an unknown line" % where)
@@ -221,17 +221,17 @@ def parse(text):
     blocks = _blocks(text)
     for block in blocks:  # one shown path is one file, so no two ids are the same either
         if names.setdefault(path_text(block.path()), block.path()) != block.path():
-            raise Problem("two files are shown with one path: %s" % path_text(block.path()))
+            raise Problem("two files are shown with one path: %s" % model.shown(path_text(block.path())))
     for block in blocks:
         raw_path = block.path()
         shown = path_text(raw_path)
         file, kind = block.check()
         state = counts.setdefault(raw_path, [0, 0, file])
         if state[0] == 2:
-            raise Problem("more than two blocks for one path: %s" % shown)
+            raise Problem("more than two blocks for one path: %s" % model.shown(shown))
         state[0] += 1
         if state[0] == 2 and {state[2], file} != {"new", "deleted"}:
-            raise Problem("two blocks for one path are not a removal and an addition: %s" % shown)
+            raise Problem("two blocks for one path are not a removal and an addition: %s" % model.shown(shown))
         found = []
         for nums, header, body in block.hunks:
             state[1] += 1

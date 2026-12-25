@@ -1,4 +1,5 @@
 import errno
+import ntpath
 import os
 import socket
 import stat
@@ -180,6 +181,39 @@ class WriteTests(Base):
         for one, two in ((self.at("n"), self.at("n")), (self.at("n"), self.at("N")), (self.at("x"), self.at("y"))):
             self.refused("--md and --html name the same file: " + two, one, two)
         self.write(self.at("n"), self.at("x"))
+
+    def test_two_new_names_that_differ_by_case_or_by_the_way_an_accent_is_written(self):
+        def place(name):
+            return files._Place(os.path.join(self.out, name), None, [], False)
+        # the last pair: the order of two accents, one of which casefold turns into a letter
+        for a, b in (("caf\u00e9", "cafe\u0301"), ("CAF\u00c9", "cafe\u0301"), ("A", "a"), ("\u1fb3\u0301", "\u03b1\u0301\u0345")):
+            self.assertTrue(files._same(place(a), place(b)) and files._same(place(b), place(a)), ascii((a, b)))
+        self.assertFalse(files._same(place("cafe"), place("caf\u00e9")))
+        with self.assertRaisesRegex(Problem, "^--md and --html name the same file: "):
+            files.write(self.top, "range", files.read(self.file, self.top), [(self.at("caf\u00e9"), b"1"), (self.at("cafe\u0301"), b"2")])
+        self.assertEqual(os.listdir(self.out), ["t.json"])
+
+    def test_a_windows_name_with_a_drive_and_no_separator_is_refused(self):
+        folder, link = mock.Mock(st_mode=stat.S_IFDIR), mock.Mock(st_mode=stat.S_IFLNK)
+        base = "C:\\work"
+
+        def lstat(path):
+            if path.endswith("new.md"):
+                raise FileNotFoundError(errno.ENOENT, "no such file")
+            return link if path.endswith("link") else folder
+        with mock.patch.multiple(os, path=ntpath, sep="\\", altsep="/", getcwd=lambda: base, lstat=lstat, readlink=lambda p: target):
+            for name in ("D:new.md", "C:new.md", "d:sub/new.md", "D:"):
+                with self.assertRaises(Problem) as ctx:
+                    files._checked(None, "range", files.Tour(b"", None, folder), name)
+                self.assertEqual(str(ctx.exception), "cannot write %s: a drive needs a \\ after it" % name)
+            for name, path in (("D:\\new.md", "D:\\new.md"), ("D:/new.md", "D:\\new.md"), ("new.md", "C:\\work\\new.md"),
+                               ("\\\\host\\share\\new.md", "\\\\host\\share\\new.md")):
+                self.assertEqual(files._walk(name).path, path)
+            for target in ("D:new.md", "D:"):
+                with self.assertRaisesRegex(OSError, "a drive needs"):
+                    files._walk("C:\\link")
+            target = "D:\\new.md"
+            self.assertEqual(files._walk("C:\\link").path, "D:\\new.md")
 
     def test_links_are_not_written_through_and_folder_links_are_resolved(self):
         self.put(self.at("target"))

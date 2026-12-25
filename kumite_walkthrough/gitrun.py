@@ -2,9 +2,12 @@
 import hashlib
 import os
 import re
+import signal
 import subprocess
 
 from kumite_walkthrough import Problem, diff
+from kumite_walkthrough.model import shown
+from kumite_walkthrough.term import said
 
 # The variables of git that are passed on: where the user's own settings and git's own programs are.
 # Every other GIT_ variable goes: those that name a repository, an index or an object store (3.4), and
@@ -18,7 +21,9 @@ FIXED = {"GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C", "GIT_NO_REPLACE_OBJECTS": "1"
          "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "", "GIT_TERMINAL_PROMPT": "0"}
 # For every call: no pager, and no program of the repository's own settings started by a read.
 PINS = ["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull]
+WINDOWS = os.name == "nt"
 TIMEOUT = 600  # seconds for one call
+WAIT = 2  # seconds for the end of a git that was killed
 # The diff command of 3.4 up to the revisions; callers add them and the `--`.
 # With core.safecrlf git would complain about line ends it only might change one day.
 DIFF = ["-c", "core.quotepath=off", "-c", "core.safecrlf=false", "-c", "core.bigFileThreshold=512m",
@@ -60,22 +65,54 @@ def clean_env(home, environ=None):
     return out
 
 
+def why(err):
+    """What an exception says, for a message: its text, and the file it names. str(err) would hold that name raw."""
+    text, name = said(getattr(err, "strerror", None) or err), getattr(err, "filename", None)
+    return "%s: %s" % (text, shown(os.fsdecode(name))) if isinstance(name, (str, bytes)) else text
+
+
+def _end(child):
+    """Kill git and, but for Windows, all it started that is still in its process group, and reap it. The pipes
+    are closed and not read to their end: a process that left the group could still hold them."""
+    try:
+        if WINDOWS:
+            child.kill()
+        else:
+            os.killpg(child.pid, signal.SIGKILL)
+    except OSError:
+        pass  # nothing is left, or on macOS only ended processes that wait to be reaped
+    try:
+        child.wait(WAIT)
+    except subprocess.TimeoutExpired:
+        pass  # the caller raises in any case
+    finally:
+        for pipe in () if WINDOWS else (child.stdin, child.stdout, child.stderr):  # there the threads that read close them
+            if pipe:
+                pipe.close()
+
+
 def _call(folder, args, env, stdin):
     """One git call: an argument list, no shell, in `folder`. Returns (stdout, stderr) bytes."""
-    feed = {"stdin": subprocess.DEVNULL} if stdin is None else {"input": stdin}
     try:
-        done = subprocess.run(["git"] + PINS + list(args), cwd=folder, env=git_env() if env is None else env,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=TIMEOUT, **feed)
+        child = subprocess.Popen(["git"] + PINS + list(args), cwd=folder, env=git_env() if env is None else env,
+                                 stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=not WINDOWS)
+        try:
+            out, err = child.communicate(stdin, TIMEOUT)
+        except BaseException:  # Ctrl-C too: git is in a group of its own, so the terminal does not reach it
+            _end(child)
+            raise
     except subprocess.TimeoutExpired:
         raise Problem("git failed: no answer after %s seconds" % TIMEOUT)
     except (OSError, ValueError) as err:  # ValueError: a NUL in an argument
-        raise Problem("git failed: %s" % err)
-    if done.returncode < 0:
-        raise Problem("git failed: stopped by signal %d" % -done.returncode)
-    if done.returncode:
-        said = _first(done.stderr)
-        raise GitExit("git failed: " + (said or "exit status %d" % done.returncode), None if said else done.returncode)
-    return done.stdout, done.stderr
+        raise Problem("git failed: %s" % why(err))
+    code = child.returncode
+    if code < 0:
+        raise Problem("git failed: stopped by signal %d" % -code)
+    if code:
+        first = _first(err)
+        raise GitExit("git failed: " + (said(first) if first else "exit status %d" % code), None if first else code)
+    return out, err
 
 
 def _first(stderr):
@@ -94,7 +131,7 @@ def read_all(folder, args, env=None):
     then not whole, though git ends with 0."""
     out, err = _call(folder, args, env, None)
     if _first(err):
-        raise Problem("git failed: " + _first(err))
+        raise Problem("git failed: " + said(_first(err)))
     return out
 
 
@@ -112,7 +149,7 @@ def read_diff(folder, args, env=None):
     out, err = _call(folder, args, env, None)
     found = _COMPLAINT.search(err.replace(b"\r", b"\n"))
     if found:
-        raise Problem("git failed: " + found.group().decode("utf-8", "replace"))
+        raise Problem("git failed: " + said(found.group().decode("utf-8", "replace")))
     return out
 
 
@@ -128,7 +165,7 @@ def top(repo):
     except GitExit:
         out = ""
     if not out:
-        raise Problem("not a git work tree: %s" % repo)
+        raise Problem("not a git work tree: %s" % shown(repo))
     return os.path.normpath(out)
 
 
@@ -137,7 +174,7 @@ def resolve(folder, name):
     out = run(folder, ["rev-parse", "--verify", "--end-of-options", name + "^{commit}"])
     oid = out.decode("utf-8", "replace").strip()
     if not _ID.fullmatch(oid):
-        raise Problem("git failed: no full commit id for %s" % name)
+        raise Problem("git failed: no full commit id for %s" % shown(name))
     return oid
 
 
@@ -152,9 +189,9 @@ def is_commit(folder, oid):
     if words == [oid, "commit"]:
         return True
     if words == [oid, "missing"] and _first(err):
-        raise Problem("git failed: " + _first(err))
+        raise Problem("git failed: " + said(_first(err)))
     if len(words) != 2:
-        raise Problem("git failed: no clear answer about the object %s" % oid)
+        raise Problem("git failed: no clear answer about the object %s" % shown(oid))
     return False
 
 

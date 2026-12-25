@@ -5,6 +5,8 @@ import hashlib
 import os
 
 from kumite_walkthrough import Problem, diff, gitrun, snapshot, untracked
+from kumite_walkthrough.model import shown
+from kumite_walkthrough.term import said
 
 NO_COMMIT = "no commit yet: worktree and staged need HEAD"
 UNMERGED = "unmerged paths: resolve the conflict first"
@@ -76,7 +78,7 @@ def _on_disk(top, path):
     except OSError as err:
         if err.errno in _GONE:
             return False
-        raise Problem("cannot read %s: %s" % (diff.path_text(path), err.strerror))
+        raise Problem("cannot read %s: %s" % (shown(diff.path_text(path)), said(err.strerror)))
     return True
 
 
@@ -122,7 +124,7 @@ def read(top, source, base=None, head=None):
     if source == "range":
         for oid in (base, head):
             if not gitrun.is_commit(top, oid):
-                raise Problem("not a commit of this repository: %s" % oid)
+                raise Problem("not a commit of this repository: %s" % shown(oid))
         files = set(_tree(top, base)) | set(_tree(top, head))
         found = _Pass(gitrun.range_text(top, base, head), files, ())
     elif source in ("worktree", "staged") and head is None:

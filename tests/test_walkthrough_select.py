@@ -78,7 +78,7 @@ class SelectTests(unittest.TestCase):
         for kw, message in (({}, one), ({"head": "main"}, one), ({"since": "main", "staged": True}, one),
                             ({"base": "main"}, "--base needs --head"),
                             ({"commit": "main", "head": "main"}, "--head goes with --base or --since only"),
-                            ({"base": "", "head": "main"}, "git failed: fatal: Needed a single revision ()"),
+                            ({"base": "", "head": "main"}, "git failed: fatal: Needed a single revision (\"\")"),
                             ({"commit": "nope"}, "git failed: fatal: Needed a single revision (nope)")):
             with self.subTest(kw):
                 self.fails(message, select.choose, self.top, **kw)

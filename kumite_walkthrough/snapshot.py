@@ -46,16 +46,16 @@ def private_index(top):
     try:
         folder = tempfile.mkdtemp(prefix="kumite-index-", dir=_folder(top, source))  # made with mode 0700
     except OSError as err:
-        raise Problem("cannot make a temp folder: %s" % err)
+        raise Problem("cannot make a temp folder: %s" % gitrun.why(err))
     try:
         env["GIT_INDEX_FILE"] = os.path.join(folder, "index")
         try:
             _copy(source, env["GIT_INDEX_FILE"])
         except OSError as err:
-            raise Problem("cannot copy the index: %s" % err)
+            raise Problem("cannot copy the index: %s" % gitrun.why(err))
         yield env
     finally:
         try:
             shutil.rmtree(folder)
         except OSError as err:
-            raise Problem("cannot remove the temp folder: %s" % err)
+            raise Problem("cannot remove the temp folder: %s" % gitrun.why(err))

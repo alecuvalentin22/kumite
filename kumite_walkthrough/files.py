@@ -4,9 +4,11 @@ import errno
 import os
 import stat
 import sys
+import unicodedata
 
 from kumite_walkthrough import Problem, gitrun, select, snapshot
 from kumite_walkthrough.model import MAX_BYTES, shown
+from kumite_walkthrough.term import said
 
 # raw and path are what cover.check takes; path is None for standard input. stat: the file that was read.
 Tour = collections.namedtuple("Tour", "raw path stat")
@@ -17,7 +19,7 @@ LINKS = 40  # more links than this in one name are a loop
 
 
 def _why(err):
-    return getattr(err, "strerror", None) or str(err)
+    return said(getattr(err, "strerror", None) or err)  # no name: the message has it
 
 
 def _flags(*names):
@@ -70,10 +72,19 @@ def _bytes(fd):
     return b"".join(parts)
 
 
+def _split(name):
+    """(drive, rest) of a name. D:report.md is refused: only Windows knows which folder of drive D is meant."""
+    drive, tail = os.path.splitdrive(name)
+    if drive.endswith(":") and tail[:1] not in (os.sep, os.altsep):
+        raise OSError(errno.EINVAL, "a drive needs a \\ after it")
+    return drive, tail
+
+
 def _walk(name):
     """The _Place of a name. Each part is asked for with lstat, as os.path.realpath does, but an error is
     raised (realpath hides it): only the last part may be missing."""
-    drive, tail = os.path.splitdrive(os.path.join(os.getcwd(), name))
+    _split(name)  # before the join, which drops a drive that is the current one
+    drive, tail = _split(os.path.join(os.getcwd(), name))
     root = drive + os.sep
     above, rest, links, link = [(root, os.lstat(root))], _parts(tail), 0, False
     while rest:
@@ -95,7 +106,7 @@ def _walk(name):
             if links > LINKS:
                 raise OSError(errno.ELOOP, os.strerror(errno.ELOOP))
             link = link or not rest
-            drive, tail = os.path.splitdrive(os.readlink(path))
+            drive, tail = _split(os.readlink(path))
             if drive or tail.startswith(os.sep):
                 root = (drive or os.path.splitdrive(path)[0]) + os.sep
                 above = [(root, os.lstat(root))]
@@ -114,10 +125,15 @@ def _parts(tail):
 
 
 def _same(a, b):
-    """Are two places one file (4.7)? With one of them missing, names that differ only by case count as one."""
+    """Are two places one file (4.7)? With one of them missing, names that differ only by case
+    or by the way an accent is written count as one."""
     if a.stat and b.stat:
         return a.path == b.path or os.path.samestat(a.stat, b.stat)
-    return a.path.casefold() == b.path.casefold()
+    return _fold(a.path) == _fold(b.path)
+
+
+def _fold(path):
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", path).casefold())
 
 
 def write(top, source, tour, outs):
@@ -161,7 +177,7 @@ def _checked(top, source, tour, name):
         except OSError as err:
             raise no(_why(err))
         if not os.access(place.path, os.W_OK):  # os.replace does not ask
-            raise no(os.strerror(errno.EACCES))
+            raise no(said(os.strerror(errno.EACCES)))
     if _in_git(top, place):
         raise no("it is inside the git folder")
     if source == "worktree" and not _outside_or_ignored(top, place):
