@@ -174,6 +174,9 @@ class PinTests(Case):
         (away / "pins.json").unlink()
         os.link(str(path), str(away / "pins.json"))      # now `below/../pins.json` is one file in both folders
         self.unusable("it has 2 names (hard links), not one", str(away / "below") + "/../pins.json")
+        for change in (os.unlink, functools.partial(os.link, str(path))):      # between the first look and the last
+            with mock.patch.object(os.path, "realpath", lambda _: change(str(away / "pins.json")) or str(path)):
+                self.unusable("it has 2 names (hard links), not one", path)
 
     def test_inputs_that_are_no_readable_regular_file(self):
         self.repository_stays()
@@ -469,6 +472,12 @@ class CommandTests(Case):
         self.assertEqual(self.run_tool(path)[0], 1)
         self.assertEqual(state({}, home), before)            # an old pin is never refreshed
         self.assertRaises(FileNotFoundError, state, {}, home + "/gone")
+        del os.environ["PYTHONDONTWRITEBYTECODE"]
+        os.environ["PYTHONPYCACHEPREFIX"] = str(self.root / "cache")
+        subprocess.run([sys.executable, SOURCE, "--help"], check=True, capture_output=True, timeout=60)
+        names = {found.name.partition(".")[0] for found in (self.root / "cache").rglob("*.pyc")}
+        self.assertIn("subprocess", names)     # the twin: Python itself keeps its library there
+        self.assertEqual(names & {found.stem for found in SOURCE.parent.glob("*.py")}, set())
 
     def test_a_line_that_cannot_be_written_or_an_unknown_error_is_2(self):
         path = self.save()
@@ -488,6 +497,7 @@ class CommandTests(Case):
         code, out, err = self.run_tool(self.save(text))
         self.assertEqual((code, err), (0, ""))
         self.assertIn("environment_check: not checked: the gate runs on this machine", out)
+        self.assertIn("Printed: `<key>: not checked: <reason>`.", DOC)
         self.assertLessEqual(len(DOC.splitlines()), 60)
 
 

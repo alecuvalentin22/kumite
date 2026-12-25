@@ -63,13 +63,14 @@ def real_path(given):
     """The file behind `given`. realpath alone passes over a missing folder and a link that it cannot read."""
     try:
         found, real = os.stat(given), os.path.realpath(given)
-        same = os.path.samestat(found, os.lstat(real))
+        last = os.lstat(real)
     except (OSError, ValueError) as err:
         raise Untrusted("cannot find the file (%s)" % type(err).__name__)
-    if not same:
+    if not os.path.samestat(found, last):
         raise Untrusted("its real path is another file")
-    if found.st_nlink != 1:                    # the same file in another folder would lead to other inputs
-        raise Untrusted("it has %d names (hard links), not one" % found.st_nlink)
+    for look in (found, last):
+        if look.st_nlink != 1:                 # the same file in another folder would lead to other inputs
+            raise Untrusted("it has %d names (hard links), not one" % look.st_nlink)
     return real
 
 
