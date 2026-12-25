@@ -1,10 +1,13 @@
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+import own_git  # noqa: E402,F401
 SCRIPT = ROOT / "tools" / "leakscan.sh"
 SKIPPED = ("127.0.0.1", "0.0.0.0", "999999999999")
 # Values are built from parts so that this file does not hold them as literals (the scan reads it too).
@@ -77,6 +80,23 @@ class NumberRuleTests(unittest.TestCase):
     def test_a_root_that_looks_like_an_assignment_is_still_scanned(self):
         code, out = scan(self, "id %s\n" % REAL_12, root_name="repo=review")
         self.assertEqual((code, out), (1, ["note.txt:1: number-12", "leakscan: 1 hits"]))
+
+    def test_a_variable_for_another_repository_changes_no_list(self):
+        decoy = tempfile.TemporaryDirectory()
+        self.addCleanup(decoy.cleanup)
+        subprocess.run(["git", "init", "-q", decoy.name], check=True, capture_output=True)
+        Path(decoy.name, "note2.txt").write_text("clean\n", encoding="utf-8")
+        subprocess.run(["git", "-C", decoy.name, "add", "note2.txt"], check=True, capture_output=True)
+        git = os.path.join(decoy.name, ".git")
+        for given in ({"GIT_DIR": git}, {"GIT_INDEX_FILE": os.path.join(git, "index")},
+                      {"GIT_DIR": git, "GIT_WORK_TREE": decoy.name}):
+            with self.subTest(given=sorted(given)):
+                code, out = scan(self, "id %s\n" % REAL_12, env=dict(os.environ, **given))
+                self.assertEqual((code, out), (1, ["note.txt:1: number-12", "leakscan: 1 hits"]))
+        with tempfile.TemporaryDirectory() as plain:         # no repository: no list, so no "0 hits"
+            r = subprocess.run(["sh", str(SCRIPT), "--root", plain, "--generic-only"], env=dict(os.environ, GIT_DIR=git),
+                               capture_output=True, text=True)
+            self.assertEqual((r.returncode, r.stdout), (2, ""))
 
     def test_the_worktree_has_no_generic_hit(self):
         r = subprocess.run(["sh", str(SCRIPT), "--root", str(ROOT), "--generic-only"], capture_output=True, text=True)

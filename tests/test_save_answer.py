@@ -14,6 +14,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tests"))
+import own_git  # noqa: E402,F401
 import save_answer  # noqa: E402
 from run_usage import plain  # noqa: E402
 

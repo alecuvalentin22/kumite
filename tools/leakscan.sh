@@ -38,6 +38,11 @@ fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/leakscan.XXXXXX") || exit 2
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 
+# The list must be the one of --root. A git hook, for one, sets these variables, and git would then list the files of
+# another repository or index. GIT_CONFIG* stays: it can hold the safe.directory that git needs to read --root at all.
+unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+    GIT_NAMESPACE
+
 # Names come from "ls-files -z": NUL becomes the line separator and a newline inside a
 # name becomes \001 (mapped back by unmap before a name is used).
 if ! git -C "$root" ls-files -z > "$tmp/files0" 2>/dev/null; then
