@@ -43,8 +43,8 @@ double quotes, which is a JSON string. For an id that starts with `-`, write `--
 diff is exit 2. `--show` does not go with `--json`, and leaves out the `not compared:` lines. It knows no tour, so the
 `masked_paths` of one hide nothing here.
 
-A rename is two hunks: a removal and an addition. Each new, removed or mode-changed file has a note with its mode, which
-says so when it is a link, executable or a nested repository. The command does not make the folder of the tour file.
+A rename is two hunks: a removal and an addition. Each new, removed or mode-changed file, and each changed link or nested
+repository, has a note with its mode and what it means. The command does not make the folder of the tour file.
 
 ### `check`
 
