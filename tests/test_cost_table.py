@@ -347,12 +347,13 @@ class HeadroomTests(unittest.TestCase):
         (empty.root / "cost").mkdir()
         comment.write("a.cost", ["# no record yet"])
         for f in (none, empty, comment):
-            for argv in ((), ("--short",)):
-                with self.subTest(root=f.root, argv=argv):
-                    code, out, err = call(*argv, "--focus", str(f.root))
-                    self.assertEqual((code, err), (0, ""))
-                    self.assertEqual(out.count("unknown (no records)"), 2)
-                    self.assertNotRegex(out, "(tokens|usd)=0")
+            with self.subTest(root=f.root):
+                code, out, err = call("--focus", str(f.root))
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(out.count("unknown (no records)"), 2)
+                self.assertNotRegex(out, "(tokens|usd)=0")
+                self.assertEqual(call("--short", "--focus", str(f.root)), (
+                    0, "", "cost_table: no cost record in %s, so no cost line\n" % (f.root / "cost")))
 
     def test_a_cost_folder_that_cannot_be_read_is_exit_two_and_never_no_records(self):
         f = Focus(self, None, [rec()])
@@ -686,8 +687,7 @@ class AskedTests(unittest.TestCase):
         (f.root / "notes").mkdir()
         for name in ("x.cost", "notes/y.cost"):
             (f.root / name).write_text(rec(run=name) + "\n", encoding="utf-8")
-        self.assertEqual(call("--short", "--focus", str(f.root)),
-                         (0, "tokens=unknown (no records); unknown 0, pending 0; usd=unknown (no records); unknown 0, pending 0\n", ""))
+        self.assertEqual(call("--short", "--focus", str(f.root))[:2], (0, ""))
         code, out, err = call("--focus", str(f.root))
         self.assertEqual((code, err), (0, ""))
         self.assertIn("Total: tokens=unknown (no records); no tokens figure: none; usd=unknown (no records); no usd figure: none\n", out)
@@ -866,10 +866,15 @@ class ShortTests(unittest.TestCase):
         self.assertNotIn("run-with", line)
         self.assertEqual(line, "tokens=unknown; unknown 1, pending 0; usd=unknown; unknown 1, pending 0")
 
-    def test_short_form_without_records_prints_no_zero(self):
+    def test_short_form_without_records_prints_nothing_and_says_why(self):
+        # Wrong version: an empty line on stdout, which a caller would post
         f = Focus(self, None, [])
-        self.assertEqual(call("--short", "--focus", str(f.root))[1].strip(),
-                         "tokens=unknown (no records); unknown 0, pending 0; usd=unknown (no records); unknown 0, pending 0")
+        (f.root / "a.cost").write_text("# none yet\n", encoding="utf-8")
+        path = str(f.root / "a.cost")
+        self.assertEqual(call("--short", path), (0, "", "cost_table: no cost record in %s, so no cost line\n" % path))
+        # one record is enough for a line, also with no figure in it
+        self.assertEqual(self.short(rec(tokens="unknown", usd="unknown")),
+                         "tokens=unknown; unknown 1, pending 0; usd=unknown; unknown 1, pending 0")
 
     def test_short_cost_form_is_bounded(self):
         big_tokens = "9" * 20

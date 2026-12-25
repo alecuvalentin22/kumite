@@ -12,6 +12,8 @@ stand in rows with role=advisor when the file shows them.
 Codex: the file names no model (not_shown). A line is a turn, not a request, so `requests` is
 the number of turns and a length is only an upper bound (`length<=<n>`). It is not_shown for a
 turn above 272000 input tokens. `input` is net of cached and cache-write tokens.
+Output of a run and of its resume in one file is refused: the later turn may show a running total
+that holds the earlier one.
 
 Output, key=value: one line per request, one per model and role, advisor_calls, and the total
 tokens of all rows. cache_write_unknown holds cache writes whose lifetime the file does not
@@ -296,14 +298,21 @@ def read_claude(records, since):
 def read_codex(records, since):
     if since is not None:
         raise Untrusted("--since needs a Claude Code transcript")
-    rows, started = [], None
+    rows, started, threads = [], None, []
     for line, item in records:
         kind = item.get("type")
         if kind == "assistant":            # one with a message makes the file both kinds: see work()
             raise Untrusted("an answer has no message", line)
         if kind in ("turn.failed", "error"):
             raise Untrusted("the run has a failed turn or an error", line)
-        if kind == "turn.started":
+        if kind == "thread.started":
+            thread = item.get("thread_id")
+            if rows and (not threads or not all(isinstance(t, str) and t for t in threads + [thread])
+                         or thread in threads):
+                raise Untrusted("a resumed session, or one that cannot be told from it: "
+                                "its turns may show a running total", line)
+            threads.append(thread)
+        elif kind == "turn.started":
             if started is not None:
                 raise Untrusted("a turn has no completed end", started)
             started = line
