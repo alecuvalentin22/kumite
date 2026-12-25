@@ -660,11 +660,30 @@ class RepositoryTests(Base):
 
     def test_a_variable_that_sends_git_elsewhere_is_exit_2(self):
         for name, value in (("GIT_DIR", ".git"), ("GIT_COMMON_DIR", ".git"), ("GIT_WORK_TREE", "."),
-                            ("GIT_INDEX_FILE", str(self.tmp / "index")), ("GIT_CONFIG", str(self.tmp / "gitconfig"))):
-            with mock.patch.dict(os.environ, {name: str(self.main / value)}):
-                answer = self.ask()
-                self.assertEqual(answer[0], 2, answer)
-                self.assertIn(name + " is set", answer[2])
+                            ("GIT_INDEX_FILE", str(self.tmp / "index")), ("GIT_CONFIG", str(self.tmp / "gitconfig")),
+                            ("GIT_OBJECT_DIRECTORY", ".git/objects"), ("GIT_ALTERNATE_OBJECT_DIRECTORIES", ".git/objects"),
+                            ("GIT_NAMESPACE", "n")):
+            for act in ("read", "push-branch", "open-pr"):
+                with self.subTest(name=name, act=act), mock.patch.dict(os.environ, {name: str(self.main / value)}):
+                    answer = self.ask(act)
+                    self.assertEqual(answer[0], 2, answer)
+                    self.assertIn(name + " is set", answer[2])
+                    self.assertNotIn("allowed", answer[1])
+
+    def test_a_commit_that_only_another_object_store_has_is_not_allowed(self):
+        other = self.tmp / "other"
+        self.git("init", "-q", str(other), at=self.tmp)
+        self.git("commit", "-q", "--allow-empty", "-m", "only here", at=other)
+        foreign = self.git("rev-parse", "HEAD", at=other)
+        self.assertNotEqual(foreign, self.sha)
+        for name in ("GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"):
+            with self.subTest(name=name), mock.patch.dict(os.environ, {name: str(other / ".git" / "objects")}):
+                code, out, err = self.ask(sha=foreign)
+                self.assertEqual(code, 2, err)
+                self.assertIn(name + " is set", err)
+                self.assertNotIn("allowed", out)
+        self.assertEqual(self.ask(sha=foreign)[0], 1)         # without the variable: the checkout does not have it
+        self.assertIn(self.sha, self.command(self.ask()))      # the twin: its own commit
 
     def test_the_forms_of_the_first_path_that_git_lists(self):
         head, more = "HEAD " + self.sha + "\nbranch refs/heads/main\n\n", "worktree /other\nHEAD " + self.sha + "\ndetached\n\n"

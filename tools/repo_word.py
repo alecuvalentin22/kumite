@@ -59,9 +59,10 @@ NEEDS = {"read": ("scope",), "push-branch": ("branch", "sha"), "open-draft-pr": 
          "update-own-pr-body": ("branch", "pr")}
 DEFAULTS = ("main", "master", "develop", "trunk")
 STANDING = (".kumite", "remote.md")
-# With one of these set, git looks at another repository or index than those of the checkout, or `git config` (and no
-# other git command) at another file.
-ELSEWHERE = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CONFIG")
+# With one of these set, git looks at another repository, index, object store or part of the refs than those of the
+# checkout, or `git config` (and no other git command) at another file.
+ELSEWHERE = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CONFIG")
 
 # A `?`, a `#` or a bracket in front of the `@` can make another word than the one behind it the host.
 USER = r"[^/@:?#\\\[\]\s]+@"
