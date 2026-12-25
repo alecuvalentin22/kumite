@@ -9,15 +9,18 @@
 lead_handover.py mark --focus <folder> --kit <value>
     [--agent <id>=<answer file>|<id>=no-file ...] [--process <pid>=<output file> ...]
     [--undeclared <path> ...]
-lead_handover.py check --focus <folder> --saved <count>:<sha256> [--task ...] [--marker ...]
+lead_handover.py check --focus <folder> --saved <count>:<sha256> [--lead-state ended] [--task ...] [--marker ...]
 lead_handover.py stopline --before --focus <folder> --lead <id> [--task ...] [--marker ...]
 lead_handover.py stopline --after --focus <folder> --lead <id>
     --lead-state stopped|running|unreadable [--task ...] [--marker ...]
 lead_handover.py brief --focus <folder> --saved <count>:<sha256> --harness <name>
-    [--kit-root <folder>] [--project-dir <folder>] [--lead-session <id>] [--task ...] [--marker ...]
+    [--kit-root <folder>] [--project-dir <folder>] [--lead-session <id>] [--lead-state ended] [--task ...]
+    [--marker ...]
 
 --task <id>=ended|running|unreadable gives the state the harness shows; repeatable.
 --marker HANDED-BACK.<n> judges an archived marker in place of HANDED-BACK.
+--lead-state ended for check and brief: the harness shows that the old lead ended. What only runs is then no reason to
+wait, and in place of YES the first answer is NO STOP: nothing to stop, write the stop line with the two calls it prints.
 It stops, starts and messages nothing, and writes only what `stopline` says.
 
 The first answer of check reads only the form that `mark` prints: any other line, or one that is missing, gives
@@ -27,7 +30,7 @@ it; after the owner's word go on with stopline.
 A list that stopline cannot read ends in `stop failed`, outside this tool, and goes back to the owner.
 
 Exit 2: a usage error, or something could not be read, listed, run or written.
-mark: 0 printed, 1 refused. check: 0 when the answers are YES or DONE, then YES; else 1.
+mark: 0 printed, 1 refused. check: 0 when the answers are YES or DONE, then YES; else 1 (NO STOP too).
 stopline: 0 written, 1 no marker. brief: 0 normal, 1 recovery.
 """
 import argparse
@@ -36,6 +39,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -61,11 +65,12 @@ MARKER_FILE = re.compile(r"HANDED-BACK(?:\.([0-9]+))?")
 FIELDS = ("Kit", "Time", "entry number", "line count", "sha256", "agents", "processes", "Result")
 TASK_STATES = ("ended", "running", "unreadable")
 LEAD_STATES = ("stopped", "running", "unreadable")
+FINISHED = "finished before the stop"
 # (state before, state after) of the stop -> the words of the stop line
 STOP_STATES = {
-    ("ended", "ended"): "finished before the stop",
-    ("ended", "running"): "finished before the stop",
-    ("ended", "unreadable"): "finished before the stop",
+    ("ended", "ended"): FINISHED,
+    ("ended", "running"): FINISHED,
+    ("ended", "unreadable"): FINISHED,
     ("running", "ended"): "interrupted",
     ("running", "running"): "running",
     ("running", "unreadable"): "running before, unknown after",
@@ -74,7 +79,7 @@ STOP_STATES = {
     ("unreadable", "unreadable"): "unknown before and after",
 }
 STATE_WORDS = "|".join(re.escape(s) for s in sorted(set(STOP_STATES.values()), key=len, reverse=True))
-ENDED = ("finished before the stop", "interrupted", "unknown before, ended after")
+ENDED = (FINISHED, "interrupted", "unknown before, ended after")
 ID_WORD = r"[A-Za-z0-9_.@-]+"
 ID = re.compile(ID_WORD)
 STOP_LINE = re.compile(r"(old lead stopped|stop failed) ([0-9]+):(.*)")
@@ -125,11 +130,13 @@ RESUME = "- Settling: resume %s (stop line %d)"
 RESUMED = "- Settled: resumed %s: %s (stop line %d)"
 NOT_RESUMED = "- Settled: not resumed %s: %s (stop line %d)"
 NO_RESULT = "- Settled: run stopped at hand-back, no result: %s (stop line %d)"
+USED = "- Settled: answer read and used: %s | sha256 %s (stop line %d)"
 CANCELLED = "- Cancelled: %s"
 LATE_RANGE = re.compile(r"- Late lines: ([0-9]{1,18})-([0-9]{1,18})")
 SETTLE = re.compile(r"- (?:Settling: resume (?P<resume>%s)|Settled: (?:(?:not )?resumed (?P<state>%s): \S(?:.*\S)?"
-                    r"|run stopped at hand-back, no result: (?P<none>%s))) \(stop line (?P<k>[1-9][0-9]*)\)"
-                    % (ID_WORD, ID_WORD, ID_WORD))
+                    r"|run stopped at hand-back, no result: (?P<none>%s)"
+                    r"|answer read and used: (?P<used>%s) \| sha256 (?P<sha>[0-9a-f]{64}))) \(stop line (?P<k>[1-9][0-9]*)\)"
+                    % (ID_WORD, ID_WORD, ID_WORD, ID_WORD))
 # The exit code of a run with no result: 124 or a number above 128.
 NO_RESULT_EXIT = re.compile(r"0*(124|129|1[3-9][0-9]|[2-9][0-9]{2}|[1-9][0-9]{3,})")
 STOP_AND_TELL = "stop and tell the main session"
@@ -143,6 +150,8 @@ READ_MARKER = ("read HANDED-BACK yourself and wait for all that it names; if you
 READ_STATE = ("read its state from the harness or the end of its transcript and call again with --task; "
               "if it cannot be read, only the owner can say that it ended (--task %s=ended)")
 READ_PS = "ps cannot be read: try again, or tell the owner"
+RECOVER = ("unless the log shows it done already: " + LOG_LINE + ", then start it again under a fresh tag or the next "
+           "run number, by the usual start rules and session limits")
 # The kind of a reason -> what `handover.md` says to do.
 ACTIONS = {
     "hash": STOP_AND_TELL,
@@ -153,8 +162,10 @@ ACTIONS = {
     "no state": "read its state from the harness or the end of its transcript; if it cannot be read, tell the main session",
     "running": WAIT_ACTION,
     # an agent with an answer file is a CLI wrapper: it is never resumed
-    "recover": "unless the log shows it done already: " + LOG_LINE + ", then start it again under a fresh tag or the next "
-               "run number, by the usual start rules and session limits",
+    "recover": RECOVER,
+    # a filled answer file with no `.exit` file: `check` offers the line only after a stop line shows the end
+    "no exit": "read the whole answer; if it is complete in its skill's form and `check` prints an `answer read and used` "
+               "line for it, log that line and use the answer; else " + RECOVER,
     "no review": "it is `no valid review`, the usual fail; " + LOG_LINE,
     "saved": "its answer counts; " + LOG_LINE,
     "wrapper runs": WAIT_ACTION + "; " + LOG_LINE,
@@ -173,6 +184,8 @@ WHY = {"no review": "no valid review", "saved": "its answer counts", "wrapper ru
 # When the lines that `check` and `brief` print are written.
 IN_CORRECTION = "in one correction entry (after any other new entry run check again: the range changes)"
 IN_RESUME = "in an entry with no other field than Intent and Result"
+IF_READ = "only if you read the whole answer of agent %s and it is complete in its skill's form, " + IN_RESUME
+IF_NOT_READ = "if the answer of agent %s is not complete, " + IN_RESUME
 IF_CANCELLED = "only if the main session says that this marker is cancelled"
 
 Agent = namedtuple("Agent", "id answer")            # answer None: `no file`; "": not known, from an older form
@@ -209,12 +222,16 @@ class Entry:
     def resumes(self, ids):
         """True for an entry with a line on one of these ids and no other fields than Intent and Result."""
         others = [focus_check.FIELD.match(line.strip()) for line in self.lines if not SETTLE.fullmatch(line)]
-        return (any((found["resume"] or found["state"] or found["none"]) in ids for found in self.settling)
+        return (any((found["resume"] or found["state"] or found["none"] or found["used"]) in ids for found in self.settling)
                 and all(found.group(1).strip() in ("Intent", "Result") for found in others if found))
 
     def settles(self, agent, k):
-        """True if a line settles what the k-th stop line shows of this agent."""
+        """True if a line settles what the k-th stop line shows of this agent; `View.used` judges a used answer."""
         return any((found["state"] or found["none"]) == agent and found["k"] == str(k) for found in self.settling)
+
+    def used(self, agent, k):
+        """The sha256 of each answer file of this agent that a line names as used, for the k-th stop line."""
+        return [found["sha"] for found in self.settling if found["used"] == agent and found["k"] == str(k)]
 
     def ranges(self):
         return [tuple(map(int, found.groups())) for found in map(LATE_RANGE.fullmatch, self.lines) if found]
@@ -658,6 +675,17 @@ def there(path):
         return True
 
 
+def digest(path):
+    """The sha256 of the bytes of a regular file."""
+    try:
+        with open(os.open(path, focus_check.OPEN_FLAGS), "rb") as file:
+            if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                raise Unreadable(path, "not a regular file")
+            return hashlib.sha256(file.read()).hexdigest()
+    except (OSError, ValueError) as exc:
+        raise Unreadable(path, exc)
+
+
 def climbs(path):
     return ".." in path.split("/")
 
@@ -706,6 +734,7 @@ class View:
     def __init__(self, args):
         self.folder = args.focus
         self.saved = args.saved
+        self.lead_ended = args.lead_state == "ended"
         self.log = Log(read_text(os.path.join(self.folder, "log.md")))
         self.log_changed = os.stat(os.path.join(self.folder, "log.md")).st_mtime_ns
         self.marker, self.tasks = pick_marker(args)
@@ -747,6 +776,44 @@ class View:
         found = NO_RESULT_EXIT.fullmatch(self.exit_code(agent))
         return found.group(1) if found else None
 
+    def no_exit(self, agent):
+        """The filled answer files of an agent if there is no `.exit` file at any spelling of the path, else []."""
+        if not agent.answer or any(there(p) for p in spellings(self.folder, agent.answer + ".exit")):
+            return []
+        found = [(p, look(p)) for p in spellings(self.folder, agent.answer)]
+        if any(info is not None and not stat.S_ISREG(info.st_mode) for _, info in found):
+            return []
+        return [p for p, info in found if info is not None and info.st_size]
+
+    def near_exit(self, agent):
+        """An `.exit` file whose name has not the whole name of the answer file, None if there is none: only a hint."""
+        near = os.path.splitext(agent.answer)[0] + ".exit"
+        if near in named_files(self.marker):
+            return None
+        return near if any(there(p) for p in spellings(self.folder, near)) else None
+
+    def finished(self, marker, agent):
+        """The number of the first stop line that shows the end of this agent, if it shows, as each later one, that the
+        agent finished before the stop, and no stop can have cut it off; else None."""
+        shown = [(k, state) for k, line in enumerate(self.stops(marker), 1) for i, state in line.agents if i == agent]
+        first = next((k for k, state in shown if state in ENDED), None)
+        if first is None or any(cut(state) or (k >= first and state != FINISHED) for k, state in shown):
+            return None
+        return first
+
+    def usable(self, marker, agent, k):
+        """The sha256 of the answer file of an agent if a line may settle it as read and used for this stop line."""
+        listed = next((a for a in marker.agents if a.id == agent), None)
+        if listed is None or not marker.names(agent) or self.finished(marker, agent) != k:
+            return None
+        files = self.no_exit(listed)
+        return digest(files[0]) if len(files) == 1 else None
+
+    def used(self, marker, agent, k):
+        """True if a line settles the answer as read and used, and the file is still the one that was read."""
+        named = [sha for e in self.log.after(marker.count) for sha in e.used(agent, k)] if marker.count is not None else []
+        return bool(named) and self.usable(marker, agent, k) in named
+
     def cancelled(self, name):
         return any(CANCELLED % name in e.lines for e in self.log.entries)
 
@@ -784,13 +851,17 @@ class View:
         return ((IN_CORRECTION, CORRECTION % marker.number), (IN_CORRECTION, line))
 
     def settled(self, marker, agent, k):
+        return self.closed(marker, agent, k) or self.used(marker, agent, k)
+
+    def closed(self, marker, agent, k):
+        """True if a line other than that of a used answer settles the agent."""
         return marker.count is not None and any(e.settles(agent, k) for e in self.log.after(marker.count))
 
     def settle_lines(self, marker, kind, agent, k):
         """What to write for an agent that the k-th stop line shows; () for one that only the main session can judge."""
         if not marker.names(agent):
             return ()
-        if kind == "recover":
+        if kind in ("recover", "no exit"):
             return ((IN_RESUME, NO_RESULT % (agent, k)),)
         if kind != "unsettled":
             return ((IN_RESUME, NOT_RESUMED % (agent, WHY[kind], k)),)
@@ -811,6 +882,10 @@ class View:
                  if any(i == agent and state in ENDED for i, state in line.agents)]
         if not shows or any(self.settled(marker, agent, k) for k in shows):
             return ()
+        sha = self.usable(marker, agent, shows[0])
+        if sha:
+            return ((IF_READ % agent, USED % (agent, sha, shows[0])),
+                    (IF_NOT_READ % agent, NO_RESULT % (agent, shows[0])))
         return self.settle_lines(marker, kind, agent, shows[0])
 
     def left(self, marker, agent):
@@ -830,17 +905,51 @@ class View:
             return "wrapper unknown"
         return "wrapper runs"
 
+    def no_answer(self, marker, agent, kind, code):
+        """The reason to recover an agent that ended, None once its answer is read and used."""
+        what = " ended with no result (exit %s)" % code if code else " ended with no valid answer"
+        if not code and self.no_exit(agent):
+            k = self.finished(marker, agent.id)
+            if k and self.used(marker, agent.id, k) and not self.closed(marker, agent.id, k):
+                return None
+            near = self.near_exit(agent)
+            hint = " (a hint only, no evidence: there is a file %s)" % shown(near) if near else ""
+            what = (": the answer file is filled, but there is no file %s: the end is not shown; read the answer yourself%s"
+                    % (shown(agent.answer + ".exit"), hint))
+            if k or not any(i == agent.id for line in self.stops(marker) for i, _ in line.agents):
+                kind = "no exit"
+        return Reason(kind, "recover: %s%s" % (agent.id, what), agent.id,
+                      write=self.recover_lines(marker, kind, agent.id))
+
+    def stop_calls(self):
+        """The reasons of NO STOP: the two calls that write the stop line."""
+        states = ["%s=%s" % (a.id, self.state_now(a)) for a in self.first.agents]
+        rest = (["--task"] + states if states else []) + (
+            ["--marker", self.marker.name] if self.marker.name != "HANDED-BACK" else [])
+        lines = ["python3 %s stopline %s --focus %s --lead <id>%s"
+                 % (shlex.quote(os.path.realpath(__file__)), when, shlex.quote(os.path.abspath(self.folder)),
+                    "".join(" " + shlex.quote(word) for word in rest))
+                 for when in ("--before", "--after --lead-state stopped")]
+        head = ("nothing to stop, the harness shows that the old lead ended: write the stop line with these two calls "
+                "(<id>: the old lead%s)" % ("; read the state of each agent again just before each call" if states else ""))
+        return [Reason("done", text) for text in [head] + lines]
+
+    def state_now(self, agent):
+        """The state to give to `stopline`: the one that was given, else what a completed `.exit` file shows."""
+        return self.tasks.get(agent.id) or ("ended" if agent.answer and self.exit_code(agent) else "unreadable")
+
     def stop_old(self):
         """(answer, its reasons, the agents to recover, the notes on running pids)."""
         marker = self.first
         stop, wait, recover, notes = [], [], [], []
+        runs = [] if self.lead_ended else wait      # what only runs: no reason to wait for a lead that ended
         unseen = False      # something that may still run can have written a file that the marker does not name
         for agent in marker.agents:
             state = self.tasks.get(agent.id)
             code = self.no_result(agent) if agent.answer else None      # with a code the run has ended
             closed = bool(agent.answer and self.exit_code(agent))
             if state == "running":
-                wait.append(Reason("running", "agent %s runs" % agent.id, agent.id))
+                runs.append(Reason("running", "agent %s runs" % agent.id, agent.id))
             elif state == "unreadable" and not code:
                 wait.append(Reason("unreadable", "agent %s: its state cannot be read: %s"
                                    % (agent.id, READ_STATE % agent.id), agent.id))
@@ -855,9 +964,8 @@ class View:
             kind = self.left(marker, agent)
             ended = state == "ended" or (state is None and (closed or kind == "recover")) or (state == "unreadable" and code)
             if kind != "saved" and ended:
-                what = "no result (exit %s)" % code if code else "no valid answer"
-                recover.append(Reason(kind, "recover: %s ended with %s" % (agent.id, what), agent.id,
-                                      write=self.recover_lines(marker, kind, agent.id)))
+                lacking = self.no_answer(marker, agent, kind, code)
+                recover += [lacking] if lacking else []
         stops = self.stops(marker)
         if stops and stops[-1].problem(marker) is None:
             done = "stop line %d of marker %d is a success" % (len(stops), marker.number)
@@ -869,7 +977,7 @@ class View:
                 wait.append(Reason("unreadable", "pid %s: %s" % (process.pid, READ_PS)))
             elif state == "running":
                 text = "pid %s runs: %s | in the marker: %s" % (process.pid, command, process.command)
-                wait.append(Reason("running", text))
+                runs.append(Reason("running", text))
                 notes.append("note: " + text)
         if self.whole:      # only a marker that is whole in the form of `mark` gives a count here
             lines = self.late(marker)
@@ -892,6 +1000,10 @@ class View:
                  for path in self.newer]
         if stop:
             return "STOP NOW", stop, recover, notes
+        if self.lead_ended:
+            if not (unseen and self.newer):     # else the wait is for the agent that can have written the file
+                runs = [r._replace(text=r.text + " (no reason to wait: the old lead has ended)") for r in runs]
+            return ("WAIT", wait + runs, recover, []) if wait else ("NO STOP", self.stop_calls() + runs, recover, [])
         return ("WAIT", wait, recover, []) if wait else ("YES", [], recover, [])
 
     def next_works(self):
@@ -1156,11 +1268,11 @@ def brief(args, out, err):
             out += ["RECOVERY: start nothing else"] + lines + no_marker(args.focus)
             return 1
     else:
-        answer, stop, recover, _ = view.stop_old()
+        _, stop, recover, _ = view.stop_old()
         if view.unread:
             raise Failed("pid %s: %s" % (", ".join(view.unread), READ_PS))
         against = view.next_works()
-        reasons = [("", marker, r) for r in ([] if answer == "DONE" else stop) + recover]
+        reasons = [("", marker, r) for r in stop + recover if r.kind != "done"]
         reasons += [(m.name + ": ", m, r) for m, r in against]
         if all(m is marker and r.kind == "no stop line" for m, r in against):
             out += lines + [line for r in recover for line in advice(marker, r)]
@@ -1301,12 +1413,13 @@ def now():
 PART_HELP = {
     "mark": "lead_handover.py mark --focus <folder> --kit <value> [--agent <id>=<answer file>|<id>=no-file ...]\n"
             "    [--process <pid>=<output file> ...] [--undeclared <path> ...]\n",
-    "check": "lead_handover.py check --focus <folder> --saved <count>:<sha256> [--task <id>=<state> ...]\n"
-             "    [--marker HANDED-BACK.<n>]\n",
+    "check": "lead_handover.py check --focus <folder> --saved <count>:<sha256> [--lead-state ended]\n"
+             "    [--task <id>=<state> ...] [--marker HANDED-BACK.<n>]\n",
     "stopline": "lead_handover.py stopline --before|--after --focus <folder> --lead <id>\n"
                 "    [--lead-state stopped|running|unreadable] [--task <id>=<state> ...] [--marker HANDED-BACK.<n>]\n",
     "brief": "lead_handover.py brief --focus <folder> --saved <count>:<sha256> --harness <name> [--kit-root <folder>]\n"
-             "    [--project-dir <folder>] [--lead-session <id>] [--task <id>=<state> ...] [--marker HANDED-BACK.<n>]\n",
+             "    [--project-dir <folder>] [--lead-session <id>] [--lead-state ended] [--task <id>=<state> ...]\n"
+             "    [--marker HANDED-BACK.<n>]\n",
 }
 
 
@@ -1334,6 +1447,7 @@ def parse(argv):
         part.add_argument("--focus", required=True)
         if name in ("check", "brief"):
             part.add_argument("--saved", required=True)
+            part.add_argument("--lead-state", choices=("ended",))
         if name != "mark":
             part.add_argument("--task", nargs="+", action="append")
             part.add_argument("--marker")

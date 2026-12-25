@@ -262,9 +262,10 @@ class HandBackRuleTests(unittest.TestCase):
         hand_back, running = self.sections()
         self.assertEqual(missing_phrases(hand_back, [
             "it reads the state itself, from the harness or the end of the transcript",
-            "log `- Settling: resume <id> (stop line <k>)`, resume it at once by its id with a message that says only to go on, read its state again, log `- Settled: resumed <id>: <state> (stop line <k>)`",
+            "log its `Settling` line, resume it at once by its id with only the message `go on`, read its state again, log its `resumed` line with that state",
+            "Where `check` prints an `answer read and used` line, it reads the whole answer; if that is complete in its skill's form, it logs the line and uses the answer; else step 6",
             "A `Settling` with no `Settled` after it is finished the same way",
-            "One that still runs gets `resumed <id>: running` and no message",
+            "One that still runs gets its `resumed` line and no message",
             "A resume is not a start: no new tag, run number or charge",
             "an ordinary failure takes the ladder (`conduct.md`, \"When something goes wrong\")",
             "keeps its row and its wait; nothing is started or resumed for it, and the main session is told",
@@ -2020,16 +2021,18 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         # Wrong versions: a step that ignores DONE or RECOVERY, a stop line with old states, a false stop left as a success.
         wanted = {
             1: ["`<tool> check --saved <count>:<sha256>` with the pair from its own notes",
-                "On `DONE` the old lead is stopped: skip step 3, and step 4 unless the old lead writes or sends again."],
+                "and `--lead-state ended` if it shows the lead ended",
+                "On `DONE` skip steps 3 and 4 (a later message or write: step 4). On `NO STOP` skip step 3 and in step 4 stop nothing."],
             2: ["With a `HALT` file start no lead. `<tool> brief`: its output is the next lead's brief "
                 "(exit 2: none, start no lead)", "unless it already runs",
-                "On `RECOVERY` (exit 1) it starts nothing else before what the lines name is settled",
-                "where one says `stop and tell the main session`, start no lead."],
+                "On `RECOVERY` (exit 1), where a line says `stop and tell the main session`, start no lead."],
             3: ["While the first answer is `WAIT`, wait with no time limit", "the stop of a lead also interrupts its agents",
-                "or if the old lead writes or sends anything, do not wait"],
+                "or if the old lead writes or sends anything, do not wait (a message of a lead shown as ended does not count)."],
             4: ["`<tool> stopline --before`, stop the old lead's task",
                 "Both calls get each listed agent's state read just then (`--task`).",
-                "If the old lead writes or sends anything after a success line, record `stop failed`: "
+                "If the old lead writes or sends anything after a success line, run `check` again. "
+                "Still `DONE`, no late line or newer file, nothing it started: only note the message in your own notes. "
+                "Else record `stop failed`: "
                 "`<tool> stopline --before`, then `--after --lead-state running`",
                 "A `stop failed` line: do step 4 again; after a second failure, tell the owner."]}
         for number, phrases in wanted.items():
@@ -2049,7 +2052,8 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         # Wrong version for each line: the phrase is deleted, or moved to another step.
         old, new = "The old lead:", "The next lead:"
         held = {
-            (old, 1): ["one it cannot wait for goes to `mark` as `no-file` (the marker shows `no file`)",
+            (old, 1): ["one it cannot wait for goes to `mark` as `no-file`",
+                       "writes the answer and `<whole answer file name>.exit`, as `x-3.json.exit`",
                        "It always waits for its runners.",
                        "It starts no long background step (a gate, a bench) any more: that step goes in `next.md`, "
                        "and the next lead runs it from its own shell."],
@@ -2060,20 +2064,20 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
                        "It runs `check` again, with `--marker HANDED-BACK.<n>` after the rename, "
                        "and starts nothing before the second answer is `YES`."],
             (new, 3): ["For each listed agent it reads the state itself", "not only its result file",
-                       "log `- Settling: resume <id> (stop line <k>)`",
-                       "log `- Settled: resumed <id>: <state> (stop line <k>)`",
+                       "log its `Settling` line", "log its `resumed` line with that state",
+                       "Where `check` prints an `answer read and used` line, it reads the whole answer",
                        "The agent keeps its row in `next.md`, with the wait \"state of <id>\".",
                        "an ordinary failure takes the ladder",
                        "and so does a `no-file` agent not of these that ended before its final answer"],
             (new, 4): ["`- Correction: written after hand-back <n>, writer not known`",
-                       "then each `- Late lines:` and `- Late file:` line that `check` prints",
-                       "exit code 124 or above 128", "or a run of step 6, else open (no `.exit`, or an empty one)",
+                       "then each `- Late` line that `check` prints",
+                       "exit code 124 or above 128", "or a run of step 6, else used (step 3), open (no `.exit`, or an empty one)",
                        "holds the Intent of the rename to `HANDED-BACK.<n>`",
-                       "if none is needed, an entry of its own holds that Intent",
+                       "If no later correction is needed, an entry of its own holds that Intent",
                        "Late lines and files are never edited or removed."],
             (new, 5): ["a state read (step 3, before each new start, or when the session resumes)",
                        "it is saved only after step 4", "it does not poll"],
-            (new, 6): ["and that has no filled `.exit` older than that line's time",
+            (new, 6): ["a wrapper for which `check` prints this line and whose answer step 3 does not use",
                        "is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`",
                        "starts again by the usual rules (`spar.md`, step 2, forbids that only for a side that runs)",
                        "under a fresh tag", "the 8th too, recorded as \"no result\"", "the spar's 6 sessions",

@@ -163,8 +163,8 @@ the agent's own statement, and that a line was written before its action cannot 
 The hand-back stop (`handover.md`) has four calls. The old lead runs
 `python3 tools/lead_handover.py mark --focus <focus folder> --kit <kit version> [--agent <id>=<answer file> ...] [--agent <id>=no-file ...] [--process <pid>=<output file> ...] [--undeclared <path> ...]`;
 it names every agent and process still running and every undeclared path, since the marker shows only what it is given. `mark` prints the text of the `HANDED-BACK` marker, which the lead writes. The main
-session runs `check`, `brief` and `stopline`; the next lead runs `check` too. `check` writes nothing, answers two questions and prints
-its reasons: may the old lead be stopped (`WAIT`, `STOP NOW`, `YES`, `DONE`), and can the next lead work (`YES`, `NO`)?
+session runs `check`, `brief` and `stopline`; the next lead runs `check` too. `check` writes nothing, answers two questions with
+reasons: may the old lead be stopped (`WAIT`, `STOP NOW`, `NO STOP`, `YES`, `DONE`), and can the next lead work (`YES`, `NO`)?
 `brief` prints the next lead's brief. `stopline` writes `stop/<n>.before` and the stop line in `inbox.md`.
 
 The main session reads both answers and then follows `kit/skills/oversee.md`, "Start or replace a lead"; an answer alone permits nothing.
