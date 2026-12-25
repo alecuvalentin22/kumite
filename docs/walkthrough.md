@@ -77,8 +77,17 @@ keys are read from the terminal.
 | `--auto` | goes to the next stop by itself; full screen only for now, else a line says that it has no effect |
 | `--auto-seconds N` | how long `--auto` shows a stop: 1 to 600, 20 by default |
 | `--no-color` | no colours and no motion; the variable `NO_COLOR` does the same |
+| `--popup` | shows it in a popup over the panes of tmux, and ends with the exit code from there |
 
 `KUMITE_NO_MOTION=1` stops only the slow blinking of the parts of the current stop.
+
+`--popup` needs a tmux session with a terminal attached, and tmux 3.2 or later. The popup takes 90% of the window, so
+the full screen needs a window of about 92 columns and 29 rows. What the viewer has for standard error comes when
+the popup has closed, in the same words as without a popup. The tour is checked once, in the popup, as the change is then. A popup has the environment of
+the tmux server; `PATH`, `HOME`, `XDG_CONFIG_HOME`, `TMPDIR`, `NO_COLOR`, `KUMITE_NO_MOTION` and the variables of git
+that the tool reads are taken from the caller instead. Others, such as the language settings and those of Python,
+are not. When the command outside is interrupted, the popup closes too. A popup that does not start, or is closed from
+outside, is exit 2.
 
 | Key, or line with `--plain` | Does |
 |---|---|
@@ -170,6 +179,7 @@ keys. The output says how many lines hold masked values. File names and ids are 
 
 - Nothing was run on Windows. What git started there can go on after git was ended; elsewhere, a process that left
   git's group can.
+- `--popup` was run by hand on tmux 3.8. tmux 3.2 itself was not run; the tests use stand-ins for tmux.
 - Masking hides what the fixed corpus of the tests holds (`tests/test_walkthrough_mask.py`). Beyond that it is best
   effort: a secret of another form is shown. The sure way to hide a file is `masked_paths`.
 - A masked file that is renamed to an ordinary name is shown under the new name, unless that name is listed too.

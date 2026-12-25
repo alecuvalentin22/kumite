@@ -74,7 +74,7 @@ class StdlibTests(unittest.TestCase):
             for node in ast.walk(tree):
                 used = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else ""
                 self.assertIsNone(STARTERS.fullmatch(used), "%s uses %s" % (path.name, used))
-        self.assertEqual(starts, {"gitrun.py", "speech.py"})  # git, and the speech command of the system
+        self.assertEqual(starts, {"gitrun.py", "popup.py", "speech.py"})  # git, tmux, and the speech command of the system
 
     def test_the_two_checks_catch_a_bad_file(self):
         found = list(imports(ast.parse("import os\nimport curses\ndef f():\n    import ctypes\ntry:\n    import msvcrt\nexcept ImportError:\n    pass\nimport requests\n")))

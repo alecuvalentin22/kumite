@@ -27,9 +27,9 @@ HANDLERS = {
     ("cli.py", "_walk", "KeyboardInterrupt"): (1, "Ctrl-C leaves the viewer; the code is that of the check"),
     ("cli.py", "_walk", "BrokenPipeError"): (1, "the reader has left; the code is that of the check"),
     ("cli.py", "_walk", "OSError"): (1, RAISES),
-    ("cli.py", "main", "Problem"): (2, "exit code 2; the second: nobody can be told, the code stays 2"),
-    ("cli.py", "main", "KeyboardInterrupt"): (1, "exit code 2"),
-    ("cli.py", "main", "Exception"): (1, "exit code 2"),
+    ("cli.py", "_coded", "Problem"): (2, "exit code 2; the second: nobody can be told, the code stays 2"),
+    ("cli.py", "_coded", "KeyboardInterrupt"): (1, "exit code 2"),
+    ("cli.py", "_coded", "Exception"): (1, "exit code 2"),
     ("cover.py", "_itself.stat", "OSError"): (1, RAISES),
     ("diagram.py", "can_encode", "(UnicodeEncodeError, LookupError)"): (1, "display: plain characters for the boxes"),
     ("diff.py", "path_text", "UnicodeDecodeError"): (1, "the path is written with escapes"),
@@ -53,6 +53,12 @@ HANDLERS = {
     ("model.py", "_plain", "UnicodeError"): (1, "display: the character is shown as its number"),
     ("model.py", "load", "UnicodeDecodeError"): (1, "E-JSON"),
     ("model.py", "load", "(ValueError, RecursionError)"): (1, "E-JSON"),
+    ("popup.py", "_tmux", "(OSError, subprocess.TimeoutExpired)"): (1, RAISES),
+    ("popup.py", "_folder", "OSError"): (2, RAISES),
+    ("popup.py", "_write", "OSError"): (1, RAISES),
+    ("popup.py", "_read", "FileNotFoundError"): (1, "not written yet; without a status the end is a Problem"),
+    ("popup.py", "_read", "OSError"): (1, RAISES),
+    ("popup.py", "_alive", "(ProcessLookupError, PermissionError)"): (1, "the viewer is gone; without a status that is a Problem"),
     ("select.py", "_resolve", "gitrun.GitExit"): (1, RAISES),
     ("select.py", "_merge_base", "gitrun.GitExit"): (1, "both ways raise a Problem"),
     ("select.py", "find_tour", "FileNotFoundError"): (1, "no folder, so no tour file: a Problem"),
@@ -146,7 +152,8 @@ class ErrorSweepTests(unittest.TestCase):
         uses = {(name, where) for name, tree in sources() for where, node in nodes(tree)
                 if isinstance(node, ast.Attribute) and node.attr == "stderr" and ast.unparse(node.value) == "sys"}
         speech = ("speech.py", "Speaker.__init__")  # a sentence of ours with no outside text; no command makes a Speaker yet
-        self.assertEqual(uses, {("cli.py", "_err"), ("cli.py", "main"), speech})
+        popup = ("popup.py", "report.work")  # sets its encoding, writes nothing
+        self.assertEqual(uses, {("cli.py", "_err"), ("cli.py", "main"), popup, speech})
         names = {(name, where) for name, tree in sources() for where, node in nodes(tree) if isinstance(node, ast.Name) and node.id in ("print", "input", "exit", "quit")}
         self.assertEqual(names, {speech})
         ends = {name for name, tree in sources() for _, node in nodes(tree) if isinstance(node, ast.Attribute) and node.attr in ("exit", "_exit")}

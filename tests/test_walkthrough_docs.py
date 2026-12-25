@@ -13,13 +13,14 @@ PAGE = (ROOT / "docs" / "walkthrough.md").read_text(encoding="utf-8")
 FLAG = re.compile(r"(?<![\w-])--[a-z][a-z0-9-]*")
 CODE = re.compile(r"\bE-[A-Z]+(?:-[A-Z]+)*")
 CALL = re.compile(r"tools/walkthrough\.py ([^`\n]+)")
-LATER = re.compile(r"(?i)voice|speech|speak|spoken|popup|pop-up|tmux|\bdemo\b")
+LATER = re.compile(r"(?i)voice|speech|speak|spoken|\bdemo\b")
 
 
 def parser_flags():
-    """{command: its long flags, --help left out}, from the parser."""
+    """{command: its long flags, --help left out}, from the parser. --status-dir is for the tool itself: it has no help
+    text, and the page does not name it."""
     subs = next(a for a in cli.build_parser()._actions if isinstance(a, argparse._SubParsersAction))
-    return {name: {o for a in p._actions for o in a.option_strings if o.startswith("--")} - {"--help"}
+    return {name: {o for a in p._actions for o in a.option_strings if o.startswith("--")} - {"--help", "--status-dir"}
             for name, p in subs.choices.items()}
 
 
@@ -72,7 +73,7 @@ class PageTests(unittest.TestCase):
         self.assertEqual(re.findall(r"(?m)^\| ([0-9]) \| ", PAGE), ["0", "1", "2"])
         self.assertEqual(re.findall(r"(?m)^## .+$", PAGE)[-1], "## Not verified")
         limits = " ".join(PAGE.split("## Not verified", 1)[1].split())
-        for phrase in ("Nothing was run on Windows.", "the fixed corpus of the tests", "best effort",
+        for phrase in ("Nothing was run on Windows.", "tmux 3.2 itself was not run", "the fixed corpus of the tests", "best effort",
                        "renamed to an ordinary name is shown under the new name"):
             self.assertIn(phrase, limits)
         self.assertIn("an answer that could not be given in full", " ".join(PAGE.split()))

@@ -1,0 +1,237 @@
+"""`view --popup` with stand-ins for tmux: one that waits, one that does not, one that runs nothing."""
+import argparse
+import json
+import os
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+from kumite_walkthrough import Problem, cli, gitrun, popup  # noqa: E402
+from test_walkthrough_cli_check import TOOL, Base, tool  # noqa: E402
+
+# A stand-in notes its arguments and the modes in the temp folder. The command gets the environment of a "server",
+# which is not the caller's.
+FAKE = """#!%s
+import json, os, shlex, subprocess, sys, time
+if sys.argv[1:] == ["-V"]:
+    print(os.environ.get("FAKE_VERSION", "tmux 3.2"))
+    sys.exit(0)
+command = sys.argv[-1]
+folder = shlex.split(command)[-1]
+modes = {n: os.stat(os.path.join(folder, n)).st_mode & 0o777 for n in [""] + os.listdir(folder)}
+json.dump([sys.argv[1:], modes], open(%r, "w"))
+def start(keys):
+    return subprocess.Popen(["/bin/sh", "-c", command], stdin=keys, stdout=subprocess.DEVNULL,
+                            env={"PATH": "/nonexistent", "GIT_EXEC_PATH": "/nonexistent", "HOME": "/nonexistent",
+                                 "PYTHONIOENCODING": os.environ.get("FAKE_CODE", "utf-8")})
+"""
+WAITS = "child = start(subprocess.PIPE)\nchild.communicate(b'q\\n')\nsys.exit(9)\n"
+LEAVES = ("if os.fork() == 0:\n    child = start(subprocess.PIPE)\n    time.sleep(%s)\n    child.communicate(b'q\\n')\n    os._exit(0)\n")
+
+
+@unittest.skipUnless(os.name == "posix", "tmux is for POSIX systems")
+class PopupTests(Base):
+    def ready(self, body, leave=()):
+        """A repo and a tour with a name full of traps, and the stand-in as `tmux`."""
+        repo, _, path = self.made(leave=leave)
+        self.dir, self.temp = Path(repo.dir), os.path.join(repo.dir, "temp dir")
+        os.mkdir(self.temp)
+        tour = os.path.join(repo.dir, "a 'b\" $(touch x) #{pid}.json")
+        os.rename(path, tour)
+        self.fake(body)
+        os.environ.update(TMUX="x,1,0", TMPDIR=self.temp, PATH=repo.dir + os.pathsep + os.environ["PATH"])
+        return repo, tour
+
+    def fake(self, body):
+        (self.dir / "tmux").write_text(FAKE % (sys.executable, str(self.dir / "seen")) + body, encoding="utf-8")
+        (self.dir / "tmux").chmod(0o755)
+
+    def git(self, script):
+        """A `git` that runs the script (its arguments: those of git) before the real one."""
+        (self.dir / "git").write_text('#!/bin/sh\n%s\nexec %s "$@"\n' % (script, shlex.quote(shutil.which("git"))), encoding="utf-8")
+        (self.dir / "git").chmod(0o755)
+
+    def seen(self):
+        return json.loads((self.dir / "seen").read_text(encoding="utf-8"))
+
+    def view(self, repo, tour, *flags, **kw):
+        out = tool("view", tour, "--popup", "--plain", "--repo", repo.top, *flags, **kw)
+        self.assertEqual(os.listdir(self.temp), [])
+        return out
+
+    def fails(self, repo, tour, message, **waits):
+        """The outer run in this process, with short waits."""
+        args = cli.build_parser().parse_args(["view", tour, "--popup", "--repo", repo.top])
+        with mock.patch.object(popup.tempfile, "tempdir", self.temp), self.assertRaises(Problem) as caught:
+            popup.run(args, self.fail, **waits)
+        self.assertEqual(str(caught.exception), message)
+        self.assertEqual(os.listdir(self.temp), [])
+
+    def test_one_shell_string_without_popup_flag(self):
+        repo, tour = self.ready(WAITS)
+        self.assertEqual(self.view(repo, tour, "--auto", "--auto-seconds", "7", "--no-color")[0], 0)
+        argv, _ = self.seen()
+        self.assertEqual(argv[:-1], ["display-popup", "-E", "-w", "90%", "-h", "90%", "-d", "/"])
+        inner = shlex.split(argv[-1])
+        self.assertEqual(inner[:-1], [sys.executable, TOOL, "view", tour, "--repo", repo.top, "--plain", "--auto", "--no-color",
+                                      "--auto-seconds", "7", "--status-dir"])
+        # a new flag of `view` must be passed on too
+        view = next(a for a in cli.build_parser()._actions if isinstance(a, argparse._SubParsersAction)).choices["view"]
+        self.assertEqual({o for a in view._actions for o in a.option_strings} - {"-h", "--help", "--popup"},
+                         {a for a in inner if a.startswith("--")})
+
+    def test_inner_exit_code_is_returned(self):
+        repo, tour = self.ready(WAITS)
+        self.assertEqual(self.view(repo, tour), (0, "", ""))
+        raw = json.loads(Path(tour).read_text(encoding="utf-8"))
+        Path(tour).write_text(json.dumps(dict(raw, stops=raw["stops"][:1])), encoding="utf-8")
+        self.assertEqual(self.view(repo, tour)[0], 1)
+
+    def test_the_viewer_has_the_settings_of_the_caller_not_of_the_server(self):
+        repo, tour = self.ready(WAITS)
+        log = self.dir / "log"
+        self.git('echo "$HOME|$KUMITE_NO_MOTION|${GIT_EXEC_PATH-none}|${NO_COLOR-none}" >> ' + shlex.quote(str(log)))
+        os.environ["KUMITE_NO_MOTION"] = "1"
+        os.environ.pop("NO_COLOR", None)
+        self.assertEqual(self.view(repo, tour)[0], 0)
+        self.assertEqual(set(log.read_text(encoding="utf-8").splitlines()), {os.environ["HOME"] + "|1|none|none"})
+        self.assertGreater(len(log.read_text(encoding="utf-8").splitlines()), 6)  # the outer run alone needs fewer
+        self.assertLessEqual({"NO_COLOR", "KUMITE_NO_MOTION"} | set(gitrun.KEPT), set(popup.CALLERS))
+
+    def test_what_the_viewer_says_is_not_lost_with_the_popup(self):
+        repo, tour = self.ready(WAITS)
+        repo.write("a.py", "changed again\n")
+        code, _, err = self.view(repo, tour)
+        self.assertEqual((code, err.split(" ")[0], err.count("\n")), (1, "E-STALE", 1))
+        self.assertEqual(self.view(repo, "none.json"), (2, "", "walkthrough: no tour file at %s\n" % os.path.join(os.getcwd(), "none.json")))
+
+    def test_a_name_has_the_form_of_a_run_without_the_popup(self):
+        """Whatever the streams of the caller and of the popup can write; and it is not made safe a second time."""
+        repo, tour = self.ready(WAITS)
+        raw = json.loads(Path(tour).read_text(encoding="utf-8"))
+        Path(tour).write_text(json.dumps(dict(raw, masked_paths=[" a", "b\x01", "\u00e9", "c\\d", "e\u20ac"])), encoding="utf-8")
+        for caller, server, accent in (("utf-8", "utf-8", "\u00e9"), ("utf-8", "latin-1", "\u00e9"), ("ascii", "utf-8", r'"\u00e9"')):
+            with self.subTest(caller=caller, server=server):
+                env = dict(os.environ, PYTHONIOENCODING=caller, FAKE_CODE=server)
+                code, _, err = self.view(repo, tour, env=env)
+                self.assertEqual((code, err), tool("view", tour, "--plain", "--repo", repo.top, env=env)[::2])
+                forms = [line.split(": ", 1)[1].split(" is not a changed path")[0] for line in err.splitlines()]
+                self.assertEqual(forms[:4], [r'"\u0020a"', r'"b\u0001"', accent, r'"c\\d"'])
+
+    def test_what_git_says_to_the_viewer_is_not_shown_when_it_may_hold_a_secret(self):
+        repo, tour = self.ready(WAITS)
+        word = "short" + "-value"
+        self.git('case " $* " in *" diff "*) echo "fatal: tool --password %s" >&2; exit 1;; esac' % word)
+        self.assertEqual(self.view(repo, tour), (2, "", "walkthrough: git failed: exit status 1; its message is not shown, it may hold a secret\n"))
+
+    def test_what_the_system_says_is_masked_and_a_name_is_shown(self):
+        word, folder = "short" + "-value", os.path.join(self.id(), "a\nb")
+        fail = mock.Mock(side_effect=OSError(5, "tool --password " + word + "\n", folder))
+
+        def text(call, *args):
+            with self.assertRaises(Problem) as got:
+                call(*args)
+            return str(got.exception)
+
+        def whole():
+            with popup._folder("."):
+                pass
+        made = tempfile.mkdtemp(prefix="kw-")
+        self.addCleanup(shutil.rmtree, made, True)
+        texts = {}
+        with mock.patch.object(popup.tempfile, "mkdtemp", fail):
+            texts["make"] = text(whole)
+        with mock.patch.object(popup.tempfile, "mkdtemp", return_value=made), mock.patch.object(popup.files, "_outside_or_ignored", return_value=True), \
+                mock.patch.object(popup.shutil, "rmtree", fail):
+            texts["remove"] = text(whole)
+        with mock.patch.object(popup.os, "open", fail):
+            texts["write"] = text(popup._write, folder, "x", b"")
+        with mock.patch("builtins.open", fail):
+            texts["read"] = text(popup._read, folder, "x")
+        for place, said in texts.items():
+            with self.subTest(place=place):
+                self.assertIn("tool --password ***", said)
+                self.assertNotIn(word, said)
+                self.assertNotIn("\n", said)
+                self.assertIn(made if place == "remove" else r"a\u000ab", said)
+
+    def test_no_git_of_the_viewer_is_left_after_an_interrupt(self):
+        repo, tour = self.ready(LEAVES % 20)
+        note = self.dir / "git pid"
+        self.git('case " $* " in *" diff "*) echo $$ > %s.new; mv %s.new %s; exec sleep 60;; esac' % ((shlex.quote(str(note)),) * 3))
+        run = subprocess.Popen([sys.executable, TOOL, "view", tour, "--popup", "--plain", "--repo", repo.top], stderr=subprocess.PIPE)
+        until = time.monotonic() + 30
+        while not note.exists() and time.monotonic() < until:
+            time.sleep(0.05)
+        pid = int(note.read_text())
+        run.send_signal(signal.SIGINT)
+        self.assertEqual((run.communicate(timeout=30)[1], run.returncode), (b"walkthrough: interrupted\n", 2))
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], stdout=subprocess.PIPE).stdout.strip()
+        self.assertIn(state[:1], (b"", b"Z"))
+
+    def test_tmux_that_returns_before_the_viewer_ends(self):
+        repo, tour = self.ready(LEAVES % 3, leave=("b.py#1",))
+        began = time.monotonic()
+        self.assertEqual(self.view(repo, tour)[0], 1)
+        self.assertGreaterEqual(time.monotonic() - began, 3)
+
+    def test_tmux_that_runs_nothing_gives_exit_2(self):
+        repo, tour = self.ready("")
+        self.fails(repo, tour, "popup ended without a result", start_wait=0.3)
+
+    def test_viewer_killed_gives_exit_2(self):
+        repo, tour = self.ready("child = subprocess.Popen(['/bin/sh', '-c', ':'])\nchild.wait()\n"
+                                "open(os.path.join(folder, 'started'), 'w').write(str(child.pid))\n")
+        self.fails(repo, tour, "popup ended without a result", start_wait=60, end_wait=0.3)
+
+    def test_an_interrupted_run_leaves_nothing_behind(self):
+        repo, tour = self.ready(LEAVES % 20)
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            run = subprocess.Popen([sys.executable, TOOL, "view", tour, "--popup", "--plain", "--repo", repo.top], stderr=subprocess.PIPE)
+            found, until = [], time.monotonic() + 30
+            while not found and time.monotonic() < until:
+                time.sleep(0.05)
+                found = list(Path(self.temp).glob("kumite-popup-*/started"))
+            pid = int(found[0].read_text())
+            run.send_signal(number)
+            self.assertEqual((run.communicate(timeout=30)[1], run.returncode), (b"walkthrough: interrupted\n", 2))
+            self.assertEqual(os.listdir(self.temp), [])
+            state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], stdout=subprocess.PIPE).stdout.strip()
+            self.assertIn(state[:1], (b"", b"Z"))  # Z: ended, and the stand-in has not looked yet
+
+    def test_version_gate_and_temp_folder(self):
+        repo, tour = self.ready(WAITS)
+        no = (2, "", "walkthrough: --popup needs a tmux session and tmux 3.2 or later\n")
+        for more in ({"FAKE_VERSION": "tmux 3.1"}, {"FAKE_VERSION": "tmux 2.9a"}, {"FAKE_VERSION": "tmux"}, {"TMUX": ""}, {"PATH": "/nonexistent"}):
+            with self.subTest(more=more):
+                self.assertEqual(self.view(repo, tour, env=dict(os.environ, **more)), no)
+        with open(tour, "rb") as keys:
+            self.assertEqual(self.view(repo, "-", stdin=keys, env=dict(os.environ, FAKE_VERSION="tmux next-3.4")), (0, "", ""))
+        argv, modes = self.seen()
+        self.assertEqual(modes, {"": 0o700, "tour.json": 0o600, "caller": 0o600})
+        self.assertEqual(shlex.split(argv[-1])[3], os.path.join(shlex.split(argv[-1])[-1], "tour.json"))
+
+    def test_a_temp_folder_that_would_change_the_change_is_refused(self):
+        repo, tour = self.ready(WAITS)
+        self.temp = os.path.join(repo.top, "tmp")
+        os.mkdir(self.temp)
+        os.environ["TMPDIR"] = self.temp
+        code, _, err = self.view(repo, tour)
+        self.assertEqual(code, 2)
+        self.assertIn("is in the work tree and not ignored; set TMPDIR to another one", err)
+        (Path(repo.top) / ".git" / "info" / "exclude").write_text("tmp\n", encoding="utf-8")
+        self.assertEqual(self.view(repo, tour)[0], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

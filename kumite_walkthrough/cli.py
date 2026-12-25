@@ -8,7 +8,7 @@ import os
 import re
 import sys
 
-from kumite_walkthrough import Problem, cover, describe, files, gaps, gitrun, render_html, render_md, select, sources, term, viewer_curses, viewer_plain
+from kumite_walkthrough import Problem, cover, describe, files, gaps, gitrun, popup, render_html, render_md, select, sources, term, viewer_curses, viewer_plain
 from kumite_walkthrough.model import shown, writable, writing_to
 
 EMPTY = "the diff is empty; there is nothing to walk through"
@@ -186,6 +186,15 @@ def _render(args):
 
 
 def _view(args):
+    if args.popup:
+        return popup.run(args, _err)
+    if args.status_dir is not None:
+        return popup.report(args.status_dir, _coded, lambda: _here(args))
+    return _here(args)
+
+
+def _here(args):
+    """The viewer in this terminal."""
     _, result = _checked(args, quiet=True)
     if result.may_show:
         if args.file == "-":  # standard input was the tour, so the keys come from the terminal (4.15)
@@ -281,24 +290,33 @@ def build_parser():
     p.add_argument("--auto", action="store_true", help="go to the next stop by itself (full screen only for now)")
     p.add_argument("--auto-seconds", metavar="N", type=_seconds, default=20, help="how long --auto shows a stop, 1 to 600 (default: 20)")
     p.add_argument("--no-color", action="store_true", help="no colours")
+    p.add_argument("--popup", action="store_true", help="in a popup over the panes of tmux")
+    p.add_argument("--status-dir", help=argparse.SUPPRESS)  # for the run inside the popup
     p.set_defaults(run=_view)
     return parser
 
 
 def main(argv=None):
     """Run one command and give its exit code."""
+    def work():
+        args = build_parser().parse_args(argv)
+        return args.run(args)
     with writing_to(sys.stdout, sys.stderr):
-        try:
-            args = build_parser().parse_args(argv)
-            return args.run(args)
-        except Problem as err:
-            message = str(err)
-        except KeyboardInterrupt:
-            message = "interrupted"
-        except Exception as err:  # a fault of ours: without this Python would end with 1, "the tour failed a rule"
-            message = "internal error: " + term.said("%s: %s" % (type(err).__name__, err))
-        try:
-            _say(message)
-        except Problem:  # nobody can be told; the exit code still says it
-            pass
-        return 2
+        return _coded(work)
+
+
+def _coded(work):
+    """The exit code that work() gives; 2 and a message for everything that it raises."""
+    try:
+        return work()
+    except Problem as err:
+        message = str(err)
+    except KeyboardInterrupt:
+        message = "interrupted"
+    except Exception as err:  # a fault of ours: without this Python would end with 1, "the tour failed a rule"
+        message = "internal error: " + term.said("%s: %s" % (type(err).__name__, err))
+    try:
+        _say(message)
+    except Problem:  # nobody can be told; the exit code still says it
+        pass
+    return 2
