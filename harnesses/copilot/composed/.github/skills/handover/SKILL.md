@@ -3,7 +3,7 @@ name: handover
 description: Hand a session's state to a fresh session when the context grows long, and keep a long feature's goal and log in a focus folder.
 ---
 
-Loaded kit: 0.1.11
+Loaded kit: 0.1.12
 
 # Handover
 

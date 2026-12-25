@@ -34,6 +34,11 @@ def latest(text=None):
     return text.split("## [0.1.11]", 1)[1].split("## [0.1.10]", 1)[0]
 
 
+def newest():
+    """The first entry of the CHANGELOG, whatever its number is."""
+    return re.split(r"## \[", flat("CHANGELOG.md"), maxsplit=2)[1]
+
+
 def elements(rel, tag):
     """The elements of one kind in an SVG, by local name; the XML parser drops comments."""
     return [el for el in ET.parse(str(ROOT / rel)).iter() if el.tag.split("}")[-1] == tag]
@@ -474,10 +479,6 @@ class Release0111Tests(unittest.TestCase):
         for text in (latest(), flat("docs/not-verified.md")):
             self.assertIn("No comparison of kumite with a plain session was made for this version.", text)
 
-    def test_the_word_count_of_the_entry_is_the_count_of_the_kit(self):
-        kit = sorted((ROOT / "kit" / "skills").glob("*.md")) + sorted((ROOT / "kit" / "agents").glob("*.md"))
-        self.assertIn("hold {:,} words".format(sum(len(p.read_text(encoding="utf-8").split()) for p in kit)), latest())
-
     def test_the_route_picture_and_its_alt_text_start_with_does_it_fit(self):
         # Wrong version: a picture in which every task gets a worktree.
         for text in (described("docs/images/route.svg"), alt_of("route.svg")):
@@ -486,6 +487,26 @@ class Release0111Tests(unittest.TestCase):
 
     def test_the_fourth_reason_to_block_stands_in_the_readme(self):
         self.assertIn("or for a review that nobody gave", readme_section("Rounds, repeated findings and accepted residuals"))
+
+
+class NewestEntryTests(unittest.TestCase):
+    def test_the_word_count_of_the_newest_entry_is_the_count_of_the_kit(self):
+        kit = sorted((ROOT / "kit" / "skills").glob("*.md")) + sorted((ROOT / "kit" / "agents").glob("*.md"))
+        self.assertIn("hold {:,} words".format(sum(len(p.read_text(encoding="utf-8").split()) for p in kit)), newest())
+
+
+class CommandLineSideFixTests(unittest.TestCase):
+    def test_the_entry_of_the_fix_and_the_skill_name_the_same_settings_beside_the_same_cli(self):
+        # Wrong version: a setting given to the other CLI, or a CLI without them that "is used for these roles".
+        entry = [e for e in flat("CHANGELOG.md").split("## [") if "reviewers and arbiters started from the command line" in e]
+        self.assertEqual(len(entry), 1)
+        self.assertEqual(missing(flat("kit/skills/spar.md"), [
+            '`claude -p`, on both rungs, with the variable `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` and `--setting-sources ""`; '
+            "`codex exec` with `--ignore-user-config` and `-c project_doc_max_bytes=0`"]), [])
+        self.assertEqual(missing(entry[0], [
+            'For `claude -p` they are the environment variable `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`, set for that command, and `--setting-sources ""`; '
+            "for `codex exec` they are `--ignore-user-config` and `-c project_doc_max_bytes=0`.",
+            "A CLI that refuses one of them, or any other CLI, is not used for these roles."]), [])
 
 
 if __name__ == "__main__":
