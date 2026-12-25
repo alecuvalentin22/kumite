@@ -287,6 +287,7 @@ kumite was written from scratch from the author's earlier private tooling.
 - A live Codex session with the hook: that Codex runs it after you trust it, and how the warning shows on screen.
 - That the model aliases resolve for every user.
 - No live run of the skill texts as 0.1.11 changed them, or of its four new tools, is recorded; `docs/not-verified.md`, "New in 0.1.11", has the list. The runs named below used earlier texts.
+- The two settings that 0.1.12 adds to each command-line reviewer, spar side and arbiter were measured with a stub in place of the model; no tool checks that a lead sets them. `docs/not-verified.md`, "spar", has the versions and the limits.
 - The lead skills hold by instruction only. `kumite` ran live once, with one unit. `split`, `spar` and `handover` ran
   live once on a scratch clone, before later fixes. The live run of 2026-12-23 (next item) used the texts of `oversee`, `handover`,
   `conduct`, `quick-lane` and `budget`: implementers, reviews, a fix pass, merges into the lead's branch and cost files. It did not exercise a spar,

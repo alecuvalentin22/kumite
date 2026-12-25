@@ -497,14 +497,17 @@ class NewestEntryTests(unittest.TestCase):
 
 class CommandLineSideFixTests(unittest.TestCase):
     def test_the_entry_of_the_fix_names_the_settings_of_the_skill_and_what_to_do(self):
-        # Wrong version: an entry that leaves out one setting, what to do until the update, or the Copilot limit.
+        # Wrong version: a setting given to the other CLI, an instruction only for work of others, or a Copilot line without the trusted folder.
         entry = [e for e in flat("CHANGELOG.md").split("## [") if "reviewers and arbiters started from the command line" in e]
         self.assertEqual(len(entry), 1)
-        settings = ["`CLAUDE_CODE_DISABLE_ATTACHMENTS=1`", '`--setting-sources ""`', "`--ignore-user-config`", "`-c project_doc_max_bytes=0`"]
-        self.assertEqual(missing(flat("kit/skills/spar.md"), settings), [])
-        self.assertEqual(missing(entry[0], settings + [
-            "update the kit and restart running sessions", "Until then start no reviewer, spar side or arbiter from the command line on work of others",
-            "no setting was found that stops a checkout's hooks in `copilot -p`", "Not measured: other versions, managed settings"]), [])
+        self.assertEqual(missing(flat("kit/skills/spar.md"), [
+            '`claude -p`, on both rungs, with the variable `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` and `--setting-sources ""`; '
+            "`codex exec` with `--ignore-user-config` and `-c project_doc_max_bytes=0`"]), [])
+        self.assertEqual(missing(entry[0], [
+            'For `claude -p` they are the environment variable `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`, set for that command, and `--setting-sources ""`; '
+            "for `codex exec` they are `--ignore-user-config` and `-c project_doc_max_bytes=0`.",
+            "update the kit and restart running sessions", "Until then start no reviewer, spar side or arbiter from the command line, whoever wrote the change",
+            "in a trusted folder a checkout's hook ran, also with `--no-custom-instructions`, the only flag tried against it. In an untrusted folder the hook did not run.", "Not measured: other versions, managed settings"]), [])
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ This page says what was run live and when, and what nobody checks, for each skil
 Each part holds the whole "Not verified" text of that skill at v0.1.10.
 The skills keep only the limits a lead needs while working, and point here.
 Version 0.1.11 changed most skill texts after that; the part "New in 0.1.11" says what was not run since.
+Version 0.1.12 added two settings for command-line sides; the part "spar" says what was measured of them.
 
 ### New in 0.1.11
 
@@ -52,7 +53,7 @@ Nothing enforces the round rule, the recurring class rule, the merge gate or the
 
 The lead follows this by hand. Run live on 2026-12-22, before the later fixes. Nothing checks the scope rule, the masking, the `HOME` rule or the model a side ran ("Pick the pair" step 5 is the lead's check by hand), or the after-run compare (limits: `conduct.md`, "Not verified").
 
-The two settings for each command-line side ("Roles") were added after 0.1.11 and measured on 2026-12-25 with a stub endpoint in place of the model. With both set, the gap was closed on Claude Code 2.1.352 (3 of 3 runs) and 2.1.358 (one run by hand) and on Codex 0.177.4 (3 of 3 runs). On Copilot CLI 1.0.116 no such pair was found: its hook still ran with `--no-custom-instructions`. Another version may differ. The lead sets them by hand; `tools/run_limited.py` starts the command it is given and does not look for them. Managed settings were not measured. With `--setting-sources ""`, hooks in the user's, the project's and the local settings did not run (2.1.352, 3 of 3 runs); a real login still worked with it on 2.1.358. With both of its settings, Codex still reads the user's own `AGENTS.md`. A brief that a person pastes by hand into an interactive session was not measured; treat an `@path` in it as expanded.
+The two settings for each command-line side ("Roles") were added in 0.1.12 and measured on 2026-12-25 with a stub endpoint in place of the model. With both set, the gap was closed on Claude Code 2.1.352 (3 of 3 runs) and 2.1.358 (one run by hand) and on Codex 0.177.4 (3 of 3 runs). On Copilot CLI 1.0.116 no such pair was found: its hook still ran with `--no-custom-instructions`. That was in a trusted folder (3 of 3 runs with the flag and 3 of 3 without), and no other flag was tried against the hook; in an untrusted folder the hook did not run (3 of 3 each). Trust is a state of the user's machine, so a lead cannot rely on it. Another version may differ. The lead sets them by hand; `tools/run_limited.py` starts the command it is given and does not look for them. Managed settings were not measured. With `--setting-sources ""`, hooks in the user's, the project's and the local settings did not run (2.1.352, 3 of 3 runs); a real login still worked with it on 2.1.358. A real login also worked with both settings of Codex on 0.177.4. With both of its settings, Codex still reads the user's own `AGENTS.md`. A brief that a person pastes by hand into an interactive session was not measured; treat an `@path` in it as expanded.
 
 ## split
 
