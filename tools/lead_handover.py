@@ -21,6 +21,7 @@ lead_handover.py brief --focus <folder> --saved <count>:<sha256> --harness <name
 --marker HANDED-BACK.<n> judges an archived marker in place of HANDED-BACK.
 --lead-state ended for check and brief: the harness shows that the old lead ended. What only runs is then no reason to
 wait, and in place of YES the first answer is NO STOP: nothing to stop, write the stop line with the two calls it prints.
+A path that cannot be printed whole stands there as <kit>/tools/lead_handover.py or <the --focus of this call>.
 It stops, starts and messages nothing, and writes only what `stopline` says.
 
 The first answer of check reads only the form that `mark` prints: any other line, or one that is missing, gives
@@ -146,7 +147,6 @@ READ_MARKER = ("read HANDED-BACK yourself and wait for all that it names; if you
                "only the owner's word ends this wait")
 READ_STATE = ("read its state from the harness or the end of its transcript and call again with --task; "
               "if it cannot be read, only the owner can say that it ended (--task=%s=ended)")
-NO_CALL = "the call cannot be printed whole: a path in it holds more than printable ASCII"
 READ_PS = "ps cannot be read: try again, or tell the owner"
 # The kind of a reason -> what `handover.md` says to do.
 ACTIONS = {
@@ -175,12 +175,9 @@ ACTIONS = {
 # The free text of the `not resumed` line for an agent with an answer file.
 WHY = {"no review": "no valid review", "saved": "its answer counts", "wrapper runs": "it runs and keeps its wait",
        "wrapper unknown": "its state is not known, it keeps its wait"}
-ACTIONS["near"] = ("if the file under the near name belongs to this run, copy it as said and run `check` again before "
-                   "anything else; if not, " + ACTIONS["recover"])
 # When the lines that `check` and `brief` print are written.
 IN_CORRECTION = "in one correction entry (after any other new entry run check again: the range changes)"
 IN_RESUME = "in an entry with no other field than Intent and Result"
-IF_NOT_OF_RUN = "if the file %s does not belong to this run of agent %s, " + IN_RESUME
 IF_CANCELLED = "only if the main session says that this marker is cancelled"
 
 Agent = namedtuple("Agent", "id answer")            # answer None: `no file`; "": not known, from an older form
@@ -219,10 +216,6 @@ class Entry:
         others = [focus_check.FIELD.match(line.strip()) for line in self.lines if not SETTLE.fullmatch(line)]
         return (any((found["resume"] or found["state"] or found["none"]) in ids for found in self.settling)
                 and all(found.group(1).strip() in ("Intent", "Result") for found in others if found))
-
-    def settles(self, agent, k):
-        """True if a line settles what the k-th stop line shows of this agent."""
-        return any((found["state"] or found["none"]) == agent and found["k"] == str(k) for found in self.settling)
 
     def ranges(self):
         return [tuple(map(int, found.groups())) for found in map(LATE_RANGE.fullmatch, self.lines) if found]
@@ -671,23 +664,15 @@ def near_name(answer):
     return os.path.splitext(answer)[0] + ".exit"
 
 
-def same_file(one, other):
-    """True for two names of one file that is there."""
-    try:
-        return os.path.samefile(one, other)
-    except (OSError, ValueError):
-        return False
-
-
 def whole(path):
     """The path from the root, with nothing collapsed: a `..` behind a link stays what it is."""
     return os.path.join(os.getcwd(), path)
 
 
-def command(*words):
-    """The words as one shell command, None if it would not be printed as it is."""
-    text = " ".join(map(shlex.quote, words))
-    return text if shown(text) == text else None
+def word(path, other):
+    """The path as one word of a shell command, `other` if it would not be printed as it is."""
+    text = shlex.quote(path)
+    return text if shown(text) == text else other
 
 
 def climbs(path):
@@ -762,52 +747,47 @@ class View:
         return [look(p) for p in spellings(self.folder, path)]
 
     def filled(self, path):
-        """The modification time, in nanoseconds, of a listed regular file that is not empty, else None."""
+        """The modification time, in nanoseconds, of a listed regular file that is not empty, else None; so too for the
+        `.exit` file of an agent if `record` gives no code."""
+        for agent in self.marker.agents:
+            if agent.answer and path == agent.answer + ".exit":
+                when, code = self.record(agent)
+                return when if code else None
         infos = [i for i in self.look(path) if i is not None]
         if not all(stat.S_ISREG(i.st_mode) for i in infos):
             raise Unreadable(path, "not a regular file")
         return next((i.st_mtime_ns for i in infos if i.st_size), None)
 
-    def exit_code(self, agent):
-        """The number that is all the text of the `.exit` file of an agent; "" if there is none, or if a file at
-        another spelling of the path holds anything else, another number too, or cannot be reached: no end is shown."""
-        codes = [read_text(p).strip() if look(p) is not None else ""
-                 for p in spellings(self.folder, agent.answer + ".exit") if there(p)]
-        return codes[0] if len(set(codes)) == 1 and re.fullmatch("[0-9]+", codes[0]) else ""
+    def record(self, agent):
+        """(time, code) of the `.exit` file of an agent, from one opening of each spelling of its path, kept for the whole
+        run. The time is the latest one. The code is the number that is all the text of each; "" if one holds anything
+        else, another number too, or cannot be reached: no end is shown. None if there is no such file."""
+        path = agent.answer + ".exit"
+        known = vars(self).setdefault("records", {})
+        if path not in known:
+            times, codes = [], set()
+            for p in filter(there, spellings(self.folder, path)):
+                code = ""
+                try:
+                    with open(os.open(p, focus_check.OPEN_FLAGS), encoding="utf-8") as file:
+                        if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                            raise Unreadable(p, "not a regular file")
+                        code = file.read().strip()
+                        times.append(os.fstat(file.fileno()).st_mtime_ns)
+                except (FileNotFoundError, NotADirectoryError):
+                    pass
+                except (OSError, ValueError) as exc:
+                    raise Unreadable(p, exc)
+                codes.add(code)
+            one = codes.pop() if codes else None
+            good = one is None or (not codes and re.fullmatch("[0-9]+", one))
+            known[path] = max(times, default=None), one if good else ""
+        return known[path]
 
     def no_result(self, agent):
         """The exit code of an agent whose `.exit` file shows a run with no result, else None."""
-        found = NO_RESULT_EXIT.fullmatch(self.exit_code(agent))
+        found = NO_RESULT_EXIT.fullmatch(self.record(agent)[1] or "")
         return found.group(1) if found else None
-
-    def no_exit(self, agent):
-        """The filled answer files of an agent if there is no `.exit` file at any spelling of the path, else []."""
-        if not agent.answer or any(there(p) for p in spellings(self.folder, agent.answer + ".exit")):
-            return []
-        found = [(p, look(p)) for p in spellings(self.folder, agent.answer)]
-        if any(info is not None and not stat.S_ISREG(info.st_mode) for _, info in found):
-            return []
-        return [p for p, info in found if info is not None and info.st_size]
-
-    def near_exit(self, marker, agent):
-        """What stands at the near name of the `.exit` file of an agent with a filled answer file and no `.exit` file:
-        (its name, what is wrong with it or "", the command that copies it to the exact name or None). None if nothing is
-        there, or if the marker names the file or another agent can own it."""
-        for answer in self.no_exit(agent):
-            near = near_name(answer)
-            if not there(near) or self.owned(marker, agent, near):
-                continue
-            try:
-                wrong = "" if re.fullmatch("[0-9]+", read_text(near).strip()) else "holds no exit code"
-            except Unreadable:
-                wrong = "cannot be read"
-            return near_name(agent.answer), wrong, command("cp", "-p", whole(near), whole(answer + ".exit"))
-        return None
-
-    def owned(self, marker, agent, near):
-        """True if the marker names this file, or if it is the near name of another agent of the marker too."""
-        names = named_files(marker) + [near_name(a.answer) for a in marker.agents if a.answer and a.id != agent.id]
-        return any(same_file(p, near) for name in names for p in spellings(self.folder, name))
 
     def cancelled(self, name):
         return any(CANCELLED % name in e.lines for e in self.log.entries)
@@ -846,7 +826,23 @@ class View:
         return ((IN_CORRECTION, CORRECTION % marker.number), (IN_CORRECTION, line))
 
     def settled(self, marker, agent, k):
-        return marker.count is not None and any(e.settles(agent, k) for e in self.log.after(marker.count))
+        """True if the last line of the log on this agent and the k-th stop line is one for what is left of the agent now."""
+        found = [f.group() for e in (self.log.after(marker.count) if marker.count is not None else ()) for f in e.settling
+                 if agent in (f["resume"], f["state"], f["none"]) and f["k"] == str(k)]
+        if not found or found[-1] == RESUME % (agent, k):
+            return False
+        kind, none = self.kind(marker, agent), found[-1] == NO_RESULT % (agent, k)
+        if kind == "unsettled":
+            return True
+        if none or kind == "recover":
+            return none and kind == "recover"
+        return (found[-1].startswith("- Settled: not resumed ")
+                and (kind == "saved" or found[-1] != NOT_RESUMED % (agent, WHY["saved"], k)))
+
+    def kind(self, marker, agent):
+        """The kind of what is left of an agent that a stop line shows."""
+        listed = next((a for a in marker.agents if a.id == agent), None)
+        return self.left(marker, listed) if listed and listed.answer else "unsettled"
 
     def settle_lines(self, marker, kind, agent, k):
         """What to write for an agent that the k-th stop line shows; () for one that only the main session can judge."""
@@ -854,9 +850,6 @@ class View:
             return ()
         if kind == "recover":
             return ((IN_RESUME, NO_RESULT % (agent, k)),)
-        if kind == "near":
-            near = next(near_name(a.answer) for a in marker.agents if a.id == agent)
-            return ((IF_NOT_OF_RUN % (shown(near), agent), NO_RESULT % (agent, k)),)
         if kind != "unsettled":
             return ((IN_RESUME, NOT_RESUMED % (agent, WHY[kind], k)),)
         runs = ("if agent %s runs, also after a resume" % agent, RESUMED % (agent, "running", k))
@@ -883,16 +876,15 @@ class View:
         ended, only an `.exit` older than the time of the first such line lets its answer count.
         An `.exit` that shows a run with no result comes first, whatever the answer file holds; one that holds no number,
         or another at another spelling, proves no end: the answer does not count."""
-        wrote = self.filled(agent.answer + ".exit")
+        wrote, code = self.record(agent)
         if self.no_result(agent):
             return "recover"
         shown = [(line.time, state) for line in self.stops(marker) for i, state in line.agents if i == agent.id]
         ended = [when for when, state in shown if state in ENDED]
-        if wrote is not None and self.exit_code(agent) and (not ended or (ended[0] is not None and wrote < ended[0])):
+        if code and (not ended or (ended[0] is not None and wrote < ended[0])):
             return "saved" if self.filled(agent.answer) is not None else "no review"
         if ended or (not shown and self.tasks.get(agent.id) == "ended"):
-            near = self.near_exit(marker, agent)
-            return "near" if near and not near[1] else "recover"
+            return "recover"
         if shown and shown[-1][1].endswith(("unknown after", "before and after")):
             return "wrapper unknown"
         return "wrapper runs"
@@ -900,35 +892,33 @@ class View:
     def no_answer(self, marker, agent, kind, code):
         """The reason to recover an agent that ended with no answer that counts."""
         what = " ended with no result (exit %s)" % code if code else " ended with no valid answer"
-        if not code and self.no_exit(agent):
+        filled = [i for i in self.look(agent.answer) if i and stat.S_ISREG(i.st_mode) and i.st_size]
+        if filled and self.record(agent)[1] is None:
             what = (": the answer file is filled, but there is no file %s: the end is not shown"
                     % shown(agent.answer + ".exit"))
-            name, wrong, copy = self.near_exit(marker, agent) or (None, "", None)
-            if wrong:
-                what += "; the file %s %s" % (shown(name), wrong)
-            elif name:
-                what += ("; there is a file %s: if it belongs to this run, copy it with its time to the exact name (%s) and "
-                         "run `check` again" % (shown(name), "`%s`" % copy if copy else "with `cp -p`; " + NO_CALL))
+            near = near_name(agent.answer)
+            if near != agent.answer and any(map(present, spellings(self.folder, near))):
+                what += "; a file %s is there: tell the main session" % shown(near)
         return Reason(kind, "recover: %s%s" % (agent.id, what), agent.id,
                       write=self.recover_lines(marker, kind, agent.id))
 
     def stop_calls(self):
         """The reasons of NO STOP: the two calls that write the stop line."""
         # `--task=` and `--lead=`: an id may begin with `-`
-        rest = ["--task=%s=%s" % (a.id, self.state_now(a)) for a in self.first.agents]
-        again = "; read the state of each agent again just before each call" if rest else ""
-        rest += ["--marker", self.marker.name] if self.marker.name != "HANDED-BACK" else []
-        calls = [command("python3", os.path.realpath(__file__), "stopline", *when, "--focus", whole(self.folder))
-                 for when in (("--before",), ("--after", "--lead-state", "stopped"))]
-        lines = [" ".join([call, "--lead=<id>"] + rest) for call in calls if call]
-        head = "nothing to stop, the harness shows that the old lead ended: write the stop line with "
-        head += ("these two calls" if lines else "`stopline --before`, then `stopline --after --lead-state stopped`, "
-                 "and the `--focus` of this call; " + NO_CALL)
-        return [Reason("done", text) for text in ["%s (<id>: the old lead%s)" % (head, again)] + lines]
+        rest = ["--lead=<id>"] + ["--task=%s=%s" % (a.id, self.state_now(a)) for a in self.first.agents]
+        again = "; read the state of each agent again just before each call" if rest[1:] else ""
+        rest += ["--marker", self.marker.name]
+        tool = word(os.path.realpath(__file__), "<kit>/tools/lead_handover.py")
+        focus = word(whole(self.folder), "<the --focus of this call>")
+        lines = ["nothing to stop, the harness shows that the old lead ended: write the stop line with these two calls "
+                 "(<id>: the old lead%s)" % again]
+        lines += [" ".join(["python3", tool, "stopline", when, "--focus", focus] + rest)
+                  for when in ("--before", "--after --lead-state stopped")]
+        return [Reason("done", line) for line in lines]
 
     def state_now(self, agent):
         """The state to give to `stopline`: the one that was given, else what a completed `.exit` file shows."""
-        return self.tasks.get(agent.id) or ("ended" if agent.answer and self.exit_code(agent) else "unreadable")
+        return self.tasks.get(agent.id) or ("ended" if agent.answer and self.record(agent)[1] else "unreadable")
 
     def stop_old(self):
         """(answer, its reasons, the agents to recover, the notes on running pids)."""
@@ -939,7 +929,7 @@ class View:
         for agent in marker.agents:
             state = self.tasks.get(agent.id)
             code = self.no_result(agent) if agent.answer else None      # with a code the run has ended
-            closed = bool(agent.answer and self.exit_code(agent))
+            closed = bool(agent.answer and self.record(agent)[1])
             if state == "running":
                 runs.append(Reason("running", "agent %s runs" % agent.id, agent.id))
             elif state == "unreadable" and not code:
@@ -954,7 +944,7 @@ class View:
                 unseen = unseen or state != "ended"
                 continue
             kind = self.left(marker, agent)
-            ended = (state == "ended" or (state is None and (closed or kind in ("recover", "near")))
+            ended = (state == "ended" or (state is None and (closed or kind == "recover"))
                      or (state == "unreadable" and code))
             if kind != "saved" and ended:
                 recover.append(self.no_answer(marker, agent, kind, code))
@@ -1040,10 +1030,10 @@ class View:
         for k, line in enumerate(stops, 1):
             for agent, state in line.agents:
                 if cut(state) and not self.settled(marker, agent, k):
-                    listed = next((a for a in marker.agents if a.id == agent), None)
-                    kind = self.left(marker, listed) if listed and listed.answer else "unsettled"
+                    kind = self.kind(marker, agent)
+                    unlisted = "" if agent in marker.ids() else ", not listed in the marker"
                     reasons.append(Reason(kind, "agent %s: `%s` in stop line %d, not settled in log.md%s"
-                                          % (agent, state, k, "" if listed else ", not listed in the marker"), agent,
+                                          % (agent, state, k, unlisted), agent,
                                           write=self.settle_lines(marker, kind, agent, k)))
         # 5: the lines after the marker
         corrections = self.corrections(marker)
