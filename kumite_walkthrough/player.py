@@ -1,9 +1,12 @@
 """The player: the state both viewers share (spec 4.12). It takes its clock and its speaker as
-arguments (a speaker has speak(text), stop() and done()), so tests drive time by hand."""
+arguments (a speaker has speak(text), stop(), done() and child, None when no speech was started), so tests
+drive time by hand. It opens no link: both viewers show a link as text, its title and its full address."""
+import re
 import time
-import webbrowser
 
 from kumite_walkthrough import mask
+
+_NUMBER = re.compile("[0-9]+")  # ASCII only; use fullmatch
 
 
 class Player:
@@ -17,8 +20,8 @@ class Player:
             "t": ("_toggle_auto",), " ": ("_toggle_auto",), "q": ("_quit",)}
 
     def __init__(self, tour, speaker, clock=time.monotonic, speak=False, no_speak=False, auto=False,
-                 auto_seconds=20, gaps=False, limits=None, opener=webbrowser.open):
-        self.tour, self.speaker, self.clock, self.opener = tour, speaker, clock, opener
+                 auto_seconds=20, gaps=False, limits=None):
+        self.tour, self.speaker, self.clock = tour, speaker, clock
         self.no_speak, self.auto_seconds, self.has_gaps = no_speak, auto_seconds, gaps
         self.limits = limits or (lambda screen, i: (0, 0))
         self.i, self.auto, self.speech, self.screen = 0, auto, bool(speak) and not no_speak, "gaps" if gaps else "stop"
@@ -36,7 +39,8 @@ class Player:
         self.voiced = False
         if self.speech and self.screen != "gaps":
             self.speaker.speak(mask.text("%s. %s" % (self.stop["heading"], self.stop["story"]))[0])  # 4.21
-            self.voiced = not self.speaker.done()  # no speech command: the timer decides, not the speaker
+            # Not done(): a short speech may be over by now. No child: no speech command, so the timer decides.
+            self.voiced = self.speaker.child is not None
 
     def _go(self, i):
         self.i, self.diff_top, self.text_top, self.status = i, 0, 0, ""
@@ -52,15 +56,13 @@ class Player:
         else:
             self.status = "last stop" if way > 0 else "first stop"
 
-    def _pick(self, kind, n):
-        """`g N` jumps to stop N; `o K` opens link K of this stop (both count from 1)."""
-        items, word = (self.tour["stops"], "stop") if kind == "g" else (self.stop.get("see_also", []), "link")
-        if not 1 <= n <= len(items):
-            self.status = "no %s %d" % (word, n)
-        elif kind == "g":
-            self._go(n - 1)
+    def _jump(self, digits):
+        """Go to the stop with this number, counted from 1. A very long number never reaches int(), which refuses it."""
+        digits = digits.lstrip("0") or "0"
+        if len(digits) < 10 and 1 <= int(digits) <= len(self.tour["stops"]):
+            self._go(int(digits) - 1)
         else:
-            self.opener(items[n - 1]["href"])
+            self.status = "no stop " + (digits if len(digits) < 10 else digits[:9] + "~")
 
     def _scroll(self, which, way):
         name = ("diff_top", "text_top")[which]
@@ -90,16 +92,16 @@ class Player:
         self.status = ("speech on; nothing is spoken here" if self.screen == "gaps" else "speech on") if self.speech else "speech off"
 
     def key(self, k):
-        if self.entry:
-            kind, digits = self.entry
-            if len(k) == 1 and k.isdigit():
-                self.entry = (kind, digits + k)
+        if self.entry is not None:  # the digits typed after g
+            digits = self.entry
+            if len(k) == 1 and _NUMBER.fullmatch(k):
+                self.entry = digits + k
             else:
                 self.entry = None
                 if k == "ENTER" and digits:
-                    self._pick(kind, int(digits))
-        elif k in ("g", "o"):
-            self.entry = (k, "")
+                    self._jump(digits)
+        elif k == "g":
+            self.entry = ""
         elif k in self.KEYS:
             getattr(self, self.KEYS[k][0])(*self.KEYS[k][1:])
 
@@ -115,12 +117,11 @@ class Player:
         self.finished = True
 
     def line(self, text):
-        """One line of the plain viewer: Enter or n, p, a, u, s, r, t, q, a number, `g N` or `o K`."""
+        """One line of the plain viewer: Enter or n, p, a, u, s, r, t, q, a number or `g N`."""
         words = text.split() or ["n"]
-        if words[0].isdigit():
-            self._pick("g", int(words[0]))
-        elif len(words) == 2 and words[0] in ("g", "o") and words[1].isdigit():
-            self._pick(words[0], int(words[1]))
+        number = words[1:] if words[0] == "g" else words
+        if len(number) == 1 and _NUMBER.fullmatch(number[0]):
+            self._jump(number[0])
         elif len(words[0]) == 1 and len(words) == 1 and words[0] in "npausrtq":
             self.key(words[0])
         else:

@@ -75,6 +75,48 @@ class DiagramTests(unittest.TestCase):
         self.assertEqual(back[-2:], ["back: w ->", "  " + "z" * 15 + "~"])
         self.assertTrue(all(len(x) <= 20 for x in back))
 
+    def test_columns(self):
+        for text, want in (("abc", 3), ("\u5bc6\u94a5", 4), ("\uff21", 2), ("e\u0301", 1), ("\u00e9", 1), ("a\u200bb", 2),
+                           ("a\u00adb", 3), ("\u1112\u1161\u11ab", 2), ("\ud55c", 2), ("\u26a0\ufe0f", 2),
+                           ("a\ufe0f", 1), ("\U0001f600", 2), ("", 0)):
+            self.assertEqual(diagram.columns(text), want, ascii(text))
+
+    def test_wide_and_combining_names_line_up(self):
+        lines = diagram.text(parts("\u5bc6\u94a5", "cafe\u0301", "abcd"), [], highlight={"P1"})
+        self.assertEqual(lines, ["┌───────┐ ┌──────┐ ┌──────┐", "│ *\u5bc6\u94a5 │ │ cafe\u0301 │ │ abcd │",
+                                 "└───────┘ └──────┘ └──────┘"])
+        fits = parts("\u5bc6" * 8)  # 16 columns and 4 of the box: exactly 20
+        self.assertEqual(len(diagram.text(fits, [], width=20)), 3)
+        self.assertEqual(diagram.text(parts("\u5bc6" * 8 + "x"), [], width=20), ["layer 1:", "  " + "\u5bc6" * 7 + "~"])
+        self.assertEqual(len(diagram.text(parts("e\u0301" * 16), [], width=20)), 3)  # 32 characters, 16 columns
+
+    def test_cut_and_wrap_count_columns_and_keep_marks_with_their_letter(self):
+        long = parts("\u5bc6" * 30, "e\u0301" * 30, "\u94a5" * 5)
+        for width in (20, 21, 33, 40):
+            lines = diagram.text(long, ties((1, 2), (2, 1), (3, 2)), highlight={"P2"}, width=width)
+            self.assertTrue(all(diagram.columns(x) <= width for x in lines), lines)
+        cut = diagram.text(parts("e\u0301" * 30), [], width=20)[1]
+        self.assertEqual(cut, "  " + "e\u0301" * 15 + "~")
+
+    def test_cycle_with_wide_names_shows_each_tie_once(self):
+        a, b = "\u5bc6\u94a5", "\u6d4b"
+        lines = diagram.text(parts(a, b), ties((1, 2), (2, 1), (1, 1)))
+        self.assertEqual(lines[6:], [a + " -> " + b, "back: " + b + " -> " + a, "back: " + a + " -> " + a])
+
+    def test_hostile_names_are_masked_and_cleaned_before_they_are_measured(self):
+        lines = diagram.text(parts("a\x1b[2Jb", "c\u202ed", "e\tf", "g\nh"), ties((1, 2)))
+        self.assertEqual(lines[1], "│ a?[2Jb │ │ e    f │ │ g\\nh │")
+        self.assertEqual({len(x) for x in lines[:3]}, {30})
+        self.assertEqual(lines[4], "│ c?d │")
+        secret = "Ab1" * 13
+        for width in (20, 80):  # a cut must not leave the first half of a secret, too short to be known as one
+            shown = "\n".join(diagram.text(parts(secret, "b"), ties((1, 2)), width=width))
+            self.assertNotIn("Ab1", shown)
+            self.assertIn("***", shown)
+        noted = [{"from": "P1", "to": "P2", "note": secret + " \x1b]8;;x"}]
+        for width in (30, 80):
+            self.assertEqual(diagram.text(parts("a", "b"), noted, width=width)[-1], "a -> b: *** ?]8;;x")
+
     def test_ascii_when_stream_cannot_encode(self):
         narrow = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
         self.assertFalse(diagram.can_encode(narrow))
