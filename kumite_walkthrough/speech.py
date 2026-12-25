@@ -1,4 +1,4 @@
-"""Speak text with the operating system's own command, never blocking (spec 4.17)."""
+"""Speak text with the `say` command of macOS, never blocking (spec 4.17). No other system has speech yet."""
 import os
 import shutil
 import signal
@@ -6,15 +6,8 @@ import subprocess
 import sys
 import threading
 
-WINDOWS = os.name == "nt"
-WAIT = 2  # seconds stop() gives each of its steps (taskkill on Windows, the reaping, the writer)
-MISSING = "speech: no speech command found; continuing silent"
-# The Windows script reads the text from standard input, as UTF-8 whatever the console code page is;
-# the text is never in the arguments.
-SCRIPT = ("Add-Type -AssemblyName System.Speech; "
-          "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-          "$r = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8); "
-          "$s.Speak($r.ReadToEnd())")
+WAIT = 2  # seconds stop() gives each of its steps (the reaping, the writer)
+MISSING = "speech: the say command did not start; the tour goes on without speech"
 
 
 def muted(no_speak, environ=None):
@@ -22,27 +15,21 @@ def muted(no_speak, environ=None):
     return bool(no_speak) or (os.environ if environ is None else environ).get("KUMITE_NO_SPEECH") == "1"
 
 
+def refusal(platform=None, which=shutil.which):
+    """Why speech cannot be had here, as one sentence, or None. Asked before a tour is shown."""
+    if (sys.platform if platform is None else platform) != "darwin":
+        return "speech is not there on this system yet"
+    return None if which("say") else "speech needs the macOS command say, and it was not found"
+
+
 def command(platform=None, which=shutil.which):
     """The argument list that reads text on standard input and speaks it, or None."""
-    platform = sys.platform if platform is None else platform
-    if platform == "darwin":
-        path = which("say")
-        return [path] if path else None
-    if platform == "win32":
-        for name in ("powershell", "pwsh"):
-            path = which(name)
-            if path:
-                return [path, "-NoProfile", "-NonInteractive", "-Command", SCRIPT]
-        return None
-    for name in ("espeak-ng", "espeak"):
-        path = which(name)
-        if path:
-            return [path, "--stdin"]
-    return None
+    path = which("say") if (sys.platform if platform is None else platform) == "darwin" else None
+    return [path] if path else None
 
 
 def _kill_group(child):
-    """Kill what is left of the child's process group (POSIX; the child leads a group of its own)."""
+    """Kill what is left of the child's process group (the child leads a group of its own)."""
     try:
         os.killpg(child.pid, signal.SIGKILL)
     except OSError:
@@ -51,16 +38,7 @@ def _kill_group(child):
 
 def _kill(child):
     """Kill a child that is not reaped yet, so its number is still its own, and all it started."""
-    if WINDOWS:
-        # By full path: a bare name would be looked up in the current folder first.
-        taskkill = os.path.join(os.environ.get("SYSTEMROOT") or "C:\\Windows", "System32", "taskkill.exe")
-        try:
-            subprocess.run([taskkill, "/F", "/T", "/PID", str(child.pid)], stdin=subprocess.DEVNULL,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=WAIT)
-        except (OSError, subprocess.TimeoutExpired):
-            pass  # the plain kill below still ends the child itself
-    else:
-        _kill_group(child)
+    _kill_group(child)
     try:
         child.kill()
     except OSError:
@@ -90,7 +68,7 @@ class Speaker:
         data = text.encode("utf-8", "replace")  # a lone surrogate from a JSON escape becomes ?
         try:
             self.child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                          stderr=subprocess.DEVNULL, start_new_session=not WINDOWS)
+                                          stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError:
             return self._warn()
         self.writer = threading.Thread(target=self._write, args=(self.child, data), daemon=True)
@@ -112,8 +90,7 @@ class Speaker:
             return True
         if child.poll() is None:
             return False
-        if not WINDOWS:
-            _kill_group(child)  # at once: later the number could belong to another process
+        _kill_group(child)  # at once: later the number could belong to another process
         return True
 
     def stop(self):

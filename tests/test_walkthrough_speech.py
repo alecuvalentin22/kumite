@@ -63,32 +63,51 @@ class Fifo:
         return until(lambda: self.read() or self.gone)
 
 
+class RefusalTests(unittest.TestCase):
+    def test_another_system_is_refused_even_with_a_speech_command(self):
+        for platform in ("linux", "win32", "cygwin", "freebsd14"):
+            with self.subTest(platform=platform):
+                self.assertEqual(speech.refusal(platform, lambda n: "/bin/" + n), "speech is not there on this system yet")
+                with mock.patch.object(sys, "platform", platform):
+                    self.assertEqual(speech.refusal(which=lambda n: "/bin/" + n), "speech is not there on this system yet")
+                notes = []
+                speaker = speech.Speaker(platform, lambda n: "/bin/" + n, notes.append)
+                with mock.patch.object(speech.subprocess, "Popen", side_effect=AssertionError):
+                    speaker.speak("a")
+                self.assertEqual((speaker.child, len(notes)), (None, 1))
+
+    def test_macos_is_refused_only_without_say(self):
+        asked = []
+        self.assertIsNone(speech.refusal("darwin", lambda n: asked.append(n) or "/bin/" + n))
+        self.assertEqual(asked, ["say"])
+        self.assertEqual(speech.refusal("darwin", lambda n: None), "speech needs the macOS command say, and it was not found")
+
+    def test_the_voices_we_never_tried_are_gone(self):
+        text = Path(speech.__file__).read_text(encoding="utf-8").lower()
+        for word in ("powershell", "pwsh", "espeak", "taskkill", "system.speech", "systemroot"):
+            self.assertNotIn(word, text)
+
+    def test_imports_where_the_posix_names_are_absent(self):
+        code = ("import os, shutil, signal, subprocess, sys, threading; sys.path.insert(0, sys.argv[1])\n"
+                "import kumite_walkthrough\n"
+                "for m, n in ((os, 'killpg'), (os, 'setsid'), (signal, 'SIGKILL')): m.__dict__.pop(n, None)\n"
+                "sys.platform = 'win32'\n"
+                "from kumite_walkthrough import speech; print(speech.refusal())")
+        ran = subprocess.run([sys.executable, "-B", "-c", code, str(ROOT)], stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, timeout=LIMIT)
+        self.assertEqual(ran.stdout.decode().strip(), "speech is not there on this system yet")
+
+    def test_muted(self):
+        self.assertFalse(speech.muted(False, {}))
+        self.assertTrue(speech.muted(True, {}) and speech.muted(False, {"KUMITE_NO_SPEECH": "1"}))
+
+
 @POSIX
 class SpeechTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.dir = self.tmp.name
-
-    def test_picks_command_per_platform(self):
-        say, ng, ps = (fake(self.dir, n, "exit 0") for n in ("say", "espeak-ng", "powershell"))
-        with mock.patch.dict(os.environ, {"PATH": self.dir}):
-            for platform, want in (("darwin", [say]), ("linux", [ng, "--stdin"])):
-                with mock.patch.object(sys, "platform", platform):
-                    self.assertEqual(speech.command(), want)
-            self.assertEqual(speech.command("win32")[:4], [ps, "-NoProfile", "-NonInteractive", "-Command"])
-            self.assertIn("System.Speech", speech.command("win32")[-1])
-            self.assertIn("StreamReader([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8)", speech.command("win32")[-1])
-            self.assertNotIn("[Console]::In.", speech.command("win32")[-1])
-        os.remove(ng)
-        espeak = fake(self.dir, "espeak", "exit 0")
-        self.assertEqual(speech.command("linux", lambda n: espeak if n == "espeak" else None), [espeak, "--stdin"])
-        pwsh = fake(self.dir, "pwsh", "exit 0")
-        os.remove(ps)
-        self.assertEqual(speech.command("win32", lambda n: pwsh if n == "pwsh" else None)[0], pwsh)
-        self.assertIsNone(speech.command("darwin", lambda n: None))
-        self.assertFalse(speech.muted(False, {}))
-        self.assertTrue(speech.muted(True, {}) and speech.muted(False, {"KUMITE_NO_SPEECH": "1"}))
 
     def test_text_goes_on_stdin_only(self):
         out, args = Path(self.dir, "out"), Path(self.dir, "args")
@@ -160,21 +179,6 @@ class SpeechTests(unittest.TestCase):
         self.assertFalse(writer.is_alive())
         self.assertTrue(child.stdin.closed)
 
-    def test_windows_ends_the_tree_by_full_path_and_a_failed_taskkill_still_ends_the_child(self):
-        for failure in (None, OSError("absent"), subprocess.TimeoutExpired("taskkill", 1)):
-            with self.subTest(failure=failure):
-                sleeper = fake(self.dir, "say", "exec sleep %d" % LIFE)
-                speaker = speech.Speaker("win32", lambda n: sleeper)
-                with mock.patch.object(speech, "WINDOWS", True), \
-                        mock.patch.dict(os.environ, {"SYSTEMROOT": "root"}), \
-                        mock.patch.object(speech.subprocess, "run", side_effect=failure) as run:
-                    speaker.speak("hi")
-                    child = speaker.child
-                    self.assertTrue(self.stop_in_time(speaker))
-                self.assertEqual(run.call_args[0][0], [os.path.join("root", "System32", "taskkill.exe"),
-                                                       "/F", "/T", "/PID", str(child.pid)])
-                self.assertIsNotNone(child.returncode)
-
     def test_stop_kills_and_reaps(self):
         sleeper = fake(self.dir, "say", "exec sleep %d" % LIFE)
         speaker = speech.Speaker("darwin", lambda n: sleeper)
@@ -190,17 +194,21 @@ class SpeechTests(unittest.TestCase):
         self.assertIsNotNone(first.returncode)
         speaker.stop()
 
-    def test_missing_command_notice_once(self):
-        notes = []
-        speaker = speech.Speaker("linux", lambda n: None, notes.append)
-        speaker.speak("a")
-        speaker.speak("b")
-        speaker.stop()
-        self.assertEqual(notes, [speech.MISSING])
-        self.assertEqual(speech.MISSING, "speech: no speech command found; continuing silent")
-        self.assertTrue(speaker.done())
+    def test_a_start_that_fails_after_the_question_gives_one_notice_of_our_own_words(self):
+        gone, broken = os.path.join(self.dir, "gone"), fake(self.dir, "say", "exit 0")
+        os.chmod(broken, 0o644)
+        for found in ([gone], [broken], [gone, None]):  # removed, not to be run, or not found any more
+            with self.subTest(found=found):
+                answers, notes = list(found), []
+                speaker = speech.Speaker("darwin", lambda n: answers.pop(0) if answers else None, notes.append)
+                if len(found) > 1:
+                    self.assertIsNone(speech.refusal("darwin", speaker.which))
+                speaker.speak("a")
+                speaker.speak("b")
+                self.assertTrue(speaker.stop() and speaker.done())
+                self.assertIsNone(speaker.child)
+                self.assertEqual(notes, ["speech: the say command did not start; the tour goes on without speech"])
 
-    @POSIX
     def test_lone_surrogate_is_spoken_and_stop_works(self):
         out = Path(self.dir, "out")
         say = fake(self.dir, "say", "cat > %s" % out)

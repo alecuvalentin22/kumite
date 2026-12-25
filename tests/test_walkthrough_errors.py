@@ -72,7 +72,6 @@ HANDLERS = {
     ("sources.py", "_on_disk", "OSError"): (1, "absent only for the codes that say so; the rest is a Problem"),
     ("sources.py", "_content", "OSError"): (1, RAISES),
     ("speech.py", "_kill_group", "OSError"): (1, "nothing is left to kill"),
-    ("speech.py", "_kill", "(OSError, subprocess.TimeoutExpired)"): (1, "the plain kill follows, and stop() waits for the end"),
     ("speech.py", "_kill", "OSError"): (1, "stop() waits for the end and gives False without it"),
     ("speech.py", "Speaker.speak", "OSError"): (1, "speech is no part of the check"),
     ("speech.py", "Speaker._write", "(OSError, ValueError)"): (1, "speech is no part of the check"),
