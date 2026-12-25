@@ -69,7 +69,8 @@ on Windows itself: not verified.
 `view [FILE]` checks, then shows the tour stop by stop. In a terminal it takes the full screen: the stops with their
 risk on the left, the diff and the text on the right, and the parts of the tour above when it names any. It needs 80
 columns and 24 rows, and says so in a smaller window; `--auto` waits meanwhile. Long names in the diagram are cut with
-`~`. A row that the terminal cannot show in full ends with a `~` in its last column, and the status line then says so.
+`~` in every view, and nothing more is said about it; the tour file has them in full. Any other row that the terminal cannot show in full
+ends with a `~` in its last column, and the status line then says so.
 Without a terminal, without the curses module or with a terminal type that cannot do it, it prints lines instead; the
 last two are said in one line on standard error. With FILE `-` the keys are read from the terminal.
 
