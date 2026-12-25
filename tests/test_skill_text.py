@@ -1199,21 +1199,23 @@ START_WORD = re.compile(r"(?<![\w-])(?:-\w*p\w*|--print|--prompt|exec|e(?=\s|$))
 
 
 def text_blocks(text):
-    """[(is it code, block)]: each code block whole, each paragraph on one line, and each fence line alone."""
+    """[(is it code, block)]: each code block whole, each paragraph whole, and each fence line alone; the marks of a quote are taken off."""
+    text = re.sub(r"(?m)^(?: {0,3}> ?)+", "", text)
     blocks, last = [], None
     for kind, line in _kinds(text):
         if kind == "text" and not line.strip():
             last = None
             continue
-        heading = kind == "text" and re.match(r" *#{1,6}(\s|$)", line)       # an indented line after it is code
+        # A heading, the line under one and a `---` line end the paragraph: an indented line after it is code.
+        ends = kind == "text" and re.match(r" *(?:#{1,6}(\s|$)|(?:=+|-+)\s*$)", line)
         if kind == "indent" and last == "text":
             kind = "text"                                     # it goes on with the paragraph above
         line = " ".join(re.split(r"[ \t]+", line)).strip()
         if kind == last:
-            blocks[-1] = (kind != "text", blocks[-1][1] + (" " if kind == "text" else "\n") + line)
+            blocks[-1] = (kind != "text", blocks[-1][1] + "\n" + line)
         else:
             blocks.append((kind != "text", line))
-        last = None if heading else kind
+        last = None if ends else kind
     return blocks + [(True, ln.strip()) for ln in text.splitlines() if ln.strip()[:3] in ("```", "~~~")]
 
 
@@ -1227,11 +1229,13 @@ def refused_starts(text):
 
     refused = []
     for code, block in text_blocks(text):
-        rest = "" if code and block in ALLOWED_STARTS else block
-        if not code:
-            rest = CODE_SPAN.sub(without_listed, rest)
         # As written, and with each backslash at a line end taken out: it can cut a word in two.
-        if any(CLI_WORD.search(form) and START_WORD.search(form) for form in (rest, rest.replace("\\\n", ""))):
+        forms = [block, block.replace("\\\n", "")]
+        if code:
+            forms = [] if block in ALLOWED_STARTS else forms
+        else:
+            forms = [CODE_SPAN.sub(without_listed, one_line(form)) for form in forms]
+        if any(CLI_WORD.search(form) and START_WORD.search(form) for form in forms):
             refused.append(block)
     return refused
 
@@ -1301,12 +1305,14 @@ class StartCommandTests(unittest.TestCase):
         for start in ALLOWED_STARTS:
             self.assertTrue(is_limited(start), start)
             self.assertTrue(is_closed(start), start)
-        paragraphs = [block for path in start_command_files() for code, block in text_blocks(path.read_text(encoding="utf-8")) if not code]
+        paragraphs = [one_line(block) for path in start_command_files() for code, block in text_blocks(path.read_text(encoding="utf-8")) if not code]
         for entry in ALLOWED_STARTS + ALLOWED_MENTIONS:
             self.assertTrue(any("`" + entry + "`" in block for block in paragraphs), entry)
         for mention in ALLOWED_MENTIONS:
             self.assertNotRegex(re.sub(r"<[^<>\s]*>", "X", mention), FULL_START, mention)      # no full start among them
-        for start in ("codex exec --output-last-message X", "codex exec -o X", "claude -p > X", "codex exec; echo $? X.exit"):
+        # Each string matches through one alternative alone.
+        for start in ("codex exec --output-last-message X", "codex exec -o X", "codex exec X.exit", "claude -p > X", "claude -p ; X",
+                      "claude -p & X", "claude -p | X"):
             self.assertRegex(start, FULL_START)
 
     def test_the_kit_docs_readme_and_examples_hold_only_listed_starts_and_mentions(self):
@@ -1334,7 +1340,8 @@ class StartCommandTests(unittest.TestCase):
     def test_a_mention_inside_a_longer_span_or_in_code_after_a_heading_is_refused(self):
         # Wrong version: the text of the mention taken out wherever it stands.
         for text in ("Use `` x=`claude -p` `` here.", "Use ``echo `codex exec` > a`` here.", "Use ``claude -p`` here.",
-                     "# T\n    x=`claude -p`", "## T\n    `codex exec`"):
+                     "# T\n    x=`claude -p`", "## T\n    `codex exec`", "T\n===\n    `codex exec`",
+                     "T\n---\n    `codex exec`", "Text.\n\n---\n    `codex exec`"):
             self.assertEqual(len(refused_starts(text)), 1, text)
         for text in ("# T\nUse `claude -p` here.", "## `claude -p`", "Use ``a`` and `claude -p`.", "Use this:\n    `claude -p` here."):
             self.assertEqual(refused_starts(text), [], text)
@@ -1344,6 +1351,16 @@ class StartCommandTests(unittest.TestCase):
         for command in ("codex ex\\\nec -o a -", "cla\\\nude -p x", "claude --pr\\\nint x", "claude\\\n-p x"):
             for text in (fenced(command), indented(command)):
                 self.assertEqual(len(refused_starts(text)), 1, text)
+
+        for text in ("Use `codex ex\\\nec -o a -` here.", "Use `claude --verbose\\\n  -p x` here."):
+            self.assertEqual(len(refused_starts(text)), 1, text)
+
+    def test_a_start_in_a_quote_is_read_without_the_marks(self):
+        # Wrong version: the marks left in the block, where they stand between the two halves of a word.
+        for text in ("> ```\n> codex ex\\\n> ec -o a -\n> ```", ">     codex ex\\\n>     ec -o a -", "> > Use `codex ex\\\n> > ec x` here."):
+            self.assertEqual(len(refused_starts(text)), 1, text)
+        for text in ("> Use `codex\n> exec` here.", "> ```\n> " + self.CODEX + "\n> ```"):
+            self.assertEqual(refused_starts(text), [], text)
 
     def test_the_word_of_a_cli_is_found_in_any_case(self):
         self.assert_refused("Claude -p x", "CODEX exec x", "Copilot --prompt x")
