@@ -1,4 +1,6 @@
 import ast
+import os
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -15,14 +17,19 @@ ALLOWED = {
     "itertools", "json", "keyword", "locale", "math", "msvcrt", "ntpath", "os", "pathlib",
     "platform", "posixpath", "pty", "queue", "re", "select", "shlex", "shutil", "signal",
     "stat", "string", "subprocess", "sys", "tempfile", "termios", "textwrap", "threading",
-    "time", "tty", "typing", "unicodedata", "webbrowser",
+    "time", "tty", "typing", "unicodedata",
 }
 OPTIONAL = {"curses", "ctypes", "msvcrt"}
 OWN = "kumite_walkthrough"
+# No model is called, nothing is fetched and no page is opened: no such module is in ALLOWED, and these stand nowhere.
+NETWORK = {"socket", "ssl", "http", "urllib", "ftplib", "smtplib", "xmlrpc", "asyncio", "webbrowser", "requests", "importlib"}
+MODELS = re.compile(r"(?i)claude|codex|gemini|anthropic|openai|copilot|ollama|mistral|\bllm\b|\b(?:curl|wget)\b")
+STARTERS = re.compile(r"(?:system|popen|startfile|posix_spawnp?|fork|forkpty|(?:exec|spawn)[lv]p?e?|exec|eval|__import__)")
 
 
 def sources():
-    files = sorted((ROOT / OWN).glob("*.py")) + [p for p in [ROOT / "tools" / "walkthrough.py"] if p.exists()]
+    # listdir and a plain read: glob and exists would leave out what they cannot look at
+    files = [ROOT / OWN / n for n in sorted(os.listdir(str(ROOT / OWN))) if n.endswith(".py")] + [ROOT / "tools" / "walkthrough.py"]
     return [(p, p.read_text(encoding="utf-8")) for p in files]
 
 
@@ -43,7 +50,7 @@ def imports(tree, guarded=False):
 class StdlibTests(unittest.TestCase):
     def test_the_package_is_found(self):
         names = {p.name for p, _ in sources()}
-        self.assertIn("__init__.py", names)
+        self.assertLessEqual({"__init__.py", "__main__.py", "cli.py", "walkthrough.py"}, names)
 
     def test_imports_are_in_the_allow_list(self):
         for path, text in sources():
@@ -54,6 +61,20 @@ class StdlibTests(unittest.TestCase):
         for path, text in sources():
             for name, _, guarded in imports(ast.parse(text)):
                 self.assertFalse(name in OPTIONAL and not guarded, "%s imports %s at top level" % (path.name, name))
+
+    def test_no_model_is_named_and_no_network_module_is_opened(self):
+        self.assertFalse(NETWORK & ALLOWED)
+        starts = set()
+        for path, text in sources():
+            self.assertIsNone(MODELS.search(text), path.name)
+            tree = ast.parse(text)
+            names = [name for name, _, _ in imports(tree)]
+            self.assertFalse(NETWORK & set(names), path.name)
+            starts |= {path.name} if "subprocess" in names else set()
+            for node in ast.walk(tree):
+                used = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else ""
+                self.assertIsNone(STARTERS.fullmatch(used), "%s uses %s" % (path.name, used))
+        self.assertEqual(starts, {"gitrun.py", "speech.py"})  # git, and the speech command of the system
 
     def test_the_two_checks_catch_a_bad_file(self):
         found = list(imports(ast.parse("import os\nimport curses\ndef f():\n    import ctypes\ntry:\n    import msvcrt\nexcept ImportError:\n    pass\nimport requests\n")))
