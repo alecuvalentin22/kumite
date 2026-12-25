@@ -15,11 +15,11 @@ sys.path.insert(0, str(ROOT))
 from kumite_walkthrough import Problem, gitrun  # noqa: E402
 
 OWN = ROOT / "kumite_walkthrough"
-LATER = ("cli.py", "viewer_plain.py", "cover.py")
 SAFE = {"said", "shown", "name"}  # not path_text: it leaves a line break or a bidi control as it is
 MAKERS = {"Problem", "GitExit"}
 # (file, function, value): why it is safe there
 LISTED = {
+    ("cli.py", "error", "self.prog"): "the name of a command of ours",
     ("gitrun.py", "_call", "why(err)"): "said of its text, shown of the file it names",
     ("snapshot.py", "private_index", "gitrun.why(err)"): "the same",
     ("files.py", "read", "_why(err)"): "said of its text; the name is in the message",
@@ -76,11 +76,9 @@ def unsafe(tree, makers=MAKERS):
 class SourceTests(unittest.TestCase):
     def test_every_value_in_a_message_is_made_safe(self):
         names = sorted(n for n in os.listdir(str(OWN)) if n.endswith(".py"))
-        self.assertLessEqual({"gitrun.py", "files.py"} | set(LATER), set(names))
+        self.assertLessEqual({"gitrun.py", "files.py", "cli.py", "viewer_plain.py", "cover.py"}, set(names))
         used, bad = set(), []
         for name in names:
-            if name in LATER:
-                continue
             tree = ast.parse((OWN / name).read_text(encoding="utf-8"))
             for where, line, value in unsafe(tree, MAKERS | ({"no"} if name == "files.py" else set())):
                 used.add((name, where, value))
@@ -145,10 +143,10 @@ class SecretTests(unittest.TestCase):
         name = "token=" + "abc" + "123\nx"
         with self.git_says("", 0), self.assertRaises(Problem) as ctx:
             gitrun.resolve(tempfile.gettempdir(), name)
-        self.assertEqual(str(ctx.exception), 'git failed: no full commit id for "%s"' % name.replace("\n", "\\n"))
+        self.assertEqual(str(ctx.exception), 'git failed: no full commit id for "%s"' % name.replace("\n", "\\u000a"))
         with self.assertRaises(Problem) as ctx:
             gitrun.run(os.path.join(tempfile.gettempdir(), "no\nfolder"), ["x"])
-        self.assertRegex(str(ctx.exception), r'^git failed: No such file or directory: ".*no\\nfolder"$')
+        self.assertRegex(str(ctx.exception), r'^git failed: No such file or directory: ".*no\\u000afolder"$')
 
 
 if __name__ == "__main__":
