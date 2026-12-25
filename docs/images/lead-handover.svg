@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="548" viewBox="0 0 960 548" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">lead_handover.py: four calls for a hand-back, and the two answers of check</title>
-  <desc id="d">lead_handover.py in four calls. The old lead runs mark, which prints the text of the HANDED-BACK marker; the lead writes it. The main session runs check, brief and stopline; the next lead runs check too. check writes nothing, answers two questions and prints its reasons: may the old lead be stopped (WAIT, STOP NOW, YES, DONE), and can the next lead work (YES, NO)? brief prints the next lead's brief. stopline writes stop/&lt;n&gt;.before and the stop line in inbox.md. The main session reads both answers and then follows kit/skills/oversee.md, "Start or replace a lead"; an answer alone permits nothing. A doubt alone gives WAIT, never STOP NOW. Stopping a lead also stops its agents, which is why WAIT exists. The next lead starts no new work before the second answer is YES; what it does before that is in kit/skills/handover.md, "Hand-back". The tool judges no result and stops, starts and messages nothing. --help has the exit codes. Not run live: WAIT, and a hand-back with agents or processes still running.</desc>
+  <desc id="d">lead_handover.py in four calls. The old lead runs mark, which prints the text of the HANDED-BACK marker; the lead writes it. The main session runs check, brief and stopline; the next lead runs check too. check writes nothing, answers two questions and prints its reasons: may the old lead be stopped (WAIT, STOP NOW, NO STOP, YES, DONE), and can the next lead work (YES, NO)? brief prints the next lead's brief. stopline writes stop/&lt;n&gt;.before and the stop line in inbox.md. The main session reads both answers and then follows kit/skills/oversee.md, "Start or replace a lead"; an answer alone permits nothing. A doubt alone gives WAIT, never STOP NOW. Stopping a lead also stops its agents, which is why WAIT exists. The next lead starts no new work before the second answer is YES; what it does before that is in kit/skills/handover.md, "Hand-back". The tool judges no result and stops, starts and messages nothing. --help has the exit codes. Not run live: WAIT, and a hand-back with agents or processes still running.</desc>
   <defs>
     <marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#9fb0c3"/></marker>
   </defs>
@@ -39,7 +39,7 @@
   <g font-size="13">
     <rect x="32" y="278" width="440" height="112" rx="12" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
     <text x="48" y="302" font-size="15" font-weight="700" fill="#f2b134">May the old lead be stopped?</text>
-    <text x="48" y="326" fill="#e8edf4">WAIT, STOP NOW, YES, DONE</text>
+    <text x="48" y="326" fill="#e8edf4">WAIT, STOP NOW, NO STOP, YES, DONE</text>
     <text x="48" y="344" fill="#9fb0c3">A doubt alone gives WAIT, never STOP NOW.</text>
     <text x="48" y="362" fill="#9fb0c3">Stopping a lead also stops its agents, which is why WAIT exists.</text>
     <rect x="488" y="278" width="440" height="112" rx="12" fill="#1e2533" stroke="#2ec4b6" stroke-width="2"/>

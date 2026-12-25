@@ -635,7 +635,7 @@ class InstallTests(unittest.TestCase):
                 "last_token_usage": {"input_tokens": 300000}}}}) + "\n", encoding="utf-8")
             payload = {"session_id": "s1", "transcript_path": None, "cwd": str(project),
                        "hook_event_name": "UserPromptSubmit", "model": "m", "turn_id": "t"}
-            env = dict(os.environ, CODEX_HOME=str(home))
+            env = dict(os.environ, CODEX_HOME=str(home), KUMITE_STATE_DIR=str(Path(tmp) / "state"))
             out = subprocess.run([sys.executable, str(home / "kumite" / "hooks" / "guard_hook.py"), "--harness", "codex"],
                                  input=json.dumps(payload), env=env, capture_output=True, text=True)
             self.assertEqual(out.returncode, 0, out.stderr)

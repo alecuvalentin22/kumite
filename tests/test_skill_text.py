@@ -263,9 +263,9 @@ class HandBackRuleTests(unittest.TestCase):
         hand_back, running = self.sections()
         self.assertEqual(missing_phrases(hand_back, [
             "it reads the state itself, from the harness or the end of the transcript",
-            "log `- Settling: resume <id> (stop line <k>)`, resume it at once by its id with a message that says only to go on, read its state again, log `- Settled: resumed <id>: <state> (stop line <k>)`",
+            "log its `Settling` line, resume it at once by its id with only the message `go on`, read its state again, log its `resumed` line if it runs",
             "A `Settling` with no `Settled` after it is finished the same way",
-            "One that still runs gets `resumed <id>: running` and no message",
+            "One that still runs gets its `resumed` line and no message",
             "A resume is not a start: no new tag, run number or charge",
             "an ordinary failure takes the ladder (`conduct.md`, \"When something goes wrong\")",
             "keeps its row and its wait; nothing is started or resumed for it, and the main session is told",
@@ -1126,6 +1126,9 @@ class TestAndLaunchTextTests(unittest.TestCase):
         step = self.line("spar", "2. **Tag each session.**")
         self.assertIn("Up to the limit, no `.exit` file means the side still runs; if the lead's turn must end "
                       "first, it hands back the wait on `<file>.exit` and never restarts the side.", step)
+        # Wrong version: a side that a stop line shows ended is held to run until the limit.
+        self.assertIn("never restarts the side. A stop line that shows it ended (`handover.md`, \"Hand-back\") ends it too, "
+                      "also before the limit.", step)
         self.assertEqual(step.count("still runs"), 1)
         self.assertEqual(step.count("never restarts"), 1)
         self.assertLess(step.index("Up to the limit"), step.index("Exit 124 or above 128"))
@@ -1133,7 +1136,7 @@ class TestAndLaunchTextTests(unittest.TestCase):
     def test_hand_back_takes_no_result_from_a_side_ended_by_the_limit(self):
         body = section(read_kit("kit/skills/handover.md"), HAND_BACK)
         limit = "no result (exit code 124 or above 128, whatever the file holds: `spar.md`, step 2)"
-        saved = "saved (another `.exit`, not empty)"
+        saved = "open (no `.exit`, no number in it, or its spellings name two files), saved (only as `check` judges it)"
         self.assertEqual(missing_phrases(body, [
             limit, saved, "`no valid review` (missing or empty)"]), [])
         self.assertLess(body.index(limit), body.index(saved))
@@ -2248,17 +2251,23 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         # Wrong versions: a step that ignores DONE or RECOVERY, a stop line with old states, a false stop left as a success.
         wanted = {
             1: ["`<tool> check --saved <count>:<sha256>` with the pair from its own notes",
-                "On `DONE` the old lead is stopped: skip step 3, and step 4 unless the old lead writes or sends again."],
+                "and `--lead-state ended` if it shows the lead ended",
+                "On `NO STOP` skip step 3 and in step 4 stop nothing.",
+                "On `DONE` skip step 3, and step 4 unless the old lead writes or sends again."],
             2: ["With a `HALT` file start no lead. `<tool> brief`: its output is the next lead's brief "
                 "(exit 2: none, start no lead)", "unless it already runs",
-                "On `RECOVERY` (exit 1) it starts nothing else before what the lines name is settled",
-                "where one says `stop and tell the main session`, start no lead."],
+                "On `RECOVERY` (exit 1), where a line says `stop and tell the main session`, start no lead."],
             3: ["While the first answer is `WAIT`, wait with no time limit", "the stop of a lead also interrupts its agents",
-                "or if the old lead writes or sends anything, do not wait"],
+                "or if the old lead writes or sends anything, do not wait (a message of a lead shown as ended does not count)."],
             4: ["`<tool> stopline --before`, stop the old lead's task",
                 "Both calls get each listed agent's state read just then (`--task`).",
-                "If the old lead writes or sends anything after a success line, record `stop failed`: "
-                "`<tool> stopline --before`, then `--after --lead-state running`",
+                # Wrong versions: a quiet note for a write, for a lead that runs, for one that started something or with a
+                # stop that is no success any more; the order to record `stop failed` before its exception.
+                "After a success line, only note a mere message of the old lead if the harness shows it ended again, its "
+                "transcript's end shows it wrote and started nothing, and a fresh `check` (`--marker HANDED-BACK.<n>` once renamed; "
+                "newer files then show only in the transcript) says "
+                "`DONE` with no late line or newer file. On anything else from it record `stop failed`: `<tool> stopline --before`, "
+                "then `--after --lead-state running`",
                 "A `stop failed` line: do step 4 again; after a second failure, tell the owner."]}
         for number, phrases in wanted.items():
             self.assertEqual(missing_phrases(self.replace_step(number), phrases), [], number)
@@ -2277,7 +2286,8 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         # Wrong version for each line: the phrase is deleted, or moved to another step.
         old, new = "The old lead:", "The next lead:"
         held = {
-            (old, 1): ["one it cannot wait for goes to `mark` as `no-file` (the marker shows `no file`)",
+            (old, 1): ["one it cannot wait for goes to `mark` as `no-file`",
+                       "writes the answer and `<whole answer file name>.exit`, as `x-3.json.exit`",
                        "It always waits for its runners.",
                        "It starts no long background step (a gate, a bench) any more: that step goes in `next.md`, "
                        "and the next lead runs it from its own shell."],
@@ -2288,22 +2298,22 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
                        "It runs `check` again, with `--marker HANDED-BACK.<n>` after the rename, "
                        "and starts nothing before the second answer is `YES`."],
             (new, 3): ["For each listed agent it reads the state itself", "not only its result file",
-                       "log `- Settling: resume <id> (stop line <k>)`",
-                       "log `- Settled: resumed <id>: <state> (stop line <k>)`",
+                       "log its `Settling` line", "log its `resumed` line if it runs",
                        "The agent keeps its row in `next.md`, with the wait \"state of <id>\".",
                        "an ordinary failure takes the ladder",
                        "and so does a `no-file` agent not of these that ended before its final answer"],
             (new, 4): ["`- Correction: written after hand-back <n>, writer not known`",
-                       "then each `- Late lines:` and `- Late file:` line that `check` prints",
-                       "exit code 124 or above 128", "or a run of step 6, else open (no `.exit`, or an empty one)",
+                       "then each `- Late` line that `check` prints",
+                       "exit code 124 or above 128", "or a run of step 6, else open (no `.exit`, no number in it, or its spellings name two files)",
                        "holds the Intent of the rename to `HANDED-BACK.<n>`",
-                       "if none is needed, an entry of its own holds that Intent",
+                       "If no later correction is needed, an entry of its own holds that Intent",
                        "Late lines and files are never edited or removed."],
             (new, 5): ["a state read (step 3, before each new start, or when the session resumes)",
                        "it is saved only after step 4", "it does not poll"],
-            (new, 6): ["and that has no filled `.exit` older than that line's time",
+            (new, 6): ["a wrapper that a stop line shows ended, with no single numeric `.exit` older than that line's time, or "
+                       "more than one answer or `.exit` file, or",
                        "is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`",
-                       "starts again by the usual rules (`spar.md`, step 2, forbids that only for a side that runs)",
+                       "starts again by the usual rules (`spar.md`, step 2)",
                        "under a fresh tag", "the 8th too, recorded as \"no result\"", "the spar's 6 sessions",
                        "the start takes a new charge", "no ladder step, no failed confirm"],
             (new, 7): ["counts only if every stop line of the marker shows it `finished before the stop`",
@@ -2314,6 +2324,23 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         self.assertEqual(missing_phrases(self.one_line(self.hand_back(), "The main session writes"), [
             "writes the log's line count and sha256 and the line `Kit: <value>` (never a versioned kit path) "
             "into each brief for an orchestrator", "in its own notes, outside the focus folder"]), [])
+
+    def test_the_readme_and_both_pictures_name_every_first_answer_of_check(self):
+        # Wrong version: the list in the text, a picture, its description or its alt text without `NO STOP`.
+        answers = "WAIT, STOP NOW, NO STOP, YES, DONE"
+        readme = read_kit("README.md")
+        prose = [line for line in readme.splitlines() if "may the old lead be stopped (" in line and "<img " not in line]
+        self.assertEqual(len(prose), 1)
+        self.assertIn("(%s)" % answers, prose[0].replace("`", ""))
+        for name in ("lead-handover.svg", "hand-back.svg"):
+            with self.subTest(name=name):
+                alt = readme.split('<img src="docs/images/%s" alt="' % name, 1)[1].split('"', 1)[0]
+                parts = {"alt": alt, "desc": "", "text": ""}
+                for el in ET.fromstring(read_kit("docs/images/" + name)).iter():
+                    tag = el.tag.split("}")[-1]
+                    if tag in parts:
+                        parts[tag] += " " + "".join(el.itertext()).strip()
+                self.assertEqual([part for part, text in parts.items() if answers not in text], [])
 
     def test_the_hand_back_image_shows_the_second_yes(self):
         # Wrong version: the visible box says "starts new work before" the second answer, or the picture does not say where the steps before it are.
