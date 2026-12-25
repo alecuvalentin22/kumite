@@ -49,6 +49,7 @@ COMMANDS = (
     ("tools/repo_word.py", "tools/repo_word.py text", ""),
     ("tools/report.py", "tools/report.py", BAD),
     ("tools/research_check.py", "tools/research_check.py", BAD),
+    ("tools/run_ends.py", "tools/run_ends.py", BAD),
     ("tools/run_limited.py", "tools/run_limited.py", BAD),
     ("tools/run_usage.py", "tools/run_usage.py", BAD),
     ("tools/save_answer.py", "tools/save_answer.py", BAD),

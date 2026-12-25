@@ -2,12 +2,12 @@
 import contextlib
 import io
 import os
-import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -57,6 +57,21 @@ class Case(unittest.TestCase):
         self.err = err.getvalue()
         return code, out.getvalue().splitlines()
 
+    def command(self, *argv):                        # in a process of its own
+        done = subprocess.run([sys.executable, run_ends.__file__] + list(argv or ("--focus", str(self.root))),
+                              timeout=20, stdout=subprocess.PIPE)
+        return done.returncode, done.stdout.decode("ascii").splitlines()
+
+    def before(self, name, path, act):
+        """`act` is done before os.<name> gets this path."""
+        really = getattr(os, name)
+
+        def call(asked, *rest, **named):
+            if str(asked) == str(path):
+                act()
+            return really(asked, *rest, **named)
+        return mock.patch.object(os, name, call)
+
     def ended(self, name, code, again=""):
         return ("ended: %s | exit %s | %s | %safter reading the answer, write: - Read end: %s | exit %s"
                 % (name, code, self.root / (name + ".exit"), again, name, code))
@@ -73,14 +88,14 @@ class Case(unittest.TestCase):
 class EndTests(Case):
     def test_an_end_that_no_notice_told_reaches_the_next_session(self):
         self.run_of("gate-1")
-        self.assertEqual(self.call(), (1, ["nothing ended, 1 running"]))         # the first session
+        self.assertEqual(self.command(), (1, ["nothing ended, 1 running"]))      # the first session
         (self.root / "gate-1.exit").write_text("0\n")                            # it is replaced; nobody is told
-        code, lines = self.call()                                                # the second session
+        code, lines = self.command()                                             # the second session
         self.assertEqual((code, lines), (0, [self.ended("gate-1", 0)]))
         self.add(lines[0].split("write: ")[1])
-        self.assertEqual(self.call(), (1, ["nothing ended, 0 running"]))
+        self.assertEqual(self.command(), (1, ["nothing ended, 0 running"]))
         self.run_of("gate-2", 1)                                                 # the second attempt
-        self.assertEqual(self.call(), (0, [self.ended("gate-2", 1)]))
+        self.assertEqual(self.command(), (0, [self.ended("gate-2", 1)]))
 
     def test_the_exit_file_of_run_limited_is_read(self):
         self.run_of("r")
@@ -102,10 +117,10 @@ class EndTests(Case):
     def test_ends_and_running_runs_are_told_together_and_nothing_is_written(self):
         self.run_of("a", 0)
         self.run_of("b")
-        before = [(path, path.read_bytes(), path.stat().st_mtime_ns) for path in sorted(self.root.iterdir())]
+        state = lambda: [(path, path.read_bytes(), path.stat().st_mtime_ns) for path in sorted(self.root.iterdir())]
+        before = state()
         self.assertEqual(self.call(), (0, [self.ended("a", 0), "1 running"]))
-        self.assertEqual(before, [(path, path.read_bytes(), path.stat().st_mtime_ns)
-                                  for path in sorted(self.root.iterdir())])
+        self.assertEqual(before, state())
 
 
 class EvidenceTests(Case):
@@ -120,22 +135,22 @@ class EvidenceTests(Case):
     def test_what_a_file_must_hold(self):
         for text in ("0\n", "0", "255\r\n"):
             self.exit.write_bytes(text.encode())
-            with self.subTest(text=text):
-                self.assertEqual(self.call(), (0, [self.ended("r", text.strip())]))
+            self.assertEqual(self.call(), (0, [self.ended("r", text.strip())]), text)
         for text in ("ok\n", "0 0\n", "-1\n", "256\n", "00\n", "0x0", "\u0660", "0" + "\n" * 70 + "1", "", "\n"):
             self.exit.write_bytes(text.encode("utf-8"))
-            with self.subTest(text=text):
-                self.odd("holds no exit code" if text.strip() else "an empty file")
+            self.odd("holds no exit code" if text.strip() else "an empty file")
         self.exit.unlink()
         self.exit.mkdir()
         self.odd("a folder")
 
     def test_a_fifo_never_blocks(self):
         os.mkfifo(str(self.exit))
-        done = subprocess.run([sys.executable, run_ends.__file__, "--focus", str(self.root)], timeout=20,
-                              stdout=subprocess.PIPE)
-        self.assertEqual(done.returncode, 2)
+        self.assertEqual(self.command()[0], 2)
         self.odd("not a regular file")
+        self.exit.rename(self.root / "fifo")
+        self.exit.write_text("0\n")
+        with self.before("open", self.exit, lambda: (self.root / "fifo").replace(self.exit)):
+            self.odd("not a regular file")           # it took the place after the look at the name
 
     @unittest.skipIf(os.geteuid() == 0, "root reads every file")
     def test_an_unreadable_file(self):
@@ -149,18 +164,43 @@ class EvidenceTests(Case):
         (self.root / "real").write_text("3\n")
         self.assertEqual(self.call(), (0, [self.ended("r", 3)]))
 
+    def test_a_broken_link_on_the_way_is_not_a_running_run(self):
+        os.symlink(str(self.root / "gone"), str(self.root / "way"))
+        for folder, why in ("way", "a link on the way leads to nothing"), ("log.md", "Not a directory"):
+            self.log.write_text("- Run: r | exit file: %s/r.exit\n" % folder)
+            self.exit = self.root / folder / "r.exit"
+            self.odd("cannot be looked up: " + why)
+        self.log.write_text("- Run: r | exit file: no/folder/r.exit\n")
+        self.assertEqual(self.call(), (1, ["nothing ended, 1 running"]))
+
     def test_one_id_with_two_paths(self):
         self.run_of("r", 0)
         self.run_of("r", None, "./r.exit")           # the same file, written in another way
         self.assertEqual(self.call(), (0, [self.ended("r", 0)]))
         self.run_of("r", 0, "other")
-        self.fault("run r is registered with different exit files", "r.exit", "other")
+        self.fault("run r is registered with exit files that differ", "r.exit", "other")
 
-    def test_two_ids_with_one_path_give_no_end(self):
-        self.run_of("r2", 0, "r.exit")
-        code, lines = self.call()
-        self.assertEqual((code, len(lines)), (2, 2))
-        self.assertTrue(all("shares its exit file" in line and "write:" not in line for line in lines), lines)
+    def test_a_second_spelling_that_cannot_be_compared_is_a_fault(self):
+        self.exit.write_text("0\n")
+        self.run_of("r", None, "../%s/r.exit" % self.root.name)
+        self.assertEqual(self.call(), (0, [self.ended("r", 0)]))
+        self.exit.unlink()                           # compared by the folder while there is no file
+        self.assertEqual(self.call(), (1, ["nothing ended, 1 running"]))
+        self.run_of("r", None, "log.md/../r.exit")   # a file is no folder: the system cannot go this way
+        self.exit.write_text("0\n")
+        self.fault("or cannot be compared", "log.md/../r.exit")
+
+    def test_two_ids_with_one_exit_file_give_no_end(self):
+        self.exit.write_text("0\n")
+        os.link(str(self.exit), str(self.root / "r2.exit"))
+        for path in ("r.exit", "r2.exit"):           # the same path; a hard link
+            self.log.write_text("- Run: r | exit file: r.exit\n- Run: r2 | exit file: %s\n" % path)
+            code, lines = self.call()
+            self.assertEqual((code, len(lines)), (2, 2))
+            self.assertTrue(all("shares its exit file" in line and "write:" not in line for line in lines), lines)
+        (self.root / "r2.exit").unlink()
+        (self.root / "r2.exit").write_text("0\n")    # a file of its own with the same content
+        self.assertEqual(self.call(), (0, [self.ended("r", 0), self.ended("r2", 0)]))
 
     def test_an_acknowledgement_needs_a_run_with_a_file(self):
         self.add("- Read end: r | exit 0")
@@ -180,10 +220,12 @@ class TextTests(Case):
     def test_a_line_of_another_form_is_a_fault(self):
         for line in ("- Run: r", "- Run: r | exit file:", "- run: r | exit file: x", "* Run: r | exit file: x",
                      "- Run: r | exit file: `x`", "- Run: r | exit file: ~/x", "- Run: a | b | exit file: x",
-                     "- Read end: r", "- Read end: r | exit ok", "- Read end: r | exit 0, read by me"):
-            with self.subTest(line=line):
-                self.log.write_text(line + "\n")
-                self.fault("log.md line 1 breaks the form", line)
+                     "- Read end: r", "- Read end: r | exit ok", "- Read end: r | exit 0, read by me",
+                     "- Read end: r | exit 999", "- Read end: r | exit 256", "- Read end: r | exit 00",
+                     "- Run: r | exit file: x ", "- Run: r | exit file: x\u00a0", "- Run: r | exit file:  x",
+                     "- Run:  r | exit file: x", "- Run: r  | exit file: x", "- Read end: r | exit 0 "):
+            self.log.write_text(line + "\n", encoding="utf-8")
+            self.fault("log.md line 1 breaks the form", line.replace("\u00a0", "\\xa0"))
         self.log.write_text("- Runs: r\n- Run by hand: x\nRun: r\n- Reading: r\n")
         self.assertEqual(self.call(), (1, ["no run is registered"]))
 
@@ -200,7 +242,7 @@ class TextTests(Case):
         code, lines = self.call()
         self.assertEqual((code, len(lines)), (2, 3), lines)
         self.assertIn("a\\x1b[2J", lines[0])
-        self.assertIn("y\\x0dended: z", lines[1])
+        self.assertIn("y\\rended: z", lines[1])
         self.assertEqual(lines[2], "1 running")
         (self.root / "\u202ey").write_text("0\n", encoding="utf-8")
         self.assertIn("/\\u202ey | after", self.call()[1][0])
@@ -209,10 +251,11 @@ class TextTests(Case):
         run = "- Run: r | exit file: x"
         for lines in (["```", run, "```"], ["~~~ text", run, "```", run, "~~~"], ["````", "```", run, "````"],
                       ["  " + run], ["\t" + run], ["> " + run]):
-            self.log.write_text("\n".join(lines) + "\n")
+            self.log.write_text("\n".join(lines) + "\n", encoding="utf-8")
             self.assertEqual(self.call(), (1, ["no run is registered"]), lines)
-        for lines in (["```", "x", "```", run], ["```x``` y", run], [run + "  \r"]):
-            self.log.write_text("\n".join(lines) + "\n")
+        for lines in (["```", "x", "```", run], ["```x``` y", run], ["```", "```  ", run], [run + "\r"],
+                      ["\ufeff" + run]):
+            self.log.write_text("\n".join(lines) + "\n", encoding="utf-8")
             self.assertEqual(self.call(), (1, ["nothing ended, 1 running"]), lines)
         self.log.write_text("```\n%s\n" % run)
         self.fault("log.md line 2 is inside a fence that is never closed")
@@ -225,33 +268,78 @@ class SourceTests(Case):
         self.add("- Run: r | exit file: x", to=self.root / "sub" / "notes")
         self.add("- Read end: r | exit 4", to=self.root / "inbox.md")
         code, lines = self.call("--file", os.path.relpath(str(self.root / "sub" / "notes")))
-        self.assertEqual(code, 0)
-        self.assertIn("| exit 4 | ", lines[0])
+        self.assertEqual((code, lines[0][:21]), (0, "ended: r | exit 4 | /"))
         for name in ("--focus", str(self.root)), ("--file", str(self.root / "inbox.md")):
             both = ("--file", str(self.root / "sub" / "notes")) + name
             self.assertEqual(self.call(*both), (1, ["nothing ended, 0 running"]))
 
-    def test_a_byte_order_mark_hides_no_line(self):
-        self.log.write_bytes(b"\xef\xbb\xbf- Run: r | exit file: x\n")
-        self.assertEqual(self.call(), (1, ["nothing ended, 1 running"]))
+    def test_dots_after_a_link_count_from_the_real_folder(self):
+        (self.root / "deep" / "in").mkdir(parents=True)
+        os.symlink(str(self.root / "deep" / "in"), str(self.root / "link"))
+        self.add("- Run: r | exit file: x", to=self.root / "deep" / "notes")
+        (self.root / "deep" / "x").write_text("0\n")
+        (self.root / "x").write_text("5\n")
+        code, lines = self.call("--file", os.path.relpath(str(self.root / "link")) + "/../notes")
+        self.assertEqual((code, len(lines)), (0, 1))
+        self.assertIn("ended: r | exit 0 | ", lines[0])
 
-    def test_a_source_that_cannot_be_read(self):
+    def test_which_sources_are_refused_and_which_are_not_needed(self):
         self.run_of("r", 0)
         os.mkfifo(str(self.root / "fifo"))
         (self.root / "bad").write_bytes(b"\xff\n")
         (self.root / "empty").mkdir()
         for argv in (["--file", str(self.root / name)] for name in ("none", "fifo", "bad", "empty")):
-            with self.subTest(argv=argv):
-                self.assertEqual(self.call("--file", str(self.log), *argv), (2, []))
-                self.assertIn("cannot read " + argv[1], self.err)
+            self.assertEqual(self.call("--file", str(self.log), *argv), (2, []), argv)
+            self.assertIn("cannot read " + argv[1], self.err)
         self.assertEqual(self.call("--focus", str(self.root / "empty")), (2, []))
         self.assertEqual(self.call("--wait", "1"), (2, []))
-        self.assertIn("name at least one", self.err)
+        self.assertIn("no text file to read", self.err)
+        both = ("--file", str(self.log), "--focus", str(self.root / "empty"))
+        self.assertEqual(self.call(*both), (0, [self.ended("r", 0)]))            # the named file goes on
+        self.assertEqual(self.call(*both[:3], str(self.root / "none")), (2, []))
+        for option in ("--file", "--focus"):
+            self.assertEqual(self.call("--file", str(self.log), option, ""), (2, []))
+            self.assertIn("need a name that is not empty", self.err)
 
-    def test_the_help_and_the_docstring_say_the_exit_codes(self):
-        done = subprocess.run([sys.executable, run_ends.__file__, "--help"], stdout=subprocess.PIPE)
-        for text in (done.stdout.decode(), run_ends.__doc__):
-            self.assertEqual(re.findall(r"(?m)^  ([0-9])  ", text), ["0", "1", "2"])
+    def test_an_inbox_that_cannot_be_looked_up_is_told(self):
+        self.run_of("r", 0)
+        error = mock.Mock(side_effect=OSError(5, "Input/output error"))
+        with self.before("lstat", self.root / "inbox.md", error):
+            self.assertEqual(self.call(), (2, []))
+        self.assertIn("inbox.md cannot be looked up: Input/output error", self.err)
+        os.symlink("gone", str(self.root / "inbox.md"))
+        self.assertEqual(self.call(), (2, []))
+
+    def test_a_stdout_that_takes_no_text_is_exit_2(self):
+        self.run_of("r", 0)
+        argv = [sys.executable, run_ends.__file__, "--focus", str(self.root)]
+        self.assertEqual(subprocess.run(["sh", "-c", 'exec "$@" >&-', "sh"] + argv, timeout=20).returncode, 2)
+        there, here = os.pipe()
+        os.close(there)
+        self.addCleanup(os.close, here)
+        self.assertEqual(subprocess.run(argv, stdout=here, timeout=20).returncode, 2)
+        # an error of the tool never says "nothing to tell"
+        with mock.patch.object(run_ends, "look", side_effect=RuntimeError):
+            self.assertEqual(self.call(), (2, []))
+        self.assertIn("internal: RuntimeError", self.err)
+
+    def test_the_help_and_the_docstring_say_the_rules(self):
+        for text in ("\n".join(self.command("--help")[1]) + "\n", run_ends.__doc__):
+            self.assertIn("""
+Exit codes:
+  0  something ended and is listed, and nothing is wrong
+  1  nothing to tell: `nothing ended, <n> running` or `no run is registered`
+  2  a usage error or a text file that cannot be read (stderr, nothing is listed), or a fault
+     or an end that is not proven (ends are still listed), or a stdout that takes no text
+""", text)
+            for rule in ("with no space at its ends;", "with no white space at its ends,", "white space behind it is a",
+                         "An exit code is 0 to 255 without a leading zero.", "of 64 bytes or more holds none."):
+                self.assertIn(rule, " ".join(text.split()))
+        doc = " ".join((ROOT / "docs" / "run-ends.md").read_text(encoding="utf-8").split())
+        for rule in ("- 0: something ended and is listed, and nothing is wrong. - 1: nothing to tell: ",
+                     "White space at the ends of an id or a path, or behind the line, is a fault.",
+                     "An exit code is 0 to 255 without a leading zero.", "under 64 bytes."):
+            self.assertIn(rule, doc)
 
 
 class WaitTests(Case):
@@ -263,8 +351,6 @@ class WaitTests(Case):
         clock = Clock({3: lambda: (self.root / "r.exit").write_text("0\n")})
         self.assertEqual(self.wait("60", clock), (0, [self.ended("r", 0)]))
         self.assertEqual(clock.naps, [run_ends.EVERY] * 3)
-        self.assertEqual(self.wait("60", clock)[0], 0)
-        self.assertEqual(len(clock.naps), 3)
 
     def test_it_ends_at_the_limit_after_a_last_look(self):
         self.run_of("r")

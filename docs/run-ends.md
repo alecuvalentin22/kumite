@@ -11,8 +11,10 @@ Each stands alone, from the first column, in the log, the inbox or another text 
     - Read end: <id> | exit <code>
 
 Write the first before the run starts. Write the second only after you read the run's answer: it says that the
-answer was read, not that the run ended. A line that is indented or in a fenced block does not count.
-A relative path counts from the folder of the text file. Each attempt gets a new id and a new exit file.
+answer was read, not that the run ended. A line that is indented or in a fenced block does not count. White space at
+the ends of an id or a path, or behind the line, is a fault. An exit code is 0 to 255 without a leading zero.
+A relative path counts from the folder of the text file. Each attempt gets a new id and a new exit file,
+which holds the code and white space, under 64 bytes.
 
 ## Example
 
@@ -30,13 +32,12 @@ A relative path counts from the folder of the text file. Each attempt gets a new
 
 `--file <path>` reads another text file; both options can be repeated. `--wait <minutes>`, at most 60, looks every few
 seconds until there is something to tell, no run is left to wait for, or the limit is reached.
-
 ## Exit codes
 
-- 0: something ended and is listed.
+- 0: something ended and is listed, and nothing is wrong.
 - 1: nothing to tell: `nothing ended, <n> running`, or `no run is registered`.
-- 2: a usage error, a text file that cannot be read, a `fault:` line or an `end not proven:` line. Ends are listed
-  beside the last two. Correct the line or the file; until then each call says it again, and `--wait` does not wait.
+- 2: a usage error, a text file that cannot be read, a stdout that takes no text, a `fault:` line or an
+  `end not proven:` line. Ends are listed beside the last two. Until the line or file is right, `--wait` never waits.
 
 ## What it does not show
 
