@@ -37,6 +37,12 @@ def show(value, kind):
     return clean(text, kind != "story"), hidden
 
 
+def said(value):
+    """What git, the system or another program says (its error text, an exception's), for a message of ours: one
+    line, masked by the rules for commands (a git filter is one), then cleaned. A name inside a message goes through model.shown instead, and is never masked."""
+    return show(str(value), "command")[0]
+
+
 def paint(text, color, on):
     """Shown text in a colour of COLORS when colours are on. The only place that writes an escape sequence; the
     text is cleaned here too, so paint the pieces and join them, never paint twice."""

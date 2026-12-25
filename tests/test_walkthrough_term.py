@@ -143,6 +143,15 @@ class TermTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"ctypes": None}):
             self.assertFalse(term.use_color(Tty(), {}, platform="win32"))
 
+    def test_what_another_program_says_is_masked_then_cleaned(self):
+        for text in ("error: external filter 'tool --password short-value' failed 1", "warning: Bearer " + "x" * 12,
+                     "fatal: https://user:pw@host/x", "error: password=short-value"):
+            said = term.said(text)
+            self.assertIn("***", said)
+            for secret in ("short-value", "xxxx", "pw@"):
+                self.assertNotIn(secret, said)
+        self.assertEqual(term.said(OSError("a\x1b[2J\nb")), "a?[2J\\nb")
+
 
 if __name__ == "__main__":
     unittest.main()
