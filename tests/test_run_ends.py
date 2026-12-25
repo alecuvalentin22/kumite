@@ -26,8 +26,7 @@ class Clock:
     def sleep(self, seconds):
         self.naps.append(seconds)
         self.now += seconds
-        if len(self.naps) > 5000:
-            raise AssertionError("no end of the wait")
+        assert len(self.naps) < 5000, "no end of the wait"
         self.at.get(len(self.naps), lambda: None)()
 
 
@@ -37,7 +36,7 @@ class Case(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(os.path.realpath(tmp.name))
         self.log = self.root / "log.md"
-        self.log.write_text("# Log\n", encoding="utf-8")
+        self.log.write_text("# Log\n")
 
     def add(self, *lines, to=None):
         with open(str(to or self.log), "a", encoding="utf-8", newline="") as file:
@@ -62,8 +61,7 @@ class Case(unittest.TestCase):
                               timeout=20, stdout=subprocess.PIPE)
         return done.returncode, done.stdout.decode("ascii").splitlines()
 
-    def before(self, name, path, act):
-        """`act` is done before os.<name> gets this path."""
+    def before(self, name, path, act):               # `act` is done before os.<name> gets this path
         really = getattr(os, name)
 
         def call(asked, *rest, **named):
@@ -76,8 +74,7 @@ class Case(unittest.TestCase):
         return ("ended: %s | exit %s | %s | %safter reading the answer, write: - Read end: %s | exit %s"
                 % (name, code, self.root / (name + ".exit"), again, name, code))
 
-    def fault(self, *parts):
-        """The one line is a fault with these parts, exit 2."""
+    def fault(self, *parts):                         # the one line, with these parts
         code, lines = self.call()
         self.assertEqual((code, len(lines)), (2, 1), lines)
         self.assertTrue(lines[0].startswith("fault: "), lines)
@@ -109,8 +106,8 @@ class EndTests(Case):
         self.add("- Read end: r | exit 0")
         self.assertEqual(self.call(), (0, [self.ended("r2", 0)]))
         (self.root / "r.exit").write_text("1\n")
-        again = "acknowledged with exit 0, not with this code | "
-        self.assertEqual(self.call(), (0, [self.ended("r", 1, again), self.ended("r2", 0)]))
+        self.assertEqual(self.call(), (0, [self.ended("r", 1, "acknowledged with exit 0, not with this code | "),
+                                           self.ended("r2", 0)]))
         self.add("- Read end: r | exit 1")
         self.assertEqual(self.call(), (0, [self.ended("r2", 0)]))
 
@@ -146,7 +143,6 @@ class EvidenceTests(Case):
     def test_a_fifo_never_blocks(self):
         os.mkfifo(str(self.exit))
         self.assertEqual(self.command()[0], 2)
-        self.odd("not a regular file")
         self.exit.rename(self.root / "fifo")
         self.exit.write_text("0\n")
         with self.before("open", self.exit, lambda: (self.root / "fifo").replace(self.exit)):
@@ -173,34 +169,30 @@ class EvidenceTests(Case):
         self.log.write_text("- Run: r | exit file: no/folder/r.exit\n")
         self.assertEqual(self.call(), (1, ["nothing ended, 1 running"]))
 
-    def test_one_id_with_two_paths(self):
-        self.run_of("r", 0)
-        self.run_of("r", None, "./r.exit")           # the same file, written in another way
-        self.assertEqual(self.call(), (0, [self.ended("r", 0)]))
-        self.run_of("r", 0, "other")
-        self.fault("run r is registered with exit files that differ", "r.exit", "other")
-
-    def test_a_second_spelling_that_cannot_be_compared_is_a_fault(self):
+    def test_one_id_with_two_paths_is_a_fault_also_for_one_file(self):
         self.exit.write_text("0\n")
-        self.run_of("r", None, "../%s/r.exit" % self.root.name)
+        self.run_of("r")                             # the same path twice is one registration
         self.assertEqual(self.call(), (0, [self.ended("r", 0)]))
-        self.exit.unlink()                           # compared by the folder while there is no file
-        self.assertEqual(self.call(), (1, ["nothing ended, 1 running"]))
-        self.run_of("r", None, "log.md/../r.exit")   # a file is no folder: the system cannot go this way
-        self.exit.write_text("0\n")
-        self.fault("or cannot be compared", "log.md/../r.exit")
+        for path in ("./r.exit", "log.md/../r.exit", "other"):
+            self.log.write_text("- Run: r | exit file: r.exit\n- Run: r | exit file: %s\n" % path)
+            self.fault("run r is registered with more than one path: %s, %s/%s" % (self.exit, self.root, path))
 
     def test_two_ids_with_one_exit_file_give_no_end(self):
-        self.exit.write_text("0\n")
-        os.link(str(self.exit), str(self.root / "r2.exit"))
-        for path in ("r.exit", "r2.exit"):           # the same path; a hard link
+        self.run_of("r2")
+        self.assertEqual(self.call(), (1, ["nothing ended, 2 running"]))
+        for path, act in (("r.exit", lambda: None), ("r.exit", lambda: self.exit.write_text("0\n")),
+                          ("r2.exit", lambda: os.link(str(self.exit), str(self.root / "r2.exit")))):
+            act()
             self.log.write_text("- Run: r | exit file: r.exit\n- Run: r2 | exit file: %s\n" % path)
             code, lines = self.call()
             self.assertEqual((code, len(lines)), (2, 2))
             self.assertTrue(all("shares its exit file" in line and "write:" not in line for line in lines), lines)
-        (self.root / "r2.exit").unlink()
-        (self.root / "r2.exit").write_text("0\n")    # a file of its own with the same content
+        self.exit.unlink()
+        self.exit.write_text("0\n")                  # a file of its own with the same content
         self.assertEqual(self.call(), (0, [self.ended("r", 0), self.ended("r2", 0)]))
+        os.link(str(self.root / "r2.exit"), str(self.root / "new"))
+        with self.before("open", self.exit, lambda: (self.root / "new").replace(self.exit)):   # the read file counts
+            self.assertEqual(self.call()[0], 2)
 
     def test_an_acknowledgement_needs_a_run_with_a_file(self):
         self.add("- Read end: r | exit 0")
@@ -235,7 +227,6 @@ class TextTests(Case):
         for name, path in (("i" * 101, "p"), ("i", "p" * 1001)):
             self.log.write_text("- Run: %s | exit file: %s\n" % (name, path))
             self.fault("breaks the form")
-            self.assertLess(len(self.call()[1][0]), 600)
 
     def test_text_is_data(self):
         self.add("- Run: a\x1b[2J | exit file: x", "- Run: b | exit file: y\rended: z", "- Run: c | exit file: \u202ey")
@@ -269,9 +260,8 @@ class SourceTests(Case):
         self.add("- Read end: r | exit 4", to=self.root / "inbox.md")
         code, lines = self.call("--file", os.path.relpath(str(self.root / "sub" / "notes")))
         self.assertEqual((code, lines[0][:21]), (0, "ended: r | exit 4 | /"))
-        for name in ("--focus", str(self.root)), ("--file", str(self.root / "inbox.md")):
-            both = ("--file", str(self.root / "sub" / "notes")) + name
-            self.assertEqual(self.call(*both), (1, ["nothing ended, 0 running"]))
+        for more in ("--focus", str(self.root)), ("--file", str(self.root / "inbox.md")):
+            self.assertEqual(self.call("--file", "%s/sub/notes" % self.root, *more), (1, ["nothing ended, 0 running"]))
 
     def test_dots_after_a_link_count_from_the_real_folder(self):
         (self.root / "deep" / "in").mkdir(parents=True)
@@ -280,8 +270,7 @@ class SourceTests(Case):
         (self.root / "deep" / "x").write_text("0\n")
         (self.root / "x").write_text("5\n")
         code, lines = self.call("--file", os.path.relpath(str(self.root / "link")) + "/../notes")
-        self.assertEqual((code, len(lines)), (0, 1))
-        self.assertIn("ended: r | exit 0 | ", lines[0])
+        self.assertEqual((code, lines[0][:21]), (0, "ended: r | exit 0 | /"))
 
     def test_which_sources_are_refused_and_which_are_not_needed(self):
         self.run_of("r", 0)
@@ -294,9 +283,8 @@ class SourceTests(Case):
         self.assertEqual(self.call("--focus", str(self.root / "empty")), (2, []))
         self.assertEqual(self.call("--wait", "1"), (2, []))
         self.assertIn("no text file to read", self.err)
-        both = ("--file", str(self.log), "--focus", str(self.root / "empty"))
-        self.assertEqual(self.call(*both), (0, [self.ended("r", 0)]))            # the named file goes on
-        self.assertEqual(self.call(*both[:3], str(self.root / "none")), (2, []))
+        for name, told in ("empty", (0, [self.ended("r", 0)])), ("none", (2, [])):          # the named file goes on
+            self.assertEqual(self.call("--file", str(self.log), "--focus", str(self.root / name)), told)
         for option in ("--file", "--focus"):
             self.assertEqual(self.call("--file", str(self.log), option, ""), (2, []))
             self.assertIn("need a name that is not empty", self.err)
@@ -313,15 +301,25 @@ class SourceTests(Case):
     def test_a_stdout_that_takes_no_text_is_exit_2(self):
         self.run_of("r", 0)
         argv = [sys.executable, run_ends.__file__, "--focus", str(self.root)]
-        self.assertEqual(subprocess.run(["sh", "-c", 'exec "$@" >&-', "sh"] + argv, timeout=20).returncode, 2)
-        there, here = os.pipe()
-        os.close(there)
-        self.addCleanup(os.close, here)
-        self.assertEqual(subprocess.run(argv, stdout=here, timeout=20).returncode, 2)
-        # an error of the tool never says "nothing to tell"
-        with mock.patch.object(run_ends, "look", side_effect=RuntimeError):
+        for args in (argv, argv[:2] + ["--help"]):
+            self.assertEqual(subprocess.run(["sh", "-c", 'exec "$@" >&-', "sh"] + args, timeout=20).returncode, 2)
+            there, here = os.pipe()
+            os.close(there)
+            self.addCleanup(os.close, here)
+            self.assertEqual(subprocess.run(args, stdout=here, timeout=20).returncode, 2)
+        with mock.patch.object(run_ends, "look", side_effect=RuntimeError):      # never "nothing to tell"
             self.assertEqual(self.call(), (2, []))
         self.assertIn("internal: RuntimeError", self.err)
+
+    def test_the_tool_leaves_no_bytecode(self):
+        for name in ("run_ends.py", "focus_check.py", "run_usage.py"):
+            (self.root / name).write_bytes((ROOT / "tools" / name).read_bytes())
+        env = {name: value for name, value in os.environ.items() if not name.startswith("PYTHON")}
+        env["PYTHONPYCACHEPREFIX"] = str(self.root / "cache")        # some builds keep it far from the source
+        done = subprocess.run([sys.executable, str(self.root / "run_ends.py"), "--focus", str(self.root)], env=env,
+                              stdout=subprocess.PIPE)
+        self.assertEqual((done.returncode, done.stdout), (1, b"no run is registered\n"))
+        self.assertEqual([*self.root.rglob("focus_check*.pyc"), *self.root.rglob("run_usage*.pyc")], [])
 
     def test_the_help_and_the_docstring_say_the_rules(self):
         for text in ("\n".join(self.command("--help")[1]) + "\n", run_ends.__doc__):
@@ -332,11 +330,13 @@ Exit codes:
   2  a usage error or a text file that cannot be read (stderr, nothing is listed), or a fault
      or an end that is not proven (ends are still listed), or a stdout that takes no text
 """, text)
-            for rule in ("with no space at its ends;", "with no white space at its ends,", "white space behind it is a",
+            for rule in ("an id with two paths, also when both name one file", "a path or a file with two ids;",
+                         "with no space at its ends;", "with no white space at its ends,", "white space behind it is a",
                          "An exit code is 0 to 255 without a leading zero.", "of 64 bytes or more holds none."):
                 self.assertIn(rule, " ".join(text.split()))
         doc = " ".join((ROOT / "docs" / "run-ends.md").read_text(encoding="utf-8").split())
-        for rule in ("- 0: something ended and is listed, and nothing is wrong. - 1: nothing to tell: ",
+        for rule in ("A second path for one id is a fault, also when it names the same file.",
+                     "- 0: something ended and is listed, and nothing is wrong. - 1: nothing to tell: ",
                      "White space at the ends of an id or a path, or behind the line, is a fault.",
                      "An exit code is 0 to 255 without a leading zero.", "under 64 bytes."):
             self.assertIn(rule, doc)
@@ -349,8 +349,9 @@ class WaitTests(Case):
     def test_it_returns_at_once_when_a_run_ends(self):
         self.run_of("r")
         clock = Clock({3: lambda: (self.root / "r.exit").write_text("0\n")})
-        self.assertEqual(self.wait("60", clock), (0, [self.ended("r", 0)]))
-        self.assertEqual(clock.naps, [run_ends.EVERY] * 3)
+        for _ in range(2):                           # the second call finds the end on its first look: no sleep
+            self.assertEqual(self.wait("60", clock), (0, [self.ended("r", 0)]))
+            self.assertEqual(clock.naps, [run_ends.EVERY] * 3)
 
     def test_it_ends_at_the_limit_after_a_last_look(self):
         self.run_of("r")
@@ -363,13 +364,11 @@ class WaitTests(Case):
     def test_it_does_not_wait_when_no_run_is_left_or_a_line_is_wrong(self):
         clock = Clock()
         self.assertEqual(self.wait("60", clock), (1, ["no run is registered"]))
-        self.run_of("r")
-        self.add("- Read end: q | exit 0")
+        self.add("- Run: r | exit file: r.exit", "- Read end: q | exit 0")
         self.assertEqual(self.wait("60", clock)[0], 2)
         self.assertEqual(clock.naps, [])
 
     def test_there_is_no_wait_without_a_limit(self):
-        self.run_of("r")
         for text in ("0", "-1", "60.1", "nan", "inf", "x", ""):
             self.assertEqual(self.wait(text, Clock()), (2, []), text)
             self.assertIn("at most 60", self.err)

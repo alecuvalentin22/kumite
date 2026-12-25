@@ -19,9 +19,9 @@ and a file of 64 bytes or more holds none.
 Printed on stdout, control and non-ASCII characters escaped:
   ended: <id> | exit <code> | <path> | after reading the answer, write: <the line>
   end not proven: <why> | <id> | <path>      empty, no exit code, no plain file, unreadable
-  fault: <what>     a bad line; an id with two files, or with two spellings that cannot be compared;
-                    a file with two ids (a hard link is the same file); an acknowledgement of a run
-                    that is not registered or has no exit file
+  fault: <what>     a bad line; an id with two paths, also when both name one file (a path is
+                    compared as text, joined with its folder); a path or a file with two ids; an
+                    acknowledgement of a run that is not registered or has no exit file
   <n> running       runs with no exit file: running, or lost
 An acknowledgement holds for the same id and the code that the file holds now; else the run
 is listed again, with the reason. --wait looks every few seconds and returns at once when there
@@ -60,6 +60,12 @@ ALIKE = re.compile(r"[-*+] *(?:Run|Read end) *:", re.I)
 FENCE = re.compile(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})")
 
 
+class HelpParser(Parser):
+    def print_help(self, file=None):
+        if not all([put(sys.stdout, line) for line in self.format_help().splitlines()]):
+            raise Usage("the help cannot be written")
+
+
 class Odd(Exception):
     """A file that gives no content; the text says why."""
 
@@ -78,40 +84,31 @@ def regular(info):
         raise Odd("a folder" if stat.S_ISDIR(info.st_mode) else "not a regular file")
 
 
-def content(path, most=-1):
-    """The bytes of a regular file. The look at the name comes before the open, since opening a fifo wakes its
-    writer; the look at the opened file finds what took its place in between."""
+def opened(path, most=-1):
+    """(what fstat says, the bytes) of a regular file. The look at the name comes before the open, since opening a
+    fifo wakes its writer; the look at the opened file finds what took its place in between."""
     try:
         regular(os.stat(path))
         with os.fdopen(os.open(path, OPEN_FLAGS), "rb") as file:
-            regular(os.fstat(file.fileno()))
-            return file.read(most)
+            info = os.fstat(file.fileno())
+            regular(info)
+            return info, file.read(most)
     except OSError as err:
         raise Odd(err.strerror or "error")
 
 
-def exit_code(path):
-    """The exit code that the file holds, None when there is no file; else Odd."""
-    if not there(path):
-        return None
-    data = content(path, 64)               # 64 bytes: there may be more, so no code
-    if len(data) == 64 or not IN_FILE.fullmatch(data):
-        raise Odd("holds no exit code" if data.strip() else "an empty file")
-    return int(data)
-
-
-def identity(path):
-    """What two spellings of one file share: device and inode, of the file or of the nearest folder that is there,
-    then the names below that. A path that cannot be looked up equals only itself."""
-    part, below = Path(path), []
+def exit_file(path):
+    """(device and inode, exit code, what is wrong) of one opening; all None when there is no file."""
     try:
-        while not there(part):
-            below.append(part.name)
-            part = part.parent
-        info = os.stat(str(part))
-    except (Odd, OSError):
-        return path
-    return (info.st_dev, info.st_ino) + tuple(below)
+        if not there(path):
+            return None, None, None
+        info, data = opened(path, 64)      # 64 bytes: there may be more, so no code
+    except Odd as err:
+        return None, None, str(err)
+    file = (info.st_dev, info.st_ino)
+    if len(data) == 64 or not IN_FILE.fullmatch(data):
+        return file, None, "holds no exit code" if data.strip() else "an empty file"
+    return file, int(data), None
 
 
 def sources(files, folders):
@@ -133,7 +130,7 @@ def sources(files, folders):
 def parse(path, runs, acks, faults):
     """Add the lines of one text file: runs {id: [path]}, acks {id: {code: where}}."""
     try:
-        text = content(path).decode("utf-8-sig")
+        text = opened(path)[1].decode("utf-8-sig")
         base = os.path.join("" if os.path.isabs(path) else os.getcwd(), os.path.dirname(path))      # `..` stays
     except (Odd, OSError, UnicodeDecodeError) as err:
         raise Usage("cannot read %s: %s" % (path, getattr(err, "strerror", None) or err))
@@ -166,19 +163,18 @@ def look(paths):
     runs, acks, faults, ended, odd, running = {}, {}, [], [], [], 0
     for path in paths:
         parse(path, runs, acks, faults)
-    same = {path: identity(path) for places in runs.values() for path in places}
-    users = Counter(file for places in runs.values() for file in {same[path] for path in places})
+    found = {path: exit_file(path) for path in {path for places in runs.values() for path in places}}
+    marks = {name: set(places) | {found[path][0] for path in places} - {None} for name, places in runs.items()}
+    users = Counter(mark for own in marks.values() for mark in own)
     for name, places in runs.items():
-        path, files = places[0], {same[path] for path in places}
-        if len(files) > 1 or users[same[path]] > 1:  # the code of one run would pass for that of another
-            faults.append("run %s %s: %s" % (
-                name, "is registered with exit files that differ or cannot be compared" if len(files) > 1
-                else "shares its exit file with another run", ", ".join(dict.fromkeys(places))))
+        path, places = places[0], list(dict.fromkeys(places))
+        _, code, wrong = found[path]
+        if len(places) > 1 or any(users[mark] > 1 for mark in marks[name]):      # whose code is it?
+            faults.append("run %s %s: %s" % (name, "is registered with more than one path" if len(places) > 1
+                                             else "shares its exit file with another run", ", ".join(places)))
             continue
-        try:
-            code = exit_code(path)
-        except Odd as err:
-            odd.append("end not proven: %s | %s | %s" % (err, name, path))
+        if wrong:
+            odd.append("end not proven: %s | %s | %s" % (wrong, name, path))
             continue
         told = acks.get(name, {})
         if code is None:
@@ -203,8 +199,8 @@ def minutes(text):
 
 
 def main(argv=None, clock=time.monotonic, sleep=time.sleep):
-    parser = Parser(prog="run_ends.py", allow_abbrev=False, description=__doc__,
-                    formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = HelpParser(prog="run_ends.py", allow_abbrev=False, description=__doc__,
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--file", action="append", default=[], metavar="<path>", help="a text file to read")
     parser.add_argument("--focus", action="append", default=[], metavar="<folder>", help="a focus folder to read")
     parser.add_argument("--wait", type=minutes, metavar="<minutes>", help="wait for an end, at most 60 minutes")

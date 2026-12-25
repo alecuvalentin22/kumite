@@ -13,8 +13,8 @@ Each stands alone, from the first column, in the log, the inbox or another text 
 Write the first before the run starts. Write the second only after you read the run's answer: it says that the
 answer was read, not that the run ended. A line that is indented or in a fenced block does not count. White space at
 the ends of an id or a path, or behind the line, is a fault. An exit code is 0 to 255 without a leading zero.
-A relative path counts from the folder of the text file. Each attempt gets a new id and a new exit file,
-which holds the code and white space, under 64 bytes.
+A relative path counts from the folder of the text file. Each attempt gets a new id and a new exit file, under 64 bytes.
+A second path for one id is a fault, also when it names the same file. So is one exit file for two ids.
 
 ## Example
 
