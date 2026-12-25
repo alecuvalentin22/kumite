@@ -507,6 +507,8 @@ class CommandLineSideFixTests(unittest.TestCase):
         self.assertEqual(missing(entry[0], [
             'For `claude -p` they are the environment variable `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`, set for that command, and `--setting-sources ""`; '
             "for `codex exec` they are `--ignore-user-config` and `-c project_doc_max_bytes=0`.",
+            "A CLI that refuses one of them, or any other CLI, is not used for these roles.",
+            "A `claude -p` implementer or runner gets at least the first setting.",
             "anyone who started such an agent from the command line as the kit said, whoever wrote the change. Your own checkout counts too",
             "every command-line reviewer, spar side and arbiter, whoever wrote the change, now starts with both settings of its CLI",
             "A start command without `--trust-folder` does not make a folder untrusted", "update the kit and restart running sessions", "Until then start no reviewer, spar side or arbiter from the command line, whoever wrote the change",
@@ -517,18 +519,34 @@ class CommandLineSideFixTests(unittest.TestCase):
         # Wrong version: "update the kit" alone, which leaves the old spar text in a project install.
         command = "python3 install.py --harness <claude-code or copilot> --target <project> --apply --force"
         entry = [e for e in flat("CHANGELOG.md").split("## [") if "reviewers and arbiters started from the command line" in e]
-        self.assertIn("`" + command + "`", entry[0])
+        self.assertEqual(missing(entry[0], [
+            "`" + command + "`", "First move every earlier `*.kumite-bak` file below `<project>/.claude` or `<project>/.github` out of the project",
+            "It replaces each file whole, `.github/copilot-instructions.md` of Copilot too, and merges nothing: the old file is saved as `<name>.kumite-bak`"]), [])
         for harness, skills in (("claude-code", ".claude/skills"), ("copilot", ".github/skills")):
             with self.subTest(harness=harness), tempfile.TemporaryDirectory() as tmp:
                 old = Path(tmp) / skills / "spar" / "SKILL.md"
                 old.parent.mkdir(parents=True)
                 old.write_text("old", encoding="utf-8")
+                earlier = old.parent / "SKILL.md.kumite-bak"
+                earlier.write_text("older", encoding="utf-8")
+                own = Path(tmp) / ".github/copilot-instructions.md"
+                if harness == "copilot":
+                    own.write_text("mine", encoding="utf-8")
                 words = [{"<project>": tmp}.get(w, w) for w in command.replace("<claude-code or copilot>", harness).split()]
-                done = subprocess.run([sys.executable] + words[1:], cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+                def install():
+                    return subprocess.run([sys.executable] + words[1:], cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+
+                self.assertEqual(install().returncode, 1)      # an earlier backup stops it
+                self.assertEqual(old.read_text(encoding="utf-8"), "old")
+                earlier.unlink()
+                done = install()
                 self.assertEqual(done.returncode, 0, done.stdout)
                 composed = ROOT / "harnesses" / harness / "composed" / {"claude-code": "skills", "copilot": ".github/skills"}[harness] / "spar" / "SKILL.md"
                 self.assertEqual(old.read_text(encoding="utf-8"), composed.read_text(encoding="utf-8"))
-                self.assertEqual((old.parent / "SKILL.md.kumite-bak").read_text(encoding="utf-8"), "old")
+                self.assertEqual(earlier.read_text(encoding="utf-8"), "old")
+                if harness == "copilot":
+                    self.assertNotIn("mine", own.read_text(encoding="utf-8"))
+                    self.assertEqual((own.parent / (own.name + ".kumite-bak")).read_text(encoding="utf-8"), "mine")
 
 
 if __name__ == "__main__":
