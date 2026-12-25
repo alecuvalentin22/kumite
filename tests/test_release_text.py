@@ -479,6 +479,8 @@ class Release0111Tests(unittest.TestCase):
         for text in (latest(), flat("docs/not-verified.md")):
             self.assertIn("No comparison of kumite with a plain session was made for this version.", text)
 
+
+class NewestEntryTests(unittest.TestCase):
     def test_the_word_count_of_the_newest_entry_is_the_count_of_the_kit(self):
         kit = sorted((ROOT / "kit" / "skills").glob("*.md")) + sorted((ROOT / "kit" / "agents").glob("*.md"))
         self.assertIn("hold {:,} words".format(sum(len(p.read_text(encoding="utf-8").split()) for p in kit)), newest())
@@ -496,12 +498,12 @@ class Release0111Tests(unittest.TestCase):
 class CommandLineSideFixTests(unittest.TestCase):
     def test_the_entry_of_the_fix_names_the_settings_of_the_skill_and_what_to_do(self):
         # Wrong version: an entry that leaves out one setting, what to do until the update, or the Copilot limit.
-        entry = [e for e in flat("CHANGELOG.md").split("## [") if "review sides started from the command line" in e]
+        entry = [e for e in flat("CHANGELOG.md").split("## [") if "reviewers and arbiters started from the command line" in e]
         self.assertEqual(len(entry), 1)
         settings = ["`CLAUDE_CODE_DISABLE_ATTACHMENTS=1`", '`--setting-sources ""`', "`--ignore-user-config`", "`-c project_doc_max_bytes=0`"]
         self.assertEqual(missing(flat("kit/skills/spar.md"), settings), [])
         self.assertEqual(missing(entry[0], settings + [
-            "update the kit and restart running sessions", "Until then start no command-line review side on work of others",
+            "update the kit and restart running sessions", "Until then start no reviewer, spar side or arbiter from the command line on work of others",
             "no setting was found that stops a checkout's hooks in `copilot -p`", "Not measured: other versions, managed settings"]), [])
 
 
