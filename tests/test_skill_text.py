@@ -1102,7 +1102,7 @@ class TestAndLaunchTextTests(unittest.TestCase):
             "`python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> --exit-file <file>.exit -- "
             "codex exec -m <id> -s read-only --ignore-user-config -c project_doc_max_bytes=0 -o <file> -`",
             "a `claude -p` side the same, with `env CLAUDE_CODE_DISABLE_ATTACHMENTS=1 claude -p ... "
-            "--setting-sources \"\"` after the `--`, its stdout sent to `<file>` by the caller",
+            "--setting-sources \"\"` after `--`, its stdout sent to `<file>` by the caller",
             "by the tool for a command-line side, once its whole process group has ended; by the lead for an "
             "Agent tool side"]), [])
         self.assertNotIn("echo $?", step)
@@ -1179,17 +1179,34 @@ class TestAndLaunchTextTests(unittest.TestCase):
         self.assertNotIn("read its number back", intent)
 
 
-CLI_SIDE = re.compile(r"codex\s+exec|claude\s+-p")
+# A start of a side, also with options before `exec` or `-p`; it ends at the next command of the line.
+CLI_SIDE = re.compile(r"codex\s(?:[^;&|]*?\s)?exec(?![\w-])|claude\s(?:[^;&|]*?\s)?(?:-p|--print)(?![\w-])"
+                      r"|copilot\s(?:[^;&|]*?\s)?(?:-p|--prompt)(?![\w-])")
 FILE_ARGUMENT = re.compile(r"\s-o\s+\S|--output-last-message|\.exit\b|>")      # an output file, an exit file or a redirect
 # The one start that the texts use, letter for letter; anything else fails, a correct one too.
 LIMITED_START = "python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> --exit-file <file>.exit -- "
 CLAUDE_ENV = "CLAUDE_CODE_DISABLE_ATTACHMENTS=1"
 
 
-def code_pieces(text):
-    """The inline code spans, and every line of a fenced or indented block, of a text."""
-    pieces = []
+def joined_lines(text):
+    """_kinds(text), with a code line that ends in a backslash joined to the next one as a shell does; blanks at the join become one."""
+    found, open_line = [], False
     for kind, line in _kinds(text):
+        if open_line and found[-1][0] == kind:
+            before = found[-1][1][:-1]
+            blank = " " if before[-1:].isspace() or line[:1].isspace() else ""
+            found[-1] = (kind, before.rstrip() + blank + line.lstrip())
+        else:
+            found.append((kind, line))
+        tail = line[len(line.rstrip("\\")):]
+        open_line = kind != "text" and len(tail) % 2 == 1       # two backslashes are one plain backslash
+    return found
+
+
+def code_pieces(text):
+    """The inline code spans, and every command line of a fenced or indented block, of a text."""
+    pieces = []
+    for kind, line in joined_lines(text):
         spans = [] if kind == "fence" else re.findall(r"`([^`]+)`", line)
         # An indented line can also be the text of a nested list; then its spans are the code.
         pieces.extend(spans if spans or kind == "text" else [line])
@@ -1228,7 +1245,7 @@ def is_closed(piece):
     except ValueError:                                        # an open quote
         return False
     sides = [i for i, pair in enumerate(zip(words, words[1:])) if pair in (("codex", "exec"), ("claude", "-p"))]
-    if len(sides) != 1:
+    if len(sides) != 1 or len(CLI_SIDE.findall(piece)) != 1:
         return False
     before, options = words[:sides[0]], words[sides[0] + 2:]
     for i, word in enumerate(options):
@@ -1376,6 +1393,45 @@ class StartCommandTests(unittest.TestCase):
             self.assertNotEqual(line, good)
             self.assertEqual(open_starts("```\n" + line + "\n```"), [line])
 
+    def test_a_start_over_several_lines_is_read_as_one_command(self):
+        # Wrong version: a scan of each line alone, which sees no output file on the line of the CLI.
+        codex = "codex exec -m <id> --ignore-user-config \\\n  -c project_doc_max_bytes=0 \\\n  -o <file> -"
+        for good in (LIMITED_START + "\\\n  " + codex,
+                     LIMITED_START + "env CLAUDE_CODE_DISABLE_ATTACHMENTS=1 claude -p \\\n--setting-sources \"\" \\\n> <file>"):
+            text = "```\n" + good + "\n```"
+            self.assertEqual((len(full_starts(text)), unlimited_starts(text), open_starts(text)), (1, [], []), good)
+        for bad in ("codex exec -m <id> \\\n  -o <file> -", "claude -p \\\n  --model <id> \\\n  > <file>"):
+            for text in ("```\n" + bad + "\n```", "    " + bad.replace("\n", "\n    ")):
+                self.assertEqual((len(unlimited_starts(text)), len(open_starts(text))), (1, 1), text)
+        # A join adds no blank of its own: this value is `user`, not an empty one.
+        glued = LIMITED_START + "env CLAUDE_CODE_DISABLE_ATTACHMENTS=1 claude -p --setting-sources \"\"\\\nuser > <file>"
+        self.assertEqual(len(open_starts("```\n" + glued + "\n```")), 1)
+        # Two backslashes, or none, end the command: the next line is one of its own.
+        for end in ("\\\\", ""):
+            self.assertEqual(full_starts("```\ncodex exec " + end + "\necho a > b\n```"), [])
+
+    def test_a_start_of_copilot_is_never_allowed_and_its_prose_is_no_start(self):
+        # Wrong version: a scan that knows two CLIs only.
+        for start in ("copilot -p <text> > <file>", "copilot --model <id> -p <text> > <file>", "copilot --prompt <text> > <file>"):
+            for line in (start, LIMITED_START + start):
+                text = "```\n" + line + "\n```"
+                self.assertEqual((unlimited_starts(text), open_starts(text)), ([line], [line]))
+        for text in ("a `copilot --model <id>` session", "`copilot -p`: no flag stopped a hook", "`copilot --model <id> > <file>`"):
+            self.assertEqual(full_starts(text), [], text)
+
+    def test_an_option_before_the_word_that_starts_a_side_hides_no_start(self):
+        # Wrong version: a scan for `codex exec` and `claude -p` side by side only.
+        pair = " --ignore-user-config -c project_doc_max_bytes=0"
+        for start in ("claude --model <id> -p > <file>", "claude --print > <file>", "codex -m <id> exec -o <file> -"):
+            for line in (start, LIMITED_START + start):
+                text = "```\n" + line + "\n```"
+                self.assertEqual((unlimited_starts(text), open_starts(text)), ([line], [line]))
+            second = LIMITED_START + "codex exec" + pair + " -o <file> - && " + start
+            text = "```\n" + second + "\n```"
+            self.assertEqual((unlimited_starts(text), open_starts(text)), ([second], [second]))
+        for text in ("`claude --model <id> > <file>`", "`claude mcp list; mkdir -p a > b`", "`codex --version > <file>`"):
+            self.assertEqual(full_starts(text), [], text)
+
     def test_the_scan_covers_every_part_and_fails_on_a_file_it_cannot_read(self):
         names = {p.relative_to(ROOT).as_posix() for p in start_command_files()}
         for name in ("README.md", "kit/skills/spar.md", "kit/agents/reviewer.md", "docs/models.md",
@@ -1404,7 +1460,8 @@ class ClosedStartTextTests(unittest.TestCase):
             "Every command-line side, whoever wrote the change, starts with both settings of its CLI: ",
             "with the variable `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` and `--setting-sources \"\"`; ",
             "`codex exec` with `--ignore-user-config` and `-c project_doc_max_bytes=0`. ",
-            "Else a pasted `@path` sends that file, and the checkout's hooks or rules run or steer the side.",
+            "Else `claude -p` sends the file of a pasted `@path`, and in both the checkout's hooks, rules or settings can "
+            "run or steer the side.",
             "`--ignore-user-config` drops the owner's settings: one the side needs (effort) gets its own `-c`."]), [])
 
     def test_spar_holds_both_settings_on_both_rungs_of_the_ladder(self):
@@ -1421,10 +1478,10 @@ class ClosedStartTextTests(unittest.TestCase):
                       "tool side or none; never start without them.", self.side())
 
     def test_quick_lane_points_every_read_only_agent_to_the_rule_and_gives_a_writer_the_variable(self):
-        # Wrong version: the pointer for a reviewer only, or no word on an implementer.
+        # Wrong version: the pointer for a reviewer only, a pointer to all of "Roles", or no word on an implementer.
         roles = section(read_kit("kit/skills/quick-lane.md"), "## Roles")
-        self.assertIn("A command-line reviewer, arbiter or other read-only agent follows `spar.md`, "
-                      "\"Roles\"; a `claude -p` implementer or runner gets at least "
+        self.assertIn("A command-line read-only agent (reviewer, arbiter) gets its CLI's two settings (`spar.md`, "
+                      "\"Roles\"), no other CLI; a `claude -p` implementer or runner gets at least "
                       "`CLAUDE_CODE_DISABLE_ATTACHMENTS=1`.", roles)
 
     def test_models_page_points_a_codex_role_to_the_rule(self):
@@ -1432,11 +1489,21 @@ class ClosedStartTextTests(unittest.TestCase):
         self.assertIn("start each role with `codex exec -m <id>`; a read-only role also gets the settings that "
                       "`kit/skills/spar.md`, \"Roles\", names.", flat("docs/models.md"))
 
+    def test_models_page_starts_no_read_only_role_with_the_copilot_cli(self):
+        # Wrong version: the Copilot start for each role with no limit, against the rule of the spar skill.
+        bullet = flat("docs/models.md").split("- **Copilot.**")[1].split("- **Codex.**")[0]
+        self.assertIn("A separate `copilot --model <id>` session per role sets the model for that whole session; a read-only role "
+                      "is not started that way (`kit/skills/spar.md`, \"Roles\").", bullet)
+
     def test_not_verified_page_names_the_versions_and_the_open_limits(self):
         # Wrong version: the rule with no word on where it was seen and what it leaves open.
         self.assertEqual(missing_phrases(one_line(not_verified_page("spar")), [
-            "Claude Code 2.1.352 and 2.1.358, Codex 0.177.4 and Copilot CLI 1.0.116", "2026-12-25", "a stub endpoint",
-            "Nothing checks that a lead uses them.", "Managed settings were not measured.",
+            "on Claude Code 2.1.352 (3 of 3 runs) and 2.1.358 (one run by hand) and on Codex 0.177.4 (3 of 3 runs).",
+            "On Copilot CLI 1.0.116 no such pair was found: its hook still ran with `--no-custom-instructions`.",
+            "2026-12-25", "a stub endpoint",
+            "The lead sets them by hand; `tools/run_limited.py` starts the command it is given and does not look for them.",
+            "`--setting-sources \"\"` drops the user's own Claude settings too; a real login still worked with it on 2.1.358.",
+            "Managed settings were not measured.",
             "Codex still reads the user's own `AGENTS.md`.",
             "A brief that a person pastes by hand into an interactive session was not measured; treat an `@path` in it as "
             "expanded."]), [])
