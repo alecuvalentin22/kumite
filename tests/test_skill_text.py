@@ -2264,7 +2264,8 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
                 # Wrong versions: a quiet note for a write, for a lead that runs, for one that started something or with a
                 # stop that is no success any more; the order to record `stop failed` before its exception.
                 "After a success line, only note a mere message of the old lead if the harness shows it ended again, its "
-                "transcript's end shows it wrote and started nothing, and a fresh `check` (`--marker HANDED-BACK.<n>` once renamed) says "
+                "transcript's end shows it wrote and started nothing, and a fresh `check` (`--marker HANDED-BACK.<n>` once renamed; "
+                "newer files then show only in the transcript) says "
                 "`DONE` with no late line or newer file. On anything else from it record `stop failed`: `<tool> stopline --before`, "
                 "then `--after --lead-state running`",
                 "A `stop failed` line: do step 4 again; after a second failure, tell the owner."]}
@@ -2309,7 +2310,8 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
                        "Late lines and files are never edited or removed."],
             (new, 5): ["a state read (step 3, before each new start, or when the session resumes)",
                        "it is saved only after step 4", "it does not poll"],
-            (new, 6): ["a wrapper that a stop line shows ended, with no single numeric `.exit` older than that line's time, or",
+            (new, 6): ["a wrapper that a stop line shows ended, with no single numeric `.exit` older than that line's time, or "
+                       "more than one answer or `.exit` file, or",
                        "is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`",
                        "starts again by the usual rules (`spar.md`, step 2)",
                        "under a fresh tag", "the 8th too, recorded as \"no result\"", "the spar's 6 sessions",

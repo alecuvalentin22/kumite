@@ -1627,26 +1627,33 @@ class OneReadingOfTheExitFile(Base):
                                  ([self.COUNTS if want else self.NONE], not want))
 
     def test_evidence_that_cannot_be_read_is_exit_2(self):
-        # Wrong version: the answer is asked for its size only; a code is kept whose time could not be read.
+        # Wrong versions: the size alone; a code with no readable time; a file in place of the paired answer; one file as both.
         self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
         self.at("a1.txt", "answer", "10:14")
         self.at("a1.txt.exit", "0", "10:15")
         self.stop_line("a1 interrupted")
         self.append(entry(13, self.COUNTS))
         self.assertEqual(self.check()[:2], (0, ("DONE", "YES")))
-        real_open, real_stat, seen = os.open, os.stat, []
+        self.at("new", "x", "10:14")
+        real_open, real_stat, seen, new = os.open, os.stat, [], str(self.focus / "new")
 
         def shut(path, *args, **kw):
             if str(path).endswith("a1.txt"):
                 raise PermissionError(13, "no")
             return real_open(path, *args, **kw)
 
+        def other(path, *args, **kw):
+            return real_open(new if str(path).endswith("a1.txt") else path, *args, **kw)
+
         def gone(fd):
             seen.append(real_stat(fd).st_size)
             return real_stat(fd if seen.count(1) < 2 else "gone")       # the second look at the `.exit` file fails
-        for name, fault in (("open", shut), ("fstat", gone)):
-            with self.subTest(name=name), mock.patch.object(os, name, fault):
+        for name, fault in (("open", shut), ("fstat", gone), ("open", other)):
+            with self.subTest(fault=fault.__name__), mock.patch.object(os, name, fault):
                 self.assertEqual(self.check()[:2], (2, ()))
+        os.replace(str(self.focus / "a1.txt.exit"), str(self.focus / "a1.txt"))
+        os.link(str(self.focus / "a1.txt"), str(self.focus / "a1.txt.exit"))
+        self.assertEqual((self.check()[1], self.to_write(self.check()[2])), (("DONE", "NO"), [self.NONE]))
 
     def test_the_file_is_opened_once_for_all_that_is_said_of_it(self):
         # Wrong version: the time, the code or the no-result code is read apart, from the file that stands there by then.
@@ -1817,6 +1824,12 @@ class TheLastLineSettles(Base):
                             ((settling, runs, settling, runs), "YES")):
             with self.subTest(lines=lines):
                 self.assertEqual(self.judge(*lines)[0], want)
+        # Wrong version: a `Settling` line of an earlier hand-back opens `no result` for this one.
+        old = LOG.replace("## 12", settling + "\n\n## 12")
+        self.put_marker(agents=["agents:", "- agent a1: no file"], count=old.count("\n"), digest=sha(old))
+        for lines, want in (((runs, self.NONE), "NO"), ((settling, runs, self.NONE), "YES")):
+            self.write("log.md", old + "".join(entry(13 + k, line) for k, line in enumerate(lines)))
+            self.assertEqual(self.next(saved="2:" + sha("# Log: f\n\n"))[0], want)
 
 
 class ALateMessage(Base):

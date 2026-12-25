@@ -31,9 +31,10 @@ it; after the owner's word go on with stopline.
 The last line on an agent settles it, and only as `check` prints it for what is seen now, --task too: other words in an
 older log open it again. Only `not resumed` for an agent with no answer file may give its own reason, and not while
 --task says running or unreadable. Nothing settles a wrapper that is ended in a stop line and running in --task, or running
-there and ended here, whatever its `.exit` holds: read its state again; if it stays so, only a new stop line helps.
-If the spellings of a path lead to more than one file, or the `.exit` is not beside the answer, no answer counts and
-check says so. An answer or `.exit` that is there but cannot be read gives exit 2.
+there and ended here, whatever its `.exit` holds: read its state again; if it stays so, only a new stop line helps. If the
+spellings of a path lead to more than one file, or the `.exit` is not beside the answer or is the same file, no answer
+counts and check says so. What cannot be read, or an answer replaced meanwhile, gives exit 2, but the exit code of a run
+with no result comes first: its answer is not opened. Not supported: an answer path that is the `.exit` name of another.
 A list that stopline cannot read ends in `stop failed`, outside this tool, and goes back to the owner.
 
 Exit 2: a usage error, or something could not be read, listed, run or written.
@@ -769,9 +770,11 @@ class View:
         the `.exit` file of an agent as `record` judges it."""
         for agent in self.marker.agents:
             if agent.answer and path == agent.answer + ".exit":
-                when, code, _ = self.record(agent)
-                return when if code else None
+                return self.record(agent)[0] if self.record(agent)[1] else None
         found = [opened(p, 1) for p in spellings(self.folder, path)]
+        seen = vars(self).get("records", {}).get((path,))       # the answer that `record` paired with its `.exit`
+        if seen and seen != [one and (one[0].st_dev, one[0].st_ino) for one in found]:
+            raise Unreadable(path, "it was replaced while it was read")
         return next((one[0].st_mtime_ns for one in found if one and one[1]), None)
 
     def record(self, agent):
@@ -782,14 +785,15 @@ class View:
         if path not in known:
             paths = spellings(self.folder, path)
             found = list(map(opened, paths))
-            exits, answers = [one and one[0] for one in found], self.look(agent.answer)
-            split = (any(len({(i.st_dev, i.st_ino) for i in infos if i}) > 1 for infos in (exits, answers))
+            exits, answers = ([i and (i.st_dev, i.st_ino) for i in infos]
+                              for infos in ([one and one[0] for one in found], self.look(agent.answer)))
+            split = (any(len({*files} - {None}) > 1 for files in (exits, answers)) or {*exits} & {*answers} - {None}
                      or any(exits) and (any([present(p) for p, one in zip(paths, found) if not one])
                                         or any(answers) and not any(e and a for e, a in zip(exits, answers))))
             texts = {one[1].strip() for one in found if one}
             good = not split and len(texts) == 1 and re.fullmatch("[0-9]+", min(texts))
-            known[path] = (max((i.st_mtime_ns for i in exits if i), default=None),
-                           min(texts) if good else "" if texts else None, split)
+            when = max((one[0].st_mtime_ns for one in found if one), default=None)
+            known[agent.answer,], known[path] = answers, (when, min(texts) if good else "" if texts else None, bool(split))
         return known[path]
 
     def no_result(self, agent):
@@ -846,11 +850,10 @@ class View:
             return False
         free = kind == "unsettled" and self.tasks.get(agent) not in ("running", "unreadable")
         return (free and last.startswith("- Settled: not resumed ")
-                or last in [line for _, line in self.settle_lines(kind, agent, k)])
+                or last in [line for _, line in self.settle_lines(marker, kind, agent, k)])
 
     def kind(self, marker, agent):
-        """The kind of what is left of an agent that a stop line shows; `contrary`: the --task state of a wrapper goes
-        against the stop lines of the marker that this call judges."""
+        """The kind of what is left of an agent that a stop line shows; `contrary`, for the marker of this call: AGAINST."""
         listed = next((a for a in marker.agents if a.id == agent), None)
         if not listed or not listed.answer:
             return "unsettled"
@@ -859,7 +862,7 @@ class View:
         against = set(shown) & set(ENDED) if state == "running" else state == "ended" and shown[-1] in RUNS
         return "contrary" if against else self.left(marker, listed)
 
-    def settle_lines(self, kind, agent, k):
+    def settle_lines(self, marker, kind, agent, k):
         """What to write for an agent that the k-th stop line shows; printed only if `Marker.names` knows the agent."""
         if kind in ("recover", "contrary"):
             return ((IN_RESUME, NO_RESULT % (agent, k)),) if kind == "recover" else ()
@@ -872,7 +875,7 @@ class View:
         if state == "unreadable":
             return (("if the state of agent %s cannot be read" % agent,
                      NOT_RESUMED % (agent, "its state cannot be read", k)),)
-        again = [NO_RESULT % (agent, k)] if any(RESUME % (agent, k) in e.lines for e in self.log.entries) else []
+        again = [NO_RESULT % (agent, k)] if any(RESUME % (agent, k) in e.lines for e in self.log.after(marker.count)) else []
         return (*(("if agent %s ended again before its answer" % agent, line) for line in again),
                 ("before a resume of agent %s" % agent, RESUME % (agent, k)), *(() if state == "ended" else (runs,)),
                 ("if agent %s ended with its final answer; for another reason not to resume it, that reason" % agent,
@@ -884,7 +887,7 @@ class View:
                  if any(i == agent and state in ENDED for i, state in line.agents)]
         if not shows or not marker.names(agent) or any(self.settled(marker, agent, k) for k in shows):
             return ()
-        return self.settle_lines(kind, agent, shows[0])
+        return self.settle_lines(marker, kind, agent, shows[0])
 
     def left(self, marker, agent):
         """The kind of what is left of an agent with an answer file. Once a stop line shows it ended, only an `.exit` older
@@ -1043,12 +1046,11 @@ class View:
                 kind = self.kind(marker, agent)
                 needs = kind == "contrary" or cut(state) or self.last_line(marker, agent, k)
                 if needs and not self.settled(marker, agent, k):
-                    unlisted = "" if agent in marker.ids() else ", not listed in the marker"
-                    if kind == "contrary":
-                        unlisted = ": --task=%s=%s %s" % (agent, self.tasks[agent], AGAINST)
+                    unlisted = (": --task=%s=%s %s" % (agent, self.tasks[agent], AGAINST) if kind == "contrary"
+                                else "" if agent in marker.ids() else ", not listed in the marker")
                     reasons.append(Reason(kind, "agent %s: `%s` in stop line %d, not settled in log.md%s"
                                           % (agent, state, k, unlisted), agent,
-                                          write=self.settle_lines(kind, agent, k) if marker.names(agent) else ()))
+                                          write=self.settle_lines(marker, kind, agent, k) if marker.names(agent) else ()))
         # 5: the lines after the marker
         corrections = self.corrections(marker)
         write = self.correct_lines(marker)
