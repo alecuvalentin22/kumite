@@ -1,7 +1,7 @@
 # Portfolio
 
 Only the main session writes this file (`kit/skills/oversee.md`). Check it with `python3 <kit>/tools/oversee_check.py --portfolio <this file>`.
-The `lead` cell names the current lead: its Agora participant, if any, and the id that its harness gave. Read it before you message a lead. It changes at once after the success line of a hand-over.
+The `lead` cell names the current lead: its Agora participant, if any, and the id that its harness gave. Read it before you message a lead. Before a start it gets `; next: dispatching`, then that lead's id in its place. It names only the next lead at once after the success line of a hand-over, or `DONE`.
 
 leads: 3
 units: 4

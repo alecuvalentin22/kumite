@@ -19,10 +19,11 @@ A ledger row of kind mistake closes with the name of its check, or with the word
 
 Do the steps in order. Put no pipe behind a command whose exit code counts: the pipe hides a failure.
 
-1. Push a branch and wait until CI is green on it, on every Python of `.github/workflows/ci.yml`. The newest Python
-   release must be in that list.
-2. Push the release branch. Read the remote ref back (`git ls-remote origin refs/heads/<branch>`): it must show the
-   sha that you mean to release.
+1. Push a branch with `--no-follow-tags` and wait until CI is green on it, on every Python of `.github/workflows/ci.yml`.
+   The newest Python release must be in that list. The green run must be of the very sha that you release; after a
+   new commit start again here.
+2. Push the release branch with `--no-follow-tags`. Read the remote ref back (`git ls-remote origin refs/heads/<branch>`):
+   it must show that sha. In every readback a line counts only with the exact full ref name.
 3. Only then push the tag. Read it back (`git ls-remote origin "refs/tags/<tag>" "refs/tags/<tag>^{}"`): the `^{}`
    line, or the only line if there is just one, must show that sha.
 4. Only then make the release from that tag.

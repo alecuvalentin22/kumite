@@ -7,7 +7,7 @@ Written against:
 
 Intent: <n> <the text of the latest "- Intent:" field of log.md>
 Scratch: <path> (<repo path>, <branch>)
-Agora session: <id; leave this line out while no session is open>
+Agora session: <id; leave this line out while no session is open, and in the last version before `release` or `done`>
 
 Running agents (one line each; "none" if empty):
 - <address: agent id, session id, or shell job and its answer file> - <unit> - waits on: <what> - result lands in: <file in the focus folder>
