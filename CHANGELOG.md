@@ -9,7 +9,7 @@ All notable changes are listed here, in the keep-a-changelog style.
   - Who is affected: anyone who started such an agent from the command line on a checkout or a text of others as the kit said. The texts of 0.1.4 to 0.1.11 name command-line reviewers. An agent started with the Agent tool is not meant here.
   - What to do: update the kit and restart running sessions. If you keep a start command of your own, add the settings below to it. Until then start no reviewer, spar side or arbiter from the command line on work of others.
   - What changed: every command-line reviewer, spar side and arbiter now starts with both settings of its CLI. For `claude -p` they are the environment variable `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`, set for that command, and `--setting-sources ""`; for `codex exec` they are `--ignore-user-config` and `-c project_doc_max_bytes=0`. A CLI that refuses one of them is not used for these roles. Your own settings do not load in such an agent either; give one that it needs on the command line. A `claude -p` implementer or runner gets at least the first setting.
-- Copilot: no setting was found that stops a checkout's hooks in `copilot -p` (CLI 1.0.116), so the kit no longer uses it for a read-only role. Use a side started with the Agent tool, or none.
+- Copilot: no setting was found that stops a checkout's hooks in `copilot -p` (CLI 1.0.116), so the kit's text now rules it out for a read-only role. Use a side started with the Agent tool, or none.
 - `kit/skills` and `kit/agents` hold 21,819 words, against 21,679 in 0.1.11.
 
 ### Known limits
