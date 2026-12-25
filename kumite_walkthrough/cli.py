@@ -1,0 +1,225 @@
+"""The commands (spec 4.1 to 4.7): the only place that gives an exit code or writes to standard error.
+
+0: passed. 1: the tour failed a rule. 2: wrong usage, or something could not be read, run or written. An answer
+that could not be given in full is never 0 or 1."""
+import argparse
+import json
+import os
+import sys
+
+from kumite_walkthrough import Problem, cover, describe, files, gaps, gitrun, render_html, render_md, select, sources, term, viewer_plain
+from kumite_walkthrough.model import shown
+
+EMPTY = "the diff is empty; there is nothing to walk through"
+KEYS = ("id", "path", "n", "old_start", "old_count", "new_start", "new_count", "added", "removed", "kind")
+
+
+class Parser(argparse.ArgumentParser):
+    def __init__(self, **kwargs):
+        if sys.version_info >= (3, 14):  # from here on argparse colours its text in a terminal
+            kwargs["color"] = False
+        super().__init__(allow_abbrev=False, **kwargs)
+
+    def error(self, message):
+        raise Problem("%s; see %s --help" % (message, self.prog))
+
+    def print_help(self, file=None):
+        _out(self.format_help())
+
+
+def _put(stream, text):
+    """Write and flush. After a failure the stream leads nowhere: else Python would try the rest again at its end,
+    and end with a code of its own."""
+    try:
+        stream.write(text)
+        stream.flush()
+    except OSError:
+        _drop(stream)
+        raise
+
+
+def _drop(stream):
+    null = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(null, stream.fileno())
+    finally:
+        os.close(null)
+
+
+def _stdout():
+    if sys.stdout is None:
+        raise Problem("cannot write standard output: it is closed")
+    return sys.stdout
+
+
+def _out(text):
+    try:
+        _put(_stdout(), text)
+    except OSError as err:
+        raise Problem("cannot write standard output: %s" % err.strerror)
+
+
+def _err(line):
+    """One line on standard error, by the display path of term.py. With standard error closed there is no reader."""
+    if sys.stderr is not None:
+        try:
+            _put(sys.stderr, term.show(line, "name")[0] + "\n")
+        except OSError as err:
+            raise Problem("cannot write standard error: %s" % err.strerror)
+
+
+def _say(message):
+    _err("walkthrough: " + message)
+
+
+def _exact(value):
+    """A path or id that a reader can copy: as it is, or a JSON string when it holds what a terminal must not
+    get or the stream cannot write."""
+    text, code = shown(value), getattr(sys.stdout, "encoding", None) or "utf-8"
+    plain = term.clean(text, True) == text and text.encode(code, "backslashreplace").decode(code) == text
+    return text if plain else json.dumps(value)
+
+
+def _not_compared(paths):
+    for path in paths or ():
+        _say("not compared: %s (marked assume-unchanged or skip-worktree)" % gaps.name(path))
+
+
+def _format(args):
+    _out(describe.as_json() if args.json else describe.plain())
+    return 0
+
+
+def _hunks(args):
+    top = gitrun.top(args.repo)
+    source = sources.read(top, *select.choose(top, args.base, args.head, args.since, args.commit, args.worktree, args.staged))
+    facts = [("source", source.source), ("base", source.base)] + [("head", source.head)] * (source.head is not None)
+    facts += [("diff_sha256", source.sha256), ("tour", select.tour_path(top, source.source, source.base, source.head))]
+    if args.json:
+        rows = [{key: getattr(h, key) for key in KEYS} for h in source.hunks]
+        _out(json.dumps(dict([("kumite_hunks", 1)] + facts + [("hunks", rows)]), indent=2) + "\n")
+    else:
+        lines = ["%s: %s" % (key, _exact(value)) for key, value in facts] + ["hunks: %d" % len(source.hunks)]
+        for h in source.hunks:
+            old, new = ("%d,%d" % (h.old_start, h.old_count), "%d,%d" % (h.new_start, h.new_count)) if h.kind == "text" else "--"
+            lines.append("%s %s +%d -%d %s %s" % (old, new, h.added, h.removed, h.kind, _exact(h.id)))
+        _out("\n".join(lines) + "\n")
+    _not_compared(source.not_compared)
+    if not source.hunks:
+        _say(EMPTY)
+    return 0
+
+
+def _checked(args, quiet=False):
+    """The tour and its Result, with the errors and what was not compared on standard error. quiet: say nothing
+    when the result may be shown, for the output then holds both."""
+    tour = files.read(args.file, args.repo)
+    result = cover.check(args.repo, tour.raw, tour.path)
+    if not (quiet and result.may_show):
+        for line in cover.lines(result.errors):
+            _err(line)
+        _not_compared(result.not_compared)
+    return tour, result
+
+
+def _check(args):
+    _, result = _checked(args)
+    if not result.ok:
+        return 1
+    _out("walkthrough: ok, %d stops, %d hunks covered\n" % (len(result.tour["stops"]), len(result.coverage.claims)))
+    return 0
+
+
+def _render(args):
+    if args.md is None and args.html is None:
+        raise Problem("render needs --md OUT, --html OUT or both")
+    tour, result = _checked(args)
+    if result.may_show:
+        outs = [(name, how(result).encode("utf-8")) for name, how in ((args.md, render_md.render), (args.html, render_html.render))
+                if name is not None]
+        files.write(gitrun.top(args.repo), result.source.source, tour, outs)
+    return 0 if result.ok else 1
+
+
+def _view(args):
+    _, result = _checked(args, quiet=True)
+    if result.may_show:
+        if args.file == "-":  # standard input was the tour, so the keys come from the terminal (4.15)
+            with term.open_keys() as keys:
+                _walk(result, keys)
+        elif sys.stdin is None:
+            raise Problem("cannot read the keys: standard input is closed")
+        else:
+            _walk(result, sys.stdin)
+    return 0 if result.ok else 1
+
+
+def _walk(result, keys):
+    """The viewer until its end. Ctrl-C and a reader that closed the output are ways to leave it, like q."""
+    out = _stdout()
+    try:
+        viewer_plain.run(result, keys, out)
+    except KeyboardInterrupt:
+        return
+    except BrokenPipeError:
+        _drop(out)
+    except OSError as err:  # what goes wrong with the keys is a Problem already
+        _drop(out)
+        raise Problem("cannot write standard output: %s" % err.strerror)
+
+
+def build_parser():
+    parser = Parser(prog="walkthrough", description="A checked, step-by-step tour of a change.",
+                    epilog="exit code: 0 passed, 1 the tour failed a rule, 2 usage or environment error")
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND", required=True)
+
+    def repo(command):
+        command.add_argument("--repo", metavar="DIR", default=os.curdir, help="a folder in the git work tree (default: the current one)")
+
+    def file(command):
+        command.add_argument("file", metavar="FILE", nargs="?", help="the tour file; - is standard input (default: the one in the git folder)")
+        repo(command)
+    p = commands.add_parser("format", help="print the fields of a tour file and the error codes")
+    p.add_argument("--json", action="store_true", help="as one JSON object, with an example")
+    p.set_defaults(run=_format)
+    p = commands.add_parser("hunks", help="print the hash and the hunk ids of a change")
+    p.add_argument("--base", metavar="B", help="with --head: the change from commit B to commit H")
+    p.add_argument("--head", metavar="H", help="the end of --base or --since (default for --since: HEAD)")
+    p.add_argument("--since", metavar="B", help="what was changed since the branch left B")
+    p.add_argument("--commit", metavar="C", help="one commit against its first parent")
+    p.add_argument("--worktree", action="store_true", help="the work tree against HEAD, new files included")
+    p.add_argument("--staged", action="store_true", help="the index against HEAD")
+    p.add_argument("--json", action="store_true", help="as one JSON object")
+    repo(p)
+    p.set_defaults(run=_hunks)
+    p = commands.add_parser("check", help="check a tour against the change")
+    file(p)
+    p.set_defaults(run=_check)
+    p = commands.add_parser("render", help="check, then write the tour as a document")
+    file(p)
+    p.add_argument("--md", metavar="OUT", help="write markdown to OUT")
+    p.add_argument("--html", metavar="OUT", help="write one HTML page to OUT")
+    p.set_defaults(run=_render)
+    p = commands.add_parser("view", help="check, then show the tour stop by stop")
+    file(p)
+    p.add_argument("--plain", action="store_true", help="the viewer that prints lines (the only one for now)")
+    p.set_defaults(run=_view)
+    return parser
+
+
+def main(argv=None):
+    """Run one command and give its exit code."""
+    try:
+        args = build_parser().parse_args(argv)
+        return args.run(args)
+    except Problem as err:
+        message = str(err)
+    except KeyboardInterrupt:
+        message = "interrupted"
+    except Exception as err:  # a fault of ours: without this Python would end with 1, "the tour failed a rule"
+        message = "internal error: %s: %s" % (type(err).__name__, err)
+    try:
+        _say(message)
+    except Problem:  # nobody can be told; the exit code still says it
+        pass
+    return 2

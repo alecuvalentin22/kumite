@@ -73,6 +73,7 @@ def blocks(result):
         put("text", "Parts: " + ", ".join(names[p] for p in hot) if hot else "")
         if names:
             put("active", (hot, "Diagram of the parts, stop " + s["id"]))
+        put("items", ["Look at %s, lines %d-%d, %s side" % (gaps.name(f["path"]), f["first"], f["last"], f["side"]) for f in s.get("focus", ())])
         put("text", show(s["story"], "story"))
         if "example" in s:
             under("Example: given", "text", show(s["example"]["given"], "story"))

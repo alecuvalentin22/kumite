@@ -83,6 +83,14 @@ class MarkdownTests(unittest.TestCase):
         self.assertEqual(page[-2:], "`\n")
         self.assertEqual(page.count("┌"), 2)  # two parts, drawn once
 
+    def test_focus_lines_stand_before_the_story(self):
+        repo, got = change(self, {"a.py": "1\n", "x_*y.py": "1\n2\n"}, {"a.py": "2\n", "x_*y.py": "1\n3\n"})
+        tour = full(got)
+        self.assertNotIn("Look at", render_md.render(check(repo, tour)))
+        tour["stops"][0]["focus"] = [{"path": "a.py", "side": "old", "first": 1, "last": 1}, {"path": "x_*y.py", "side": "new", "first": 1, "last": 2}]
+        self.assertIn("\n\nParts: two part\n\n- Look at a.py, lines 1-1, old side\n- Look at x\\_\\*y.py, lines 1-2, new side\n\nThe story.\n",
+                      render_md.render(check(repo, tour)))
+
     def test_no_document_after_an_early_error(self):
         repo, got = change(self, {"a.py": "one\n"}, {"a.py": "two\n"})
         for bad in (dict(title=""), dict(diff_sha256="0" * 64), dict(masked_paths=["b.py"])):

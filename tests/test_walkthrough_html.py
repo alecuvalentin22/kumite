@@ -85,6 +85,14 @@ class HtmlTests(unittest.TestCase):
             self.assertIn(part, page)
         self.assertIn(SITE + "a_(b)?c=<\"`\\>&copy;", got.text)  # the full address, as text
 
+    def test_focus_lines_of_a_stop(self):
+        repo, got = change(self, {"<b>.py": "1\n"}, {"<b>.py": "2\n"})
+        tour = full(got)
+        tour["stops"][0]["focus"] = [{"path": "<b>.py", "side": "new", "first": 1, "last": 1}]
+        page = render_html.render(check(repo, tour))
+        self.read(page)
+        self.assertIn("<ul>\n<li>Look at &lt;b&gt;.py, lines 1-1, new side</li>\n</ul>\n<p>The story.</p>\n", page)
+
     def test_a_line_about_the_end_of_a_file_is_not_coloured_as_code(self):
         self.assertIn('<span class="context">\\ No newline at end of file</span>', self.make({"a.rb": "1\n"}, {"a.rb": "2"}))  # end is a word of ruby
 
