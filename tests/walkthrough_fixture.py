@@ -1,9 +1,11 @@
-"""Test repos for the walkthrough tests. Built with gitrun.clean_env, so no user git file is read."""
+"""Test repos for the walkthrough tests. Built with gitrun.clean_env, so no user git file is read:
+not by the fixture's own calls, and with make() not by the code under test either."""
 import os
 import shutil
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -48,7 +50,10 @@ class Repo:
 
 
 def make(case, object_format=None):
-    """A Repo that is removed when the test case ends."""
+    """A Repo that is removed when the test case ends. Until then the process has its environment."""
     repo = Repo(object_format)
     case.addCleanup(repo.close)
+    own = mock.patch.dict(os.environ, repo.env, clear=True)
+    own.start()
+    case.addCleanup(own.stop)
     return repo

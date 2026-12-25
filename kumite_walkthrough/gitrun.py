@@ -6,23 +6,40 @@ import subprocess
 
 from kumite_walkthrough import Problem, diff
 
-REMOVED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-           "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CONFIG_PARAMETERS",
-           "GIT_CONFIG_COUNT", "GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS")
+# The variables of git that are passed on: where the user's own settings and git's own programs are.
+# Every other GIT_ variable goes: those that name a repository, an index or an object store (3.4), and
+# those that give settings, stop the search for the top folder, or write a trace.
+KEPT = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_ATTR_NOSYSTEM",
+        "GIT_EXEC_PATH", "GIT_DISCOVERY_ACROSS_FILESYSTEM")
+# Set for every call: no lock on the index; objects as they are stored, with no stand-in and no other
+# parents; no fetch of a missing object. The empty protocol list stops every transport, also in a git
+# that is too old to know GIT_NO_LAZY_FETCH.
+FIXED = {"GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C", "GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull,
+         "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "", "GIT_TERMINAL_PROMPT": "0"}
+# For every call: no pager, and no program of the repository's own settings started by a read.
+PINS = ["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull]
+TIMEOUT = 600  # seconds for one call
 # The diff command of 3.4 up to the revisions; callers add them and the `--`.
-DIFF = ["--no-pager", "-c", "core.quotepath=off", "-c", "core.bigFileThreshold=512m",
+DIFF = ["-c", "core.quotepath=off", "-c", "core.bigFileThreshold=512m",
         "-c", "diff.suppressBlankEmpty=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false",
         "-c", "diff.relative=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
         "--diff-algorithm=myers", "--no-indent-heuristic", "--full-index", "--src-prefix=a/",
         "--dst-prefix=b/", "--ignore-submodules=none", "--submodule=short", "--inter-hunk-context=0",
         "-U3", "-O" + os.devnull]
+_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _WHO = {"NAME": "Kumite Test", "EMAIL": "kumite-test", "DATE": "2026-01-01T00:00:00+0000"}
 
 
+class GitExit(Problem):
+    """Git ran and ended by itself with an exit status that is not 0. Every other failure (no git, a
+    signal, a time-out) is a plain Problem, so that it is never read as an answer of git."""
+
+
 def git_env(environ=None):
-    """The user's environment, with the location variables removed and the two settings of 3.4 set."""
-    out = {k: v for k, v in (os.environ if environ is None else environ).items() if k not in REMOVED}
-    out.update(GIT_OPTIONAL_LOCKS="0", LC_ALL="C")
+    """The user's environment for a read: the variables of git cut down to KEPT, then FIXED set."""
+    src = os.environ if environ is None else environ
+    out = {k: v for k, v in src.items() if not k.upper().startswith("GIT_") or k.upper() in KEPT}
+    out.update(FIXED)
     return out
 
 
@@ -37,24 +54,42 @@ def clean_env(home, environ=None):
     return out
 
 
-def run(top, args, env=None, stdin=None):
-    """One git call: an argument list, no shell, in the top folder. Returns stdout bytes."""
+def _call(folder, args, env, stdin):
+    """One git call: an argument list, no shell, in `folder`. Returns (stdout, stderr) bytes."""
+    feed = {"stdin": subprocess.DEVNULL} if stdin is None else {"input": stdin}
     try:
-        done = subprocess.run(["git"] + list(args), cwd=top, env=env or git_env(), input=stdin,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    except OSError as err:
+        done = subprocess.run(["git"] + PINS + list(args), cwd=folder, env=git_env() if env is None else env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=TIMEOUT, **feed)
+    except subprocess.TimeoutExpired:
+        raise Problem("git failed: no answer after %s seconds" % TIMEOUT)
+    except (OSError, ValueError) as err:  # ValueError: a NUL in an argument
         raise Problem("git failed: %s" % err)
+    if done.returncode < 0:
+        raise Problem("git failed: stopped by signal %d" % -done.returncode)
     if done.returncode:
-        first = done.stderr.decode("utf-8", "replace").strip().split("\n")[0]
-        raise Problem("git failed: " + first)
-    return done.stdout
+        raise GitExit("git failed: " + (_first(done.stderr) or "exit status %d" % done.returncode))
+    return done.stdout, done.stderr
+
+
+def _first(stderr):
+    return stderr.decode("utf-8", "replace").strip().split("\n")[0]
+
+
+def run(folder, args, env=None, stdin=None):
+    """One git call in `folder`, the top folder for all but the first. Returns stdout bytes."""
+    return _call(folder, args, env, stdin)[0]
+
+
+def one_path(out):
+    """The path git printed on one line: only the line end is cut, a name may end in a space."""
+    return os.fsdecode(out[:-1] if out.endswith(b"\n") else out)
 
 
 def top(repo):
     """The top folder of the work tree that holds `repo` (4.1)."""
     try:
-        out = run(repo, ["rev-parse", "--show-toplevel"]).decode("utf-8", "surrogateescape").strip()
-    except (Problem, OSError):
+        out = one_path(run(repo, ["rev-parse", "--show-toplevel"]))
+    except GitExit:
         out = ""
     if not out:
         raise Problem("not a git work tree: %s" % repo)
@@ -63,34 +98,56 @@ def top(repo):
 
 def resolve(folder, name):
     """A branch, tag or short id to the full id of a commit (3.3). Called once per name."""
-    return run(folder, ["rev-parse", "--verify", "--end-of-options", name + "^{commit}"]).decode().strip()
+    out = run(folder, ["rev-parse", "--verify", "--end-of-options", name + "^{commit}"])
+    oid = out.decode("utf-8", "replace").strip()
+    if not _ID.fullmatch(oid):
+        raise Problem("git failed: no full commit id for %s" % name)
+    return oid
 
 
 def is_commit(folder, oid):
-    """True when `git cat-file -t` prints exactly `commit` for this id (3.3, check side)."""
-    try:
-        return run(folder, ["cat-file", "-t", oid]).decode().strip() == "commit"
-    except Problem:
+    """True when this full id names a commit object (3.3, check side), False when it names nothing or
+    another kind. An object git cannot read is a Problem: git calls it missing too, but complains."""
+    if not _ID.fullmatch(oid):
         return False
+    out, err = _call(folder, ["cat-file", "--batch-check=%(objectname) %(objecttype)"], None,
+                     oid.encode("ascii") + b"\n")
+    words = out.decode("utf-8", "replace").split()
+    if words == [oid, "commit"]:
+        return True
+    if words == [oid, "missing"] and err.strip():
+        raise Problem("git failed: " + _first(err))
+    if len(words) != 2:
+        raise Problem("git failed: no clear answer about the object %s" % oid)
+    return False
 
 
 def pin(text, new_side):
-    """The binary pin (3.4): after each file block with no @@ line and a `Binary files ` line, add
-    `kumite-content-sha256 <hex or ->`. new_side(path bytes) gives the new-side bytes; a removal is `-`."""
+    """The binary pin (3.4): after each binary file block add `kumite-content-sha256 <hex or ->`.
+    new_side(path bytes) gives the new-side bytes; a removal is `-`."""
     out = []
     for seg in re.split(rb"(?m)^(?=diff --git )", text):
-        found = re.search(rb"(?m)^Binary files .* and (.*) differ\n", seg)
-        if found and not re.search(rb"(?m)^@@ ", seg):
-            lines = seg.split(b"\n")
-            block = diff._Block(lines[0])
-            block.head = lines[1:]
-            data = None if found.group(1) == b"/dev/null" else new_side(block.path())
-            seg += b"kumite-content-sha256 " + (hashlib.sha256(data).hexdigest().encode() if data is not None else b"-") + b"\n"
+        if b"\nBinary files " in seg:  # no line of a hunk starts so
+            block, = diff._blocks(seg)
+            file, _ = block.check()
+            value = "-" if file == "deleted" else hashlib.sha256(new_side(block.path())).hexdigest()
+            seg += b"kumite-content-sha256 " + value.encode("ascii") + b"\n"
         out.append(seg)
     return b"".join(out)
 
 
+def objects_diff(folder, revs, tree=None, env=None):
+    """Raw diff text of two stored states (range, staged): `revs` as in 3.4, without the `--`.
+
+    No work tree file has a part in it, so the user's own attributes file has none either. `tree` names
+    the commit whose attribute files count; None leaves them to the work tree."""
+    env = dict(git_env() if env is None else env, GIT_ATTR_NOSYSTEM="1")
+    if tree is not None:
+        env["GIT_ATTR_SOURCE"] = tree  # git 2.41 and later; an older one reads the work tree's
+    return run(folder, ["-c", "core.attributesFile=" + os.devnull] + DIFF + list(revs) + ["--"], env)
+
+
 def range_text(folder, base, head):
     """The canonical text of the diff between two commit ids (3.4)."""
-    raw = run(folder, DIFF + [base, head, "--"])
-    return diff.canonical(pin(raw, lambda p: run(folder, ["cat-file", "blob", "%s:%s" % (head, os.fsdecode(p))])))
+    raw = objects_diff(folder, [base, head], head)
+    return diff.canonical(pin(raw, lambda p: run(folder, ["cat-file", "blob", head + ":" + os.fsdecode(p)])))

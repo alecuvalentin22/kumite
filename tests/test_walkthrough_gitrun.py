@@ -134,7 +134,7 @@ class GitRunTests(unittest.TestCase):
         home = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, home, True)
         os.makedirs(os.path.join(home, "git"))
-        for name, text in ((".gitconfig", "[diff]\n\tnoprefix = true\n[init]\n\tdefaultBranch = trunk\n"),
+        for name, text in ((".gitconfig", "[broken\n"),  # every git call that reads it fails
                            ("git/ignore", "*.py\n"), ("git/attributes", "* -diff\n")):
             Path(home, name).write_text(text)
         with mock.patch.dict(os.environ, {"HOME": home, "XDG_CONFIG_HOME": home, "GIT_DEFAULT_HASH": "sha256"}):
@@ -143,6 +143,106 @@ class GitRunTests(unittest.TestCase):
             self.assertEqual((len(b2), len(h2)), (40, 40))
             self.assertEqual(summary(repo, b2, h2), want)
             self.assertEqual(want[1], ["a.py#1"])
+
+    def program(self, text):
+        """A folder that holds only a `git` made of this shell text, as the whole PATH."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = Path(folder, "git")
+        path.write_text("#!/bin/sh\n" + text)
+        path.chmod(0o755)
+        return mock.patch.dict(os.environ, {"PATH": folder})
+
+    def fails(self, start, call, *args):
+        with self.assertRaises(Problem) as ctx:
+            call(*args)
+        self.assertTrue(str(ctx.exception).startswith(start), str(ctx.exception))
+
+    def test_only_an_answer_of_git_means_no_work_tree(self):
+        repo = fixture.make(self)
+        self.fails("not a git work tree: ", gitrun.top, os.path.join(repo.top, ".git"))
+        self.fails("git failed: ", gitrun.top, os.path.join(repo.top, "no-such-folder"))
+        with mock.patch.dict(os.environ, {"PATH": os.path.join(repo.dir, "home")}):
+            self.fails("git failed: ", gitrun.top, repo.top)
+            self.fails("git failed: ", gitrun.is_commit, repo.top, "1" * 40)
+
+    @unittest.skipIf(os.name == "nt", "needs a shell script as git")
+    def test_a_signal_or_a_time_out_is_a_failure_of_git(self):
+        repo = fixture.make(self)
+        with self.program("kill -9 $$\n"):
+            self.fails("git failed: stopped by signal 9", gitrun.top, repo.top)
+            self.fails("git failed: stopped by signal 9", gitrun.is_commit, repo.top, "1" * 40)
+        with self.program("exec /bin/sleep 20\n"), mock.patch.object(gitrun, "TIMEOUT", 0.2):
+            self.fails("git failed: no answer", gitrun.top, repo.top)
+
+    @unittest.skipIf(os.name == "nt", "no such name on Windows")
+    def test_top_folder_keeps_its_last_space_and_ignores_a_ceiling(self):
+        repo = fixture.make(self)
+        name = os.path.join(repo.top, "end ")
+        repo.git("init", "-q", name)
+        os.mkdir(os.path.join(name, "sub"))
+        with mock.patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": name}):
+            self.assertEqual(gitrun.top(os.path.join(name, "sub")), name)
+
+    def test_is_commit_tells_no_from_a_failure(self):
+        repo, base, head = two_commits(self)
+        self.assertTrue(gitrun.is_commit(repo.top, base))
+        for other in ("1" * 40, repo.git("rev-parse", head + "^{tree}"), head[:12], "HEAD", head + "\n" + base):
+            self.assertFalse(gitrun.is_commit(repo.top, other), other)
+        stored = Path(repo.top, ".git", "objects", base[:2], base[2:])
+        stored.chmod(0o644)
+        stored.write_bytes(b"junk")
+        self.fails("git failed: ", gitrun.is_commit, repo.top, base)
+
+    def test_replacement_refs_and_grafts_are_not_followed(self):
+        repo, base, head = two_commits(self)
+        want = summary(repo, base, head)
+        repo.git("replace", head, base)
+        repo.write(".git/info/grafts", head + "\n")
+        self.assertEqual(repo.git("diff", base, head), "")  # git itself follows the stand-in
+        self.assertEqual(summary(repo, base, head), want)
+        self.assertEqual(gitrun.resolve(repo.top, head + "^"), base)
+
+    @unittest.skipIf(os.name == "nt", "needs a shell script as the transport")
+    def test_a_missing_object_is_never_fetched(self):
+        repo, _, _ = two_commits(self)
+        mark = os.path.join(repo.dir, "fetched")
+        for key, value in (("core.repositoryFormatVersion", "1"), ("extensions.partialClone", "origin"),
+                           ("remote.origin.promisor", "true"), ("protocol.ext.allow", "always"),
+                           ("remote.origin.url", "ext::sh -c touch% " + mark)):
+            repo.git("config", key, value)
+        for gone in (None, "GIT_NO_LAZY_FETCH"):  # the second round stands for an older git
+            with mock.patch.dict(gitrun.FIXED):
+                gitrun.FIXED.pop(gone, None)
+                try:
+                    gitrun.is_commit(repo.top, "1" * 40)
+                except Problem:
+                    pass  # both answers are right here; what counts is that nothing ran
+                self.assertFalse(os.path.lexists(mark))
+        with self.assertRaises(Problem):
+            repo.git("cat-file", "-t", "1" * 40)
+        self.assertTrue(os.path.lexists(mark))  # without the guards the transport does run
+
+    def test_attributes_of_the_user_and_of_the_work_tree_do_not_change_a_range(self):
+        repo, base, head = two_commits(self)
+        want = summary(repo, base, head)
+        repo.git("config", "--unset", "core.attributesFile")
+        repo.write(os.path.join("..", "home", "git", "attributes"), "* -diff\n")
+        self.assertEqual(summary(repo, base, head), want)
+        version = [int(n) for n in re.findall(r"[0-9]+", repo.git("version"))[:2]]
+        if version >= [2, 41]:
+            repo.write(".gitattributes", "* -diff\n")
+            self.assertEqual(summary(repo, base, head), want)
+
+    def test_binary_pin_reads_a_name_that_looks_like_a_deletion(self):
+        repo = fixture.make(self)
+        name = "x and /dev/null"
+        repo.write(name, b"\0one")
+        base = repo.commit("one")
+        repo.write(name, b"\0two")
+        text = gitrun.range_text(repo.top, base, repo.commit("two"))
+        self.assertIn(b"kumite-content-sha256 " + hashlib.sha256(b"\0two").hexdigest().encode() + b"\n", text)
+        self.assertEqual([(h.kind, h.file) for h in diff.parse(text)], [("binary", "changed")])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,124 @@
+import os
+import stat
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+import walkthrough_fixture as fixture  # noqa: E402
+from kumite_walkthrough import Problem, diff, gitrun, snapshot  # noqa: E402
+
+
+def staged(repo):
+    with snapshot.private_index(repo.top) as env:
+        return gitrun.objects_diff(repo.top, ["--cached", "HEAD"], env=env)
+
+
+class SnapshotTests(unittest.TestCase):
+    def repo(self):
+        repo = fixture.make(self)
+        repo.write("a.txt", "one\n")
+        repo.commit("one")
+        return repo, Path(repo.top, ".git", "index")
+
+    def test_copy_is_used_and_removed(self):
+        repo, index = self.repo()
+        for error in (None, KeyError):
+            try:
+                with snapshot.private_index(repo.top) as env:
+                    copy = Path(env["GIT_INDEX_FILE"])
+                    self.assertEqual(copy.read_bytes(), index.read_bytes())
+                    self.assertNotIn(Path(repo.top), copy.parents)
+                    if os.name != "nt":
+                        self.assertEqual(stat.S_IMODE(copy.parent.stat().st_mode), 0o700)
+                    repo.write("b.txt", "b\n")
+                    repo.git("add", "b.txt")  # staged by another process: not in this copy
+                    self.assertEqual(gitrun.run(repo.top, ["ls-files"], env), b"a.txt\n" if not error else b"a.txt\nb.txt\n")
+                    if error:
+                        raise error()
+            except KeyError:
+                self.assertIs(error, KeyError)
+            self.assertFalse(os.path.lexists(str(copy.parent)))
+
+    def test_missing_index_reads_as_empty(self):
+        repo, index = self.repo()
+        index.unlink()
+        with snapshot.private_index(repo.top) as env:
+            self.assertEqual(gitrun.run(repo.top, ["ls-files"], env), b"")
+        self.assertFalse(os.path.lexists(str(index)))
+
+    def test_an_index_that_cannot_be_read_is_a_failure(self):
+        repo, index = self.repo()
+        index.unlink()
+        index.mkdir()
+        made = []
+        real = snapshot.tempfile.mkdtemp
+        with mock.patch.object(snapshot.tempfile, "mkdtemp", lambda **kw: made.append(real(**kw)) or made[-1]):
+            with self.assertRaises(Problem) as ctx:
+                staged(repo)
+        self.assertTrue(str(ctx.exception).startswith("cannot copy the index: "))
+        self.assertEqual([os.path.lexists(p) for p in made], [False])
+
+    def test_split_index_repo_reads_the_same(self):
+        repo, index = self.repo()
+        try:
+            repo.git("update-index", "--split-index")
+        except Problem:
+            self.skipTest("this git refuses a split index")
+        repo.write("a.txt", "two\n")
+        repo.git("add", "a.txt")
+        self.assertTrue(list(index.parent.glob("sharedindex.*")))
+        before = index.read_bytes()
+        self.assertEqual([h.id for h in diff.parse(staged(repo))], ["a.txt#1"])
+        self.assertEqual(index.read_bytes(), before)
+
+    def test_a_linked_work_tree_reads_its_own_index(self):
+        repo, _ = self.repo()
+        linked = os.path.join(repo.dir, "linked")
+        repo.git("worktree", "add", "-q", linked)
+        Path(linked, "new.txt").write_text("n\n")
+        gitrun.run(linked, ["add", "new.txt"], repo.env)
+        with snapshot.private_index(linked) as env:
+            self.assertEqual(gitrun.run(linked, ["ls-files"], env), b"a.txt\nnew.txt\n")
+
+    def test_the_index_of_the_repository_is_not_written(self):
+        repo, index = self.repo()
+        os.utime(os.path.join(repo.top, "a.txt"), (1, 1))  # git would like to note the new time
+        before, seen = index.read_bytes(), index.stat()
+        other = os.path.join(repo.dir, "other-index")
+        with mock.patch.dict(os.environ, {"GIT_INDEX_FILE": other}):
+            self.assertEqual(staged(repo), b"")
+            with snapshot.private_index(repo.top) as env:
+                self.assertEqual(gitrun.run(repo.top, gitrun.DIFF + ["HEAD", "--"], env), b"")
+        self.assertEqual((index.read_bytes(), index.stat().st_mtime_ns), (before, seen.st_mtime_ns))
+        self.assertFalse(os.path.lexists(other))
+
+    def test_an_edit_in_the_moment_of_the_add_is_seen(self):
+        repo, index = self.repo()
+        repo.git("config", "core.trustctime", "false")
+        path = os.path.join(repo.top, "a.txt")
+        os.utime(path, (1000000000, 1000000000))
+        repo.git("add", "a.txt")
+        repo.git("update-index", "--refresh")
+        with open(path, "r+b") as fh:  # same size, same file, same time as the index
+            fh.write(b"two\n")
+        os.utime(path, (1000000000, 1000000000))
+        os.utime(str(index), (1000000000, 1000000000))
+        with snapshot.private_index(repo.top) as env:
+            text = gitrun.run(repo.top, gitrun.DIFF + ["HEAD", "--"], env)
+        self.assertEqual([h.id for h in diff.parse(text)], ["a.txt#1"])
+
+    def test_no_program_of_the_repository_runs(self):
+        repo, _ = self.repo()
+        mark = os.path.join(repo.dir, "ran")
+        repo.git("config", "core.fsmonitor", "touch '%s'; false" % mark)
+        with snapshot.private_index(repo.top) as env:
+            gitrun.run(repo.top, gitrun.DIFF + ["HEAD", "--"], env)
+        self.assertFalse(os.path.lexists(mark))
+
+
+if __name__ == "__main__":
+    unittest.main()
