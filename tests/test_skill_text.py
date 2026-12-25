@@ -1192,7 +1192,9 @@ ALLOWED_MENTIONS = (
     "codex exec", "codex exec -m <id>", "codex exec -o", "codex exec -s read-only", "codex exec --json",
     "copilot -p", "ps -p",
 )
-CLI_WORD = re.compile(r"(?<![\w.-])(?:claude|codex|copilot)(?!\w)")
+CLI_WORD = re.compile(r"(?<![\w.-])(?:claude|codex|copilot)(?!\w)", re.IGNORECASE)
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")       # it ends at the next run of as many backticks
+FULL_START = re.compile(r"\s-o\s+\S|--output-last-message|\.exit\b|[>;&|]")      # an output file, an exit file or an operator
 START_WORD = re.compile(r"(?<![\w-])(?:-\w*p\w*|--print|--prompt|exec|e(?=\s|$))(?![\w-])")   # `e` is short for `exec`
 
 
@@ -1203,6 +1205,7 @@ def text_blocks(text):
         if kind == "text" and not line.strip():
             last = None
             continue
+        heading = kind == "text" and re.match(r" *#{1,6}(\s|$)", line)       # an indented line after it is code
         if kind == "indent" and last == "text":
             kind = "text"                                     # it goes on with the paragraph above
         line = " ".join(re.split(r"[ \t]+", line)).strip()
@@ -1210,20 +1213,25 @@ def text_blocks(text):
             blocks[-1] = (kind != "text", blocks[-1][1] + (" " if kind == "text" else "\n") + line)
         else:
             blocks.append((kind != "text", line))
-        last = kind
+        last = None if heading else kind
     return blocks + [(True, ln.strip()) for ln in text.splitlines() if ln.strip()[:3] in ("```", "~~~")]
 
 
 def refused_starts(text):
     """The blocks that hold the word of a CLI and a word that starts a side anywhere, once the listed commands are taken out.
-    A code block is listed only as a whole; in a paragraph a code span is. Nothing in a block is parsed as shell."""
+    A code block is listed only as a whole; in a paragraph a whole code span in single backticks is. Nothing is parsed as shell.
+    It catches an ordinary start that an author writes into the kit's text, not one that is disguised on purpose (built from shell
+    variables, with other quoting, or started by another tool)."""
+    def without_listed(span):
+        return " " if len(span.group(1)) == 1 and span.group(2) in ALLOWED_STARTS + ALLOWED_MENTIONS else span.group(0)
+
     refused = []
     for code, block in text_blocks(text):
         rest = "" if code and block in ALLOWED_STARTS else block
         if not code:
-            for entry in ALLOWED_STARTS + ALLOWED_MENTIONS:
-                rest = rest.replace("`" + entry + "`", " ")
-        if CLI_WORD.search(rest) and START_WORD.search(rest):
+            rest = CODE_SPAN.sub(without_listed, rest)
+        # As written, and with each backslash at a line end taken out: it can cut a word in two.
+        if any(CLI_WORD.search(form) and START_WORD.search(form) for form in (rest, rest.replace("\\\n", ""))):
             refused.append(block)
     return refused
 
@@ -1297,7 +1305,9 @@ class StartCommandTests(unittest.TestCase):
         for entry in ALLOWED_STARTS + ALLOWED_MENTIONS:
             self.assertTrue(any("`" + entry + "`" in block for block in paragraphs), entry)
         for mention in ALLOWED_MENTIONS:
-            self.assertNotRegex(re.sub(r"<[^<>\s]*>", "X", mention), r"\s-o\s+\S|\.exit\b|[>;&|]", mention)      # no full start among them
+            self.assertNotRegex(re.sub(r"<[^<>\s]*>", "X", mention), FULL_START, mention)      # no full start among them
+        for start in ("codex exec --output-last-message X", "codex exec -o X", "claude -p > X", "codex exec; echo $? X.exit"):
+            self.assertRegex(start, FULL_START)
 
     def test_the_kit_docs_readme_and_examples_hold_only_listed_starts_and_mentions(self):
         self.assertEqual(scan_starts(start_command_files()), [])
@@ -1320,6 +1330,23 @@ class StartCommandTests(unittest.TestCase):
                      "Use claude -p here.", "Use `claude\n-p x` here.", "- Use `claude\n      -p x` here.", "```claude -p x > y```",
                      "> Use `codex\n> exec x` here."):
             self.assertEqual(len(refused_starts(text)), 1, text)
+
+    def test_a_mention_inside_a_longer_span_or_in_code_after_a_heading_is_refused(self):
+        # Wrong version: the text of the mention taken out wherever it stands.
+        for text in ("Use `` x=`claude -p` `` here.", "Use ``echo `codex exec` > a`` here.", "Use ``claude -p`` here.",
+                     "# T\n    x=`claude -p`", "## T\n    `codex exec`"):
+            self.assertEqual(len(refused_starts(text)), 1, text)
+        for text in ("# T\nUse `claude -p` here.", "## `claude -p`", "Use ``a`` and `claude -p`.", "Use this:\n    `claude -p` here."):
+            self.assertEqual(refused_starts(text), [], text)
+
+    def test_a_word_cut_in_two_at_a_line_end_is_refused(self):
+        # Wrong version: a search in the block as written only, or only in the block with the cuts taken out.
+        for command in ("codex ex\\\nec -o a -", "cla\\\nude -p x", "claude --pr\\\nint x", "claude\\\n-p x"):
+            for text in (fenced(command), indented(command)):
+                self.assertEqual(len(refused_starts(text)), 1, text)
+
+    def test_the_word_of_a_cli_is_found_in_any_case(self):
+        self.assert_refused("Claude -p x", "CODEX exec x", "Copilot --prompt x")
 
     def test_text_without_both_words_is_no_start(self):
         for text in ("a `copilot --model <id>` session", "`claude mcp list`", "`mkdir -p a`", "`codex --version > <file>`",
