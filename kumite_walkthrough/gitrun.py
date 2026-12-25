@@ -32,7 +32,12 @@ _WHO = {"NAME": "Kumite Test", "EMAIL": "kumite-test", "DATE": "2026-01-01T00:00
 
 class GitExit(Problem):
     """Git ran and ended by itself with an exit status that is not 0. Every other failure (no git, a
-    signal, a time-out) is a plain Problem, so that it is never read as an answer of git."""
+    signal, a time-out) is a plain Problem, so that it is never read as an answer of git.
+    `silent` is the exit status when git gave no reason on stderr, else None."""
+
+    def __init__(self, message, silent=None):
+        super().__init__(message)
+        self.silent = silent
 
 
 def git_env(environ=None):
@@ -67,17 +72,29 @@ def _call(folder, args, env, stdin):
     if done.returncode < 0:
         raise Problem("git failed: stopped by signal %d" % -done.returncode)
     if done.returncode:
-        raise GitExit("git failed: " + (_first(done.stderr) or "exit status %d" % done.returncode))
+        said = _first(done.stderr)
+        raise GitExit("git failed: " + (said or "exit status %d" % done.returncode), None if said else done.returncode)
     return done.stdout, done.stderr
 
 
 def _first(stderr):
-    return stderr.decode("utf-8", "replace").strip().split("\n")[0]
+    """The first line of a complaint, or "": git's hints are advice (GIT_GRAFT_FILE brings one), no complaint."""
+    lines = stderr.decode("utf-8", "replace").strip().split("\n")
+    return next((ln for ln in lines if ln.strip() and not ln.startswith("hint:")), "")
 
 
 def run(folder, args, env=None, stdin=None):
     """One git call in `folder`, the top folder for all but the first. Returns stdout bytes."""
     return _call(folder, args, env, stdin)[0]
+
+
+def read_all(folder, args, env=None):
+    """run() for a listing: a complaint of git (a folder it may not open) is a Problem, for the list is
+    then not whole, though git ends with 0."""
+    out, err = _call(folder, args, env, None)
+    if _first(err):
+        raise Problem("git failed: " + _first(err))
+    return out
 
 
 def one_path(out):
@@ -115,7 +132,7 @@ def is_commit(folder, oid):
     words = out.decode("utf-8", "replace").split()
     if words == [oid, "commit"]:
         return True
-    if words == [oid, "missing"] and err.strip():
+    if words == [oid, "missing"] and _first(err):
         raise Problem("git failed: " + _first(err))
     if len(words) != 2:
         raise Problem("git failed: no clear answer about the object %s" % oid)
