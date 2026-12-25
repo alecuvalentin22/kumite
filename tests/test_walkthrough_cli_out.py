@@ -117,41 +117,52 @@ class ViewTests(Base):
     def on_a_terminal(self, raw, args, typed):
         """(exit code, what the terminal showed, are its modes as before) of the command, with the tour on a pipe
         that is used up and closed. Each text of `typed` is typed when the line of help was shown once more."""
+        import fcntl
         import pty
         import termios
         left, right = os.pipe()
         os.write(right, raw)
         os.close(right)
-        pid, master = pty.fork()
+        master, slave = pty.openpty()  # held open here, so that its modes can still be read when the command has ended
+        before = termios.tcgetattr(master)
+        pid = os.fork()
         if not pid:
             try:
-                os.dup2(left, 0)
+                os.setsid()
+                fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+                for number, end in enumerate((left, slave, slave)):
+                    os.dup2(end, number)
                 os.execv(sys.executable, [sys.executable, TOOL] + args)
             finally:
                 os._exit(99)
         os.close(left)
-        shown, end, count, same, before = b"", time.monotonic() + 60, 0, None, termios.tcgetattr(master)
+        shown, end, count, status = b"", time.monotonic() + 60, 0, None
         try:
-            while time.monotonic() < end:
+            while True:
+                if status is None:
+                    done, code = os.waitpid(pid, os.WNOHANG)
+                    status = code if done else None
                 if count < len(typed) and shown.count(b"q: quit") > count:
                     os.write(master, typed[count])
                     count += 1
-                if waiting.select([master], [], [], 0.2)[0]:
+                if waiting.select([master], [], [], 0 if status is not None else 0.2)[0]:
+                    part = b""
                     try:
                         part = os.read(master, 65536)
                     except OSError as err:  # so Linux says that the other end is closed
                         self.assertEqual(err.errno, errno.EIO)
-                        part = b""
-                    if not part:
-                        break
                     shown += part
-                if count == len(typed) and shown.count(b"q: quit") <= count:
-                    same = termios.tcgetattr(master)[:4] == before[:4]
-            else:
-                os.kill(pid, signal.SIGKILL)
+                    if part:
+                        continue
+                if status is not None:
+                    break
+                if time.monotonic() > end:
+                    os.kill(pid, signal.SIGKILL)
+                    status = os.waitpid(pid, 0)[1]
+            same = termios.tcgetattr(master)[:4] == before[:4]
         finally:
+            os.close(slave)
             os.close(master)
-            status = os.waitpid(pid, 0)[1]
         return os.WEXITSTATUS(status) if os.WIFEXITED(status) else -os.WTERMSIG(status), shown.decode("utf-8").replace("\r\n", "\n"), same
 
     @POSIX
