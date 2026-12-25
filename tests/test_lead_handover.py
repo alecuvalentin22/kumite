@@ -1,6 +1,7 @@
 import contextlib
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
@@ -1705,10 +1706,10 @@ class TheLastLineSettles(Base):
     COUNTS = "- Settled: not resumed a1: its answer counts (stop line 1)"
     FAILED = "- Settled: not resumed a1: no valid review (stop line 1)"
 
-    def judge(self, *lines):
+    def judge(self, *lines, task=None):
         """(the second answer, the lines to write) with these lines, each in an entry of its own."""
         self.write("log.md", LOG + "".join(entry(13 + k, line) for k, line in enumerate(lines)))
-        _, answers, out, _ = self.check()
+        _, answers, out, _ = self.check(*(["--task", "a1=" + task] if task else []))
         return answers[1], self.to_write(out)
 
     def test_of_two_lines_the_last_one_decides(self):
@@ -1770,14 +1771,40 @@ class TheLastLineSettles(Base):
         self.put_marker(agents=["agents:", "- agent a1: no file"])
         runs, unread, free = ["- Settled: %s (stop line 1)" % text for text in (
             "resumed a1: running", "not resumed a1: its state cannot be read", "not resumed a1: out of turns")]
-        for stop in ("interrupted", "finished before the stop"):
+        for stop in ("interrupted", "finished before the stop", "running", "unknown before, running after"):
             self.write("inbox.md", "")
             self.stop_line("a1 " + stop)
-            for state, good in (("running", [runs]), ("unreadable", [unread]), ("ended", [runs, unread, free])):
+            for state, good in (("running", [runs]), ("unreadable", [unread]), ("ended", [unread, free])):
                 with self.subTest(stop=stop, state=state):
                     for line in (runs, unread, free, self.NONE, runs.replace("running", "ended")):
                         self.write("log.md", LOG + entry(13, line))
                         self.assertEqual(self.next("--task", "a1=" + state)[0], "YES" if line in good else "NO", line)
+
+    def test_a_state_that_goes_against_the_stop_lines_is_settled_by_nothing(self):
+        # Wrong versions: only the last stop line, or only one that has to be settled, is held against the state; a line is
+        # still printed for the log; the state of this call is held against an older marker.
+        ended, runs = lead_handover.ENDED, ("running", "unknown before, running after")
+        unknown = ("running before, unknown after", "unknown before and after")
+        lines = [self.NONE] + [self.COUNTS.replace("its answer counts", why) for why in lead_handover.WHY.values()]
+        self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
+        self.at("a1.txt", "answer", "10:14")
+        for stops in [(s,) for s in ended + runs + unknown] + [("interrupted", "running"), ("running", "interrupted")]:
+            self.write("inbox.md", "")
+            self.stop_line("a1 " + stops[0])
+            self.stop_line("a1 " + stops[-1])
+            for state, code in itertools.product(("ended", "running", "unreadable"), ("", "0")):
+                against = bool(state == "running" and set(stops) & set(ended) or state == "ended" and stops[-1] in runs)
+                self.at("a1.txt.exit", code, "10:15")
+                with self.subTest(stops=stops, state=state, code=code):
+                    seen = [self.judge(*pair, task=state) for pair in [()] + [(n, n.replace("line 1", "line 2")) for n in lines]]
+                    self.assertEqual(("YES", []) in seen, not against)
+                    told = "--task=a1=%s goes against the stop lines: read its state again" % state
+                    self.assertEqual((told in self.check("--task", "a1=" + state)[2], ("NO", []) in seen), (against, against))
+        self.put_marker(name="HANDED-BACK.11", agents=["agents:", "- agent a1: a1.txt"], number=11)
+        self.stop_line("a1 finished before the stop", number=11)
+        self.write("inbox.md", self.inbox.read_text(encoding="utf-8").replace("stopped 12", "stopped 10"))
+        for argv, want in (([], False), (["--marker", "HANDED-BACK.11"], True)):
+            self.assertEqual("goes against" in self.check("--task", "a1=running", *argv)[2], want)
 
     def test_a_resumed_chain_keeps_working(self):
         # Wrong version: a `Settling` that was cut off is taken as settled by the line before it.
@@ -2112,7 +2139,7 @@ class NextLead(Base):
                 ("unread", no_file, "interrupted", "unreadable", None, "",
                  [cut_off % "not resumed a1: its state cannot be read"]),
                 ("ended", no_file, "interrupted", "ended", None, "",
-                 ["- Settling: resume a1 (stop line 1)", cut_off % "resumed a1: running",
+                 ["- Settling: resume a1 (stop line 1)", 
                   cut_off % "not resumed a1: it ended with its final answer"]),
                 ("recover", wrapper, "interrupted", "ended", None, "", [cut_off % "run stopped at hand-back, no result: a1"]),
                 ("no review", wrapper, "interrupted", "ended", "10:19", "", [cut_off % "not resumed a1: no valid review"]),
@@ -2147,7 +2174,7 @@ class NextLead(Base):
                 self.assertEqual((code, answers), (1, ("DONE", "NO")))
                 self.assertEqual(self.to_write(out), want)
                 old = self.log.read_text(encoding="utf-8")
-                for lines in [want] if kind != "ended" else [want, want[:2], want[2:]]:
+                for lines in [want] if kind != "ended" else [want, want[1:]]:
                     self.write("log.md", old + "\n" + entry(14, *lines))
                     code, answers, out, _ = self.check(*tasks)
                     self.assertEqual((code, answers, self.to_write(out)), (0, ("DONE", "YES"), []))
@@ -2579,7 +2606,7 @@ class Brief(Base):
         self.assertEqual([line for line in out if "agent a1" in line and " -> " in line],
                          ["HANDED-BACK: agent a1: `interrupted` in stop line 1, not settled in log.md -> "
                           + lead_handover.ACTIONS["unsettled"]])
-        self.assertEqual(len(self.to_write("\n".join(out))), 3)
+        self.assertEqual(len(self.to_write("\n".join(out))), 2)
 
     def test_the_normal_brief(self):
         self.write("briefs/old.md", "Kit: 0.1.7\n/x/kumite/0.1.7/tools\n", -90)
@@ -2664,7 +2691,7 @@ class Brief(Base):
         log = ["log it by its line below"]
         words = {
             "hash": ["stop and tell the main session"], "marker": ask, "no stop line": ask, "stop failed": ask,
-            "unreadable": wait + ["tell the main session"], "running": wait,
+            "unreadable": wait + ["tell the main session"], "running": wait, "contrary": wait,
             "no state": ["read its state", "if it cannot be read, tell the main session"],
             "recover": ["unless the log shows it done already"] + log + [
                 "start it again under a fresh tag or the next run number", "usual start rules and session limits"],

@@ -30,8 +30,10 @@ marker is not in that form) and newer files that nothing listed can have written
 it; after the owner's word go on with stopline.
 The last line on an agent settles it, and only as `check` prints it for what is seen now, --task too: other words in an
 older log open it again. Only `not resumed` for an agent with no answer file may give its own reason, and not while
---task says running or unreadable. If the spellings of a path lead to more than one file, or the `.exit` is not beside
-the answer, no answer counts and check says so. An answer or `.exit` that is there but cannot be read gives exit 2.
+--task says running or unreadable. Nothing settles a wrapper that is ended in a stop line and running in --task, or running
+there and ended here, whatever its `.exit` holds: read its state again; if it stays so, only a new stop line helps.
+If the spellings of a path lead to more than one file, or the `.exit` is not beside the answer, no answer counts and
+check says so. An answer or `.exit` that is there but cannot be read gives exit 2.
 A list that stopline cannot read ends in `stop failed`, outside this tool, and goes back to the owner.
 
 Exit 2: a usage error, or something could not be read, listed, run or written.
@@ -84,6 +86,7 @@ STOP_STATES = {
 }
 STATE_WORDS = "|".join(re.escape(s) for s in sorted(set(STOP_STATES.values()), key=len, reverse=True))
 ENDED = ("finished before the stop", "interrupted", "unknown before, ended after")
+RUNS = ("running", "unknown before, running after")
 ID_WORD = r"[A-Za-z0-9_.@-]+"
 ID = re.compile(ID_WORD)
 STOP_LINE = re.compile(r"(old lead stopped|stop failed) ([0-9]+):(.*)")
@@ -151,6 +154,7 @@ READ_MARKER = ("read HANDED-BACK yourself and wait for all that it names; if you
                "only the owner's word ends this wait")
 READ_STATE = ("read its state from the harness or the end of its transcript and call again with --task; "
               "if it cannot be read, only the owner can say that it ended (--task=%s=ended)")
+AGAINST = "goes against the stop lines: read its state again; if it stays so, tell the main session"
 READ_PS = "ps cannot be read: try again, or tell the owner"
 # The kind of a reason -> what `handover.md` says to do.
 ACTIONS = {
@@ -160,7 +164,7 @@ ACTIONS = {
     "stop failed": ASK_ACTION,
     "unreadable": WAIT_ACTION + "; tell the main session",
     "no state": "read its state from the harness or the end of its transcript; if it cannot be read, tell the main session",
-    "running": WAIT_ACTION,
+    "running": WAIT_ACTION, "contrary": WAIT_ACTION,
     # an agent with an answer file is a CLI wrapper: it is never resumed
     "recover": "unless the log shows it done already: " + LOG_LINE + ", then start it again under a fresh tag or the next "
                "run number, by the usual start rules and session limits",
@@ -845,14 +849,20 @@ class View:
                 or last in [line for _, line in self.settle_lines(kind, agent, k)])
 
     def kind(self, marker, agent):
-        """The kind of what is left of an agent that a stop line shows."""
+        """The kind of what is left of an agent that a stop line shows; `contrary`: the --task state of a wrapper goes
+        against the stop lines of the marker that this call judges."""
         listed = next((a for a in marker.agents if a.id == agent), None)
-        return self.left(marker, listed) if listed and listed.answer else "unsettled"
+        if not listed or not listed.answer:
+            return "unsettled"
+        shown = [state for line in self.stops(marker) for i, state in line.agents if i == agent]
+        state = self.tasks.get(agent) if shown and marker.name == self.marker.name else None
+        against = set(shown) & set(ENDED) if state == "running" else state == "ended" and shown[-1] in RUNS
+        return "contrary" if against else self.left(marker, listed)
 
     def settle_lines(self, kind, agent, k):
         """What to write for an agent that the k-th stop line shows; printed only if `Marker.names` knows the agent."""
-        if kind == "recover":
-            return ((IN_RESUME, NO_RESULT % (agent, k)),)
+        if kind in ("recover", "contrary"):
+            return ((IN_RESUME, NO_RESULT % (agent, k)),) if kind == "recover" else ()
         if kind != "unsettled":
             return ((IN_RESUME, NOT_RESUMED % (agent, WHY[kind], k)),)
         runs = ("if agent %s runs, also after a resume" % agent, RESUMED % (agent, "running", k))
@@ -864,7 +874,7 @@ class View:
                      NOT_RESUMED % (agent, "its state cannot be read", k)),)
         again = [NO_RESULT % (agent, k)] if any(RESUME % (agent, k) in e.lines for e in self.log.entries) else []
         return (*(("if agent %s ended again before its answer" % agent, line) for line in again),
-                ("before a resume of agent %s" % agent, RESUME % (agent, k)), runs,
+                ("before a resume of agent %s" % agent, RESUME % (agent, k)), *(() if state == "ended" else (runs,)),
                 ("if agent %s ended with its final answer; for another reason not to resume it, that reason" % agent,
                  NOT_RESUMED % (agent, "it ended with its final answer", k)))
 
@@ -945,9 +955,9 @@ class View:
             if not agent.answer:
                 unseen = unseen or state != "ended"
                 continue
-            kind = self.left(marker, agent)
+            kind = self.kind(marker, agent.id)
             ended = state == "ended" or (state is None and self.record(agent)[1])
-            if kind != "saved" and (ended or (state != "running" and kind == "recover")):
+            if kind not in ("saved", "contrary") and (ended or (state != "running" and kind == "recover")):
                 recover.append(self.no_answer(marker, agent, kind, code))
         stops = self.stops(marker)
         if stops and stops[-1].problem(marker) is None:
@@ -1030,9 +1040,12 @@ class View:
         # 4: what each stop cut off is settled, and no last line on an agent goes against what is seen now
         for k, line in enumerate(stops, 1):
             for agent, state in line.agents:
-                if (cut(state) or self.last_line(marker, agent, k)) and not self.settled(marker, agent, k):
-                    kind = self.kind(marker, agent)
+                kind = self.kind(marker, agent)
+                needs = kind == "contrary" or cut(state) or self.last_line(marker, agent, k)
+                if needs and not self.settled(marker, agent, k):
                     unlisted = "" if agent in marker.ids() else ", not listed in the marker"
+                    if kind == "contrary":
+                        unlisted = ": --task=%s=%s %s" % (agent, self.tasks[agent], AGAINST)
                     reasons.append(Reason(kind, "agent %s: `%s` in stop line %d, not settled in log.md%s"
                                           % (agent, state, k, unlisted), agent,
                                           write=self.settle_lines(kind, agent, k) if marker.names(agent) else ()))
