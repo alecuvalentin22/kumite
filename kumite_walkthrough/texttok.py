@@ -9,7 +9,7 @@ Candidate = collections.namedtuple("Candidate", "text kind line runs")
 Trimmed = collections.namedtuple("Trimmed", "name line")
 
 _PIECE = re.compile(r"`([^`]*)`(?::([0-9]+(?:-[0-9]+)?))?|[^\s`]+")
-_LINE = re.compile(r"^(.*):([0-9]+)(?:-([0-9]+))?$", re.S)
+_LINE = re.compile(r"(.*):([0-9]+)(?:-([0-9]+))?", re.S)
 _LEAD, _TRAIL = "([{<\"'", ")]}>\"'.,;:!?"
 
 
@@ -37,11 +37,12 @@ def candidates(text):
 
 def trim(text):
     """Step 2: trim punctuation, split a line part, drop a leading ./. The name is None when
-    the text is never a mention (it holds "://", no ASCII letter, or an empty segment)."""
+    the text is never a mention (it holds "://", no ASCII letter, or an empty segment). A line part
+    is given as written: 4-2 is (4, 2)."""
     old = None
     while old != text:
         old, text = text, text.lstrip(_LEAD).rstrip(_TRAIL)
-    line, m = None, _LINE.match(text)
+    line, m = None, _LINE.fullmatch(text)
     if m:
         text, line = m.group(1), _lines(m.group(2) + ("-" + m.group(3) if m.group(3) else ""))
     name = text[2:] if text.startswith("./") else text

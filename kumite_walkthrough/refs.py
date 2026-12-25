@@ -1,15 +1,11 @@
 """R9, R11 and R13 (spec 3.7) as pure functions of a checked tour and its hunks (diff.Hunk list)."""
-import json
-import re
-
-from kumite_walkthrough.model import Error
-
-_ODD = re.compile("[\x00-\x1f\x7f-\x9f]")
+from kumite_walkthrough.model import Error, shown
 
 
-def shown(name):
-    """A name inside an error line: a JSON string when it holds a control character or starts with a quote."""
-    return json.dumps(name, ensure_ascii=False) if _ODD.search(name) or name.startswith('"') else name
+def own_side(hunks):
+    """The side a line with no named side is on, for the hunks of one path (at least one): the new side,
+    or the old one when the diff deletes the file. An emptied file still has its new side, with no lines."""
+    return "old" if all(h.file == "deleted" for h in hunks) else "new"
 
 
 def _claimed(stop, by_id):
@@ -17,9 +13,10 @@ def _claimed(stop, by_id):
     return [by_id[i] for i in stop["hunks"] if i in by_id]
 
 
-def _inside(hunk, side, first, last):
+def inside(hunk, side, first, last):
+    """Are the lines first to last (not reversed) all in the range of the hunk on that side?"""
     start, count = (hunk.new_start, hunk.new_count) if side == "new" else (hunk.old_start, hunk.old_count)
-    return bool(count) and start <= first and last <= start + count - 1
+    return bool(count) and start <= first <= last <= start + count - 1
 
 
 def focus(obj, hunks):
@@ -32,7 +29,7 @@ def focus(obj, hunks):
             there = [h for h in mine if h.path == path]
             if not there:
                 found.append(Error("E-FOCUS", at, "%s has no hunk that this stop claims" % shown(path)))
-            elif not any(_inside(h, entry["side"], entry["first"], entry["last"]) for h in there):
+            elif not any(inside(h, entry["side"], entry["first"], entry["last"]) for h in there):
                 found.append(Error("E-FOCUS", at, "lines %d-%d are not inside one hunk of %s that this stop claims, on the %s side"
                                    % (entry["first"], entry["last"], shown(path), entry["side"])))
     return found
@@ -42,12 +39,12 @@ def findings(obj, hunks):
     """R11: every finding is attached to exactly one stop that suits its path and line."""
     by_id, found = {h.id: h for h in hunks}, []
     claims = [_claimed(s, by_id) for s in obj["stops"]]
-    attached = {}
+    attached = {}  # finding id -> {stop index: index of its first entry there}; a repeat is no second stop
     for i, stop in enumerate(obj["stops"]):
         for j, fid in enumerate(stop["finding_ids"]):
-            attached.setdefault(fid, []).append((i, j))
+            attached.setdefault(fid, {}).setdefault(i, j)
     for k, f in enumerate(obj["findings"]):
-        where, path = attached.get(f["id"], []), f.get("path")
+        where, path = attached.get(f["id"], {}), f.get("path")
         if len(where) != 1:
             found.append(Error("E-FINDING", "findings[%d]" % k, "%s is attached to %d stops; it needs exactly one" % (f["id"], len(where))))
         if path is None:
@@ -56,13 +53,13 @@ def findings(obj, hunks):
         if not mine:
             found.append(Error("E-FINDING", "findings[%d].path" % k, "%s is not a changed path" % shown(path)))
             continue
-        side = f.get("side") or ("new" if any(h.new_count for h in mine) else "old")
+        side = f.get("side") or own_side(mine)
         first = next((i for i, c in enumerate(claims) if any(h.path == path for h in c)), None)
-        for i, j in where:
+        for i, j in where.items():
             at, there = "stops[%d].finding_ids[%d]" % (i, j), [h for h in claims[i] if h.path == path]
             if not there:
                 found.append(Error("E-FINDING", at, "this stop claims no hunk of %s" % shown(path)))
-            elif "line" in f and not any(_inside(h, side, f["line"], f["line"]) for h in there):
+            elif "line" in f and not any(inside(h, side, f["line"], f["line"]) for h in there):
                 found.append(Error("E-FINDING", at, 'line %d is not on the %s side of a hunk this stop claims; '
                                    'for a removed line write "side": "old", else leave line out' % (f["line"], side)))
             elif "line" not in f and i != first:

@@ -36,6 +36,11 @@ class TextTokTests(unittest.TestCase):
             self.assertIsNone(texttok.trim(text).name, text)
         self.assertEqual(texttok.trim("12:30").line, (30, 30))
 
+    def test_a_line_part_ends_the_text(self):
+        self.assertEqual(texttok.trim("a.py:3"), ("a.py", (3, 3)))
+        self.assertEqual(texttok.trim("a.py:3\n"), ("a.py:3\n", None))
+        self.assertEqual(texttok.trim("a.py:4-2"), ("a.py", (4, 2)))  # as written; textpath refuses it
+
 
 if __name__ == "__main__":
     unittest.main()

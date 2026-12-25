@@ -11,6 +11,9 @@ HUNKS = diff.parse(
     b"diff --git a/new.py b/new.py\nnew file mode 100644\n--- /dev/null\n+++ b/new.py\n@@ -0,0 +1,3 @@\n+a\n+a\n+a\n"
     b"diff --git a/gone.py b/gone.py\ndeleted file mode 100644\n--- a/gone.py\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n-a\n"
     b"diff --git a/b.py b/b.py\n--- a/b.py\n+++ b/b.py\n@@ -1,1 +1,1 @@\n-a\n+b\n"
+    b"diff --git a/bare.py b/bare.py\n--- a/bare.py\n+++ b/bare.py\n@@ -1,2 +0,0 @@\n-a\n-a\n"
+    b"diff --git a/kind b/kind\ndeleted file mode 100644\n--- a/kind\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n-a\n"
+    b"diff --git a/kind b/kind\nnew file mode 120000\n--- /dev/null\n+++ b/kind\n@@ -0,0 +1 @@\n+a\n"
     b"diff --git a/pic.bin b/pic.bin\nBinary files a/pic.bin and b/pic.bin differ\n")
 
 
@@ -88,6 +91,57 @@ class RefsTests(unittest.TestCase):
         self.assertEqual(codes(bad), [("E-MASK", "masked_paths[1]"), ("E-MASK", "masked_paths[2]")])
         self.assertTrue(bad[0].text.startswith("conf/secret.yml is not a changed path; fix masked_paths"))
         self.assertEqual(len(bad[1].text.splitlines()), 1)
+
+    def test_the_side_of_an_emptied_file_is_not_the_side_of_a_deleted_one(self):
+        """bare.py is emptied and still there, gone.py is deleted: the hunks differ in their file mark only."""
+        def run(path, hid, **kw):
+            stops = [{"id": "S1", "hunks": hid, "finding_ids": ["F1"]}]
+            return refs.findings(tour(stops, [dict({"id": "F1", "path": path}, **kw)]), HUNKS)
+        self.assertEqual(run("gone.py", ["gone.py#1"], line=1), [])
+        (bad,) = run("bare.py", ["bare.py#1"], line=1)
+        self.assertEqual((bad.code, bad.location), ("E-FINDING", "stops[0].finding_ids[0]"))
+        self.assertIn('line 1 is not on the new side', bad.text)
+        self.assertEqual(run("bare.py", ["bare.py#1"], line=1, side="old"), [])
+        self.assertEqual(run("bare.py", ["bare.py#1"]), [])
+        # a file that became a link has a removal and an addition: its new side exists
+        self.assertEqual(run("kind", ["kind#1", "kind#2"], line=1), [])
+        self.assertEqual(len(run("kind", ["kind#1", "kind#2"], line=2)), 1)
+        self.assertEqual(run("kind", ["kind#1", "kind#2"], line=2, side="old"), [])
+        self.assertEqual(len(run("kind", ["kind#1"], line=1)), 1)  # the stop claims the removal only
+        # a binary file has no lines on any side
+        self.assertEqual(len(run("pic.bin", ["pic.bin#0"], line=1)), 1)
+        self.assertEqual(run("pic.bin", ["pic.bin#0"]), [])
+
+    def test_a_repeated_finding_id_is_one_attachment(self):
+        def run(*ids, **kw):
+            stops = [{"id": "S%d" % (n + 1), "hunks": ["a.py#1"], "finding_ids": f} for n, f in enumerate(ids)]
+            return refs.findings(tour(stops, [dict({"id": "F1", "path": "a.py", "line": 10}, **kw)]), HUNKS)
+        self.assertEqual(run(["F1", "F1"]), [])
+        self.assertEqual(codes(run(["F1", "F1"], line=99)), [("E-FINDING", "stops[0].finding_ids[0]")])
+        (two,) = run(["F1", "F1"], ["F1"])
+        self.assertEqual(two.text, "F1 is attached to 2 stops; it needs exactly one")
+        (none,) = run([])
+        self.assertEqual(none.text, "F1 is attached to 0 stops; it needs exactly one")
+
+    def test_an_open_important_finding_is_no_error(self):
+        stops = [{"id": "S1", "hunks": ["a.py#1"], "finding_ids": ["F1"]}]
+        for level in ("blocker", "important", "nit"):
+            f = {"id": "F1", "path": "a.py", "line": 10, "level": level, "state": "open", "text": "t"}
+            self.assertEqual(refs.findings(tour(stops, [f]), HUNKS), [])
+
+    def test_a_reversed_range_is_inside_nothing(self):
+        self.assertTrue(refs.inside(HUNKS[0], "new", 10, 11))
+        self.assertFalse(refs.inside(HUNKS[0], "new", 11, 10))
+
+    def test_every_odd_name_stays_on_one_line(self):
+        for odd in ("\x85", "\u2028", "\n", "\x1b"):
+            name = "a" + odd + "b.py"
+            t = tour([{"id": "S1", "hunks": ["a.py#1"], "focus": [focus(name, 1, 1)], "finding_ids": ["F1"]}],
+                     [{"id": "F1", "path": name}], [name])
+            for errors in (refs.focus(t, HUNKS), refs.findings(t, HUNKS), refs.masked(t, HUNKS)):
+                self.assertEqual(len(errors), 1)
+                self.assertEqual(len(errors[0].text.splitlines()), 1, errors)
+                self.assertIn('"a\\u%04xb.py"' % ord(odd) if odd != "\n" else '"a\\nb.py"', errors[0].text)
 
 
 if __name__ == "__main__":

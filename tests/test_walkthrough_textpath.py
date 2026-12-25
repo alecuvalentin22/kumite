@@ -10,10 +10,12 @@ KNOWN = ["a.py", "src/Makefile", "gone.py", "README.md", "Makefile.bak", "kit/sk
 
 
 def hunks_of(*paths):
-    """A diff in which each path has one hunk, lines 1-5 on both sides; gone.py is deleted, lines 4-6."""
+    """A diff in which each path has one hunk, lines 1-5 on both sides; gone.py is deleted, lines 4-6;
+    bare.py is emptied, lines 4-6."""
     text = b""
     for p in paths:
         head = b"deleted file mode 100644\n--- a/%s\n+++ /dev/null\n@@ -4,3 +0,0 @@\n-x\n-x\n-x\n" if p == "gone.py" else \
+            b"--- a/%s\n+++ b/%s\n@@ -4,3 +0,0 @@\n-x\n-x\n-x\n" if p == "bare.py" else \
             b"--- a/%s\n+++ b/%s\n@@ -1,5 +1,5 @@\n" + b"-x\n" * 5 + b"+y\n" * 5
         text += (b"diff --git a/%s b/%s\n" + head).replace(b"%s", p.encode())
     return diff.parse(text)
@@ -95,6 +97,38 @@ class TextPathTests(unittest.TestCase):
         (msg,) = problems("`dir/no\x01pe.py`")
         self.assertEqual(len(msg.splitlines()), 1)
         self.assertTrue(msg.startswith('"dir/no\\u0001pe.py" is not a file'))
+
+    def test_an_emptied_file_has_a_new_side_with_no_lines(self):
+        both = dict(known=["gone.py", "bare.py"], changed=("gone.py", "bare.py"))
+        self.assertEqual(problems("gone.py:4 and `gone.py`:4-6 and bare.py", **both), [])
+        self.assertEqual(problems("bare.py:4", **both), ["bare.py:4 is outside the changed lines"])
+        self.assertEqual(problems("see `bare.py`:4-6", **both), ["bare.py:4-6 is outside the changed lines"])
+
+    def test_a_reversed_range_is_an_error(self):
+        self.assertEqual(problems("a.py:2-4 and `a.py`:2-4"), [])
+        self.assertEqual(problems("a.py:4-2 and `a.py`:4-2"), ["a.py:4-2 is outside the changed lines"] * 2)
+        self.assertEqual(problems("gone.py:6-4"), ["gone.py:6-4 is outside the changed lines"])
+
+    def test_a_line_part_inside_and_after_a_span_are_both_judged(self):
+        self.assertEqual(problems("`a.py:2`:3"), [])
+        self.assertEqual(problems("`a.py:999`:3"), ["a.py:999 is outside the changed lines"])
+        self.assertEqual(problems("`a.py:3`:999"), ["a.py:999 is outside the changed lines"])
+        self.assertEqual(problems("`see x/a.py:9`:3", known=["x/a.py"], changed=("x/a.py",)),
+                         ["x/a.py:9 is outside the changed lines"])
+
+    def test_a_span_that_ends_in_a_line_end(self):
+        self.assertEqual(problems("`a.py\n` and `a.py:3\n`"), [])
+        self.assertEqual(problems("`a.py:9\n`"), ["a.py:9 is outside the changed lines"])
+
+    def test_a_known_folder_with_a_space_is_not_a_mention(self):
+        self.assertEqual(problems("in `my conf.d`", known=["my conf.d/x"]), [])
+        only(self, "in `my conf.d`", "my conf.d")
+
+    def test_names_that_would_split_an_error_line(self):
+        for odd, form in (("\x85", "\\u0085"), ("\u2028", "\\u2028"), ("\x1b", "\\u001b")):
+            (msg,) = problems("`my%sfile.py`" % odd, known=["my%sfile.py" % odd])
+            self.assertEqual(len(msg.splitlines()), 1)
+            self.assertTrue(msg.startswith('"my%sfile.py" is not a file' % form), msg)
 
 
 if __name__ == "__main__":
