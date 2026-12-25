@@ -32,7 +32,7 @@ run with Agora.
 | Pause and resume a lead | action `release` with an outcome that starts `load`, `owner` or `handed back`; the next session accepts the same hand-over |
 | Stop a unit, restart a unit | a discussion thread on the scope, its title starting `stop <unit>` or `restart <unit>`, posted by the main session |
 | Re-read the rulings before each launch | `agora_threads` with `states=["open"]` and limit 200 |
-| One question for the owner, each with a recommendation | `agora_post` with kind `decision`, audience `everyone`, options and a recommendation |
+| One question for the owner, each with a recommendation | `agora_post` with kind `decision`, audience `everyone`, options and a recommendation, with no named approver: the decider is then the lead's owner, and the main session can read the thread |
 | The owner answers | `agora_decide`; the lead reads the thread and acts only on state `decided` |
 | Replace a dead lead | the owner releases the hand-over; takeover is not used |
 | Live alert to the owner | the events stream with `needs_me=true`, and the owner's `agora_inbox` |
@@ -57,19 +57,25 @@ prints `>999999999999999` (tokens) or `>999999999999.99` (dollars), a long count
 nothing on stdout, and the note has no cost line. The lead renews `next.md` before it posts the note.
 
 `python3 <kit>/tools/agora_call.py note --focus <focus>` prints the whole note: the active units, the present step, and
-the cost line if there are cost records. It sends nothing. It refuses when `next.md` does not fit `log.md`.
+the cost line if there are cost records. It sends nothing. It compares the last entry number, the line count and the
+sha256 in `next.md` with `log.md`, not the Intent: a printed note does not show that the Intent is current. It refuses an
+Intent with a 64-digit hash of its own (a pinned spec). The Intent stays as it is, and the note is the cost line alone.
 
-`python3 <kit>/tools/agora_call.py --url <base> <operation> --json-file <path>` sends one call. The token comes from the
-environment variable `AGORA_TOKEN`. The tool has the calls that the skill uses; `agora_decide`, `agora_inbox` and the
-events stream are not among them. It never tries twice: after exit 3 a write may have arrived, so read the state in Agora
-first. `--help` has the operations, the form of the `Agora:` line for a remote endpoint, and the exit codes.
+`python3 <kit>/tools/agora_call.py --url <base> --charter <charter> <operation> --json-file <path>` sends one call.
+Without `--charter` only `http` on `127.0.0.1` or `[::1]` works. The token comes from the environment variable
+`AGORA_TOKEN`. The tool has the calls that the skill uses; `agora_decide`, `agora_inbox` and the events stream are not
+among them. It never tries twice: after exit 3 a write may have arrived, so read the state in Agora first. `--help` has
+the operations, the form of the `Agora:` line for a remote endpoint, and the exit codes.
 
 ## Waiting for runs
 
-A notice that a run ended can get lost. So the main session and the leads wait with
+A notice that a run ended can get lost. So the main session and the leads wait for registered runs with
 `python3 <kit>/tools/run_ends.py --focus <focus> --wait <minutes>`, at most 60 minutes for one wait. It lists each
-registered run that ended and that nobody has acknowledged. At the limit it prints `nothing ended, <n> running`; that is
-no alarm, and nothing is stopped or restarted for it. The two lines that it reads are in `docs/run-ends.md`.
+registered run that ended and that nobody has acknowledged. At the limit report what it printed: an end can
+come at the last look, and `nothing ended, <n> running` is printed only when there was none. A reached limit is no alarm,
+and nothing is stopped or restarted for it. The tool sees only runs with a `- Run:` line and their exit files: waits for
+an agent's report, a verdict or the harness's state stay as in `split.md` and `handover.md`. The two lines that it reads
+are in `docs/run-ends.md`.
 
 ## A new kit while leads run
 
@@ -79,6 +85,7 @@ its own kit rule (`kit/skills/handover.md`, "Each new generation").
 
 ## Known problems in Agora
 
+- A scope without `component:` in front, the bare `<project>/<feature>`, is refused.
 - A REST call with an unknown argument name is refused, but the answer does not say which name.
 - The `commit` of a checkpoint must be 7 to 40 lower-case hex characters; other text is refused.
 - Before an upgrade from an older version, stop the server and back up the database and its audit log together. The
