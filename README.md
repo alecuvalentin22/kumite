@@ -146,8 +146,9 @@ Two rules for a lead that works across sessions.
 
 The intent line (`conduct.md`): before each action that can change something, the lead writes one `- Intent:` line in
 `log.md`. It names the unit, the command, where it runs, every file it will write and what ends it. After the action it
-writes the Result and lists as `undeclared` any changed file that the Intent, an Intent open after its stamp, and the closed list do not name. Since 0.1.9, `python3 tools/focus_check.py <focus folder>` checks the form of these lines in five checks, K1 to
-K5 (form, pairing, new files, agent records, hand-back). It reads the folder and changes nothing. Exit 0 is a pass, 1 is one
+writes the Result and lists as `undeclared` any changed file that the Intent, an Intent open after its stamp, and the closed list do not name. Since 0.1.9, `python3 tools/focus_check.py <focus folder>` checks these lines in six checks, K1 to
+K6 (form, pairing, new files, agent records, hand-back and, since 0.1.13, merge evidence: a passing review or the owner's
+word in the log for each merged sha). It reads the folder and changes nothing. Exit 0 is a pass, 1 is one
 or more failures, one line each, and 2 is a usage error or a read failure, a missing `log.md` too. `conduct.md` says when an
 agent's record may be missing. The tool proves form, not truth: `new files:` is the lead's or
 the agent's own statement, and that a line was written before its action cannot be seen in files.

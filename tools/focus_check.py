@@ -4,8 +4,9 @@
 Usage: focus_check.py <focus folder>
 
 Reads `log.md`, `next.md`, `charter.md`, `intents/` and the `HANDED-BACK`
-markers of the folder, and changes nothing. Five checks, K1 to K5 (the rules
-are in `kit/skills/conduct.md`, "Around every action"):
+markers of the folder, and changes nothing. Six checks, K1 to K6 (the rules
+are in `kit/skills/conduct.md`, "Around every action"; for K6 in
+`kit/skills/quick-lane.md`, step 8 and "Accepted residual"):
 
   K1 form          every lead Intent has a unit and the four parts, none empty
   K2 pairing       every `(intent n)` names an earlier Intent; each Intent has
@@ -17,13 +18,24 @@ are in `kit/skills/conduct.md`, "Around every action"):
                    has well formed I<k> and R<k> lines
   K5 hand-back     the last line of each HANDED-BACK marker closes the
                    Intent that wrote it
+  K6 evidence      each sha that a `git merge` Intent names has a passing
+                   review, or the owner's word, in an earlier entry
+
+The two forms K6 reads, each field on one line, the first two in one entry:
+  - Commit: <sha>
+  - Reviews: <model>: <PASS or ISSUES>, <text>; <model>: ...
+  - Accepted residual: <sha> | findings: <numbers> | owner, <date>: "<words>"
+K6 cannot see that a verdict is true, that the owner said the words, or that
+two model families were needed. Run it before the merge: an open Intent needs
+its evidence too.
 
 K3 and K4 prove form, not truth: `new files:` is the lead's statement (K3) or
 the agent's (K4). That a line was written before its action, that no action
 is missing and that a path is the right one cannot be seen in files.
 
 Exit codes: 0 pass, 1 one or more failures (one line each), 2 the folder is
-not readable. Open Intents are printed as "open:" lines and do not fail.
+not readable. Open Intents are printed as "open:" lines and do not fail; nor
+do "note:" lines, which K6 prints for a merge under kit 0.1.11 or older.
 
 Rules of the reading (every error a checker meets counts as unsafe):
   - Only "the file is not there" is an answer. Any other error from the folder
@@ -71,7 +83,30 @@ Rules of the reading (every error a checker meets counts as unsafe):
   - Not seen: an alias, a script, `eval`, `git pull`, `git.exe`, and the word
     `git` written with quotes or escapes or held in a variable. A mention such
     as `git grep 'git merge'` fails.
+  - K6 takes the verdicts on one sha together. For each reviewer (the name as
+    written) the last one decides, and every one must be PASS. An ISSUES also
+    ends with a later PASS of `arbiter confirm <model>`. An item with another
+    word, with both words or one of them twice, or under a `- Commit:` that is
+    not one sha alone, is unclear: it is no PASS, and only a later PASS of the
+    same reviewer replaces it. A `;` always ends an item. An item that holds a
+    verdict but names no reviewer stays unclear. `none` is no review.
+  - The owner's word stands in for the PASS on its sha. It covers what the log
+    says up to the end of its own entry, not a later ISSUES. `<numbers>` are
+    such as `P1, P3`; `<date>` is YYYY-MM-DD, with or without HH:MM.
+  - Evidence in the entry of the merge Intent itself does not count. A short
+    sha (7 digits or more) fits a longer one that begins with it; one that fits
+    two different shas of the log is no evidence and has none.
+  - A merge whose closing Result begins `fail`, `failed` or `blocked` needs no
+    evidence, nor do `--abort` and `--quit`. A run that fails K1 is not read.
+  - The kit is the last `- Kit:` line above the merge. 0.1.11 or older gives a
+    note; no such line, or one that is not `<x.y.z>`, fails as usual.
+  - For K6 a line in a fenced block is no evidence, no Kit line and no Result.
+    A fence that is never closed, or that holds the head of an entry, fails
+    each later merge that needs evidence. The merge Intent itself counts in a
+    fence too, as in K1. Verdicts with no `- Commit:` in their entry, or in a
+    state cell of `units.md`, are not seen.
 """
+import datetime
 import os
 import re
 import stat
@@ -299,7 +334,7 @@ SKIPPED = re.compile(r"\s*(?:-[Cc]\s+%s|--no-pager|-p|--paginate|--bare|--no-opt
                      r"|--literal-pathspecs)(?=\s|$)" % PATH)
 WORD = re.compile(r"\s*([a-z0-9][a-z0-9-]*(?=[\s;)]|$)|--(?:version|help)(?=[\s;)]|$))")
 FORM = re.compile(r"git(?:\s+-C\s+%s)?\s+merge(?:\s+--(?:abort|quit)"
-                  r"|(?:\s+(?:--ff-only|--no-ff|--no-edit|--quiet|-q))*\s+(?:[0-9a-fA-F]{64}|[0-9a-fA-F]{7,40})"
+                  r"|(?:\s+(?:--ff-only|--no-ff|--no-edit|--quiet|-q))*\s+(?P<sha>[0-9a-fA-F]{64}|[0-9a-fA-F]{7,40})"
                   r"(?:\s+-m\s+(?P<text>'[^']*'|\"[^\"$`\\]*\"))?)(?=\s*$|\s+&&\s+\S|\s*;)" % PATH)
 EXPANDS = re.compile(r"[`$*?\[{~]|<\(|>\(")
 UNCLEAR = "a `git merge` run cannot be analysed: %s"
@@ -307,16 +342,17 @@ NO_SHA = ("a `git merge` run names no sha in the one form allowed: `git [-C <pat
           "[--ff-only | --no-ff | --no-edit | --quiet | -q] <sha> [-m '<text>']`, then the end, ` && ` or `;`")
 
 
-def merge_problem(run):
-    """None if `run` holds no `git merge`, or only ones of the one form; else why not."""
-    merges, texts = [], []
+def read_merges(run):
+    """(problem, shas): None if `run` holds no `git merge`, or only ones of the one form, else why not; and the
+    sha of each merge, none where there is a problem."""
+    merges, texts, shas = [], [], []
     for git in GIT.finditer(run):
         pos = git.end()
         while SKIPPED.match(run, pos):
             pos = SKIPPED.match(run, pos).end()
         word = WORD.match(run, pos)
         if word is None and run[pos:].strip():
-            return UNCLEAR % "the word after `git` is not a plain word"
+            return UNCLEAR % "the word after `git` is not a plain word", []
         if word is not None and word.group(1) == "merge":
             merges.append(git.start())
     bad = False
@@ -325,15 +361,153 @@ def merge_problem(run):
         bad = bad or form is None
         if form and form.group("text"):
             texts.append(form.span("text"))
+        if form and form.group("sha"):
+            shas.append(form.group("sha").lower())
     if any(a <= start < b for start in merges for a, b in texts):
-        return UNCLEAR % "a `git merge` stands inside a `-m` text"
+        return UNCLEAR % "a `git merge` stands inside a `-m` text", []
     rest = run
     for a, b in sorted(set(texts), reverse=True):
         rest = rest[:a] + "x" + rest[b:]
     found = EXPANDS.search(rest) if merges else None
     if found:
-        return UNCLEAR % ("`%s` would be expanded by the shell" % found.group().strip())
-    return NO_SHA if bad else None
+        return UNCLEAR % ("`%s` would be expanded by the shell" % found.group().strip()), []
+    return (NO_SHA, []) if bad else (None, shas)
+
+
+def merge_problem(run):
+    return read_merges(run)[0]
+
+
+# What K6 reads (see the docstring).
+FENCE = re.compile(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})")
+BLOCK = re.compile(r"(?:[-*+]|\d+[.)])\s|#")               # a line that ends the value of the field above it
+SHA = re.compile(r"[0-9a-f]{64}|[0-9a-f]{7,40}")
+HEX = re.compile(r"(?<![0-9a-z])[0-9a-f]{7,64}(?![0-9a-z])")
+VERDICT = re.compile(r"\b(?:PASS|ISSUES)\b")
+CONFIRM = re.compile(r"arbiter confirm \S")
+NUMBER = r"[A-Za-z]*\d+"
+OWNER_WORD = re.compile(r"(?P<sha>\S+)\s*\|\s*findings:\s*%s(?:(?:\s*,\s*|\s+)%s)*\s*"
+                        r"\|\s*owner,\s*(?P<date>\d{4}-\d\d-\d\d)(?: \d\d:\d\d)?:\s*\".*\w.*\"" % (NUMBER, NUMBER))
+NO_MERGE = re.compile(r"(?:fail(?:ed)?|blocked)(?=[\s,;:.|(]|$)", re.I)
+KIT = re.compile(r"(-\s+)?Kit:\s*(\S*)")
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+LAST_WITHOUT_K6 = (0, 1, 11)
+
+
+def mask_fences(lines, heads):
+    """(the lines, with "" for each one of a fenced block; the line numbers where a fence opens that is never
+    closed or that holds a line of `heads`)."""
+    out, faults = [], []
+    mark = None
+    for number, line in enumerate(lines, 1):
+        found = FENCE.match(line)
+        if mark is None and not found:
+            out.append(line)
+            continue
+        out.append("")
+        if mark is None:
+            mark, opened, bad = found.group(1), number, False
+        elif found and found.group(1).startswith(mark) and not line[found.end():].strip():
+            if bad:
+                faults.append(opened)
+            mark = None
+        elif number in heads:
+            bad = True
+    if mark is not None:
+        faults.append(opened)
+    return out, faults
+
+
+def full_fields(lines):
+    """{name: [value]} of the lines of one entry. A value goes on over the lines that Markdown adds to it."""
+    fields = {}
+    values = None
+    blank = False
+    for line in lines:
+        field = FIELD.match(line)
+        if field:
+            values = fields.setdefault(field.group(1).strip(), [])
+            values.append(field.group(2).strip())
+        elif not line.strip():
+            blank = True
+            continue
+        elif BLOCK.match(line) or (blank and not line[0].isspace()):
+            values = None
+        elif values is not None:
+            values[-1] += "\n" + line.strip()
+        blank = False
+    return fields
+
+
+def fits(a, b):
+    return a.startswith(b) or b.startswith(a)
+
+
+def fits_two(sha, shas):
+    """True if `sha` begins two shas of the log that are not one sha at two lengths."""
+    longer = [s for s in shas if s.startswith(sha)]
+    longest = max(longer, key=len, default="")
+    return any(not longest.startswith(s) for s in longer)
+
+
+def read_reviews(value, clear, states):
+    """Put the verdicts of one `- Reviews:` value into `states`, {reviewer: PASS, ISSUES or unclear}. `clear` is
+    False where it is not certain which sha they are about: then a PASS is unclear."""
+    who = None
+    for item in value.split(";"):
+        item = " ".join(item.split())
+        head = item.split(",", 1)[0]
+        name, colon, word = head.partition(": ")
+        if not colon:
+            name, colon, word = head.rpartition(":")
+        verdicts = len(VERDICT.findall(item))
+        if not colon or not name.strip():
+            if verdicts:
+                states["`%s` (no reviewer)" % item] = "unclear"
+            elif item and who is not None:
+                states[who] = "unclear"         # a `;` in the text: what follows may be another review
+            continue
+        who, word = name.strip(), word.strip()
+        states[who] = word if verdicts == 1 and VERDICT.fullmatch(word) and (clear or word == "ISSUES") else "unclear"
+        if states[who] == "PASS" and CONFIRM.match(who):
+            for other in [o for o in states if states[o] == "ISSUES"]:
+                del states[other]
+
+
+def owner_word(value):
+    """The sha that a well formed `- Accepted residual:` line names, else None."""
+    found = OWNER_WORD.fullmatch(value) if "\n" not in value else None       # a line of its own
+    try:
+        datetime.date(*map(int, found.group("date").split("-")))
+    except (AttributeError, ValueError):        # not the form, or no such day
+        return None
+    sha = found.group("sha").lower()
+    return sha if SHA.fullmatch(sha) else None
+
+
+def evidence_problem(sha, earlier, shas):
+    """None if the fields of the earlier entries hold a passing review of `sha` or the owner's word, else why not."""
+    if fits_two(sha, shas):
+        return "fits two different shas of the log"
+    states = {}
+    word = False
+    for fields in earlier:
+        commits = [c.lower() for c in fields.get("Commit", [])]
+        if any(fits(sha, named) for c in commits for named in HEX.findall(c)):
+            clear = len(commits) == 1 and bool(SHA.fullmatch(commits[0])) and not fits_two(commits[0], shas)
+            for value in fields.get("Reviews", []):
+                read_reviews(value, clear, states)
+        for value in fields.get("Accepted residual", []):
+            named = owner_word(value)
+            if named and fits(sha, named) and not fits_two(named, shas):
+                states.clear()
+                word = True
+    bad = ["%s: %s" % (who, state) for who, state in states.items() if state != "PASS"]
+    if bad:
+        return "has a last verdict that is not PASS (%s)" % "; ".join(bad)
+    if not states and not word:
+        return "has no PASS under its `- Commit:` and no owner's word in an earlier entry"
+    return None
 
 
 def names_intent(line):
@@ -374,6 +548,7 @@ class Checker:
         self.folder = folder
         self.failures = []
         self.opened = []
+        self.notes = []
 
     def fail(self, check, where, message):
         self.failures.append("%s %s: %s" % (check, where, message))
@@ -411,6 +586,7 @@ class Checker:
         self.k3()
         self.k4()
         self.k5()
+        self.k6(text)
         self.list_open()
 
     def is_handled(self, n, after):
@@ -621,6 +797,49 @@ class Checker:
                            for e in self.entries):
                     self.fail("K5", "Intent %d" % n, "is open at hand-back and has no `- Id:` entry")
 
+    # -- K6 -------------------------------------------------------------
+    def k6(self, text):
+        entries = parse_log(text)       # all of them: evidence may stand before the first Intent
+        merges = []
+        for i, e in enumerate(entries):
+            for value in e.get("Intent"):
+                merges += [(i, sha) for sha in read_merges(split_intent(value)[1].get("run", ""))[1]]
+        if not merges:
+            return
+        lines, faults = mask_fences(text.splitlines(), {e.line for e in entries})
+        ends = [e.line - 1 for e in entries[1:]] + [len(lines)]
+        fields = [full_fields(lines[e.line:end]) for e, end in zip(entries, ends)]
+        shas = set(HEX.findall("\n".join(lines).lower()))
+        for i, sha in dict.fromkeys(merges):
+            e = entries[i]
+            closing = [v for later in fields[i + 1:] for v in later.get("Result", [])
+                       if e.number in [int(x) for x in REF.findall(v)] and not is_running(v)]
+            if closing and all(NO_MERGE.match(v) for v in closing):
+                continue
+            # the first Intent line of the entry; a second one fails K1
+            at = next(n for n, line in enumerate(text.splitlines()[e.line:], e.line + 1)
+                      if (FIELD.match(line) or [""] * 2)[1].strip() == "Intent")
+            fault = next((n for n in faults if n < at), None)
+            if fault is not None:
+                problem = "cannot be judged: the fence of log.md line %d is never closed or holds an entry" % fault
+            else:
+                problem = evidence_problem(sha, fields[:i], shas)
+            if problem is None:
+                continue
+            problem = "merge of %s %s" % (sha, problem)
+            kit = self.kit_above(lines[:at])
+            if kit is not None and tuple(map(int, kit.split("."))) <= LAST_WITHOUT_K6:
+                self.notes.append("note: K6 %s: %s; not a failure, as its kit is %s"
+                                  % (self.entry_label(e), problem, kit))
+            else:
+                self.fail("K6", self.entry_label(e), problem)
+
+    @staticmethod
+    def kit_above(lines):
+        """The version in the last Kit line of `lines`; None if there is none or it cannot be read."""
+        found = next(filter(None, map(KIT.match, reversed(lines))), None)
+        return found.group(2) if found and found.group(1) and VERSION.fullmatch(found.group(2)) else None
+
     def open_intents(self):
         closed = set(self.marker_closed)
         for n, entries in self.closing.items():
@@ -674,7 +893,8 @@ def check_record(lines, allow_open_last):
 
 def main(argv):
     if len(argv) != 2 or argv[1] in ("-h", "--help"):
-        print("\n\n".join(__doc__.split("\n\n")[:2]), file=sys.stderr)
+        parts = __doc__.split("\n\n")
+        print("\n\n".join(parts if len(argv) == 2 else parts[:2]), file=sys.stderr)
         return 2
     folder = Path(argv[1])
     try:
@@ -685,7 +905,7 @@ def main(argv):
         return 2
     for line in checker.failures:
         print(line)
-    for line in checker.opened:
+    for line in checker.notes + checker.opened:
         print(line)
     if checker.failures:
         return 1
