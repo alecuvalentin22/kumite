@@ -65,17 +65,33 @@ must exist. On Windows an existing file is never replaced; run on Windows itself
 
 ### `view`
 
-`view [FILE]` checks, then prints one stop at a time and waits for a line. `--plain` names this viewer; it is the only
-one, so the flag changes nothing. With FILE `-` the lines are read from the terminal.
+`view [FILE]` checks, then shows the tour stop by stop. In a terminal it takes the full screen: the stops with their
+risk on the left, the diff and the text on the right, and the parts of the tour above when it names any. It needs 80
+columns and 24 rows, and says so in a smaller window. Without a terminal, without the curses module or with a terminal
+type that cannot do it, it prints lines instead; the last two are said in one line on standard error. With FILE `-` the
+keys are read from the terminal.
 
-| Line | Does |
+| Flag | Does |
 |---|---|
-| Enter or `n` | next stop |
-| `p` | the stop before |
-| a number | that stop |
+| `--plain` | prints one stop at a time and waits for a line |
+| `--auto` | goes to the next stop by itself; full screen only for now, else a line says that it has no effect |
+| `--auto-seconds N` | how long `--auto` shows a stop: 1 to 600, 20 by default |
+| `--no-color` | no colours and no motion; the variable `NO_COLOR` does the same |
+
+`KUMITE_NO_MOTION=1` stops only the slow blinking of the parts of the current stop.
+
+| Key, or line with `--plain` | Does |
+|---|---|
+| `n` (also right arrow; Enter with `--plain`) | next stop |
+| `p` (also left arrow) | the stop before |
+| `g`, a number, Enter (`--plain`: the number) | that stop |
 | `a` | what to look at before approving, and the commands for after the merge |
 | `u` | the problems, and the hunks that no stop claims |
+| `j` `k`, `J` `K` | full screen: scroll the diff, scroll the text |
+| `t` or space | full screen: start or stop going on by itself |
 | `q` | leave |
+
+Ctrl-C leaves too. The terminal is put back on every way out, a signal that ends the program included.
 
 ## Names
 

@@ -13,7 +13,7 @@ PAGE = (ROOT / "docs" / "walkthrough.md").read_text(encoding="utf-8")
 FLAG = re.compile(r"(?<![\w-])--[a-z][a-z0-9-]*")
 CODE = re.compile(r"\bE-[A-Z]+(?:-[A-Z]+)*")
 CALL = re.compile(r"tools/walkthrough\.py ([^`\n]+)")
-LATER = re.compile(r"(?i)voice|speech|speak|spoken|popup|pop-up|full.?screen|curses|tmux|\bdemo\b|auto.?advance|\btimer\b")
+LATER = re.compile(r"(?i)voice|speech|speak|spoken|popup|pop-up|tmux|\bdemo\b")
 
 
 def parser_flags():
@@ -60,7 +60,7 @@ class PageTests(unittest.TestCase):
 
     def test_each_thing_that_is_missing_or_made_up_is_found(self):
         for old, new, found in (("### `check`", "### `prove`", "command prove"), ("`--commit C`", "`C`", "hunks --commit"),
-                                ("`--plain` names", "`--fancy` names", "view --fancy"), ("has `--repo DIR`", "has a folder", "flag --repo"),
+                                ("| `--plain` |", "| `--fancy` |", "view --fancy"), ("has `--repo DIR`", "has a folder", "flag --repo"),
                                 ("| `E-MASK` |", "| `E-MASKS` |", "error row E-MASK"), ("(`E-JSON`)", "(`E-JSN`)", "error code E-JSN"),
                                 ("not one JSON object, or", "or", "error row E-JSON"),
                                 ("walkthrough.py view", "walkthrough.py show", "call show tour.json")):
