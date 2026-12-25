@@ -13,8 +13,9 @@ Without --start it checks the portfolio:
   V3  the count: the sum stays at or under `units:`, and `starting` plus `running`
       rows number at most `leads:`.
 With --start it also checks that the named row (state `offered` or `paused`) may start
-now: the prospective count, the load, and Agora being reachable. The tool never writes
-the portfolio; on exit 0 it prints the state cell the main session writes.
+now: the prospective count, the load, Agora being reachable, and a hand-over that is not
+`none` if the charter has an `Agora:` line. The tool never writes the portfolio; on
+exit 0 it prints the state cell the main session writes.
 
 Exit codes: 0 ok, 1 a bad row or a count over its limit (one line per problem on
 stderr), 2 a usage error or a file that cannot be read, 3 --start refused (the reason
@@ -243,6 +244,8 @@ def evaluate(portfolio, load_now, agora_down, start, offered_at):
         return 3, [], ["refused: row %s is %s; only an offered or paused row starts" % (start, state)]
     if agora_down:
         return 3, [], ["refused: Agora cannot be reached; start no lead until the main session can read it"]
+    if row.agora and row.cells[COLUMNS.index("hand-over")].lower() == "none":
+        return 3, [], ["refused: row %s has no hand-over; make the hand-over first" % start]
     if load_now > load:
         return 3, [], ["refused: load %s is above the limit %s; look again when a lead ends or the session resumes"
                        % (format(load_now, "g"), format(load, "g"))]

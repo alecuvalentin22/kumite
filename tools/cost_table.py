@@ -19,6 +19,7 @@ folder without charter.md (the standalone quick lane) has no caps; it needs a co
 and no units.md, anything else is a usage error.
 
 With no record at all (no cost/ folder, or none in it) a figure is "unknown (no records)", never 0.
+--short then prints nothing on stdout and the reason on stderr; the exit code is still 0.
 
 Exit codes: 0 ok or unknown, 1 a bad record or a marked record with no ack, 2 a usage error,
 3 headroom short.
@@ -369,11 +370,9 @@ def short_line(records):
                 value = fmt(total.quantize(Decimal("0.01"), rounding=decimal.ROUND_HALF_UP))
             else:
                 value = fmt(total)
-        elif records:
-            value = "unknown"
         else:
-            value = NO_RECORDS
-        if records and len(value) > SHORT_TOKENS_MAX:
+            value = "unknown"
+        if len(value) > SHORT_TOKENS_MAX:
             value = SHORT_USD_OVER if which == "usd" else SHORT_TOKENS_OVER
         parts.append("%s=%s; unknown %s, pending %s" % (which, value, short_count(unknown), short_count(pending)))
     return "; ".join(parts)
@@ -540,6 +539,10 @@ def run(argv):
         if not args.paths and args.focus is None:
             raise Usage("give files or folders, or --focus <folder>")
         records = read_records(collect_files(args.paths, args.focus))
+        if args.short and not records:
+            complain("no cost record in %s, so no cost line" % ", ".join(
+                args.paths + ([] if args.focus is None else [str(Path(args.focus) / "cost")])))
+            return 0, []
         return 0, ([short_line(records)] if args.short else table(records))
 
     if args.short:
@@ -589,7 +592,8 @@ def main(argv=None):
     except OSError as err:
         complain("cannot read: %s" % err)
         return 2
-    print("\n".join(lines))
+    if lines:
+        print("\n".join(lines))
     return code
 
 

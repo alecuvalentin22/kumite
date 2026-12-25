@@ -336,6 +336,25 @@ class StartTests(unittest.TestCase):
         w.row("a", scope="", handover="", lead="", session="", budget="", reported="", state="starting (try 1, offered_at none)")
         self.assertEqual(w.check()[0], 0)
 
+    def test_start_with_an_agora_line_needs_a_hand_over(self):
+        for cell in ("none", "None", "  NONE  ", "`none`"):
+            with self.subTest(cell=cell):
+                w = World(self)
+                w.feature("a")
+                w.row("a", handover=cell)
+                code, out, err = w.start("a")
+                self.assertEqual((code, out, err), (3, "refused: row a has no hand-over; make the hand-over first\n", ""))
+                self.assertEqual(w.check()[0], 0)      # without --start `none` still passes
+        w = World(self)
+        w.feature("a")
+        w.feature("b")
+        w.feature("c", agora=False)
+        w.row("a", handover="th_none1")
+        w.row("b", handover="none")
+        w.row("c", handover="none")
+        self.assertEqual(w.start("a")[0], 0)      # a real id starts, also beside a row with `none`
+        self.assertEqual(w.start("c", offered_at="none")[0], 0)      # no `Agora:` line: no hand-over is needed
+
     def test_start_refused_when_agora_is_down(self):
         w = self.two()
         code, out, _ = w.check("--start", "a", "--offered-at", "T1", "--load", "1", "--agora", "down", units=4)

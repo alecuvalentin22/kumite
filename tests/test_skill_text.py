@@ -231,8 +231,9 @@ class HandBackRuleTests(unittest.TestCase):
         self.assertEqual(missing_phrases(hand_back, only), [])
         replace = self.oversee_replace()
         self.assertEqual(missing_phrases(replace, [
-            "`<tool> stopline --before`, stop the old lead's task, read its state, `<tool> stopline --after`, and tell the next lead",
+            "`<tool> stopline --before`, stop the old lead's task, read its state, `<tool> stopline --after`.",
             "A `stop failed` line: do step 4 again; after a second failure, tell the owner"]), [])
+        self.assertEqual(replace.count("tell the next lead"), 1)      # only step 5, after the cell is written
 
     def test_file_only_rule_is_in_hand_back_and_conduct(self):
         hand_back, running = self.sections()
@@ -562,7 +563,7 @@ class KitVersionTests(unittest.TestCase):
         self.assertIn("\nKit: ", read_kit("examples/focus/charter.md"))
 
     def test_edited_skills_keep_their_line_counts(self):
-        counts = {"handover": 84, "conduct": 74, "kumite": 50, "quick-lane": 63, "budget": 69, "oversee": 87}
+        counts = {"handover": 81, "conduct": 74, "kumite": 50, "quick-lane": 63, "budget": 69, "oversee": 89}
         for name, count in counts.items():
             self.assertEqual(len(read_kit("kit/skills/%s.md" % name).splitlines()), count, name)
 
@@ -2280,12 +2281,20 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         self.assertIn("Outcome `handed back`: a new lead as soon as the tool allows, in the order above.", body)
         # Wrong version: steps 3 and 4 trade places with their numbers.
         lines = body.splitlines()
-        at = [next(i for i, ln in enumerate(lines) if ln.startswith("  %d. " % n)) for n in (1, 2, 3, 4)]
+        steps = (1, 2, 3, 4, 5)
+        wanted[5] = [NEW_LEAD_CELL]
+
+        def step_places(lines):
+            return [next(i for i, ln in enumerate(lines) if ln.startswith("  %d. " % n)) for n in steps]
+        at = step_places(lines)
         self.assertEqual(at, sorted(at))
-        first = [wanted[n][0] for n in (1, 2, 3, 4)]
+        # Wrong version: the whole of step 5 stands before step 4.
+        moved = lines[:at[3]] + [lines[at[4]]] + lines[at[3]:at[4]] + lines[at[4] + 1:]
+        self.assertNotEqual(step_places(moved), sorted(step_places(moved)))
+        first = [wanted[n][0] for n in steps]
         places = [body.index(p) for p in first]
         self.assertEqual(places, sorted(places))
-        for n, line_at in zip((1, 2, 3, 4), at):
+        for n, line_at in zip(steps, at):
             self.assertIn(wanted[n][0], lines[line_at], n)
 
     def test_every_rule_that_must_stand_is_held_in_its_step(self):
@@ -2535,3 +2544,181 @@ class RuleStaysAtItsStepTests(unittest.TestCase):
         several = section(read_kit("kit/skills/handover.md"), "### Several features at once")
         self.assertIn("The main session follows each feature as `oversee.md`, \"What the main session reads\", says.", several)
         self.assertIn("## What the main session reads", read_kit("kit/skills/oversee.md"))
+
+
+LEAD_CELL = "The `lead` cell (no portfolio: the main session's `next.md`) names the current lead"
+NEW_LEAD_CELL = "At once after a success line or `DONE` the `lead` cell names only the next lead (other new leads: at their start); then tell the next lead."
+AGENT_MESSAGE = ("An agent that this read shows running, and no stop line `interrupted` or `unknown`, gets one message, only where "
+                 "the harness can: report to the next lead (a repeat after a restart is allowed: it starts nothing). A result by file stays as it is.")
+# (file, heading, start of the one line, the rule as it must stand, a plausible wrong version of it)
+MAIN_SESSION_RULES = (
+    ("kit/skills/oversee.md", "## Portfolio", "- Beside it,",
+     "`.kumite/focus/main/` is the main session's own focus folder (`handover.md`): charter, and a log and next that hold what a "
+     "restart would lose.", "the main session keeps its state in a notes file."),
+    ("kit/skills/oversee.md", "## Portfolio", "- Beside it,", "Two charters never list the same file.", ""),
+    ("kit/skills/oversee.md", "## Portfolio", "- Beside it,",
+     "An owner's word that changes a limit goes into every charter it touches in the same step, each with its `## Changes` line, ",
+     "Each limit goes into every charter it touches in the same step, each with its `## Changes` line, "),
+    ("kit/skills/oversee.md", "## Portfolio", "- Beside it,", "a load limit also into `load:` (a slot move: \"Limits\").",
+     "(a slot move: \"Limits\")."),
+    ("kit/skills/oversee.md", "## Portfolio", "- Only the main session writes", "lead (participant, if any, and harness id)", "lead (participant)"),
+    ("kit/skills/oversee.md", "## Portfolio", "- Only the main session writes", LEAD_CELL + ": read it before you message a lead; "
+     "one that handed back gets nothing.", LEAD_CELL + "."),
+    ("kit/skills/oversee.md", "## Portfolio", "- A new kit",
+     "makes the main session stale, and \"Loaded kit\" (`quick-lane.md`, \"Roles\") holds: it starts no new chain and is restarted once "
+     "no lead runs.", "is loaded by reading it from disk, and the main session goes on with it."),
+    ("kit/skills/oversee.md", "## Portfolio", "- A new kit",
+     "Until then it reads the new texts from disk, logs `Kit changed: <old> -> <new> (read from disk)` and stays stale. Leads keep their own rule (`handover.md`, \"Each new "
+     "generation\", step 3).", "Until then it logs `Kit changed: <old> -> <new> (read from disk)` and stays stale. Leads keep their own rule (`handover.md`, \"Each "
+     "new generation\", step 3)."),
+    ("kit/skills/oversee.md", "## Start or replace a lead", "  5. ", NEW_LEAD_CELL,
+     "At once after a success line, the `lead` cell names only the next lead (other new leads: at their start)."),
+    ("kit/skills/oversee.md", "## Start or replace a lead", "  2. ", "Before the start of any lead add `; next: dispatching` to its `lead` "
+     "cell; once it runs, its id replaces `dispatching`.", "Once the new lead runs, add its id to its `lead` cell."),
+    ("kit/skills/oversee.md", "## Start or replace a lead", "- At each resume",
+     "and where a cell says `next: dispatching`, for a task with that brief. A task running keeps the row, and its id goes into the cell. "
+     "A harness that cannot answer keeps the reservation, and the owner is told once; no second lead starts.",
+     "A task running keeps the row. A harness that cannot answer keeps the reservation, and the owner is told once."),
+    ("kit/skills/oversee.md", "## Start or replace a lead", "- At each resume",
+     "a lead whose accept is refused stops, writes nothing and names its open session in its report.",
+     "a lead whose accept is refused stops and writes nothing."),
+    ("kit/skills/oversee.md", "## Lead and Agora", "- An `Agora:` line but no hand-over:",
+     "the main session opens one before the next start (`oversee_check.py --start` refuses a hand-over cell empty or `none`) and first "
+     "writes a missing row.", "the main session starts the lead without one."),
+    ("kit/skills/oversee.md", "## Lead and Agora", "- An `Agora:` line but no hand-over:",
+     "Only a running lead goes on, as if the charter had no `Agora:` line until it accepts one: it asks the main session once, logs that, "
+     "writes its decisions into the folder and takes rulings from charter edits, with no holder check.",
+     "Only a running lead goes on by files: it asks the main session once, logs that, writes its decisions into the folder and takes "
+     "rulings from charter edits, with no holder check until it accepts one."),
+    ("kit/skills/oversee.md", "## Without Agora", "Without an `Agora:` line", "(one with no hand-over: \"Lead and Agora\")", ""),
+    ("kit/skills/oversee.md", "## Lead and Agora", "- The lead starts a session",
+     "From the accept on `next.md` holds `Agora session: <id>`; the lead's last `next.md` before `release` or `done` leaves it out.",
+     "While its session is open, `next.md` holds `Agora session: <id>`."),
+    ("kit/skills/oversee.md", "## Without Agora", "Without an `Agora:` line", "hand-over columns empty (not `lead`)", "hand-over columns empty"),
+    ("kit/skills/handover.md", HAND_BACK, "3. Agents.", AGENT_MESSAGE, "Each listed agent gets a message with the new lead's id."),
+    ("kit/skills/handover.md", HAND_BACK, "3. Agents.", " (a repeat after a restart is allowed: it starts nothing)", ""),
+    ("kit/skills/handover.md", "## Focus folder", "- `log.md`:", "Take every time from `date`, never from your own sense of time.",
+     "Take every time from `date`."),
+    ("CONTRIBUTING.md", "## The /correct rule", "A ledger row", "of kind mistake closes with the name of its check, or with the words `text only`.",
+     "of kind mistake closes when it is fixed."),
+)
+
+
+def rule_stands(text, rule):
+    """True when the one line of the section that starts so holds the rule."""
+    _, heading, start, phrase, _ = rule
+    lines = [ln for ln in section(text, heading).splitlines() if ln.startswith(start)]
+    return len(lines) == 1 and phrase in lines[0]
+
+
+CHECKLIST_MAX = 12      # with the heading, blank lines not counted
+# (start of the step, the safeguard as it must stand in it)
+CHECKLIST_SAFEGUARDS = (
+    ("1. ", "Push a branch with `--no-follow-tags`"),
+    ("1. ", "wait until CI is green on it, on every Python of `.github/workflows/ci.yml`."),
+    ("1. ", "The newest Python release must be in that list."),
+    ("1. ", "The green run must be of the very sha that you release; after a new commit start again here."),
+    ("2. ", "2. Stop unless `git remote get-url --push --all origin` and `git remote get-url --all origin` print the same single address."),
+    ("2. ", "Push the release branch with `--no-follow-tags`."),
+    ("2. ", "(`git ls-remote origin refs/heads/<branch>`): it must show that sha."),
+    ("2. ", "In every readback a line counts only with the exact full ref name."),
+    ("3. ", "Read it back (`git ls-remote origin \"refs/tags/<tag>\" \"refs/tags/<tag>^{}\"`)"),
+    ("3. ", "the `^{}` line, or the only line if there is just one, must show that sha."),
+)
+
+
+def checklist_steps(text):
+    """The numbered steps of the release checklist, each on one line."""
+    return [" ".join(s.split()) for s in re.split(r"\n(?=\d\. )", section(text, "## Release checklist"))]
+
+
+def checklist_problems(text):
+    """What is wrong with the release checklist of CONTRIBUTING.md: its length, the order of its steps, a safeguard gone from its step."""
+    body = section(text, "## Release checklist")
+    lines = [ln for ln in body.splitlines() if ln.strip()]
+    order = ["Put no pipe behind a command whose exit code counts", "wait until CI is green on it", "The newest Python",
+             "2. Stop unless", "Push the release branch", "git ls-remote origin refs/heads/<branch>", "3. Only then push the tag.",
+             "git ls-remote origin \"refs/tags/<tag>\"", "4. Only then make the release"]
+    places = [body.find(part) for part in order]
+    found = [] if 0 < len(lines) < CHECKLIST_MAX else ["length"]
+    if -1 in places:
+        found.append("missing")
+    elif places != sorted(places):
+        found.append("order")
+    steps = checklist_steps(text)
+    if any(not any(s.startswith(at) and part in s for s in steps) for at, part in CHECKLIST_SAFEGUARDS):
+        found.append("safeguard")
+    return found
+
+
+class MainSessionTextTests(unittest.TestCase):
+    """The session that runs several leads: its own state, who leads now, a new kit, a missing hand-over; and the release checklist."""
+
+    def test_each_rule_stands_at_its_step_and_its_wrong_version_is_caught(self):
+        for rule in MAIN_SESSION_RULES:
+            with self.subTest(rule=rule[3][:60]):
+                text = read_kit(rule[0])
+                self.assertTrue(rule_stands(text, rule))
+                self.assertFalse(rule_stands(text.replace(rule[3], rule[4]), rule))
+
+    def test_the_next_lead_messages_no_agent_that_must_not_be_resumed_and_never_the_old_lead(self):
+        # Wrong version: the message goes to every agent that runs, also to one that gets only its `resumed` line.
+        step = [ln for ln in section(read_kit("kit/skills/handover.md"), HAND_BACK).splitlines() if ln.startswith("3. Agents.")][0]
+        self.assertIn("One that still runs gets its `resumed` line and no message.", step)
+        self.assertIn(AGENT_MESSAGE + " The old lead's id never gets a message.", step)
+
+    def test_the_stale_rule_that_a_new_kit_points_to_stands_in_quick_lane(self):
+        roles = section(read_kit("kit/skills/quick-lane.md"), "## Roles")
+        self.assertIn("**Loaded kit.**", roles)
+        self.assertIn("no new chain starts, and the user restarts", roles)
+
+    def test_several_features_repeats_no_rule_of_oversee(self):
+        several = section(read_kit("kit/skills/handover.md"), "### Several features at once")
+        self.assertNotIn("Two charters", several)
+        self.assertIn("Each orchestrator owns one folder.", several)
+        self.assertIn("Only the main session changes it", read_kit("kit/skills/handover.md"))
+
+    def test_the_examples_and_the_use_page_follow(self):
+        self.assertIn("\nAgora session: <id; leave this line out while no session is open, and in the last version before `release` or `done`>",
+                      read_kit("examples/focus/next.md"))
+        portfolio = read_kit("examples/portfolio.md")
+        self.assertIn("The `lead` cell names the current lead", portfolio)
+        self.assertIn("| lead-search, agent-example1 |", portfolio)
+        page = flat("docs/oversee.md")
+        for phrase in ("`.kumite/focus/main/`", "`Agora session: <id>`; its last version before `release` or `done` does not",
+                       "and a load limit into `load:` of the portfolio too", "adds `; next: dispatching` to the `lead` cell of the portfolio",
+                       "After the success line, or the answer `DONE`, the cell names only the next lead.",
+                       "it is stale and starts no new chain. Restart it once no lead runs."):
+            self.assertIn(phrase, page)
+
+    def test_the_release_checklist_is_short_and_in_order(self):
+        text = read_kit("CONTRIBUTING.md")
+        self.assertEqual(checklist_problems(text), [])
+        two, three = "2. Stop unless", "3. Only then push the tag."
+        swapped = text.replace(two, "@").replace(three, two).replace("@", three)
+        self.assertIn("order", checklist_problems(swapped))
+        for part in ("Put no pipe behind", "The newest Python", "git ls-remote origin refs/heads/<branch>", "git ls-remote origin \"refs/tags"):
+            self.assertIn("missing", checklist_problems(text.replace(part, "")), part)
+        used = 1 + len([ln for ln in section(text, "## Release checklist").splitlines() if ln.strip()])
+        for more, found in ((CHECKLIST_MAX - used, []), (CHECKLIST_MAX - used + 1, ["length"])):
+            self.assertEqual(checklist_problems(text.replace("4. Only then", "one more line\n" * more + "4. Only then")), found, more)
+
+    def test_the_release_checklist_loses_no_safeguard(self):
+        # Wrong version for each: the safeguard alone is taken out, the rest of the list stays.
+        text = read_kit("CONTRIBUTING.md")
+        start = text.index("## Release checklist")
+        for at, part in CHECKLIST_SAFEGUARDS:
+            with self.subTest(part=part):
+                broken, count = re.subn(r"\s+".join(map(re.escape, part.split())), "", text[start:], count=1)
+                self.assertEqual(count, 1)
+                self.assertIn("safeguard", checklist_problems(text[:start] + broken))
+        self.assertIn("safeguard", checklist_problems(text.replace(' "refs/tags/<tag>^{}"', "")))      # half of the tag's readback
+        for part in ("it must show that sha.", "must show that sha.\n4."):
+            self.assertIn(part, text)
+            self.assertIn("safeguard", checklist_problems(text.replace(part, "it is there.\n4." if part.endswith("4.") else "it is there.")))
+
+    def test_the_use_page_says_what_the_check_sees_of_the_lead_cell(self):
+        page = flat("docs/oversee.md")
+        self.assertNotIn("the `lead` cell, the message", page)      # the old text: no tool checks the cell
+        self.assertIn("`oversee_check.py` sees only whether the `lead` and `hand-over` cells of a row are empty, and only if its charter has "
+                      "an `Agora:` line; it accepts `none`, but not in the `hand-over` cell at `--start`.", page)

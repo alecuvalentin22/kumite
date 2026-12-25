@@ -12,11 +12,15 @@ stand in rows with role=advisor when the file shows them.
 Codex: the file names no model (not_shown). A line is a turn, not a request, so `requests` is
 the number of turns and a length is only an upper bound (`length<=<n>`). It is not_shown for a
 turn above 272000 input tokens. `input` is net of cached and cache-write tokens.
+Output of a run and of its resume in one file is refused: the later turn may show a running total
+that holds the earlier one. So is a thread with no completed turn beside turns of another thread,
+and each thread that starts without a usable id.
 
 Output, key=value: one line per request, one per model and role, advisor_calls, and the total
 tokens of all rows. cache_write_unknown holds cache writes whose lifetime the file does not
-show. --summary leaves out the request lines. --since counts only the answers after the last
-line of that message id (Claude Code only).
+show. The total of a `result` record is not compared with the answers, so an answer that is missing
+from the file is not seen. --summary leaves out the request lines. --since counts only the answers
+after the last line of that message id (Claude Code only).
 
 Exit codes: 0 figures are printed; 2 anything else: a usage error, a file that cannot be read,
 or one with a record that cannot be trusted. Then stdout is the one line `unknown` and stderr
@@ -296,22 +300,38 @@ def read_claude(records, since):
 def read_codex(records, since):
     if since is not None:
         raise Untrusted("--since needs a Claude Code transcript")
-    rows, started = [], None
+    rows, started, threads = [], None, []
+    empty = None                           # the line of a thread that has no completed turn yet
     for line, item in records:
         kind = item.get("type")
         if kind == "assistant":            # one with a message makes the file both kinds: see work()
             raise Untrusted("an answer has no message", line)
         if kind in ("turn.failed", "error"):
             raise Untrusted("the run has a failed turn or an error", line)
-        if kind == "turn.started":
+        if kind == "thread.started":
+            thread = item.get("thread_id")
+            if not isinstance(thread, str) or not thread.strip():
+                raise Untrusted("a thread has no usable id", line)
+            if started is not None:
+                raise Untrusted("a turn has no completed end", started)
+            if empty is not None and thread != threads[-1]:
+                raise Untrusted("a thread has no completed turn", empty)
+            if rows and (not threads or thread in threads):
+                raise Untrusted("a resumed session, or one that cannot be told from it: "
+                                "its turns may show a running total", line)
+            threads.append(thread)
+            empty = line
+        elif kind == "turn.started":
             if started is not None:
                 raise Untrusted("a turn has no completed end", started)
             started = line
         elif kind == "turn.completed":
-            started = None
+            started = empty = None
             rows.append(turn_row(item.get("usage"), len(rows) + 1, line))
     if started is not None:
         raise Untrusted("a turn has no completed end", started)
+    if rows and empty is not None:
+        raise Untrusted("a thread has no completed turn", empty)
     return rows, 0
 
 
