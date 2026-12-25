@@ -31,6 +31,8 @@ LISTED = {
     ("gitrun.py", "is_commit", "_failed(err, _first(err))"): "the same",
     ("gitrun.py", "_call", "why(err)"): "said of its text, shown of the file it names",
     ("snapshot.py", "private_index", "gitrun.why(err)"): "the same",
+    ("demo.py", "_make", "gitrun.why(err)"): "the same",
+    ("demo.py", "_shown", "gitrun.why(err)"): "the same",
     ("files.py", "read", "_why(err)"): "said of its text; the name is in the message",
     ("files.py", "write", "_why(err)"): "the same",
     ("files.py", "_look", "_why(err)"): "the same",
