@@ -5,10 +5,16 @@
 # then "leakscan: N hits". Matched text and denylist terms are never printed.
 # Exit: 0 no hits, 1 hits, 2 usage error or a scan that could not be done in full: then one line on stderr says why and
 # there is no "hits" line. So it is when --root is empty or not the top level of its own work tree, when a tracked name
-# holds the byte \001, when a tracked file cannot be read, and when a temporary file or a step fails.
+# holds the byte \001, when a tracked file or the target of a tracked link cannot be read, when a tracked name is no
+# regular file (a pipe, a socket), when a file cannot be searched (grep fails on it), and when a temporary file or a
+# step fails.
 # GIT_DIR and the other variables that send git to another repository have no effect here: --root alone decides.
-# Not scanned: a tracked name that is absent from the work tree, a symbolic link that leads to no file, a submodule.
+# Not scanned: a tracked name that is absent from the work tree, a symbolic link that leads to no regular file, the text
+# of a link itself (where it points), the content of a file that grep takes as binary, a submodule.
+# The tool trusts its own temporary folder and the programs of the system; a read of its own lists that fails halfway is
+# not proven to be seen.
 
+unset GREP_OPTIONS      # some greps still take options from it; -q would hide every hit
 root=.
 denylist=
 generic=0
@@ -93,7 +99,7 @@ true > "$tmp/hits" || die "$step"
 # Prepared denylist: comments and blank lines removed, one term per line.
 f="the denylist"
 if [ -n "$denylist" ]; then
-    cat "$denylist" > "$tmp/deny.raw" || die "denylist file not readable"
+    cat < "$denylist" > "$tmp/deny.raw" || die "denylist file not readable"
     tr -d '\r' < "$tmp/deny.raw" > "$tmp/deny.lf" || die "$step"
     tr '\t' ' ' < "$tmp/deny.lf" > "$tmp/deny.sp" || die "$step"
     sed -e 's/#.*//' -e 's/^ *//' -e 's/ *$//' < "$tmp/deny.sp" > "$tmp/deny.cut" || die "$step"
@@ -172,8 +178,11 @@ while IFS= read -r f; do
     unmap "$f"
     p=$root/$r
     if [ ! -f "$p" ]; then
-        # Only the reason that ls gives tells an absent name from one that cannot be reached.
-        if why=$(LC_ALL=C ls -d -- "$p" 2>&1 > "$tmp/found"); then
+        # Only the reason that ls gives tells an absent name from one that cannot be reached. With "/." it is the reason
+        # of the target of a link.
+        q=$p
+        if [ -L "$p" ] && [ ! -e "$p" ]; then q=$p/.; fi
+        if why=$(LC_ALL=C ls -d -- "$q" 2>&1 > "$tmp/found"); then
             [ -L "$p" ] || [ -d "$p" ] || die "no regular file: $f"
         else
             case $why in
