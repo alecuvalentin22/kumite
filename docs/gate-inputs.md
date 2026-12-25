@@ -2,12 +2,12 @@
 
 A gate can run for a long time and then stop because one of its inputs is old: a spec was corrected, and the gate still
 holds the sha256 of the text before. `tools/gate_inputs.py` compares the declared inputs with the real ones before
-anything slow starts. It only reads, writes no file and uses no network.
+anything slow starts. It only reads, writes no file and uses no network; the last section has the limits of that.
 
 ## The pins file
 
-One JSON file names the inputs. Each key is needed, and no other key is allowed. A path is relative to the folder of
-the pins file, or absolute.
+One JSON file names the inputs. Each key is needed, and no other key is allowed. A path is absolute,
+or relative to the folder that holds the pins file. Of a link to a pins file, that is the folder of the file itself.
 
 ```json
 {
@@ -23,11 +23,12 @@ the pins file, or absolute.
 ```
 
 - `repo`, `base`, `head`: HEAD is the head, the worktree is clean (an untracked file counts), and the base is an
-  ancestor of the head. Both shas have 40 digits. Keep the pins file outside the worktree, or in an ignored folder.
+  ancestor of the head. HEAD is read again at the end. Both shas have 40 digits. Keep the pins file outside
+  the worktree, or in an ignored folder.
 - `files`: each file has this sha256. At least one is named.
 - `addenda`: the same, and the file is not empty. Write `{}` if there is none.
 - `go`: the file holds this exact line, as a whole line, and the full head sha is in it. A go for another head is
-  refused.
+  refused, and so is a line that names a second full sha.
 - `environment_check`: the same form. It is the record that the unit's check ran once in the gate's own environment on
   this head.
 
@@ -55,5 +56,9 @@ The tool never changes a pin. Read what changed, correct the pin by hand, and ru
 
 - Whether the go is really the user's, or was taken back on another line.
 - A change after the answer, an ignored file, and a file that git was told not to look at (`assume-unchanged`).
+- A trace of git (`trace2.*`) is switched off. With a split index git can still set the time of its shared index file.
+- A git that does not know `GIT_NO_LAZY_FETCH`: in a partial clone it may fetch a missing object.
+- A git that takes `core.fsmonitor` only as the path of a program: it may start a program with the name `false`.
+- A filter that is added to the configuration between two reads. Who can do that can start programs anyway.
 - With a git filter (LFS is one): its program is not started, so git can show such a file as changed after a fresh
   checkout. The answer is then exit 1.

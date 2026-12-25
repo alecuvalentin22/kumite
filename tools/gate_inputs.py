@@ -4,20 +4,23 @@
 Usage: gate_inputs.py <pins.json>
 
 A gate script calls it first, before anything slow starts. The pins file is one JSON object
-with exactly these keys; a path is relative to the folder of the pins file, or absolute:
+with exactly these keys; a path is absolute, or relative to the folder that holds the pins
+file (of a link to one: the folder of the file itself):
   version            1
   repo               the top folder of the worktree under test
   base, head         full shas, 40 digits (0-9, a-f)
   files              {"<path>": "<sha256>", ...}, at least one
   addenda            the same form, for files that must also not be empty; {} for none
-  go                 {"file": "<path>", "line": "<the exact line, with the full head sha>"}
+  go                 {"file": "<path>", "line": "<the exact line, with the full head sha and
+                     no other full sha>"}
   environment_check  the same form: the record that the unit's check ran once in the gate's
                      own environment on this head
 A gate that has no go or no environment check writes the reason as a string in its place.
 It is printed as `not checked: <reason>`.
 
-Checked: HEAD is the head sha, the worktree is clean (untracked files count), the base is an
-ancestor of the head, each sha256, and that each recorded line is there as a whole line.
+Checked: HEAD is the head sha, at the start and at the end; the worktree is clean (untracked
+files count); the base is an ancestor of the head; each sha256; and that each recorded line is
+there as a whole line. `-h` or `--help` counts only alone.
 
 Exit codes: 0 every pin holds. 1 a pin does not hold: one line for each on stderr, with what
 was expected and what was found; an input that is missing or cannot be read counts here, and so
@@ -26,7 +29,8 @@ a line that could not be written.
 
 Exit 0 is not a gate result: it says only that the gate may start. Check the pins again after
 any change. The tool writes no file and changes no pin; a person corrects an old pin by hand.
-The content of a file is never printed.
+The content of a file is never printed. What git itself may write, fetch or start with some
+settings or in an old version: see the limits in docs/gate-inputs.md.
 """
 import hashlib
 import json
@@ -40,14 +44,16 @@ sys.dont_write_bytecode = True      # the tool writes nothing
 _TOOLS = os.path.dirname(os.path.realpath(__file__))
 if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
+from focus_check import Unreadable, present  # noqa: E402
 from run_usage import Parser, Untrusted, Usage, no_constant, no_duplicates, put  # noqa: E402
-from save_answer import from_text, head_of, read_file  # noqa: E402
+from save_answer import from_text, read_file  # noqa: E402
 sys.dont_write_bytecode = _KEEP
 
 VERSION = 1
 KEYS = ("version", "repo", "base", "head", "files", "addenda", "go", "environment_check")
 RECORDS = ("go", "environment_check")
 SHA = re.compile("[0-9a-f]{40}")
+ANY_SHA = re.compile("(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])", re.IGNORECASE)       # git reads capitals too
 SHA256 = re.compile("[0-9a-f]{64}")
 
 
@@ -106,7 +112,8 @@ def git(folder, *args, codes=(0,), off=()):
     """(exit code, output) of one git command that only reads. No program that the repository configures is started:
     not the fsmonitor, and not the filters named in `off`. Anything on stderr counts as a failure."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    env.update(LC_ALL="C", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1")      # no index write, no network
+    env.update(LC_ALL="C", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1",      # no index write, no network
+               GIT_TRACE2="0", GIT_TRACE2_EVENT="0", GIT_TRACE2_PERF="0")      # no trace that a configuration asks for
     options = ["-c", "core.fsmonitor=false"]
     for name in off:
         options += ["-c", name + ".clean=", "-c", name + ".process=", "-c", name + ".required=false"]
@@ -127,7 +134,7 @@ def filters(folder):
     names = {key.rpartition(".")[0] for key in keys if key.count(".") > 1}
     if any("=" in name for name in names):     # `-c` would set another key
         raise Untrusted("%s: a git filter has a `=` in its name, so it cannot be turned off" % folder)
-    return sorted(names)
+    return tuple(sorted(names))
 
 
 def changes(folder):
@@ -138,8 +145,12 @@ def changes(folder):
         return lines
     for entry in git(folder, "ls-files", "-s", "-z")[1].split("\0"):
         mode, _, name = entry.partition("\t")
-        if mode.startswith("160000 ") and os.path.lexists(os.path.join(folder, name, ".git")):
-            lines += changes(os.path.join(folder, name))
+        part = os.path.join(folder, name)
+        try:
+            if mode.startswith("160000 ") and present(os.path.join(part, ".git")):
+                lines += changes(part)
+        except Unreadable:                     # only a proven "not there" is no checkout
+            raise Untrusted("%s: cannot see whether the submodule is checked out" % part)
     return lines
 
 
@@ -147,7 +158,12 @@ def changes(folder):
 # Each check returns None when the pin holds, else what was found in place of the expected thing.
 
 def check_head(repo, head):
-    found = head_of(repo)
+    top, _, found = git(repo, "rev-parse", "--show-toplevel", "HEAD^{commit}")[1].rstrip("\n").rpartition("\n")
+    try:
+        if not os.path.samefile(repo, top):    # a folder below the top may be what is left of another worktree
+            return "%s: not the top of a worktree" % repo
+    except (OSError, ValueError) as err:
+        raise Untrusted("%s: cannot compare the folder (%s)" % (repo, type(err).__name__))
     return None if found == head else found
 
 
@@ -175,6 +191,8 @@ def check_file(path, sha256, may_be_empty):
 def check_record(path, line, head):
     if not re.search("(?<![0-9A-Za-z])%s(?![0-9A-Za-z])" % head, line):
         return "a pinned line without that sha"
+    if any(sha.lower() != head for sha in ANY_SHA.findall(line)):
+        return "a pinned line that names another full sha too"
     data, line = read_file(path), line.encode("utf-8", "surrogatepass")
     if line in [found[:-1] if found.endswith(b"\r") else found for found in data.split(b"\n")]:
         return None
@@ -201,16 +219,17 @@ def checks(pins, folder):
 
 def compare(pins, folder):
     """(number of pins checked, one line for each that does not hold)."""
-    count, bad = 0, []
-    for pin, expected, check, args in checks(pins, folder):
-        count += 1
+    todo, bad = list(checks(pins, folder)), {}
+    for pin, expected, check, args in todo + todo[:1]:       # the head again: it can move during the checks
+        if pin in bad:
+            continue
         try:
             found = check(*args)
         except Untrusted as err:
             found = err.reason
         if found is not None:
-            bad.append("%s: expected %s, found %s" % (pin, expected, found))
-    return count, bad
+            bad[pin] = "%s: expected %s, found %s" % (pin, expected, found)
+    return len(todo), list(bad.values())
 
 
 # ---------------------------------------------------------------------- main
@@ -219,13 +238,15 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     path = None
     try:
-        if "-h" in argv or "--help" in argv:
+        if argv in (["-h"], ["--help"]):
             return 0 if all([put(sys.stdout, line) for line in __doc__.strip().split("\n")]) else 2
+        if "-h" in argv or "--help" in argv:
+            raise Usage("--help goes alone")
         parser = Parser(prog="gate_inputs.py", allow_abbrev=False, add_help=False)
         parser.add_argument("pins")
-        path = parser.parse_args(argv).pins
+        path = os.path.realpath(parser.parse_args(argv).pins)      # `..` after a link is not the folder before it
         pins = read_pins(path)
-        count, bad = compare(pins, os.path.dirname(os.path.abspath(path)))
+        count, bad = compare(pins, os.path.dirname(path))
     except Usage as err:
         reason = "usage error: %s" % err
     except Untrusted as err:

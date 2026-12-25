@@ -37,6 +37,7 @@ COMMANDS = (
     ("tools/describe.py", "tools/describe.py check", ""),
     ("tools/evidence_table.py", "tools/evidence_table.py", BAD),
     ("tools/focus_doctor.py", "tools/focus_doctor.py", BAD),
+    ("tools/gate_inputs.py", "tools/gate_inputs.py", BAD),
     ("tools/kit_version_check.py", "tools/kit_version_check.py", BAD),
     ("tools/lead_handover.py", "tools/lead_handover.py", BAD),
     ("tools/lead_handover.py", "tools/lead_handover.py mark", ""),

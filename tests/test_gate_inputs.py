@@ -1,10 +1,12 @@
 import contextlib
+import functools
 import hashlib
 import io
 import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,7 +22,6 @@ import gate_inputs  # noqa: E402
 SOURCE = ROOT / "tools" / "gate_inputs.py"
 DOC = (ROOT / "docs" / "gate-inputs.md").read_text(encoding="utf-8")
 SECRET = "zebra-words"                     # in every input file here; no output may hold it
-FIFO = hasattr(os, "mkfifo")
 
 
 def sha256(data):
@@ -29,6 +30,7 @@ def sha256(data):
 
 class Case(unittest.TestCase):
     """A repository with two commits, and a folder beside it with the inputs and good pins."""
+    made = None                                # (folder, base, head): made once, copied for each test
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -41,18 +43,23 @@ class Case(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.repo, self.gate = self.root / "worktree", self.root / "gate"
         self.gate.mkdir()
-        self.git("init", "-q", str(self.repo), at=self.root)
-        self.base = self.commit("one")
-        self.head = self.commit("two")
+        if Case.made is None:
+            shared = tempfile.TemporaryDirectory()
+            unittest.addModuleCleanup(shared.cleanup)
+            unittest.addModuleCleanup(setattr, Case, "made", None)
+            self.git("init", "-q", "--template=", shared.name, at=self.root)
+            Case.made = [shared.name] + [self.commit(text, at=shared.name) for text in ("one", "two")]
+        first, self.base, self.head = Case.made
+        shutil.copytree(first, str(self.repo))
         self.go = "- Go: %s for %s" % (SECRET, self.head)
-        self.ran = "check ran, exit 0, %s" % self.head
+        ran = "check ran, exit 0, %s, %s" % (SECRET, self.head)
         self.pins = {"version": 1, "repo": "../worktree", "base": self.base, "head": self.head,
                      "files": {"spec.md": self.file("spec.md", "spec %s\n" % SECRET)},
                      "addenda": {"add.md": self.file("add.md", "addendum %s\n" % SECRET)},
                      "go": {"file": "log.md", "line": self.go},
-                     "environment_check": {"file": "env.txt", "line": self.ran}}
+                     "environment_check": {"file": "env.txt", "line": ran}}
         self.file("log.md", "# Log\n%s\nmore\n" % self.go)
-        self.file("env.txt", self.ran + "\n")
+        self.file("env.txt", ran + "\n")
 
     def git(self, *args, at=None):
         done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t", "-c", "protocol.file.allow=always",
@@ -61,7 +68,7 @@ class Case(unittest.TestCase):
         return done.stdout.decode("utf-8").strip()
 
     def commit(self, text, at=None):
-        (Path(at or self.repo) / "code.txt").write_text(text + "\n", encoding="utf-8")
+        (Path(at or self.repo) / "code.txt").write_text("%s %s\n" % (text, SECRET), encoding="utf-8")
         self.git("add", "-A", at=at)
         self.git("commit", "-q", "-m", text, at=at)
         return self.git("rev-parse", "HEAD", at=at)
@@ -71,10 +78,15 @@ class Case(unittest.TestCase):
         (self.gate / name).write_bytes(data)
         return sha256(data)
 
+    def repository_stays(self):
+        """From here on only the inputs change, so each question to git is asked once."""
+        patch = mock.patch.object(gate_inputs, "git", functools.lru_cache(None)(gate_inputs.git))
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def save(self, text=None):
-        path = self.gate / "pins.json"
-        path.write_text(json.dumps(self.pins) if text is None else text, encoding="utf-8")
-        return path
+        self.file("pins.json", json.dumps(self.pins) if text is None else text)
+        return self.gate / "pins.json"
 
     def run_tool(self, *argv):
         out, err = io.StringIO(), io.StringIO()
@@ -100,7 +112,10 @@ class Case(unittest.TestCase):
             self.assertIn(found, line.partition(", found ")[2])
 
     def invalid(self, reason, text=None):
-        code, out, err = self.run_tool(self.save(text))
+        self.unusable(reason, self.save(text))
+
+    def unusable(self, reason, *argv):
+        code, out, err = self.run_tool(*argv)
         self.assertEqual((code, out, err.count("\n")), (2, "", 1), err)
         self.assertIn(reason, err)
 
@@ -108,21 +123,19 @@ class Case(unittest.TestCase):
 class PastCase(Case):
     def test_a_spec_corrected_twice_stops_the_gate_before_the_slow_step(self):
         old, started = self.pins["files"]["spec.md"], self.gate / "slow-step-started"
-        script = self.gate / "gate.sh"
         first = re.search(r"```sh\n(.*?)```", DOC, re.DOTALL).group(1)
         first = first.replace("python3 ", shlex.quote(sys.executable) + " ").replace("<kit>", shlex.quote(str(ROOT)))
-        script.write_text(first + ": > slow-step-started\n", encoding="utf-8")
+        self.file("gate.sh", first + ": > slow-step-started\n")
 
         def gate():
-            (self.gate / "gate-pins.json").write_text(json.dumps(self.pins), encoding="utf-8")
+            self.file("gate-pins.json", json.dumps(self.pins))
             return subprocess.run(["sh", "gate.sh"], cwd=str(self.gate), stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, timeout=60)
         self.file("spec.md", "first correction\n")
         new = self.file("spec.md", "second correction\n")
         done = gate()
-        self.assertEqual(done.returncode, 1)
-        self.assertEqual(done.stderr.decode().split("\n"),
-                         ["refused: files spec.md: expected %s, found %s" % (old, new), ""])
+        self.assertEqual((done.returncode, done.stderr.decode()),
+                         (1, "refused: files spec.md: expected %s, found %s\n" % (old, new)))
         self.assertFalse(started.exists())
         self.pins["files"]["spec.md"] = new
         self.assertEqual(gate().returncode, 0)
@@ -141,14 +154,24 @@ class PinTests(Case):
         (self.repo / "new").write_text("", encoding="utf-8")
         self.pins["base"] = "a" * 40
         for name in ("spec.md", "add.md", "log.md", "env.txt"):
-            self.file(name, "other\n")
+            self.file(name, "other %s\n" % SECRET)
+        other = sha256(b"other %s\n" % SECRET.encode())
         self.refused(("head", self.git("rev-parse", "HEAD")), ("worktree", "1 changed"), ("base", "no such commit"),
-                     ("files spec.md", sha256(b"other\n")), ("addenda add.md", sha256(b"other\n")),
+                     ("files spec.md", other), ("addenda add.md", other),
                      ("go log.md", "no such line"), ("environment_check env.txt", "no such line"))
 
-    def test_inputs_that_are_no_readable_regular_file(self):
-        inputs = (("files", "spec.md"), ("addenda", "add.md"), ("go", "log.md"), ("environment_check", "env.txt"))
+    def test_inputs_are_found_from_the_folder_that_really_holds_the_pins_file(self):
+        away, path = self.root / "away" / "deep", self.save()
+        away.mkdir(parents=True)
+        (self.gate / "below").mkdir()
+        for name, target in (("link", self.gate), ("below", self.gate / "below"), ("pins.json", path)):
+            (away / name).symlink_to(target, target_is_directory=target.is_dir())
+        for given in (path, away / "link" / "pins.json", away / "pins.json", str(away / "below") + "/../pins.json"):
+            self.assertEqual(self.run_tool(given)[::2], (0, ""), given)
 
+    def test_inputs_that_are_no_readable_regular_file(self):
+        self.repository_stays()
+        inputs = (("files", "spec.md"), ("addenda", "add.md"), ("go", "log.md"), ("environment_check", "env.txt"))
         paths = [self.gate / name for _, name in inputs]
         kept = [path.read_bytes() for path in paths]
 
@@ -165,7 +188,7 @@ class PinTests(Case):
         each("FileNotFoundError", lambda path: os.symlink(path + ".gone", path))
         each("cannot read the file", os.mkdir, os.rmdir)
         each("not a regular file", lambda path: os.symlink(os.devnull, path))
-        if FIFO:
+        if hasattr(os, "mkfifo"):
             each("not a regular file", os.mkfifo)
         for path in paths:                     # the allowed twin: a link to a regular file
             path.rename(path.with_suffix(".real"))
@@ -177,6 +200,7 @@ class PinTests(Case):
             self.refused(*[("%s %s" % pair, "PermissionError") for pair in inputs])
 
     def test_only_an_addendum_must_not_be_empty(self):
+        self.repository_stays()
         self.pins["files"]["spec.md"] = self.file("spec.md", "")
         self.holds()
         self.pins["addenda"]["add.md"] = self.file("add.md", "")
@@ -185,25 +209,25 @@ class PinTests(Case):
         self.holds(6)
 
     def test_the_go_and_the_environment_check(self):
+        self.repository_stays()
+        head, base = self.head, self.base
         for key, name in (("go", "log.md"), ("environment_check", "env.txt")):
-            line, pin = self.pins[key]["line"], "%s %s" % (key, name)
-            for text in (line, "a\r\n%s\r\nb" % line, "a\n%s\n" % line):
-                self.file(name, text)
-                self.holds()
-            for text in ("not yet: " + line, line + " is withdrawn", line + " ", "\t" + line):
-                self.file(name, text + "\n")
-                self.refused((pin, "only a part of a longer line"))
-            self.file(name, line.replace(self.head, self.base) + "\n")
-            self.refused((pin, "no such line"))
-            for other in (self.base, self.head[:12], self.head + "0", "x" + self.head):
-                self.pins[key]["line"] = line.replace(self.head, other)      # there, but for another head
-                self.file(name, self.pins[key]["line"] + "\n")
-                self.refused((pin, "a pinned line without that sha"))
-            self.pins[key]["line"] = line + "\ud800"         # JSON can hold it, UTF-8 cannot
-            self.file(name, line + "\n")
-            self.refused((pin, "no such line"))
-            self.pins[key]["line"] = line
-            self.holds()
+            line = self.pins[key]["line"]
+            part, none, end = "only a part of a longer line", "no such line", line + " is withdrawn"
+            cases = [(line, text, None) for text in (line, "a\r\n%s\r\nb" % line, "a\n%s\n" % line)]
+            cases += [(line, text + "\n", part) for text in ("not yet: " + line, end, line + " ", "\t" + line)]
+            cases += [(line, line.replace(head, base), none), (line + "\ud800", line, none)]      # JSON can hold \ud800
+            for other in (base, head[:12], head + "0", "x" + head):      # the line is there, but for another head
+                cases.append((line.replace(head, other),) * 2 + ("a pinned line without that sha",))
+            for other in (base, "x" + base.upper(), "a" * 40):           # beside the head
+                cases.append(("%s, not %s" % (line, other),) * 2 + ("a pinned line that names another full sha too",))
+            for other in (base[:39], base + "0", "a" * 64, head, head.upper()):
+                cases.append(("%s, %s" % (line, other),) * 2 + (None,))
+            for pinned, text, found in cases + cases[:1]:
+                with self.subTest(key=key, found=found):
+                    self.pins[key]["line"] = pinned
+                    self.file(name, text)
+                    self.refused(("%s %s" % (key, name), found)) if found else self.holds()
 
     def test_a_reason_is_printed_and_never_ok(self):
         self.pins["go"] = "no go is\nneeded"
@@ -215,15 +239,13 @@ class PinTests(Case):
 
     def test_control_characters_in_a_name_are_escaped(self):
         self.pins["files"]["a\x1b[2J\nok: \u2028"] = "0" * 64
-        code, out, err = self.run_tool()
-        self.assertEqual((code, out, err.count("\n")), (1, "", 1))
-        self.assertIn("files a\\x1b[2J\\nok: \\u2028: expected", err)
+        self.assertRegex(self.run_tool()[2], r"\Arefused: files a\\x1b\[2J\\nok: \\u2028: expected .*\n\Z")
 
 
 class HeadTests(Case):
     def test_the_worktree_is_clean(self):
-        ignore = self.repo / ".git" / "info" / "exclude"
-        ignore.write_text("ignored\n", encoding="utf-8")
+        (self.repo / ".git" / "info").mkdir(exist_ok=True)
+        (self.repo / ".git" / "info" / "exclude").write_text("ignored\n", encoding="utf-8")
         (self.repo / "ignored").write_text("", encoding="utf-8")
         self.holds()
         self.git("config", "status.showUntrackedFiles", "no")
@@ -235,6 +257,22 @@ class HeadTests(Case):
         self.holds()
         (self.repo / "code.txt").write_text("changed\n", encoding="utf-8")
         self.refused(("worktree", " M code.txt"))
+
+    @unittest.skipIf(os.name == "nt" or not os.geteuid(), "the mode of a folder stops nobody")
+    def test_a_warning_of_git_status_refuses(self):
+        closed = self.repo / "closed"
+        closed.mkdir()
+        (closed / "new").write_text("", encoding="utf-8")
+        self.addCleanup(closed.chmod, 0o755)
+        closed.chmod(0)
+        self.assertEqual(self.git("status", "--porcelain"), "")        # exit 0, and a warning on stderr
+        self.refused(("worktree", "git status failed (exit 0)"))
+
+    def test_the_head_that_moves_during_the_checks(self):
+        def check(*args):
+            self.git("checkout", "-q", "--detach", self.base)
+        with mock.patch.object(gate_inputs, "check_record", check):
+            self.refused(("head", self.base))
 
     def test_the_base_is_an_ancestor_of_the_head(self):
         self.pins["base"] = self.head
@@ -261,14 +299,22 @@ class HeadTests(Case):
         for error in (FileNotFoundError(), subprocess.TimeoutExpired("git", 10)):
             with mock.patch.object(subprocess, "run", side_effect=error) as run:
                 self.refused(*[(pin, "git did not run") for pin in ("head", "worktree", "base")])
-            for call in run.call_args_list:
-                self.assertEqual(call[1]["timeout"], 10)
-                self.assertNotIn("shell", call[1])
-                self.assertEqual(call[1]["env"]["GIT_NO_LAZY_FETCH"], "1")
+            for _, how in run.call_args_list:
+                self.assertEqual((how["timeout"], how["env"]["GIT_NO_LAZY_FETCH"], "shell" in how), (10, "1", False))
 
     def test_the_environment_leads_git_nowhere_else(self):
         with mock.patch.dict(os.environ, GIT_DIR=str(self.root / "gone"), GIT_INDEX_FILE=str(self.root / "gone")):
             self.holds()
+
+    def test_a_trace_that_the_configuration_asks_for_is_not_written(self):
+        traces = [self.root / kind for kind in ("normal", "event", "perf")]
+        for path in traces:
+            self.git("config", "--global", "trace2.%sTarget" % path.name, str(path))
+        self.git("status")                     # the twin: a plain git writes them
+        for path in traces:
+            path.unlink()
+        self.holds()
+        self.assertEqual([path for path in traces if path.exists()], [])
 
     def program(self, name):
         """A program that leaves a file when it runs, then does what `cat` does."""
@@ -277,16 +323,35 @@ class HeadTests(Case):
         path.chmod(0o755)
         return str(path)
 
-    @unittest.skipIf(os.name == "nt", "the programs are shell scripts")
-    def test_no_program_of_the_repository_or_of_its_submodule_is_started(self):
-        self.git("init", "-q", str(self.root / "part"), at=self.root)
-        self.commit("part", at=self.root / "part")
-        self.git("submodule", "add", "-q", str(self.root / "part"), "part")
+    def add_submodule(self):
+        self.git("submodule", "add", "-q", str(Case.made[0]), "part")
         (self.repo / ".gitattributes").write_text("*.txt filter=own.one\n", encoding="utf-8")
         self.head = self.pins["head"] = self.commit("three")
         self.pins["go"] = self.pins["environment_check"] = "none"
-        part = self.repo / "part"
-        attributes = Path(self.git("rev-parse", "--absolute-git-dir", at=part)) / "info" / "attributes"
+        return self.repo / "part"
+
+    def test_a_submodule_is_skipped_only_when_it_is_proven_not_checked_out(self):
+        part = self.add_submodule()
+        self.holds(5)
+        real = os.lstat
+
+        def lstat(path, *args, **more):
+            if str(path).endswith(os.path.join("part", ".git")):
+                raise OSError(5, "x")
+            return real(path, *args, **more)
+        with mock.patch.object(os, "lstat", lstat):
+            self.refused(("worktree", "cannot see whether the submodule is checked out"))
+        if os.name != "nt" and os.geteuid():
+            part.chmod(0)
+            self.refused(("worktree", ""))
+            part.chmod(0o755)
+        self.git("submodule", "deinit", "-q", "-f", "part")
+        self.holds(5)
+
+    @unittest.skipIf(os.name == "nt", "the programs are shell scripts")
+    def test_no_program_of_the_repository_or_of_its_submodule_is_started(self):
+        part = self.add_submodule()
+        attributes = self.repo / ".git" / "modules" / "part" / "info" / "attributes"
         attributes.parent.mkdir(exist_ok=True)
         attributes.write_text("*.txt filter=sub\n", encoding="utf-8")
         for folder, name, kind in ((self.repo, "own.one", "clean"), (part, "sub", "process")):
@@ -312,32 +377,23 @@ class HeadTests(Case):
 
 class PinsFileTests(Case):
     def test_wrong_values(self):
-        good, upper = json.dumps(self.pins), self.head.upper().replace("0", "A")
-        record = {"file": "log.md", "line": self.go}
-        for key, values in {
+        upper, record = self.head.upper().replace("0", "A"), self.pins["go"]
+        values_of = {
                 "version": (2, True, 1.0, "1", None), "repo": ("", 1, None), "base": (self.base[:12], None, 1),
                 "head": (self.head + "0", self.head + "\n", upper, "HEAD"),
-                "files": ({}, [], None, {"a": "0" * 63}, {"a": "0" * 64 + "\n"}, {"a": 1}, {"": "0" * 64},
-                          {"a": "G" * 64}),
-                "addenda": ([], None, "none", {"a": None}),
+                "files": ({}, [], None, {"a": "0" * 63}, {"a": "0" * 64 + "\n"}, {"a": 1}, {"": "0" * 64}),
+                "addenda": ([], None, "none", {"a": None}, {"a": "G" * 64}),
                 "go": (None, "", " \n", [], {}, 1, False, dict(record, more=1), {"file": "log.md"},
-                       dict(record, line=1), dict(record, line=""), dict(record, line=self.go + "\n"),
-                       dict(record, file=""))}.items():
-            for value in values:
-                for name in ("go", "environment_check") if key == "go" else (key,):
-                    with self.subTest(key=name, value=value):
-                        self.pins = json.loads(good)
-                        self.pins[name] = value
-                        self.invalid(name)
+                       *[dict(record, line=line) for line in (1, "", self.go + "\n")], dict(record, file=""))}
+        values_of["environment_check"] = values_of["go"]
+        for name, value in [(name, value) for name, values in values_of.items() for value in values]:
+            with self.subTest(key=name, value=value):
+                self.invalid(name, json.dumps(dict(self.pins, **{name: value})))
 
     def test_keys(self):
         for key in list(self.pins):
-            value = self.pins.pop(key)
-            self.invalid("has no key " + key)
-            self.pins[key] = value
-        self.pins[SECRET] = 1
-        self.invalid("has an unknown key")
-        del self.pins[SECRET]
+            self.invalid("has no key " + key, json.dumps({k: value for k, value in self.pins.items() if k != key}))
+        self.invalid("has an unknown key", json.dumps(dict(self.pins, **{SECRET: 1})))
         text = json.dumps(self.pins)
         self.invalid("a key appears twice", text[:-1] + ', "version": 1}')
         self.invalid("a key appears twice", text.replace('"files": {', '"files": {"spec.md": "%s", ' % ("0" * 64)))
@@ -346,27 +402,23 @@ class PinsFileTests(Case):
     def test_a_pins_file_that_is_no_json_object_or_cannot_be_read(self):
         for text in ("", "{", "[]", "null", "NaN", "[" * 100000, json.dumps(self.pins) + "x"):
             self.invalid("pins.json: ", text)
-        path = self.save()
-        path.write_bytes(b"\xff")
-        self.assertEqual(self.run_tool(path)[0], 2)
-        bad = [self.gate / "gone", self.gate, os.devnull, ""]
-        if FIFO:
-            os.mkfifo(str(self.gate / "fifo"))
+        (self.gate / "bytes").write_bytes(b"\xff")
+        bad = [self.gate / "bytes", self.gate / "gone", self.gate, os.devnull, ""]
+        if hasattr(os, "mkfifo"):
             bad.append(self.gate / "fifo")
+            os.mkfifo(str(bad[-1]))
         for path in bad:
-            code, out, err = self.run_tool(path)
-            self.assertEqual((code, out, err.count("\n")), (2, "", 1))
+            self.unusable("error: ", path)
 
 
 class CommandTests(Case):
     def test_usage_errors_and_help(self):
         path = self.save()
-        for argv in ([path, path], [path, "--update"], [path, "--write"], ["--"]):
-            code, out, err = self.run_tool(*argv)
-            self.assertEqual((code, out, err.count("\n")), (2, "", 1))
-            self.assertIn("usage error", err)
+        for argv in ([path, path], [path, "--update"], [path, "--write"], ["--"],
+                     ["--", "--help"], ["gone.json", "--help"], [path, "-h"], ["--help", "--help"]):
+            self.unusable("usage error", *argv)
         code, out, _ = self.run_tool("--help")
-        self.assertEqual(code, 0)
+        self.assertEqual((code, self.run_tool("-h")[:2]), (0, (0, out)))
         for words in ("not a gate result", "Check the pins again after\nany change", "writes no file"):
             self.assertIn(words, out)
 
@@ -377,12 +429,19 @@ class CommandTests(Case):
             return {str(path): (path.lstat().st_mtime_ns, path.is_file() and path.read_bytes())
                     for path in self.root.rglob("*")}
         path = self.save()
-        before, started = state(), time.monotonic()
-        done = subprocess.run([sys.executable, str(SOURCE), str(path)], cwd=str(self.gate), stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, timeout=60)
-        self.assertLess(time.monotonic() - started, 5)       # wide, for a loaded machine; the aim is one second
-        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        before, times = state(), []
+        for _ in range(3):                     # the best of three: another program can slow one run down
+            started = time.monotonic()
+            done = subprocess.run([sys.executable, str(SOURCE), str(path)], cwd=str(self.gate), stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, timeout=60)
+            times.append(time.monotonic() - started)
+            self.assertEqual((done.returncode, done.stderr), (0, b""))
+        self.assertLess(min(times), 1)
         self.assertEqual(state(), before)
+        self.file("spec.md", "corrected\n")
+        before = state()
+        self.assertEqual(self.run_tool(path)[0], 1)
+        self.assertEqual(state(), before)      # an old pin is never refreshed
 
     def test_a_line_that_cannot_be_written_or_an_unknown_error_is_2(self):
         path = self.save()
@@ -402,7 +461,7 @@ class CommandTests(Case):
         code, out, err = self.run_tool(self.save(text))
         self.assertEqual((code, err), (0, ""))
         self.assertIn("environment_check: not checked: the gate runs on this machine", out)
-        self.assertLessEqual(len(DOC.splitlines()), 60)
+        self.assertLessEqual(len(DOC.splitlines()), 66)
 
 
 if __name__ == "__main__":
