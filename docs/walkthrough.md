@@ -39,7 +39,9 @@ message. It takes exactly one selection:
 
 `--show ID` prints the lines of that one hunk and nothing else, masked like every other output; the last line says how
 many lines hold masked values, if any do. Give the id as `hunks` prints it, in single quotes for the shell: also one in
-double quotes, which is a JSON string. For an id that starts with `-`, write `--show='<id>'`. An id that is not in the
+double quotes, which is a JSON string. `--diff-sha256 HASH` goes with it: the `diff_sha256` of the listing that the id
+comes from. When the change is another one by now, nothing is shown: one `E-STALE` line, and exit 1. With `--worktree`
+or `--staged` the flag is required; with commits it is optional. For an id that starts with `-`, write `--show='<id>'`. An id that is not in the
 diff is exit 2. `--show` does not go with `--json`, and leaves out the `not compared:` lines. It knows no tour, so the
 `masked_paths` of one hide nothing here.
 
@@ -75,6 +77,15 @@ one, so the flag changes nothing. With FILE `-` the lines are read from the term
 | `u` | the problems, and the hunks that no stop claims |
 | `q` | leave |
 
+## Names
+
+A path or id is shown as it is, or as a JSON string where it could pass for another one: with blanks at an end or side
+by side, a backslash, a quote at the start, accents stored apart from their letter, or a character that is invisible or
+that the output cannot write.
+
+Two outputs of `render` whose names differ only by case, or by the way an accent is stored, count as one and are
+refused. So is a name such as `D:out.md`, which has a drive and no folder.
+
 ## The copy of the index
 
 For `worktree` and `staged` the tool works on a private copy of the index and removes it at the end. The copy goes to the temp
@@ -85,8 +96,10 @@ folder, or into the git folder when the temp folder is inside the work tree.
 | Code | Meaning |
 |---|---|
 | 0 | passed |
-| 1 | the tour failed a rule; the lines on standard error name each one |
+| 1 | the tour failed a rule, or the change is not the one of `--diff-sha256`; standard error names each failure |
 | 2 | wrong usage, or something could not be read, run or written |
+
+When git takes too long, and on Ctrl-C, git and all that it started are ended.
 
 A complaint of git during the diff is exit 2, also when git itself ends well.
 

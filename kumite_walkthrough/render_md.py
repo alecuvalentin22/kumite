@@ -2,6 +2,7 @@
 import re
 
 from kumite_walkthrough import approval, diagram, gaps, term
+from kumite_walkthrough.model import writing_to
 
 # What means something to markdown: marks anywhere; at the start of a line the marks of headings, lists, rules and
 # table rows, and the number of a list; a # at the end, which a heading would drop. A bare address would become a
@@ -140,7 +141,9 @@ def render(result):
     """The markdown document of a check that may be shown; it ends with one newline."""
     out, tour = [], result.tour
     marks = {"title": "# ", "head": "## ", "sub": "### ", "text": ""}
-    for kind, value in blocks(result):
+    with writing_to():  # a document is UTF-8, whatever the terminal is
+        found = blocks(result)
+    for kind, value in found:
         if kind in marks:
             out.append(marks[kind] + escape(value))
         elif kind == "status":

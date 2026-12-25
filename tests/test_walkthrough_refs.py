@@ -141,7 +141,7 @@ class RefsTests(unittest.TestCase):
             for errors in (refs.focus(t, HUNKS), refs.findings(t, HUNKS), refs.masked(t, HUNKS)):
                 self.assertEqual(len(errors), 1)
                 self.assertEqual(len(errors[0].text.splitlines()), 1, errors)
-                self.assertIn('"a\\u%04xb.py"' % ord(odd) if odd != "\n" else '"a\\nb.py"', errors[0].text)
+                self.assertIn('"a\\u%04xb.py"' % ord(odd), errors[0].text)
 
 
 if __name__ == "__main__":

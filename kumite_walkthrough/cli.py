@@ -1,14 +1,15 @@
 """The commands (spec 4.1 to 4.7): the only place that gives an exit code or writes to standard error.
 
-0: passed. 1: the tour failed a rule. 2: wrong usage, or something could not be read, run or written. An answer
+0: passed. 1: the tour failed a rule, or the change is not the listed one. 2: wrong usage, or something could not be read, run or written. An answer
 that could not be given in full is never 0 or 1."""
 import argparse
 import json
 import os
+import re
 import sys
 
 from kumite_walkthrough import Problem, cover, describe, files, gaps, gitrun, render_html, render_md, select, sources, term, viewer_plain
-from kumite_walkthrough.model import shown
+from kumite_walkthrough.model import shown, writable, writing_to
 
 EMPTY = "the diff is empty; there is nothing to walk through"
 KEYS = ("id", "path", "n", "old_start", "old_count", "new_start", "new_count", "added", "removed", "kind")
@@ -21,7 +22,7 @@ class Parser(argparse.ArgumentParser):
         super().__init__(allow_abbrev=False, **kwargs)
 
     def error(self, message):
-        raise Problem("%s; see %s --help" % (message, self.prog))
+        raise Problem("%s; see %s --help" % (term.said(message), self.prog))
 
     def print_help(self, file=None):
         _out(self.format_help())
@@ -31,7 +32,7 @@ def _put(stream, text):
     """Write and flush. After a failure the stream leads nowhere: else Python would try the rest again at its end,
     and end with a code of its own."""
     try:
-        stream.write(text)
+        stream.write(writable(stream, text))
         stream.flush()
     except OSError:
         _drop(stream)
@@ -56,7 +57,7 @@ def _out(text):
     try:
         _put(_stdout(), text)
     except OSError as err:
-        raise Problem("cannot write standard output: %s" % err.strerror)
+        raise Problem("cannot write standard output: %s" % term.said(err.strerror))
 
 
 def _err(line):
@@ -65,24 +66,11 @@ def _err(line):
         try:
             _put(sys.stderr, term.show(line, "name")[0] + "\n")
         except OSError as err:
-            raise Problem("cannot write standard error: %s" % err.strerror)
+            raise Problem("cannot write standard error: %s" % term.said(err.strerror))
 
 
 def _say(message):
     _err("walkthrough: " + message)
-
-
-def _writable(text):
-    """The text with each character that standard output cannot write as its number."""
-    code = getattr(sys.stdout, "encoding", None) or "utf-8"
-    return text.encode(code, "backslashreplace").decode(code)
-
-
-def _exact(value):
-    """A path or id that a reader can copy: as it is, or a JSON string when it holds what a terminal must not
-    get or the stream cannot write."""
-    text = shown(value)
-    return text if term.clean(text, True) == text == _writable(text) else json.dumps(value)
 
 
 def _not_compared(paths):
@@ -98,20 +86,34 @@ def _format(args):
 def _show(source, asked):
     """One hunk by its id, or by the form in which `hunks` prints it. The two never clash: an id ends with a number,
     a JSON string with a quote."""
-    h = next((h for h in source.hunks if asked in (h.id, _exact(h.id), json.dumps(h.id))), None)
+    try:
+        hid = json.loads(asked) if re.fullmatch('(?s)".*"', asked) else asked
+    except ValueError:
+        hid = None
+    h = next((h for h in source.hunks if h.id == hid), None)
     if h is None:
         raise Problem("no hunk %s in the diff; give an id as hunks prints it" % gaps.name(asked))
     rows, hidden = gaps.hunk(h, {}, gaps.same_content(source))
     rows = [row.text for row in rows] + ["%d lines hold masked values" % hidden] * bool(hidden)
-    _out(_writable("\n".join(rows)) + "\n")
+    _out("\n".join(rows) + "\n")
     return 0
 
 
 def _hunks(args):
     if args.show is not None and args.json:
         raise Problem("--show prints text; leave out --json")
+    listed = args.diff_sha256
+    if args.show is None and listed is not None:
+        raise Problem("--diff-sha256 goes with --show only")
+    if args.show is not None and listed is None and (args.worktree or args.staged):
+        raise Problem("--show with --worktree or --staged needs --diff-sha256; hunks without --show prints that hash")
+    if listed is not None and not re.fullmatch("[0-9a-f]{64}", listed):
+        raise Problem("--diff-sha256 takes the 64 lower-case hex digits that hunks prints after diff_sha256:")
     top = gitrun.top(args.repo)
     source = sources.read(top, *select.choose(top, args.base, args.head, args.since, args.commit, args.worktree, args.staged))
+    if listed not in (None, source.sha256):
+        _err(cover.lines([cover.STALE])[0])
+        return 1
     if args.show is not None:
         return _show(source, args.show)
     facts = [("source", source.source), ("base", source.base)] + [("head", source.head)] * (source.head is not None)
@@ -120,10 +122,10 @@ def _hunks(args):
         rows = [{key: getattr(h, key) for key in KEYS} for h in source.hunks]
         _out(json.dumps(dict([("kumite_hunks", 1)] + facts + [("hunks", rows)]), indent=2) + "\n")
     else:
-        lines = ["%s: %s" % (key, _exact(value)) for key, value in facts] + ["hunks: %d" % len(source.hunks)]
+        lines = ["%s: %s" % (key, shown(value)) for key, value in facts] + ["hunks: %d" % len(source.hunks)]
         for h in source.hunks:
             old, new = ("%d,%d" % (h.old_start, h.old_count), "%d,%d" % (h.new_start, h.new_count)) if h.kind == "text" else "--"
-            lines.append("%s %s +%d -%d %s %s" % (old, new, h.added, h.removed, h.kind, _exact(h.id)))
+            lines.append("%s %s +%d -%d %s %s" % (old, new, h.added, h.removed, h.kind, shown(h.id)))
         _out("\n".join(lines) + "\n")
     _not_compared(source.not_compared)
     if not source.hunks:
@@ -156,7 +158,9 @@ def _render(args):
         raise Problem("render needs --md OUT, --html OUT or both")
     tour, result = _checked(args)
     if result.may_show:
-        outs = [(name, how(result).encode("utf-8")) for name, how in ((args.md, render_md.render), (args.html, render_html.render))
+        with writing_to():  # a document is UTF-8, whatever the terminal is
+            fresh = cover.again(result)
+        outs = [(name, how(fresh).encode("utf-8")) for name, how in ((args.md, render_md.render), (args.html, render_html.render))
                 if name is not None]
         files.write(gitrun.top(args.repo), result.source.source, tour, outs)
     return 0 if result.ok else 1
@@ -179,19 +183,21 @@ def _walk(result, keys):
     """The viewer until its end. Ctrl-C and a reader that closed the output are ways to leave it, like q."""
     out = _stdout()
     try:
-        viewer_plain.run(result, keys, out)
+        with writing_to(out):
+            fresh = cover.again(result)
+        viewer_plain.run(fresh, keys, out)
     except KeyboardInterrupt:
         return
     except BrokenPipeError:
         _drop(out)
     except OSError as err:  # what goes wrong with the keys is a Problem already
         _drop(out)
-        raise Problem("cannot write standard output: %s" % err.strerror)
+        raise Problem("cannot write standard output: %s" % term.said(err.strerror))
 
 
 def build_parser():
     parser = Parser(prog="walkthrough", description="A checked, step-by-step tour of a change.",
-                    epilog="exit code: 0 passed, 1 the tour failed a rule, 2 usage or environment error")
+                    epilog="exit code: 0 passed, 1 the tour failed a rule (--show: another change), 2 usage or environment error")
     commands = parser.add_subparsers(dest="command", metavar="COMMAND", required=True)
 
     def repo(command):
@@ -211,6 +217,7 @@ def build_parser():
     p.add_argument("--worktree", action="store_true", help="the work tree against HEAD, new files included")
     p.add_argument("--staged", action="store_true", help="the index against HEAD")
     p.add_argument("--show", metavar="ID", help="print the lines of this one hunk instead; ID as hunks prints it")
+    p.add_argument("--diff-sha256", metavar="HASH", help="with --show: the hash that hunks printed; another change is refused")
     p.add_argument("--json", action="store_true", help="as one JSON object")
     repo(p)
     p.set_defaults(run=_hunks)
@@ -231,17 +238,18 @@ def build_parser():
 
 def main(argv=None):
     """Run one command and give its exit code."""
-    try:
-        args = build_parser().parse_args(argv)
-        return args.run(args)
-    except Problem as err:
-        message = str(err)
-    except KeyboardInterrupt:
-        message = "interrupted"
-    except Exception as err:  # a fault of ours: without this Python would end with 1, "the tour failed a rule"
-        message = "internal error: %s: %s" % (type(err).__name__, err)
-    try:
-        _say(message)
-    except Problem:  # nobody can be told; the exit code still says it
-        pass
-    return 2
+    with writing_to(sys.stdout, sys.stderr):
+        try:
+            args = build_parser().parse_args(argv)
+            return args.run(args)
+        except Problem as err:
+            message = str(err)
+        except KeyboardInterrupt:
+            message = "interrupted"
+        except Exception as err:  # a fault of ours: without this Python would end with 1, "the tour failed a rule"
+            message = "internal error: " + term.said("%s: %s" % (type(err).__name__, err))
+        try:
+            _say(message)
+        except Problem:  # nobody can be told; the exit code still says it
+            pass
+        return 2

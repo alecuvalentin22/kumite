@@ -18,8 +18,8 @@ _WHY = {"binary": " (git treats this file as binary)", "other": " (nested reposi
 
 
 def name(value):
-    """A path or id as every view writes it: like the errors do, and safe for a terminal."""
-    return term.show(shown(value), "name")[0]
+    """A path or id as every view writes it: like the errors do."""
+    return shown(value)
 
 
 def need_shown(result):

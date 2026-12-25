@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT))
 from kumite_walkthrough import cli, describe  # noqa: E402
 
 PAGE = (ROOT / "docs" / "walkthrough.md").read_text(encoding="utf-8")
-FLAG = re.compile(r"(?<![\w-])--[a-z][a-z-]*")
+FLAG = re.compile(r"(?<![\w-])--[a-z][a-z0-9-]*")
 CODE = re.compile(r"\bE-[A-Z]+(?:-[A-Z]+)*")
 CALL = re.compile(r"tools/walkthrough\.py ([^`\n]+)")
 LATER = re.compile(r"(?i)voice|speech|speak|spoken|popup|pop-up|full.?screen|curses|tmux|\bdemo\b|auto.?advance|\btimer\b")

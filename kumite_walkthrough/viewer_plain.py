@@ -2,6 +2,7 @@
 timer, writes no escape code, and runs and opens nothing. Text of the tour that can have more lines is indented,
 so that no line of it can pass for a label of ours, such as READY."""
 from kumite_walkthrough import Problem, approval, diagram, gaps, term
+from kumite_walkthrough.model import writable, writing_to
 from kumite_walkthrough.player import Player
 
 HELP = "Enter or n: next, p: back, a number: go to that stop, a: approval, u: problems and not covered, q: quit"
@@ -106,16 +107,16 @@ class Pages:
 def _write(out, rows):
     """The only place that writes. Every line is cleaned once more here; a character that the stream cannot
     write is shown as its number."""
-    code = getattr(out, "encoding", None) or "utf-8"
     for row in rows:
-        out.write(term.clean(row, True).encode(code, "backslashreplace").decode(code) + "\n")
+        out.write(writable(out, term.clean(row, True)) + "\n")
     out.flush()
 
 
 def run(result, keys, out, width=80):
     """Show the tour of a cover.Result on `out`, led by the lines of `keys`, until q or the end of the input.
     With any error in the check the problems and the uncovered hunks come first. The exit code is the caller's."""
-    pages = Pages(result, width, diagram.can_encode(out))
+    with writing_to(out):
+        pages = Pages(result, width, diagram.can_encode(out))
     player = Player(result.tour, Silent(), gaps=bool(result.errors))
 
     def screen():
@@ -125,7 +126,7 @@ def run(result, keys, out, width=80):
         try:
             line = keys.readline()
         except (OSError, ValueError) as err:  # ValueError: bytes that are no text, or a closed stream
-            raise Problem("cannot read the keys: %s" % err)
+            raise Problem("cannot read the keys: %s" % term.said(err))
         word, player.status = line.strip(), ""
         if word in ABSENT:
             player.status = ABSENT[word]

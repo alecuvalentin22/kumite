@@ -248,7 +248,7 @@ class CoverTests(unittest.TestCase):
         self.assertEqual(codes(self.check(repo, tour)), [])
         tour["stops"] = [s for s in tour["stops"] if s["hunks"] != ["n\nl#1"]]
         got = self.check(repo, tour)
-        self.assertEqual(cover.lines(got.errors), ['E-HUNK-UNCLAIMED "n\\nl#1": no stop claims this hunk'])
+        self.assertEqual(cover.lines(got.errors), ['E-HUNK-UNCLAIMED "n\\u000al#1": no stop claims this hunk'])
         self.assertEqual(got.coverage.unclaimed, ("n\nl#1",))
 
     def test_unclaimed_hunks_are_sorted_by_number(self):

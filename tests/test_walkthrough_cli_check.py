@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 import walkthrough_fixture as fixture  # noqa: E402
-from kumite_walkthrough import cli, cover, describe, gaps, select  # noqa: E402
+from kumite_walkthrough import cli, cover, describe, gaps, model, select  # noqa: E402
 from test_walkthrough_gaps import change, tour_of  # noqa: E402
 
 TOOL = str(ROOT / "tools" / "walkthrough.py")
@@ -72,7 +72,7 @@ class HunksTests(Base):
         self.assertEqual(out.split("\n"), [
             "source: range", "base: " + got.base, "head: " + got.head, "diff_sha256: " + got.sha256,
             "tour: " + select.tour_path(repo.top, "range", got.base, got.head), "hunks: 5",
-            "1,2 1,3 +2 -1 text a.py#1", "1,1 0,0 +0 -1 text gone#1", '0,0 1,1 +1 -0 text "tab\\tname#1"',
+            "1,2 1,3 +2 -1 text a.py#1", "1,1 0,0 +0 -1 text gone#1", '0,0 1,1 +1 -0 text "tab\\u0009name#1"',
             "- - +0 -0 binary x y.bin#0", '0,0 1,1 +1 -0 text "\\u202eright#1"', ""])
         # what stands there is the id, also when it had to be written as a JSON string
         shown = [row.split(" ", 5)[5] for row in out.split("\n")[6:-1]]
@@ -84,7 +84,7 @@ class HunksTests(Base):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out.split("\n")[-2].split(" ", 5)[5]), got.ids[0])
 
-        self.assertEqual(cli._exact("\u202e\x7f"), '"\\u202e\\u007f"')
+        self.assertEqual(model.shown("\u202e\x7f"), '"\\u202e\\u007f"')
 
     def test_hunks_json_shape(self):
         repo, got, _ = self.made({"a.py": "1\n"}, {"a.py": "2\n", "e": "", "x.bin": b"\0", "\u202e\x7f": "r\n"})

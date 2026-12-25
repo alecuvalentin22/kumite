@@ -3,10 +3,11 @@ import collections
 import os
 import re
 
-from kumite_walkthrough import Problem, gitrun, ids, model, refs, select, snapshot, sources, textpath
+from kumite_walkthrough import Problem, gitrun, ids, model, refs, select, snapshot, sources, term, textpath
 from kumite_walkthrough.model import Error, shown
 
 CAP = 200  # error lines that are printed
+STALE = Error("E-STALE", "diff_sha256", "the change is not the one this tour was written for; run hunks again")
 
 # claims: {hunk id: the indexes of the stops that claim it, in tour order}, one entry for every hunk of
 # the diff, in diff order. unclaimed: the ids no stop claims, in diff order.
@@ -72,7 +73,7 @@ def _itself(top, tour, path):
         try:
             return how(name)
         except OSError as err:  # it was there a moment ago
-            raise Problem("cannot read %s: %s" % (shown(os.fsdecode(name)), err.strerror))
+            raise Problem("cannot read %s: %s" % (shown(os.fsdecode(name)), term.said(err.strerror)))
     mine = [stat(path), stat(path, os.stat)]
     with snapshot.private_index(top) as env:
         loose = sources._names(top, ["ls-files", "--others", "--exclude-standard", "-z"], env)
@@ -108,6 +109,20 @@ def _unclaimed(coverage, hunks):
     return [Error("E-HUNK-UNCLAIMED", shown(h.id), "no stop claims this hunk") for h in sorted(left, key=lambda h: (h.path, h.n, h.id))]
 
 
+def _against(tour, source):
+    """Stage 5: the sorted errors, and the Coverage."""
+    errors, coverage = _claims(tour, source.hunks)
+    errors += (_unclaimed(coverage, source.hunks) + refs.focus(tour, source.hunks)
+               + textpath.check(tour, source.files, source.hunks) + refs.findings(tour, source.hunks))
+    return tuple(sorted(errors, key=_key)), coverage
+
+
+def again(result):
+    """A Result that may be shown, with the names in its errors as the stream of now can write them (model.writing_to):
+    the check itself ran for the terminal."""
+    return result._replace(errors=_against(result.tour, result.source)[0])
+
+
 def check(repo, raw, path=None):
     """The Result for the bytes of a tour file, in the work tree that holds `repo`. path: where the bytes were
     read from, None for standard input. A stage runs only when no earlier one had an error, so a tour that
@@ -130,12 +145,10 @@ def check(repo, raw, path=None):
     source = sources.read(top, tour["source"], tour["base"], tour.get("head"))
     not_compared = source.not_compared
     if source.sha256 != tour["diff_sha256"]:
-        return stop(4, [Error("E-STALE", "diff_sha256", "the change is not the one this tour was written for; run hunks again")])
+        return stop(4, [STALE])
     errors = refs.masked(tour, source.hunks)
     if errors:
         return stop(4, errors)
-    errors, coverage = _claims(tour, source.hunks)
-    errors += (_unclaimed(coverage, source.hunks) + refs.focus(tour, source.hunks)
-               + textpath.check(tour, source.files, source.hunks) + refs.findings(tour, source.hunks))
+    errors, coverage = _against(tour, source)
     holding = tuple(f["id"] for f in tour["findings"] if f["state"] == "open" and f["level"] in ("blocker", "important"))
-    return Result(tuple(sorted(errors, key=_key)), 5 if errors else 0, tour, source, coverage, not_compared, holding)
+    return Result(errors, 5 if errors else 0, tour, source, coverage, not_compared, holding)

@@ -1,23 +1,71 @@
 """Load a tour file and check its fields (R1 and R2 of spec 3.7) from one field table."""
 import collections
+import contextlib
 import json
 import re
+import unicodedata
 
 from kumite_walkthrough import term
 
 MAX_BYTES = 2 * 1024 * 1024
 MAX_DIGITS = 4300  # newer Pythons refuse a longer whole number, older ones take minutes over it
-# All that term.clean would change, so that two names never look alike because of the cleaning.
-_ODD = re.compile("[\t\n]|" + term._UNSAFE.pattern)
+_BLANKS = re.compile(r"\A +| {2,}| +\Z")
 Error = collections.namedtuple("Error", "code location text")
+_codes = ("utf-8",)  # the encodings of what the current command writes to, see writing_to
+
+
+def _code(stream):
+    """The encoding of a stream; one that names none, or none that Python knows, is taken to write ASCII only."""
+    try:
+        "".encode(stream.encoding)
+        return stream.encoding
+    except (AttributeError, TypeError, LookupError):
+        return "ascii"
+
+
+@contextlib.contextmanager
+def writing_to(*streams):
+    """Inside it, shown() gives what each of these streams can write. None is a closed stream and does not count;
+    with no stream it is UTF-8, as in a document."""
+    global _codes
+    before, _codes = _codes, tuple(_code(s) for s in streams if s is not None) or ("utf-8",)
+    try:
+        yield
+    finally:
+        _codes = before
+
+
+def writable(stream, text):
+    """The text with each character that the stream cannot write as its number."""
+    code = _code(stream)
+    return text.encode(code, "backslashreplace").decode(code)
+
+
+def _plain(char):
+    """May this character of a name stand as it is? Some encodings write two characters as one, so it must come back."""
+    if not char.isprintable() or term.clean(char, True) != char:
+        return False
+    try:
+        return char.isascii() or all(char.encode(code).decode(code) == char for code in _codes)
+    except UnicodeError:
+        return False
 
 
 def shown(name):
-    """A location, or a name inside an error text, as it is printed: a JSON string when it is empty, holds
-    an odd character or starts with a quote, else as it is. The errors of this package carry it in this form."""
-    if name and not _ODD.search(name) and not name.startswith('"'):
+    """The one form in which a path, an id or a location is printed: as it is, or a JSON string where it could pass
+    for another one. That is so when it is empty, starts with a quote, holds a backslash, a blank at an end or two
+    side by side (a document folds them), a character that _plain refuses, or accents that are not in the composed
+    form. json.loads gives the name back, and two names never have one form."""
+    composed = unicodedata.normalize("NFC", name) == name
+    odd = {i for i, char in enumerate(name) if not _plain(char) or not (composed or char.isascii())}
+    odd.update(i for m in _BLANKS.finditer(name) for i in range(*m.span()))
+    if name and not odd and name[0] != '"' and "\\" not in name:
         return name
-    return _ODD.sub(lambda m: "\\u%04x" % ord(m.group()), json.dumps(name, ensure_ascii=False))
+
+    def number(char):
+        units = char.encode("utf-16-be", "surrogatepass").hex()
+        return "".join("\\u" + units[i:i + 4] for i in range(0, len(units), 4))
+    return '"%s"' % "".join(number(c) if i in odd else "\\" + c if c in '"\\' else c for i, c in enumerate(name))
 
 
 class Field(collections.namedtuple("Field", "path type required kw")):
@@ -141,7 +189,7 @@ def load(raw):
     except UnicodeDecodeError:
         return fail("the input is not UTF-8")
     except (ValueError, RecursionError) as err:
-        return fail("the input is not valid JSON: %s" % err)
+        return fail("the input is not valid JSON: %s" % term.said(err))
     return (obj, []) if isinstance(obj, dict) else fail("the input is not a JSON object")
 
 

@@ -4,6 +4,7 @@ Every class is a constant of this file or of svg.py. All text comes masked from 
 import html
 
 from kumite_walkthrough import gaps, lex, svg
+from kumite_walkthrough.model import writing_to
 from kumite_walkthrough.render_md import blocks
 
 POLICY = "default-src 'none'; style-src 'unsafe-inline'"
@@ -80,7 +81,9 @@ def render(result):
     tour, parts, title = result.tour, [], ""
     tags = {"head": "h2", "sub": "h3", "text": "p"}
     stopped = False  # is the section of a stop open?
-    for kind, value in blocks(result):
+    with writing_to():  # a document is UTF-8, whatever the terminal is
+        found = blocks(result)
+    for kind, value in found:
         if kind == "title":
             title = _esc(value)
             parts.append("<h1>%s</h1>\n" % title)

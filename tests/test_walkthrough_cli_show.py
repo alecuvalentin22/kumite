@@ -1,4 +1,5 @@
 """`hunks --show ID`: the content of one hunk, by the same way as every other output."""
+import json
 import os
 import sys
 import unittest
@@ -16,7 +17,14 @@ TWO = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n"
 
 class ShowTests(unittest.TestCase):
     def show(self, repo, hid, *selection, **kw):
-        return tool("hunks", *(selection or ("--worktree",)), "--show=" + hid, "--repo", repo.top, **kw)
+        """With the hash of a listing made now where the change can move."""
+        selection = selection or ("--worktree",)
+        if {"--worktree", "--staged"} & set(selection):
+            selection += ("--diff-sha256", self.listed(repo, selection[0]))
+        return tool("hunks", *selection, "--show=" + hid, "--repo", repo.top, **kw)
+
+    def listed(self, repo, *selection):
+        return json.loads(tool("hunks", *selection, "--json", "--repo", repo.top)[1])["diff_sha256"]
 
     def shown(self, repo, hid, *selection, **kw):
         """The lines printed for a hunk that is there."""
@@ -31,7 +39,7 @@ class ShowTests(unittest.TestCase):
         self.assertEqual(self.shown(repo, "a#2")[-2:], ["-12", "+twelve"])
         self.assertNotIn("+one", self.shown(repo, "a#2"))
         # a separate word is taken too
-        self.assertEqual(tool("hunks", "--worktree", "--show", "a#1", "--repo", repo.top)[1].split("\n")[0], "a#1")
+        self.assertEqual(tool("hunks", "--worktree", "--show", "a#1", "--diff-sha256", self.listed(repo, "--worktree"), "--repo", repo.top)[1].split("\n")[0], "a#1")
 
     def test_a_secret_value_is_masked_and_counted(self):
         repo, _ = change(self, {"a": "x\n"}, {"a": "x\npassword = " + SECRET + "\n"})
@@ -99,6 +107,34 @@ class ShowTests(unittest.TestCase):
         repo, _ = change(self, {"a": "1\n"}, {"a": "2\n"})
         code, out, err = self.show(repo, "a#1", "--worktree", "--json")
         self.assertEqual((code, out, err), (2, "", "walkthrough: --show prints text; leave out --json\n"))
+
+    def test_another_change_than_the_listed_one_is_refused(self):
+        repo, got = change(self, {"a": "1\n"}, {"a": "2\n"}, "range")
+        moving, fixed = ("--commit", "HEAD"), ("--base", got.base, "--head", got.head)
+        self.assertEqual(self.shown(repo, "a#1", *moving, "--diff-sha256", got.sha256)[-1], "+2")
+        repo.write("a", "3\n")
+        repo.commit()
+        for selection in (moving, ("--worktree",), ("--staged",)):
+            for hid in ("a#1", "none#1"):  # the hash is compared before the id is looked up
+                with self.subTest(selection=selection, hid=hid):
+                    done = tool("hunks", *selection, "--show=" + hid, "--diff-sha256", got.sha256, "--repo", repo.top)
+                    self.assertEqual(done, (1, "", "E-STALE diff_sha256: the change is not the one this tour was written for; run hunks again\n"))
+        self.assertEqual(self.shown(repo, "a#1", *fixed, "--diff-sha256", got.sha256)[-1], "+2")
+        self.assertEqual(self.shown(repo, "a#1", *moving)[-1], "+3")  # optional where the user names commits
+
+    def test_when_the_hash_is_needed_and_what_it_may_be(self):
+        repo, got = change(self, {"a": "1\n"}, {"a": "2\n"})
+        good = got.sha256
+        for args, words in ((("--worktree", "--show=a#1"), "needs --diff-sha256; hunks without --show prints that hash"),
+                            (("--staged", "--show=a#1"), "needs --diff-sha256; hunks without --show prints that hash"),
+                            (("--worktree", "--diff-sha256", good), "--diff-sha256 goes with --show only"),
+                            (("--worktree", "--json", "--diff-sha256", good), "--diff-sha256 goes with --show only")) + tuple(
+                                (("--worktree", "--show=a#1", "--diff-sha256=" + bad), "64 lower-case hex digits")
+                                for bad in ("", good[:-1], good + "0", good + "\n", "A" * 64, "\u0661" * 64)):
+            with self.subTest(args=args):
+                code, out, err = tool("hunks", *args, "--repo", repo.top)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn(words, err)
 
     def test_not_compared_is_left_to_hunks_without_show(self):
         repo, _ = change(self, {"a": "1\n", "b": "1\n"}, {"a": "2\n"})

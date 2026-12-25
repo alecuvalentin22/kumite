@@ -104,7 +104,7 @@ class GapsTests(unittest.TestCase):
         rows, _ = gaps.lines(check(repo, tour_of(got, got.ids, stops=describe.example()["stops"])))
         for row in rows:
             self.assertNotRegex(row.text, "[\x00-\x1f\x7f\u202e]")
-        self.assertEqual([r.text for r in rows if r.kind == "hunk"], ['"a\\n\\u001b[2J.py#1"'])
+        self.assertEqual([r.text for r in rows if r.kind == "hunk"], ['"a\\u000a\\u001b[2J.py#1"'])
         self.assertEqual([r.text for r in rows if r.kind == "diff"], ["+x?]0;t?\\r", "+?"])
 
     def test_as_html_holds_unclaimed_hunks_under_not_covered(self):

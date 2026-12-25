@@ -127,7 +127,7 @@ class ModelTests(unittest.TestCase):
             node[key] = kept
 
     def test_unsafe_keys_and_strings(self):
-        self.assertEqual(list(where(lambda o, s: o.update({"x\ny": 1}))), ['"x\\ny"'])
+        self.assertEqual(list(where(lambda o, s: o.update({"x\ny": 1}))), ['"x\\u000ay"'])
         self.assertEqual(list(where(lambda o, s: s.update({"\x85": 1}))), ['"stops[0].\\u0085"'])
         self.assertEqual(list(where(lambda o, s: o.update({"": 1}))), ['""'])
         self.assertEqual(list(where(lambda o, s: s.update(story="a\ud800"))), ["stops[0].story"])

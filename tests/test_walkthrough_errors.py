@@ -2,11 +2,18 @@
 in a list here, with the reason why it does not; a new one makes a test fail until somebody has looked at it."""
 import ast
 import collections
+import io
 import os
+import sys
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from kumite_walkthrough import Problem, cli, cover, model, viewer_plain  # noqa: E402
+
 OWN = "kumite_walkthrough"
 RAISES = "raises a Problem"
 STATUS = "git's silent status is the answer no; any other failure is raised"
@@ -15,6 +22,7 @@ HANDLERS = {
     ("cli.py", "_put", "OSError"): (1, "raised again"),
     ("cli.py", "_out", "OSError"): (1, RAISES),
     ("cli.py", "_err", "OSError"): (1, RAISES),
+    ("cli.py", "_show", "ValueError"): (1, "no JSON string, so no form of an id: a Problem"),
     ("cli.py", "_walk", "KeyboardInterrupt"): (1, "Ctrl-C leaves the viewer; the code is that of the check"),
     ("cli.py", "_walk", "BrokenPipeError"): (1, "the reader has left; the code is that of the check"),
     ("cli.py", "_walk", "OSError"): (1, RAISES),
@@ -36,6 +44,8 @@ HANDLERS = {
     ("gitrun.py", "_call", "subprocess.TimeoutExpired"): (1, RAISES),
     ("gitrun.py", "_call", "(OSError, ValueError)"): (1, RAISES),
     ("gitrun.py", "top", "GitExit"): (1, RAISES),
+    ("model.py", "_code", "(AttributeError, TypeError, LookupError)"): (1, "display: ASCII, which every stream can write"),
+    ("model.py", "_plain", "UnicodeError"): (1, "display: the character is shown as its number"),
     ("model.py", "load", "UnicodeDecodeError"): (1, "E-JSON"),
     ("model.py", "load", "(ValueError, RecursionError)"): (1, "E-JSON"),
     ("select.py", "_resolve", "gitrun.GitExit"): (1, RAISES),
@@ -128,11 +138,53 @@ class ErrorSweepTests(unittest.TestCase):
         uses = {(name, where) for name, tree in sources() for where, node in nodes(tree)
                 if isinstance(node, ast.Attribute) and node.attr == "stderr" and ast.unparse(node.value) == "sys"}
         speech = ("speech.py", "Speaker.__init__")  # a sentence of ours with no outside text; no command makes a Speaker yet
-        self.assertEqual(uses, {("cli.py", "_err"), speech})
+        self.assertEqual(uses, {("cli.py", "_err"), ("cli.py", "main"), speech})
         names = {(name, where) for name, tree in sources() for where, node in nodes(tree) if isinstance(node, ast.Name) and node.id in ("print", "input", "exit", "quit")}
         self.assertEqual(names, {speech})
         ends = {name for name, tree in sources() for _, node in nodes(tree) if isinstance(node, ast.Attribute) and node.attr in ("exit", "_exit")}
         self.assertEqual(ends, {"__main__.py", "walkthrough.py"})
+
+
+
+class SaidTests(unittest.TestCase):
+    """What another program or an exception says is masked and one clean line, at each place that passes it on."""
+
+    def test_each_place(self):
+        for form, value in (("tool --password %s", "short" + "-value"), ("Authorization: Bearer %s", "x" * 12)):
+            says = form % value + "\n\x1b[2J"
+            fail = mock.Mock(side_effect=OSError(5, says))
+
+            def main(*argv, **streams):
+                err = io.StringIO()
+                with mock.patch.multiple(sys, **dict({"stderr": err}, **streams)):
+                    self.assertEqual(cli.main(list(argv)), 2)
+                return err.getvalue()
+
+            def problem(call, *args):
+                with self.assertRaises(Problem) as got:
+                    call(*args)
+                return str(got.exception)
+            shut = types.SimpleNamespace(write=fail, flush=fail, fileno=lambda: 1, encoding="utf-8")
+            with mock.patch.object(cli, "_drop"):
+                texts = {"usage": main("hunks", *says.split(" ")), "output": main("format", stdout=shut)}
+                with mock.patch.object(sys, "stderr", shut):
+                    texts["error output"] = problem(cli._err, "x")
+                with mock.patch.object(viewer_plain, "run", fail), mock.patch.object(cover, "again"):
+                    texts["view"] = problem(cli._walk, None, None)
+            with mock.patch.object(cli.describe, "plain", side_effect=RuntimeError(says)):
+                texts["internal"] = main("format")
+            with mock.patch.object(viewer_plain, "Pages"), mock.patch.object(viewer_plain, "Player", return_value=mock.Mock(screen="stop")), mock.patch.object(viewer_plain, "_write"):
+                keys = mock.Mock(readline=fail)
+                texts["keys"] = problem(viewer_plain.run, mock.MagicMock(), keys, io.StringIO())
+            with mock.patch.object(cover.os, "lstat", fail):
+                texts["tour file"] = problem(cover._itself, ".", {"source": "worktree", "base": "0"}, "tour.json")
+            with mock.patch.object(model.json, "loads", side_effect=ValueError(says)):
+                texts["tour text"] = model.load(b"{}")[1][0].text
+            for place, text in texts.items():
+                with self.subTest(place=place, form=form):
+                    self.assertIn("***", text)
+                    self.assertNotIn(value, text)
+                    self.assertNotRegex(text.rstrip("\n"), "[\n\x1b]")
 
 
 if __name__ == "__main__":
