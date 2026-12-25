@@ -503,10 +503,12 @@ class CommandLineSideFixTests(unittest.TestCase):
         self.assertEqual(missing(flat("kit/skills/spar.md"), [
             '`claude -p`, on both rungs, with the variable `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` and `--setting-sources ""`; '
             "`codex exec` with `--ignore-user-config` and `-c project_doc_max_bytes=0`"]), [])
+        self.assertIn("With both settings of its CLI set, a real login also worked on Claude Code 2.1.358 and on Codex 0.177.4", flat("docs/not-verified.md"))
         self.assertEqual(missing(entry[0], [
             'For `claude -p` they are the environment variable `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`, set for that command, and `--setting-sources ""`; '
             "for `codex exec` they are `--ignore-user-config` and `-c project_doc_max_bytes=0`.",
             "update the kit and restart running sessions", "Until then start no reviewer, spar side or arbiter from the command line, whoever wrote the change",
+            "the kit's text now rules out `copilot -p` for a read-only role", "A real login worked with both settings on Claude Code 2.1.358 and on Codex 0.177.4.",
             "in a trusted folder a checkout's hook ran, also with `--no-custom-instructions`, the only flag tried against it. In an untrusted folder the hook did not run.", "Not measured: other versions, managed settings"]), [])
 
 
