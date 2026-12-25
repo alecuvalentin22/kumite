@@ -216,6 +216,22 @@ class GapsTests(unittest.TestCase):
                          ["new file, mode 160000 (nested repository)", "no lines to show: other (nested repository: content not read)"])
 
     @unittest.skipIf(os.name == "nt", "no plain links")
+    def test_a_changed_link_or_nested_repository_says_what_it_is(self):
+        repo = fixture.make(self)
+        repo.write("a", "a\n")
+        first = repo.commit("one")
+        os.symlink("old", os.path.join(repo.top, "cfg"))
+        repo.git("add", "cfg")
+        repo.git("update-index", "--add", "--cacheinfo", "160000,%s,sub" % first)
+        repo.git("commit", "-q", "-m", "two")
+        os.unlink(os.path.join(repo.top, "cfg"))
+        os.symlink("new", os.path.join(repo.top, "cfg"))
+        repo.git("add", "cfg")
+        repo.git("update-index", "--cacheinfo", "160000,%s,sub" % repo.git("rev-parse", "HEAD"))
+        self.assertEqual(self.notes(sources.read(repo.top, "staged")), {
+            "cfg#1": ["mode 120000 (symbolic link)"], "sub#1": ["mode 160000 (nested repository)"]})
+
+    @unittest.skipIf(os.name == "nt", "no plain links")
     def test_same_content_is_said_of_the_block_that_has_it(self):
         def swap(repo):
             repo.write("y", "old text\n")

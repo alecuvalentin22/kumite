@@ -54,6 +54,8 @@ def same_content(source):
 def _mode(h):
     """What the head of a file block says of the file itself: is it new or removed, and its mode."""
     old, new = (bits and bits + _MODES.get(bits, "") for bits in h.mode)
+    if old == new:
+        return "mode " + old
     return "new file, mode " + new if old is None else "removed file, mode " + old if new is None else "mode: %s -> %s" % (old, new)
 
 

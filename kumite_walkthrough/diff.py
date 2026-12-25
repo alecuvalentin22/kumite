@@ -12,7 +12,8 @@ from kumite_walkthrough import Problem
 # content lines, or the block's own lines for a block with no hunk (its old_*, new_* are None).
 # file: "new" (no old side), "deleted" (no new side) or "changed". new_count == 0 does not mean that
 # the file is gone: an emptied file has it too. Only file == "deleted" says that. mode: (old, new) as git
-# writes them, None for a side that does not exist, on the first Hunk of a block with a mode line; else None.
+# writes them, None for a side that does not exist, on the first Hunk of a block with a
+# mode line, and of a changed link or nested repository (both the same then); else None.
 Hunk = collections.namedtuple(
     "Hunk", "id path n old_start old_count new_start new_count added removed kind header lines file mode", defaults=(None,))
 
@@ -24,7 +25,7 @@ _NAMED = {ord(c): v for c, v in (("a", 7), ("b", 8), ("t", 9), ("n", 10), ("v", 
 # The lines of a file block before its first hunk, in the order git (or untracked.py) writes them.
 _HEAD = re.compile(
     rb"(?:old mode (?P<mode>[0-7]{6})\nnew mode (?P<then>[0-7]{6})\n|(?P<made>new|deleted) file mode (?P<bits>[0-7]{6})\n)?"
-    rb"(?:index (?P<old>[0-9a-f]+)\.\.(?P<new>[0-9a-f]+)(?: [0-7]{6})?\n)?"
+    rb"(?:index (?P<old>[0-9a-f]+)\.\.(?P<new>[0-9a-f]+)(?: (?P<kept>[0-7]{6}))?\n)?"
     rb"(?:kumite-content-sha256 (?:-|[0-9a-f]{64})\n)?"
     rb"(?:--- (?P<a>[^\n]*)\n\+\+\+ (?P<b>[^\n]*)\n"
     rb"|(?P<binary>Binary files [^\n]* differ)\n(?:kumite-content-sha256 (?:-|[0-9a-f]{64})\n)?"
@@ -130,6 +131,8 @@ class _Block:
         if m["mode"] or m["made"]:
             sides = {"new": (None, m["bits"]), "deleted": (m["bits"], None), "changed": (m["mode"], m["then"])}[made]
             self.mode = tuple(bits and bits.decode("ascii") for bits in sides)
+        elif m["kept"] in (b"120000", b"160000"):  # what changed is not the text of a file
+            self.mode = (m["kept"].decode("ascii"),) * 2
         if m["a"] is not None or m["binary"]:
             for file, a, b in (("changed", old, new), ("new", _NULL, new), ("deleted", old, _NULL)):
                 # git ends a name with a space in it with one tab, on these two lines only

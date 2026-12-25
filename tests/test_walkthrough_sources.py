@@ -268,6 +268,11 @@ class SourcesTests(unittest.TestCase):
                 sources.read(repo.top, "worktree")
             self.assertIn("error: external filter ", str(ctx.exception))
 
+    def test_a_pattern_that_git_ignores_in_an_attributes_file_refuses_nothing(self):
+        repo = self.repo(**{".gitattributes": "!a.txt text\n"})
+        repo.write("a.txt", "two\n")
+        self.assertEqual(sources.read(repo.top, "worktree").ids, ("a.txt#1",))
+
     def test_a_repository_with_line_end_settings_gives_no_complaint_and_the_same_bytes(self):
         repo = self.repo(crlf="1\n2\n")
         repo.write("a.txt", "two\n")

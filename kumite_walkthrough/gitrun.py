@@ -99,8 +99,10 @@ def read_all(folder, args, env=None):
 
 
 # A complaint of git itself. A filter writes to the same stderr, and git goes on in the line it left open.
-# No complaint: git never reads an attributes file through a link, and says so for one behind a link to itself.
-_COMPLAINT = re.compile(rb"(?m)^(?!warning: unable to access '(?!/)[^\n]*\.gitattributes': Too many levels of symbolic links$)"
+# No complaint: git never reads an attributes file through a link, and says so for one behind a link to itself;
+# and it says of a pattern with a ! in such a file that it has no meaning.
+_COMPLAINT = re.compile(rb"(?m)^(?!warning: unable to access '(?!/)[^\n]*\.gitattributes': Too many levels of symbolic links$"
+                        rb"|warning: Negative patterns are ignored in git attributes$)"
                         rb"(?:error|warning|fatal):[^\n]*|error: [^\n]*external filter[^\n]*")
 
 
