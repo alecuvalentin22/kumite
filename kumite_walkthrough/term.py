@@ -1,23 +1,47 @@
-"""Terminal helpers: safe text, the colour and link decision, the key terminal (spec 4.15)."""
+"""Terminal helpers: the display path of outside text, the colour decision, the key terminal (spec 4.15)."""
 import os
 import re
 import sys
 
-from kumite_walkthrough import Problem
+from kumite_walkthrough import Problem, mask
 
 NO_TERMINAL = "view needs a terminal; use render --md or --html"
-_UNSAFE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+# control characters, bidi controls (they reorder what a person reads), line separators, lone surrogates
+_UNSAFE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]")
+_BREAKS = {"\n": "\\n", "\r": "\\r", "\u2028": "\\u2028", "\u2029": "\\u2029"}
+_BREAK = re.compile("[" + "".join(_BREAKS) + "]")
+COLORS = {"add": 32, "remove": 31, "hunk": 36, "comment": 90, "string": 33, "number": 35, "keyword": 34, "strong": 1}
 
 
-def clean(text):
-    """Text safe to write to a terminal: a tab becomes four spaces; every other character below
-    U+0020 (newline stays), U+007F and U+0080-U+009F becomes ?, so no escape sequence gets through."""
+def clean(text, one_line=False):
+    """Text safe to write to a terminal: a tab becomes four spaces, every character of _UNSAFE becomes ?, so no
+    escape sequence gets through. A newline stays, but in a one-line field a line break is shown as its escape."""
+    if one_line:
+        text = _BREAK.sub(lambda m: _BREAKS[m.group(0)], text)
     return _UNSAFE.sub("?", text.replace("\t", "    "))
 
 
-def link(text, href, on):
-    """text as a terminal hyperlink when links are on, else the text alone."""
-    return "\x1b]8;;%s\x1b\\%s\x1b]8;;\x1b\\" % (href, text) if on else text
+def show(value, kind):
+    """The one way of outside text to a terminal: mask first, then clean. Gives (what to show, how much was masked).
+    kind: "line" a one-line tour field, a link's title or address; "story" tour text with newlines;
+    "command" an after_merge run; "hunk" and "block" a list of diff lines, as mask.hunk and mask.block take it;
+    "name" a path, ref or id: cleaned, never masked, like the header lines of a diff."""
+    if kind in ("hunk", "block"):
+        lines, hidden = (mask.hunk if kind == "hunk" else mask.block)(value)
+        return [clean(line, True) for line in lines], hidden
+    if kind == "name":
+        return clean(value, True), 0
+    if kind not in ("line", "story", "command"):
+        raise ValueError("unknown kind of text: %r" % (kind,))
+    text, hidden = (mask.command if kind == "command" else mask.text)(value)
+    return clean(text, kind != "story"), hidden
+
+
+def paint(text, color, on):
+    """Shown text in a colour of COLORS when colours are on. The only place that writes an escape sequence; the
+    text is cleaned here too, so paint the pieces and join them, never paint twice."""
+    code, text = COLORS[color], clean(text)
+    return "\x1b[%dm%s\x1b[0m" % (code, text) if on else text
 
 
 def enable_windows_escapes():
@@ -36,7 +60,7 @@ def enable_windows_escapes():
 
 
 def use_color(stream, environ=None, no_color=False, platform=None):
-    """True when colour codes and hyperlinks may be written to stream: it is a terminal, TERM
+    """True when colour codes may be written to stream: it is a terminal, TERM
     is not dumb, NO_COLOR is not set, --no-color is not given (and on Windows escapes turned on)."""
     environ = os.environ if environ is None else environ
     platform = sys.platform if platform is None else platform

@@ -104,6 +104,45 @@ class MaskTests(unittest.TestCase):
         for same in ("https://h:8080/pkg@1.2", "https://h:8080/a https://u:$PW@h/b@c", "http://a:b/c,http://h/d@e"):
             self.assertEqual(mask.command(same), (same, 0))
 
+    def everywhere(self, url, want):
+        """The same answer in a command, in tour text and on a diff line."""
+        self.assertEqual(mask.command("get " + url), ("get " + want, int(url != want)))
+        self.assertEqual(mask.text("see " + url), ("see " + want, int(url != want)))
+        self.assertEqual(mask.hunk(["+get " + url]), (["+get " + want], int(url != want)))
+
+    def test_url_without_a_literal_password_stays(self):
+        for same in ("https://u:$PW" + "@deploy.example?notify=a@b", "https://u:${PW}@h#a@b", "https://[::1]:8080/pkg@1.2",
+                     "https://[::1]/pkg:x@1.2", "https://host.example:8080/pkg@1.2", "https://h:8080?to=a@b",
+                     "https://h/a:b@c", "https://h?q=a:b@c", "https://u@h:8080/pkg@1.2", "https://u:@h/x", "a://", "://u:pw@h"):
+            with self.subTest(same):
+                self.everywhere(same, same)
+
+    def test_url_password_ends_at_the_right_at_sign(self):
+        for url, want in (("https://u:pw" + "@deploy.example?notify=a@b", "https://u:***" + "@deploy.example?notify=a@b"),
+                          ("https://u:pw@h#a@b", "https://u:***@h#a@b"),
+                          ("https://u:p@s:s@h:8080/pkg@1.2", "https://u:***@h:8080/pkg@1.2"),
+                          ("https://u:pw@[::1]:8080/pkg@1.2", "https://u:***@[::1]:8080/pkg@1.2"),
+                          ("https://u:pw@[::1]", "https://u:***@[::1]"),
+                          ("https://:pw@h", "https://:***@h"),
+                          ("https://u:8080@h/x", "https://u:***@h/x"),
+                          ("https://u:p/a@s@h?to=a@b", "https://u:***@h?to=a@b"),
+                          ("https://u:12ab/c@h", "https://u:***@h"),
+                          ("https://u:1234567/c@h", "https://u:***@h"),
+                          ("https://u:$PW/c@h", "https://u:***@h"),
+                          ("a://u:pw@h,b://v:qw@i", "a://u:***@h,b://v:***@i"),
+                          ("https://u:pw@h/x https://h:80/a@b", "https://u:***@h/x https://h:80/a@b")):
+            with self.subTest(url):
+                self.everywhere(url, want)
+
+    def test_url_scan_takes_linear_time(self):
+        for unit in ("://", "a://", "a://u:", "a://u:p@", "a://u:p/", "a://[", "a://u:$P@h?", "@", ":", "a://u:1/@"):
+            for head in ("", "a://u:", "a://u:p/"):
+                line = head + unit * (200000 // len(unit))
+                for shown in (mask.command, mask.text, one):
+                    start = time.process_time()
+                    shown(line)
+                    self.assertLess(time.process_time() - start, 2, (head, unit))
+
     def test_long_runs_are_masked_in_linear_time(self):
         for unit in ("0a", "a://b:", "a://b:c/"):
             line = "+" + unit * (200000 // len(unit))

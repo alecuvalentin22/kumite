@@ -1,5 +1,6 @@
 import io
 import os
+import re
 import sys
 import types
 import unittest
@@ -28,8 +29,60 @@ class TermTests(unittest.TestCase):
         self.assertFalse(term.use_color(Tty(), {"TERM": "dumb"}, platform="linux"))
         self.assertFalse(term.use_color(Tty(), {"NO_COLOR": "1"}, platform="linux"))
         self.assertFalse(term.use_color(Tty(), {}, no_color=True, platform="linux"))
-        self.assertEqual(term.link("t", "https://h.test/x", False), "t")
-        self.assertEqual(term.link("t", "https://h.test/x", True), "\x1b]8;;https://h.test/x\x1b\\t\x1b]8;;\x1b\\")
+
+    def test_bidi_controls_and_lone_surrogates_are_replaced(self):
+        for code in (0x061C, 0x200E, 0x200F, 0x202A, 0x202E, 0x2066, 0x2069, 0x2028, 0x2029, 0xDC9B):
+            self.assertEqual(term.clean("a%sb" % chr(code)), "a?b", hex(code))
+
+    def test_a_line_break_in_a_one_line_field_is_an_escape(self):
+        self.assertEqual(term.show("a\nb\r\nc\u2028d\u2029e", "line"), ("a\\nb\\r\\nc\\u2028d\\u2029e", 0))
+        self.assertEqual(term.show("a\nb", "command"), ("a\\nb", 0))
+        self.assertEqual(term.show("a\nb", "name"), ("a\\nb", 0))
+        self.assertEqual(term.show("a\nb\rc", "story"), ("a\nb?c", 0))
+        self.assertEqual(term.show(["+a\r", " b\nc"], "hunk"), (["+a\\r", " b\\nc"], 0))
+
+    def test_every_kind_masks_first_and_then_cleans(self):
+        url, want = "https://u:p\x9b@h\x1b[2J", "https://u:***@h?[2J"
+        for kind in ("line", "story", "command"):
+            self.assertEqual(term.show(url, kind), (want, 1), kind)
+        self.assertEqual(term.show(["+" + url, " x"], "hunk"), (["+" + want, " x"], 1))
+        self.assertEqual(term.show(["@@ -1 +1 @@ \x1bc", "+" + url], "block"), (["@@ -1 +1 @@ ?c", "+" + want], 1))
+        # a form feed ends an option's name; cleaned first, the option would be missed and its value shown
+        self.assertEqual(term.show("tool --password\x0cshort", "command"), ("tool --password?***", 1))
+        self.assertEqual(term.show("tool --password short", "command"), ("tool --password ***", 1))
+        long_path = "Src1/" + "Ab1" * 14
+        self.assertEqual(term.show(long_path, "name"), (long_path, 0))  # a path is never masked, as in a header line
+        with self.assertRaises(ValueError):
+            term.show("x", "other")
+
+    def test_no_input_gives_an_escape_sequence_of_its_own(self):
+        every = "".join(map(chr, range(0x3000))) + "\ud800\udfff"
+        texts = [term.show(every, kind)[0] for kind in ("line", "story", "command", "name")]
+        texts += term.show([every], "hunk")[0] + term.show([every], "block")[0]
+        for text in texts:
+            self.assertIsNone(re.search("[\x00-\x09\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]", text))
+        for color in term.COLORS:
+            painted = term.paint(every, color, True)
+            self.assertRegex(painted, r"\A\x1b\[[0-9]+m[^\x1b\x9b]*\x1b\[0m\Z")
+            self.assertEqual(term.paint("a\x1bb", color, False), "a?b")
+        with self.assertRaises(KeyError):
+            term.paint("x", "31m\x1b]8;;", False)
+
+    def test_links_are_text_and_only_this_module_writes_escapes(self):
+        self.assertFalse(hasattr(term, "link"))
+        for path in sorted((ROOT / "kumite_walkthrough").glob("*.py")):
+            source = path.read_text(encoding="utf-8")
+            self.assertNotIn("]8;", source, path.name)
+            if path.name != "term.py":
+                self.assertNotRegex(source, r"\\x1b\[|\\033|\\u001b|\\N\{ESC", path.name)
+
+    def test_what_is_hashed_never_goes_through_the_display_path(self):
+        for name in ("diff", "ids", "untracked", "gitrun"):
+            source = (ROOT / "kumite_walkthrough" / (name + ".py")).read_text(encoding="utf-8")
+            self.assertNotRegex(source, r"import .*\b(mask|term)\b", name)
+        lines = ["+https://u:pw@h\x1b"]
+        term.show(lines, "hunk")
+        self.assertEqual(lines, ["+https://u:pw@h\x1b"])  # the caller's lines stay as they were
 
     @unittest.skipIf(os.name == "nt", "needs a pty")
     def test_open_keys_reads_from_a_pty(self):

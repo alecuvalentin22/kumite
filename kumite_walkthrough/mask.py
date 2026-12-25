@@ -1,4 +1,7 @@
-"""Hide secret values in everything shown or spoken (spec 4.21). Pure functions on text."""
+"""Hide secret values in what is shown or spoken (spec 4.21). Pure functions on text; never used before hashing.
+
+The claim: these rules hide what the test corpus holds (tests/test_walkthrough_mask.py). Beyond it they are best
+effort: a secret of another form is shown. The sure way to hide a file is to name it in masked_paths."""
 import re
 
 WORDS = ("password passwd passphrase secret token apikey api_key api-key access_key access-key "
@@ -7,9 +10,10 @@ _NAMES = {".env", ".netrc", ".npmrc", ".pypirc", "id_rsa", "id_dsa", "id_ecdsa",
 _SUFFIX = (".pem", ".key", ".p12", ".pfx", ".jks", ".keystore")
 _VARREF = re.compile(r"""^["']?(\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|%[A-Za-z_][A-Za-z0-9_]*%)["']?$""")
 _BEARER = re.compile(r"""(?i)\b(bearer|basic) ([^\s"']{8,})""")
-# One scheme character is enough and keeps a long run of letters linear. The secret runs to the last @ before
-# the first /; with none there, over / to the next @, unless it starts as a port (https://host:8080/a@b).
-_URL = re.compile(r"""([A-Za-z0-9+.\-]://[^\s:/@]*:)([^\s/]*|(?!\d{1,5}/)(?:(?!://)[^\s"'@])*)(@)""")
+_SCHEME_END = re.compile(r"[A-Za-z0-9+.\-]://")
+_AUTHORITY = re.compile(r"[^/?#\s]*")
+_PORT = re.compile(r"[0-9]{1,5}")
+_PAST_SLASH = re.compile(r"(?:(?!://)[^?#\s])*")
 _OPTION = re.compile(r"(?<!\S)--?([A-Za-z0-9_.\-]+)(\s+)")
 _ASSIGN = re.compile(r"""(?<![A-Za-z0-9_.\-])([A-Za-z0-9_.\-]+)["']?[ \t]*([=:])""")
 _LONG = re.compile(r"[A-Za-z0-9+/=_\-]{32,}")
@@ -78,10 +82,43 @@ def _edit(text, edits):
     return text
 
 
+def _url_password(text, start):
+    """(start, end) of the password in the URL whose authority begins at start, or None.
+    The authority ends at the first / ? # or white space, its user part at the last @ in it, and the password
+    follows the first : of the user part. A host in brackets has colons of its own and no user part before it."""
+    end = _AUTHORITY.match(text, start).end()
+    if text.startswith("[", start):
+        return None
+    at = text.rfind("@", start, end)
+    colon = text.find(":", start, end if at < 0 else at)
+    if colon < 0:
+        return None
+    if at < 0:  # host:port, or a password that holds a /: then to the last @ before ? # white space or the next ://
+        if _PORT.fullmatch(text, colon + 1, end):
+            return None
+        at = text.rfind("@", colon + 1, _PAST_SLASH.match(text, colon + 1).end())
+    return (colon + 1, at) if at > colon + 1 else None
+
+
+def _urls(text):
+    """Rule 3, from left to right. Each URL is read no further than the next ://, so the time is linear."""
+    out, done = [], 0
+    m = _SCHEME_END.search(text)
+    while m:
+        found, after = _url_password(text, m.end()), m.end()
+        if found:
+            after = found[1]
+            if not _VARREF.match(text[found[0]:after]):
+                out += [text[done:found[0]], "***"]
+                done = after
+        m = _SCHEME_END.search(text, after)
+    return "".join(out) + text[done:]
+
+
 def _simple(text):
     """Rules 2 and 3."""
     text = _BEARER.sub(lambda m: m.group(1) + " ***", text)
-    return _URL.sub(lambda m: m.group(0) if _VARREF.match(m.group(2)) else m.group(1) + "***" + m.group(3), text)
+    return _urls(text)
 
 
 def _tokens(text, command):
