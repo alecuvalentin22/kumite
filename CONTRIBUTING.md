@@ -13,6 +13,22 @@ pull request. An idea needs only an "Inspired by" line in the README.
 
 A repeated mistake becomes a check, proven on the real past case.
 
+A ledger row of kind mistake closes with the name of its check, or with the words `text only`.
+
+## Release checklist
+
+Do the steps in order. Put no pipe behind a command whose exit code counts: the pipe hides a failure.
+
+1. Push a branch with `--no-follow-tags` and wait until CI is green on it, on every Python of `.github/workflows/ci.yml`.
+   The newest Python release must be in that list. The green run must be of the very sha that you release; after a
+   new commit start again here.
+2. Stop unless `git remote get-url --push --all origin` and `git remote get-url --all origin` print the same single address.
+   Push the release branch with `--no-follow-tags`. Read the remote ref back (`git ls-remote origin refs/heads/<branch>`):
+   it must show that sha. In every readback a line counts only with the exact full ref name.
+3. Only then push the tag. Read it back (`git ls-remote origin "refs/tags/<tag>" "refs/tags/<tag>^{}"`): the `^{}`
+   line, or the only line if there is just one, must show that sha.
+4. Only then make the release from that tag.
+
 ## Pull request template
 
 > Does this change copy or closely adapt text from anyone? If so, their notice is in

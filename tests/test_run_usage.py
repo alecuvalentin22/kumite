@@ -340,6 +340,19 @@ class ClaudeTests(Case):
                 self.refused([answer("m1", use=usage(write=1, iterations=[entry])), answer("m2")],
                              "more than its total", 1, ("--since", "m1"))
 
+    def test_k178_a_resumed_session_is_not_counted_twice(self):
+        # Made up: the resume appends to the file, or starts one that repeats the old answers; a
+        # `result` record gives the running total of the session. Only the answers count, each once.
+        first = [answer("m1", use=usage(100, read=50, out=10)), answer("m2", use=usage(20, out=5))]
+        later = [answer("m3", use=usage(3, read=170, out=2))]
+        totals = [{"type": "result", "usage": usage(120, read=50, out=15)},
+                  {"type": "result", "usage": usage(123, read=220, out=17)}]
+        for records in (first + later, first + first + later, first + totals[:1] + first + later + totals[1:]):
+            with self.subTest(records=len(records)):
+                self.assertEqual(self.lines(records, "--summary")[-1], "total tokens=360")
+                self.assertEqual(self.lines(records, "--summary", "--since", "m2")[-1], "total tokens=175")
+        self.refused(first + first + [answer("m3", use={"input_tokens": 3})], "is not a whole number", 5)
+
     def test_b7_since_that_cannot_be_used(self):
         self.refused([answer("m1")], "--since id is not in the file", argv=("--since", "m9"))
         self.refused([THREAD, turn()], "--since needs a Claude Code transcript", argv=("--since", "turn-1"))
@@ -357,6 +370,33 @@ class CodexTests(Case):
             "model=not_shown role=main requests=2 input=30 cache_read=60 cache_write_5m=0 cache_write_1h=0 "
             "cache_write_unknown=30 output=6 max_length=100",
             "advisor_calls=0", "total tokens=126"])
+
+    def test_k178_a_resumed_codex_session_in_one_file_is_unknown(self):
+        # Made up: the second turn shows 250, the total of the session with the first 100 in it.
+        # Wrong versions: the sum (352 is too much), or the last turn alone (too low if it is no total).
+        def thread(ident):
+            return {"type": "thread.started", "thread_id": ident}
+        first, second = [STARTED, turn(100)], [STARTED, turn(250)]
+        why = "may show a running total"
+        self.refused([thread("a")] + first + [thread("a")] + second, why, 4)
+        self.refused([thread("a")] + first + [thread("b")] + second + [thread("a")] + second, why, 7)
+        self.refused(first + [thread("a")] + second, why, 3)
+        bare = {"type": "thread.started"}
+        for start in (bare, thread(None), thread(""), thread(" "), thread(7), thread(["a"])):
+            for records, line in (([start] + first, 1), ([start, start] + first, 1), ([thread("a"), start] + first, 2),
+                                  ([thread("a")] + first + [start] + second, 4), ([start] + first + [thread("a")] + second, 1)):
+                self.refused(records, "a thread has no usable id", line)
+        self.assertEqual(self.lines([thread("a")] + first)[-1], "total tokens=101")
+        # allowed: two sessions, and one session with no turn before its second start
+        self.assertEqual(self.lines([thread("a")] + first + [thread("b")] + second)[-1], "total tokens=352")
+        self.assertEqual(self.lines([thread("a"), thread("a")] + second)[-1], "total tokens=251")
+        # a thread that begins in an open turn, and one with no completed turn, would make the total too low
+        self.refused([thread("a"), STARTED, thread("b"), turn(250)], "a turn has no completed end", 2)
+        self.refused([thread("a")] + first + [thread("b"), STARTED], "a turn has no completed end", 5)
+        why = "a thread has no completed turn"
+        self.refused([thread("a")] + first + [thread("b")], why, 4)
+        self.refused([thread("a")] + first + [thread("b"), thread("c")] + second, why, 4)
+        self.refused([thread("a"), thread("b")] + second, why, 1)
 
     def test_b5_length_limit(self):
         self.assertTrue(self.lines([turn(272000)])[0].endswith(" length<=272000"))

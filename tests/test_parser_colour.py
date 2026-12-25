@@ -36,6 +36,7 @@ COMMANDS = (
     ("install.py", "install.py", BAD),
     ("kumite_models/reader.py", "-m kumite_models", BAD),
     ("kumite_models/reader.py", "-m kumite_models show", ""),
+    ("tools/agora_call.py", "tools/agora_call.py", BAD),
     ("tools/cost_table.py", "tools/cost_table.py", BAD),
     ("tools/describe.py", "tools/describe.py", BAD),
     ("tools/describe.py", "tools/describe.py write", ""),
