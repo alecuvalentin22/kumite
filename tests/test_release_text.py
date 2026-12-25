@@ -34,6 +34,11 @@ def latest(text=None):
     return text.split("## [0.1.11]", 1)[1].split("## [0.1.10]", 1)[0]
 
 
+def newest():
+    """The first entry of the CHANGELOG, whatever its number is."""
+    return re.split(r"## \[", flat("CHANGELOG.md"), maxsplit=2)[1]
+
+
 def elements(rel, tag):
     """The elements of one kind in an SVG, by local name; the XML parser drops comments."""
     return [el for el in ET.parse(str(ROOT / rel)).iter() if el.tag.split("}")[-1] == tag]
@@ -474,9 +479,9 @@ class Release0111Tests(unittest.TestCase):
         for text in (latest(), flat("docs/not-verified.md")):
             self.assertIn("No comparison of kumite with a plain session was made for this version.", text)
 
-    def test_the_word_count_of_the_entry_is_the_count_of_the_kit(self):
+    def test_the_word_count_of_the_newest_entry_is_the_count_of_the_kit(self):
         kit = sorted((ROOT / "kit" / "skills").glob("*.md")) + sorted((ROOT / "kit" / "agents").glob("*.md"))
-        self.assertIn("hold {:,} words".format(sum(len(p.read_text(encoding="utf-8").split()) for p in kit)), latest())
+        self.assertIn("hold {:,} words".format(sum(len(p.read_text(encoding="utf-8").split()) for p in kit)), newest())
 
     def test_the_route_picture_and_its_alt_text_start_with_does_it_fit(self):
         # Wrong version: a picture in which every task gets a worktree.
@@ -486,6 +491,18 @@ class Release0111Tests(unittest.TestCase):
 
     def test_the_fourth_reason_to_block_stands_in_the_readme(self):
         self.assertIn("or for a review that nobody gave", readme_section("Rounds, repeated findings and accepted residuals"))
+
+
+class CommandLineSideFixTests(unittest.TestCase):
+    def test_the_entry_of_the_fix_names_the_settings_of_the_skill_and_what_to_do(self):
+        # Wrong version: an entry that leaves out one setting, what to do until the update, or the Copilot limit.
+        entry = [e for e in flat("CHANGELOG.md").split("## [") if "review sides started from the command line" in e]
+        self.assertEqual(len(entry), 1)
+        settings = ["`CLAUDE_CODE_DISABLE_ATTACHMENTS=1`", '`--setting-sources ""`', "`--ignore-user-config`", "`-c project_doc_max_bytes=0`"]
+        self.assertEqual(missing(flat("kit/skills/spar.md"), settings), [])
+        self.assertEqual(missing(entry[0], settings + [
+            "update the kit and restart running sessions", "Until then start no command-line review side on work of others",
+            "no setting was found that stops a checkout's hooks in `copilot -p`", "Not measured: other versions, managed settings"]), [])
 
 
 if __name__ == "__main__":
