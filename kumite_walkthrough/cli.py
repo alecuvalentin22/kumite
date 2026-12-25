@@ -185,6 +185,16 @@ def _render(args):
     return 0 if result.ok else 1
 
 
+def _approval(args):
+    """The exit code is that of the check: 0 also when open findings make the line NOT READY."""
+    _, result = _checked(args)
+    if result.may_show:
+        with writing_to(_stdout()):
+            text = render_md.render_approval(cover.again(result))
+        _out(text)
+    return 0 if result.ok else 1
+
+
 def _view(args):
     if args.popup:
         return popup.run(args, _err)
@@ -287,6 +297,10 @@ def build_parser():
     p.add_argument("--md", metavar="OUT", help="write markdown to OUT")
     p.add_argument("--html", metavar="OUT", help="write one HTML page to OUT")
     p.set_defaults(run=_render)
+    p = commands.add_parser("approval", help="check, then print what to look at before approving, as markdown",
+                            epilog="exit code 0 means that the tour passed the check, also when the output says NOT READY")
+    file(p)
+    p.set_defaults(run=_approval)
     p = commands.add_parser("view", help="check, then show the tour stop by stop")
     file(p)
     p.add_argument("--plain", action="store_true", help="the viewer that prints lines; also used when the full screen cannot be shown")

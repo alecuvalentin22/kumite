@@ -11,6 +11,32 @@ _MARKUP = re.compile(r"(?m)(^[0-9]+(?=[.)])|[wW]{3}(?=\.))|[\\`*_\[\]<>&|~$]|^[#
 _HREF = re.compile(r'[()<>"`\\]')
 
 
+def _runs(v, stop=None):
+    """The commands for after the merge, all or those of one stop, each under its number in the whole list."""
+    return [line for n, (sid, run) in enumerate(v.commands, 1) if stop in (None, sid)
+            for line in ("# %d of %d%s" % (n, len(v.commands), "" if stop else ", " + sid), run)]
+
+
+def _approval(v, result):
+    """The blocks of the approval view, after Problems and Not covered."""
+    # with no error, what git did not look at is a notice, not a section of gaps
+    rows = v.gaps if result.errors else [row for row in v.gaps if row.kind == "note"]
+    out = [("lines", rows)] if rows else []
+    out += [("head", "Approval"), ("status", v.status), ("items", v.header)]
+    out.append(("table", [("stop", "heading", "risk", "files", "open findings")] + [
+        (s.id, s.heading, s.risk, str(len(s.files)), ", ".join("%s %s" % f for f in s.findings) or "none") for s in v.stops]))
+    out += [("sub", "Check before approving"), ("items", v.checks or ["none listed"]), ("sub", "After merge")]
+    out.append(("text", "copied from " + v.origin if v.commands else "none listed (the tour says so)"))
+    return out + ([("run", _runs(v))] if v.commands else [])
+
+
+def _masked(hidden, found):
+    """The notice of what is masked in these blocks, none when nothing is."""
+    whole = sum(row.kind == "note" and row.text.startswith("masked: ") for kind, rows in found if kind == "lines" for row in rows)
+    return [("text", "%d lines hold masked values" % hidden)] * bool(hidden) + [
+        ("text", "%d hunks are not shown, because of the name of their file or masked_paths" % whole)] * bool(whole)
+
+
 def blocks(result):
     """The document as a list of (kind, value), in the order of 4.8, for a check that may be shown. All text in it is
     masked and safe for a terminal, and not escaped: that is the work of the writer.
@@ -37,10 +63,6 @@ def blocks(result):
         if value:
             out.extend([("sub", name), (kind, value)])
 
-    def runs(stop=None):
-        return [line for n, (sid, run) in enumerate(v.commands, 1) if stop in (None, sid)
-                for line in ("# %d of %d%s" % (n, len(v.commands), "" if stop else ", " + sid), run)]
-
     def finding(f):
         where = ""
         if "path" in f:
@@ -58,14 +80,7 @@ def blocks(result):
     top = [("title", show(tour["title"])), ("text", show(tour["summary"], "story"))]
     if names:
         put("diagram", "Diagram of the parts")
-    # with no error, what git did not look at is a notice, not a section of gaps
-    put("lines", v.gaps if result.errors else [row for row in v.gaps if row.kind == "note"])
-    out += [("head", "Approval"), ("status", v.status), ("items", v.header)]
-    out.append(("table", [("stop", "heading", "risk", "files", "open findings")] + [
-        (s.id, s.heading, s.risk, str(len(s.files)), ", ".join("%s %s" % f for f in s.findings) or "none") for s in v.stops]))
-    under("Check before approving", "items", v.checks or ["none listed"])
-    under("After merge", "text", "copied from " + v.origin if v.commands else "none listed (the tour says so)")
-    put("run", runs())
+    out += _approval(v, result)
     findings = {f["id"]: f for f in tour["findings"]}
     for i, s in enumerate(tour["stops"]):
         out += [("stop", s["id"]), ("head", "%s: %s" % (s["id"], show(s["heading"])))]
@@ -82,7 +97,7 @@ def blocks(result):
         under("See also", "links", [link(x) for x in s.get("see_also", ())])
         under("Findings", "items", [finding(findings[f]) for f in dict.fromkeys(s["finding_ids"])])
         under("Check by hand", "items", [show(x) for x in s["check_by_hand"]])
-        under("After merge", "run", runs(s["id"]))
+        under("After merge", "run", _runs(v, s["id"]))
         rows = []
         for hid in s["hunks"]:
             if hid not in hunks:  # it is under Problems, and there is no diff of it
@@ -96,12 +111,7 @@ def blocks(result):
                 rows += [gaps.Line("hunk", gaps.name(hid), None),
                          gaps.Line("note", "also claimed by " + tour["stops"][first]["id"], None)]
         put("lines", rows)
-    if hidden:
-        top.append(("text", "%d lines hold masked values" % hidden))
-    whole = sum(row.kind == "note" and row.text.startswith("masked: ") for kind, rows in out if kind == "lines" for row in rows)
-    if whole:
-        top.append(("text", "%d hunks are not shown, because of the name of their file or masked_paths" % whole))
-    return top + out
+    return top + _masked(hidden, out) + out
 
 
 def escape(text):
@@ -139,10 +149,21 @@ def _rows(rows):
 
 def render(result):
     """The markdown document of a check that may be shown; it ends with one newline."""
-    out, tour = [], result.tour
-    marks = {"title": "# ", "head": "## ", "sub": "### ", "text": ""}
     with writing_to():  # a document is UTF-8, whatever the terminal is
         found = blocks(result)
+    return _written(found, result.tour)
+
+
+def render_approval(result):
+    """Only the approval view of that document, with what comes before it: for the stream of now (model.writing_to)."""
+    v = approval.view(result)
+    found = _approval(v, result)
+    return _written(_masked(v.hidden, found) + found, result.tour)
+
+
+def _written(found, tour):
+    """The blocks as markdown."""
+    out, marks = [], {"title": "# ", "head": "## ", "sub": "### ", "text": ""}
     for kind, value in found:
         if kind in marks:
             out.append(marks[kind] + escape(value))

@@ -36,6 +36,7 @@ COMMANDS = (
     ("kumite_walkthrough/cli.py", "-m kumite_walkthrough hunks", ""),
     ("kumite_walkthrough/cli.py", "-m kumite_walkthrough check", None),
     ("kumite_walkthrough/cli.py", "-m kumite_walkthrough render", ""),
+    ("kumite_walkthrough/cli.py", "-m kumite_walkthrough approval", None),
     ("kumite_walkthrough/cli.py", "-m kumite_walkthrough view", None),
     ("tools/cost_table.py", "tools/cost_table.py", BAD),
     ("tools/describe.py", "tools/describe.py", BAD),

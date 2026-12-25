@@ -53,7 +53,7 @@ repository, has a note with its mode and what it means. The command does not mak
 `check [FILE]` compares the tour with the change as it is now and prints one line when it passes, else the errors on
 standard error. At most 200 errors are printed, then how many more there are.
 
-For `check`, `render` and `view`, FILE `-` is standard input. With no FILE the command takes the one tour in the git
+For `check`, `render`, `approval` and `view`, FILE `-` is standard input. With no FILE the command takes the one tour in the git
 folder of the work tree, and refuses when there is none or more than one.
 
 ### `render`
@@ -63,6 +63,22 @@ with no script, or both. It refuses to write over the tour file, through a link 
 worktree tour must be outside the work tree or ignored by git, or it would become part of the change. The folder must
 exist. On Windows an existing file is never replaced; when the second output is refused, the first stays written. Run
 on Windows itself: not verified.
+
+### `approval`
+
+`approval [FILE]` checks, then prints as markdown what a person needs before approving: the same text as the part
+"Approval" of the markdown that `render` writes. It holds the line `READY` or `NOT READY`, the size of the change, the
+stops with their risk and open findings, what to check by hand, and the commands for after the merge in the order of
+the tour. The problems, the hunks that no stop claims and the notice of masked values come first, when there are any.
+The errors are also on standard error.
+
+```
+python3 <kit>/tools/walkthrough.py approval tour.json > approval.md
+```
+
+**Exit code 0 is not a go.** It means that the tour passed the check. With an open `blocker` or `important` finding the
+output says `**NOT READY: 1 open blocker/important findings**` and the exit code is still 0. A script must read that
+line, and a person decides.
 
 ### `view`
 
@@ -152,8 +168,9 @@ end (`check | head`). It never means that the tour is wrong or right. In `view`,
 
 The rules run in five stages: the file (`E-JSON`), its fields and ids (`E-FIELD`, `E-ID`), the commits and the place
 of the file (`E-REF`, `E-SELF`), the hash and the masked paths (`E-STALE`, then `E-MASK`), and the rest. A stage runs
-only when the ones before it passed. After an error in the first four, `render` and `view` show nothing. After an error
-in the last they show the tour, marked `NOT READY`, with the problems and the unclaimed hunks first, and end with 1.
+only when the ones before it passed. After an error in the first four, `render`, `approval` and `view` show nothing.
+After an error in the last they show the tour, marked `NOT READY`, with the problems and the unclaimed hunks first, and
+end with 1.
 
 | Code | Meaning |
 |---|---|
