@@ -2,6 +2,23 @@
 
 All notable changes are listed here, in the keep-a-changelog style.
 
+## [0.1.12] - 2026-12-25
+
+- **A safety fix, and you may have to act: reviewers and arbiters started from the command line** (`kit/skills/spar.md`, `kit/skills/quick-lane.md`, `docs/models.md`).
+  - What could happen: a lead could start a read-only agent (a reviewer, a side of a spar or an arbiter) with `claude -p` or `codex exec`, and the kit's text did not say that it needs two settings. Two things were then possible. With `claude -p`, a path written with `@` in the text put that file into the request to the model. With either CLI, the checkout's own settings, hooks or rule files could load, which could run a command on your machine or steer the agent.
+  - Who is affected: anyone who started such an agent from the command line as the kit said, whoever wrote the change. Your own checkout counts too: it can hold code, settings or text that came from others. The danger is greatest on a checkout or a text of others. `kit/skills/spar.md` names reviewers started with `codex exec` or `claude -p` in 0.1.4 to 0.1.11. An agent started with the Agent tool is not meant here.
+  - What to do: with a plugin install, update the plugin and restart running sessions. A project copy made with `install.py` (Claude Code or Copilot) does not update by itself: run `install.py` again from a checkout of this version, as `docs/harnesses.md` says, and look at the files that it reports before you use `--force`; then restart running sessions too. If you keep a start command of your own, add the settings below to it. Until then start no reviewer, spar side or arbiter from the command line, whoever wrote the change, and above all not on work of others.
+  - What changed: every command-line reviewer, spar side and arbiter, whoever wrote the change, now starts with both settings of its CLI. For `claude -p` they are the environment variable `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`, set for that command, and `--setting-sources ""`; for `codex exec` they are `--ignore-user-config` and `-c project_doc_max_bytes=0`. A CLI that refuses one of them, or any other CLI, is not used for these roles. Your own settings do not load in such an agent either; give one that it needs on the command line. A `claude -p` implementer or runner gets at least the first setting.
+- Copilot: the kit's text now rules out `copilot -p` for a read-only role. Tried on CLI 1.0.116: in a trusted folder a checkout's hook ran, also with `--no-custom-instructions`, the only flag tried against it. In an untrusted folder the hook did not run. A start command without `--trust-folder` does not make a folder untrusted: your own `trustedFolders` list counts too (`docs/harnesses.md`, "Trusted folder"), so a lead cannot rely on it. Use a side started with the Agent tool, or none.
+- `kit/skills` and `kit/agents` hold 21,819 words, against 21,679 in 0.1.11.
+
+### Known limits
+
+- The lead sets the settings by hand; no tool of the kit checks that they are there.
+- A `claude -p` implementer or runner still loads the settings of its worktree.
+- With both settings, Codex still reads your own `AGENTS.md`.
+- The settings were measured (`docs/not-verified.md`, "spar") with a stub in place of the model, on Claude Code 2.1.352 and 2.1.358 and on Codex 0.177.4. A real login worked with both settings on Claude Code 2.1.358 and on Codex 0.177.4. Not measured: other versions, managed settings, and a brief that a person pastes by hand into an interactive session (treat an `@` path in it as expanded). No live run of a whole spar with this text is recorded.
+
 ## [0.1.11] - 2026-12-24
 
 - **Changed, and you may have to act: a project's guard settings** (`guard/`, `docs/context-guard.md`, `SECURITY.md`): `<project>/.kumite/fillguard.json` can now only lower the warning limit (`warn_tokens`), to 50,000 at the lowest. That file comes with a repository, and until now it could switch the guard off, block prompts or put its own words into the guard's messages. Every other setting goes in your own file, which `KUMITE_USER_CONFIG` names; the variables `FILLGUARD_OFF`, `FILLGUARD_WARN_TOKENS` and `FILLGUARD_BLOCK_TOKENS` still count. A project file with any other setting, or with a fault, is refused whole, and your own settings count as if it were not there. A guard that is on says so in one fixed sentence, as a rule once per session (`docs/context-guard.md` has the exceptions). If you have such a file:
