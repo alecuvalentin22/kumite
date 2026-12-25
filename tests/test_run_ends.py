@@ -142,7 +142,7 @@ class EvidenceTests(Case):
 
     def test_a_fifo_never_blocks(self):
         os.mkfifo(str(self.exit))
-        self.assertEqual(self.command()[0], 2)
+        self.assertEqual(self.command(), (2, ["end not proven: not a regular file | r | %s" % self.exit]))
         self.exit.rename(self.root / "fifo")
         self.exit.write_text("0\n")
         with self.before("open", self.exit, lambda: (self.root / "fifo").replace(self.exit)):
@@ -171,11 +171,21 @@ class EvidenceTests(Case):
 
     def test_one_id_with_two_paths_is_a_fault_also_for_one_file(self):
         self.exit.write_text("0\n")
-        self.run_of("r")                             # the same path twice is one registration
-        self.assertEqual(self.call(), (0, [self.ended("r", 0)]))
-        for path in ("./r.exit", "log.md/../r.exit", "other"):
-            self.log.write_text("- Run: r | exit file: r.exit\n- Run: r | exit file: %s\n" % path)
-            self.fault("run r is registered with more than one path: %s, %s/%s" % (self.exit, self.root, path))
+        (self.root / "sub").mkdir()
+        full, here = str(self.exit), str(self.root)
+        for one, two, to, told in (                  # the same text is one registration, unless its folder is another
+                ("r.exit", "r.exit", "log.md", ""), ("r.exit", "r.exit", "inbox.md", ""),
+                (full, full, "sub/log.md", ""), ("r.exit", "r.exit", "sub/log.md", full + ", %s/sub/r.exit" % here),
+                ("r.exit", full, "log.md", "r.exit, " + full), (full, "r.exit", "inbox.md", full + ", r.exit"),
+                ("r.exit", "./r.exit", "log.md", full + ", %s/./r.exit" % here),
+                ("r.exit", "log.md/../r.exit", "log.md", full + ", %s/log.md/../r.exit" % here),
+                ("r.exit", "other", "log.md", full + ", %s/other" % here)):
+            for name in ("log.md", "inbox.md", "sub/log.md"):
+                (self.root / name).write_text("")
+            self.run_of("r", path=one)
+            self.add("- Run: r | exit file: " + two, to=self.root / to)
+            self.assertEqual(self.call("--focus", here, "--focus", here + "/sub"), (2, [
+                "fault: run r is registered with more than one path: " + told]) if told else (0, [self.ended("r", 0)]))
 
     def test_two_ids_with_one_exit_file_give_no_end(self):
         self.run_of("r2")
@@ -183,16 +193,42 @@ class EvidenceTests(Case):
         for path, act in (("r.exit", lambda: None), ("r.exit", lambda: self.exit.write_text("0\n")),
                           ("r2.exit", lambda: os.link(str(self.exit), str(self.root / "r2.exit")))):
             act()
-            self.log.write_text("- Run: r | exit file: r.exit\n- Run: r2 | exit file: %s\n" % path)
-            code, lines = self.call()
-            self.assertEqual((code, len(lines)), (2, 2))
-            self.assertTrue(all("shares its exit file" in line and "write:" not in line for line in lines), lines)
+            self.log.write_text("- Read end: r | exit 0\n- Run: r | exit file: r.exit\n")
+            self.run_of("r2", path=path)
+            told = ["fault: run %s shares its exit file with another run: %s/%s" % (name, self.root, at)
+                    for name, at in (("r", "r.exit"), ("r2", path))]
+            if not self.exit.exists():
+                told[1:1] = ["fault: %s line 1 acknowledges run r, which has no exit file: %s" % (self.log, self.exit)]
+                told += ["2 running"]
+            self.assertEqual(self.call(), (2, told))
         self.exit.unlink()
         self.exit.write_text("0\n")                  # a file of its own with the same content
-        self.assertEqual(self.call(), (0, [self.ended("r", 0), self.ended("r2", 0)]))
+        self.assertEqual(self.call(), (0, [self.ended("r2", 0)]))
         os.link(str(self.root / "r2.exit"), str(self.root / "new"))
         with self.before("open", self.exit, lambda: (self.root / "new").replace(self.exit)):   # the read file counts
             self.assertEqual(self.call()[0], 2)
+
+    def test_a_late_error_does_not_hide_a_shared_file(self):
+        self.run_of("r2", 0)
+        self.exit.write_text("0\n")
+        really, error = os.fdopen, mock.Mock(side_effect=OSError(5, "late"))
+
+        @contextlib.contextmanager
+        def late(number, mode):
+            now = when.pop() if when else ""
+            with really(number, mode) as file:
+                yield mock.Mock(fileno=file.fileno, read=error) if now == "read" else file
+            now == "close" and error()
+        for shared in (False, True):
+            for step in ("read", "close", "open"):
+                when = [step, ""]                    # the log is opened first, then one of the exit files
+                with self.before("open", self.exit, error) if step == "open" else mock.patch.object(os, "fdopen", late):
+                    code, lines = self.call()
+                self.assertEqual((code, [line.split(": ")[0] for line in lines]),
+                                 (2, ["fault"] * 2 if shared else ["ended", "end not proven"]), lines)
+                self.assertEqual(sum("shares its exit file" in line for line in lines), 2 * shared)
+            os.link(str(self.exit), str(self.root / "new"))
+            (self.root / "new").replace(self.root / "r2.exit") if not shared else None
 
     def test_an_acknowledgement_needs_a_run_with_a_file(self):
         self.add("- Read end: r | exit 0")
@@ -206,6 +242,16 @@ class EvidenceTests(Case):
         self.run_of("r3", 0)
         code, lines = self.call()                    # an end is listed beside a fault
         self.assertEqual((code, lines[0], len(lines)), (2, self.ended("r3", 0), 2))
+
+    def test_a_run_with_two_paths_and_no_file_is_running(self):
+        self.run_of("r", path="other")
+        self.add("- Read end: r | exit 0")
+        code, lines = self.call()
+        self.assertEqual((code, len(lines), lines[2]), (2, 3, "1 running"))
+        self.assertIn("more than one path", lines[0])
+        self.assertIn("log.md line 4 acknowledges run r, which has no exit file", lines[1])
+        (self.root / "other").write_text("0\n")      # one of the two is there: the path is the only fault
+        self.fault("more than one path")
 
 
 class TextTests(Case):
@@ -319,7 +365,12 @@ class SourceTests(Case):
         done = subprocess.run([sys.executable, str(self.root / "run_ends.py"), "--focus", str(self.root)], env=env,
                               stdout=subprocess.PIPE)
         self.assertEqual((done.returncode, done.stdout), (1, b"no run is registered\n"))
-        self.assertEqual([*self.root.rglob("focus_check*.pyc"), *self.root.rglob("run_usage*.pyc")], [])
+        errors = []                                  # a folder that cannot be listed is no proof
+        found = lambda: [name for _, _, names in os.walk(str(self.root), onerror=errors.append) for name in names
+                         if name.startswith(("focus_check.c", "run_usage.c"))]
+        self.assertEqual(found() + errors, [])
+        with mock.patch.object(os, "scandir", side_effect=PermissionError):
+            self.assertEqual((found(), len(errors)), ([], 1))
 
     def test_the_help_and_the_docstring_say_the_rules(self):
         for text in ("\n".join(self.command("--help")[1]) + "\n", run_ends.__doc__):
@@ -330,12 +381,14 @@ Exit codes:
   2  a usage error or a text file that cannot be read (stderr, nothing is listed), or a fault
      or an end that is not proven (ends are still listed), or a stdout that takes no text
 """, text)
-            for rule in ("an id with two paths, also when both name one file", "a path or a file with two ids;",
+            for rule in ("runs with no exit file, also those with a fault: running, or lost",
+                         "a path or a file with two ids;",
+                         "an id with two paths, also when both name one file (the text is compared, and the path it",
                          "with no space at its ends;", "with no white space at its ends,", "white space behind it is a",
                          "An exit code is 0 to 255 without a leading zero.", "of 64 bytes or more holds none."):
                 self.assertIn(rule, " ".join(text.split()))
         doc = " ".join((ROOT / "docs" / "run-ends.md").read_text(encoding="utf-8").split())
-        for rule in ("A second path for one id is a fault, also when it names the same file.",
+        for rule in ("A second path for one id is a fault, also another spelling of the same file.",
                      "- 0: something ended and is listed, and nothing is wrong. - 1: nothing to tell: ",
                      "White space at the ends of an id or a path, or behind the line, is a fault.",
                      "An exit code is 0 to 255 without a leading zero.", "under 64 bytes."):

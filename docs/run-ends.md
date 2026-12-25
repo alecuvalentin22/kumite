@@ -14,7 +14,7 @@ Write the first before the run starts. Write the second only after you read the 
 answer was read, not that the run ended. A line that is indented or in a fenced block does not count. White space at
 the ends of an id or a path, or behind the line, is a fault. An exit code is 0 to 255 without a leading zero.
 A relative path counts from the folder of the text file. Each attempt gets a new id and a new exit file, under 64 bytes.
-A second path for one id is a fault, also when it names the same file. So is one exit file for two ids.
+A second path for one id is a fault, also another spelling of the same file. So is one exit file for two ids.
 
 ## Example
 
@@ -41,5 +41,5 @@ seconds until there is something to tell, no run is left to wait for, or the lim
 
 ## What it does not show
 
-- Whether a run with no exit file still runs or is lost: both count as running.
+- Whether a run with no exit file still runs or is lost: both count as running, also beside a fault.
 - Whether anybody read the answer: it believes the line.
