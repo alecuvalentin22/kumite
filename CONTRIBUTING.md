@@ -22,7 +22,8 @@ Do the steps in order. Put no pipe behind a command whose exit code counts: the 
 1. Push a branch with `--no-follow-tags` and wait until CI is green on it, on every Python of `.github/workflows/ci.yml`.
    The newest Python release must be in that list. The green run must be of the very sha that you release; after a
    new commit start again here.
-2. Push the release branch with `--no-follow-tags`. Read the remote ref back (`git ls-remote origin refs/heads/<branch>`):
+2. Stop unless `git remote get-url --push --all origin` and `git remote get-url --all origin` print the same single address.
+   Push the release branch with `--no-follow-tags`. Read the remote ref back (`git ls-remote origin refs/heads/<branch>`):
    it must show that sha. In every readback a line counts only with the exact full ref name.
 3. Only then push the tag. Read it back (`git ls-remote origin "refs/tags/<tag>" "refs/tags/<tag>^{}"`): the `^{}`
    line, or the only line if there is just one, must show that sha.

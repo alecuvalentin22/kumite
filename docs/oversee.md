@@ -45,7 +45,8 @@ and paths, never file content or secrets.
 
 `python3 <kit>/tools/oversee_check.py --portfolio .kumite/portfolio.md` (`<kit>` is the kit root, see `kit/skills/budget.md`) checks the rows, the caps and the count.
 Add `--start <feature> --offered-at <value>` before a lead starts; `--load <n>` sets the load average and
-`--agora down` refuses every start. Exit 0 is ok, 1 a bad row, 2 a file that cannot be read or a usage error, 3 a refused start. It
+`--agora down` refuses every start. Exit 0 is ok, 1 a bad row, 2 a file that cannot be read or a usage error, 3 a refused start, also
+when the charter has an `Agora:` line and the `hand-over` cell is `none`: make the hand-over first. It
 reads files only and never writes the portfolio. For a feature whose charter has no `Agora:` line, pass `--offered-at none`; the state to write is then `starting (try <n>, offered_at none)`. Do not pass `none` for a feature that uses Agora. The template is `examples/portfolio.md`. The short cost line for each
 `progress` note comes from `python3 <kit>/tools/cost_table.py --short --focus <focus>`.
 
@@ -72,6 +73,7 @@ The next lead starts no new work before the second answer is `YES`; what it does
 
 - Not run live, and checked by no tool: the main session's own folder, the message to a running agent after a hand-over,
   the rule for a new kit, and whether the `lead` cell names the right lead. `oversee_check.py` sees only whether the
-  `lead` and `hand-over` cells of a row are empty, and only if its charter has an `Agora:` line; it accepts `none`.
+  `lead` and `hand-over` cells of a row are empty, and only if its charter has an `Agora:` line; it accepts `none`,
+  but not in the `hand-over` cell at `--start`.
 - The skill ran live once, on 2026-12-23, without Agora (see the top of this page). No run with Agora. What was tried call
   by call is in `docs/not-verified.md`, part `oversee`.

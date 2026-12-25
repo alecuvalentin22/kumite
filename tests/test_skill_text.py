@@ -225,8 +225,9 @@ class HandBackRuleTests(unittest.TestCase):
         self.assertEqual(missing_phrases(hand_back, only), [])
         replace = self.oversee_replace()
         self.assertEqual(missing_phrases(replace, [
-            "`<tool> stopline --before`, stop the old lead's task, read its state, `<tool> stopline --after`, and tell the next lead",
+            "`<tool> stopline --before`, stop the old lead's task, read its state, `<tool> stopline --after`.",
             "A `stop failed` line: do step 4 again; after a second failure, tell the owner"]), [])
+        self.assertEqual(replace.count("tell the next lead"), 1)      # only step 5, after the cell is written
 
     def test_file_only_rule_is_in_hand_back_and_conduct(self):
         hand_back, running = self.sections()
@@ -2274,12 +2275,20 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         self.assertIn("Outcome `handed back`: a new lead as soon as the tool allows, in the order above.", body)
         # Wrong version: steps 3 and 4 trade places with their numbers.
         lines = body.splitlines()
-        at = [next(i for i, ln in enumerate(lines) if ln.startswith("  %d. " % n)) for n in (1, 2, 3, 4)]
+        steps = (1, 2, 3, 4, 5)
+        wanted[5] = [NEW_LEAD_CELL]
+
+        def step_places(lines):
+            return [next(i for i, ln in enumerate(lines) if ln.startswith("  %d. " % n)) for n in steps]
+        at = step_places(lines)
         self.assertEqual(at, sorted(at))
-        first = [wanted[n][0] for n in (1, 2, 3, 4)]
+        # Wrong version: the whole of step 5 stands before step 4.
+        moved = lines[:at[3]] + [lines[at[4]]] + lines[at[3]:at[4]] + lines[at[4] + 1:]
+        self.assertNotEqual(step_places(moved), sorted(step_places(moved)))
+        first = [wanted[n][0] for n in steps]
         places = [body.index(p) for p in first]
         self.assertEqual(places, sorted(places))
-        for n, line_at in zip((1, 2, 3, 4), at):
+        for n, line_at in zip(steps, at):
             self.assertIn(wanted[n][0], lines[line_at], n)
 
     def test_every_rule_that_must_stand_is_held_in_its_step(self):
@@ -2532,7 +2541,7 @@ class RuleStaysAtItsStepTests(unittest.TestCase):
 
 
 LEAD_CELL = "The `lead` cell (no portfolio: the main session's `next.md`) names the current lead"
-NEW_LEAD_CELL = "At once after a success line or `DONE` the `lead` cell names only the next lead (other new leads: at their start)."
+NEW_LEAD_CELL = "At once after a success line or `DONE` the `lead` cell names only the next lead (other new leads: at their start); then tell the next lead."
 AGENT_MESSAGE = ("An agent that this read shows running, and no stop line `interrupted` or `unknown`, gets one message, only where "
                  "the harness can: report to the next lead (a repeat after a restart is allowed: it starts nothing). A result by file stays as it is.")
 # (file, heading, start of the one line, the rule as it must stand, a plausible wrong version of it)
@@ -2568,12 +2577,13 @@ MAIN_SESSION_RULES = (
      "a lead whose accept is refused stops, writes nothing and names its open session in its report.",
      "a lead whose accept is refused stops and writes nothing."),
     ("kit/skills/oversee.md", "## Lead and Agora", "- An `Agora:` line but no hand-over:",
-     "the main session opens one before the next start (`oversee_check.py` refuses an empty hand-over cell, not `none`) and first "
+     "the main session opens one before the next start (`oversee_check.py --start` refuses a hand-over cell empty or `none`) and first "
      "writes a missing row.", "the main session starts the lead without one."),
     ("kit/skills/oversee.md", "## Lead and Agora", "- An `Agora:` line but no hand-over:",
-     "Only a lead that already runs goes on by files: it asks the main session once, logs that, writes its decisions into the folder and "
-     "takes rulings from charter edits, with no holder check until it accepts one.",
-     "The lead goes on by files (\"Without Agora\")."),
+     "Only a running lead goes on, as if the charter had no `Agora:` line until it accepts one: it asks the main session once, logs that, "
+     "writes its decisions into the folder and takes rulings from charter edits, with no holder check.",
+     "Only a running lead goes on by files: it asks the main session once, logs that, writes its decisions into the folder and takes "
+     "rulings from charter edits, with no holder check until it accepts one."),
     ("kit/skills/oversee.md", "## Without Agora", "Without an `Agora:` line", "(one with no hand-over: \"Lead and Agora\")", ""),
     ("kit/skills/oversee.md", "## Lead and Agora", "- The lead starts a session",
      "From the accept on `next.md` holds `Agora session: <id>`; the lead's last `next.md` before `release` or `done` leaves it out.",
@@ -2602,9 +2612,11 @@ CHECKLIST_SAFEGUARDS = (
     ("1. ", "wait until CI is green on it, on every Python of `.github/workflows/ci.yml`."),
     ("1. ", "The newest Python release must be in that list."),
     ("1. ", "The green run must be of the very sha that you release; after a new commit start again here."),
+    ("2. ", "2. Stop unless `git remote get-url --push --all origin` and `git remote get-url --all origin` print the same single address."),
     ("2. ", "Push the release branch with `--no-follow-tags`."),
     ("2. ", "(`git ls-remote origin refs/heads/<branch>`): it must show that sha."),
     ("2. ", "In every readback a line counts only with the exact full ref name."),
+    ("3. ", "Read it back (`git ls-remote origin \"refs/tags/<tag>\" \"refs/tags/<tag>^{}\"`)"),
     ("3. ", "the `^{}` line, or the only line if there is just one, must show that sha."),
 )
 
@@ -2619,7 +2631,7 @@ def checklist_problems(text):
     body = section(text, "## Release checklist")
     lines = [ln for ln in body.splitlines() if ln.strip()]
     order = ["Put no pipe behind a command whose exit code counts", "wait until CI is green on it", "The newest Python",
-             "2. Push the release branch", "git ls-remote origin refs/heads/<branch>", "3. Only then push the tag.",
+             "2. Stop unless", "Push the release branch", "git ls-remote origin refs/heads/<branch>", "3. Only then push the tag.",
              "git ls-remote origin \"refs/tags/<tag>\"", "4. Only then make the release"]
     places = [body.find(part) for part in order]
     found = [] if 0 < len(lines) < CHECKLIST_MAX else ["length"]
@@ -2676,7 +2688,7 @@ class MainSessionTextTests(unittest.TestCase):
     def test_the_release_checklist_is_short_and_in_order(self):
         text = read_kit("CONTRIBUTING.md")
         self.assertEqual(checklist_problems(text), [])
-        two, three = "2. Push the release branch", "3. Only then push the tag."
+        two, three = "2. Stop unless", "3. Only then push the tag."
         swapped = text.replace(two, "@").replace(three, two).replace("@", three)
         self.assertIn("order", checklist_problems(swapped))
         for part in ("Put no pipe behind", "The newest Python", "git ls-remote origin refs/heads/<branch>", "git ls-remote origin \"refs/tags"):
@@ -2694,6 +2706,7 @@ class MainSessionTextTests(unittest.TestCase):
                 broken, count = re.subn(r"\s+".join(map(re.escape, part.split())), "", text[start:], count=1)
                 self.assertEqual(count, 1)
                 self.assertIn("safeguard", checklist_problems(text[:start] + broken))
+        self.assertIn("safeguard", checklist_problems(text.replace(' "refs/tags/<tag>^{}"', "")))      # half of the tag's readback
         for part in ("it must show that sha.", "must show that sha.\n4."):
             self.assertIn(part, text)
             self.assertIn("safeguard", checklist_problems(text.replace(part, "it is there.\n4." if part.endswith("4.") else "it is there.")))
@@ -2702,4 +2715,4 @@ class MainSessionTextTests(unittest.TestCase):
         page = flat("docs/oversee.md")
         self.assertNotIn("the `lead` cell, the message", page)      # the old text: no tool checks the cell
         self.assertIn("`oversee_check.py` sees only whether the `lead` and `hand-over` cells of a row are empty, and only if its charter has "
-                      "an `Agora:` line; it accepts `none`.", page)
+                      "an `Agora:` line; it accepts `none`, but not in the `hand-over` cell at `--start`.", page)
