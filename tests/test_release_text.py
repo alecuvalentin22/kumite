@@ -507,14 +507,17 @@ class CommandLineSideFixTests(unittest.TestCase):
         self.assertEqual(missing(entry[0], [
             'For `claude -p` they are the environment variable `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`, set for that command, and `--setting-sources ""`; '
             "for `codex exec` they are `--ignore-user-config` and `-c project_doc_max_bytes=0`.",
-            "update the kit and restart running sessions", "Until then start no reviewer, spar side or arbiter from the command line, whoever wrote the change",
+            "anyone who started such an agent from the command line as the kit said, whoever wrote the change. Your own checkout counts too",
+            "every command-line reviewer, spar side and arbiter, whoever wrote the change, now starts with both settings of its CLI",
+            "A start command without `--trust-folder` does not make a folder untrusted", "update the kit and restart running sessions", "Until then start no reviewer, spar side or arbiter from the command line, whoever wrote the change",
             "the kit's text now rules out `copilot -p` for a read-only role", "A real login worked with both settings on Claude Code 2.1.358 and on Codex 0.177.4.",
             "in a trusted folder a checkout's hook ran, also with `--no-custom-instructions`, the only flag tried against it. In an untrusted folder the hook did not run.", "Not measured: other versions, managed settings"]), [])
 
     def test_the_install_command_of_the_fix_replaces_an_old_skill_copy_and_keeps_it(self):
         # Wrong version: "update the kit" alone, which leaves the old spar text in a project install.
         command = "python3 install.py --harness <claude-code or copilot> --target <project> --apply --force"
-        self.assertIn("`" + command + "`", flat("CHANGELOG.md"))
+        entry = [e for e in flat("CHANGELOG.md").split("## [") if "reviewers and arbiters started from the command line" in e]
+        self.assertIn("`" + command + "`", entry[0])
         for harness, skills in (("claude-code", ".claude/skills"), ("copilot", ".github/skills")):
             with self.subTest(harness=harness), tempfile.TemporaryDirectory() as tmp:
                 old = Path(tmp) / skills / "spar" / "SKILL.md"
@@ -523,7 +526,8 @@ class CommandLineSideFixTests(unittest.TestCase):
                 words = [{"<project>": tmp}.get(w, w) for w in command.replace("<claude-code or copilot>", harness).split()]
                 done = subprocess.run([sys.executable] + words[1:], cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
                 self.assertEqual(done.returncode, 0, done.stdout)
-                self.assertIn("CLAUDE_CODE_DISABLE_ATTACHMENTS=1", old.read_text(encoding="utf-8"))
+                composed = ROOT / "harnesses" / harness / "composed" / {"claude-code": "skills", "copilot": ".github/skills"}[harness] / "spar" / "SKILL.md"
+                self.assertEqual(old.read_text(encoding="utf-8"), composed.read_text(encoding="utf-8"))
                 self.assertEqual((old.parent / "SKILL.md.kumite-bak").read_text(encoding="utf-8"), "old")
 
 
