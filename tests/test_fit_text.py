@@ -3,6 +3,11 @@
 The part is read by an agent and followed by hand, so these tests pin the sentences that carry each rule.
 They do not show an agent stepping aside; only a live trial does.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git  # noqa: E402,F401
+
 import json
 import re
 import unittest

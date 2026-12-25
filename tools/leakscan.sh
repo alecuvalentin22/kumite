@@ -3,8 +3,18 @@
 # Usage: tools/leakscan.sh [--root DIR] [--denylist FILE | --generic-only]
 # Output: one line per hit, "<path>:<line>: <category>" (line 0 for a file name),
 # then "leakscan: N hits". Matched text and denylist terms are never printed.
-# Exit: 0 no hits, 1 hits, 2 usage error.
+# Exit: 0 no hits, 1 hits, 2 usage error or a scan that could not be done in full: then one line on stderr says why and
+# there is no "hits" line. So it is when --root is empty or not the top level of its own work tree, when a tracked name
+# holds the byte \001, when a tracked file or the target of a tracked link cannot be read, when a tracked name is no
+# regular file (a pipe, a socket), when a file cannot be searched (grep fails on it), and when a temporary file or a
+# step fails.
+# GIT_DIR and the other variables that send git to another repository have no effect here: --root alone decides.
+# Not scanned: a tracked name that is absent from the work tree, a symbolic link that leads to no regular file, the text
+# of a link itself (where it points), the content of a file that grep takes as binary, a submodule.
+# The tool trusts its own temporary folder and the programs of the system; a read of its own lists that fails halfway is
+# not proven to be seen.
 
+unset GREP_OPTIONS      # some greps still take options from it; -q would hide every hit
 root=.
 denylist=
 generic=0
@@ -35,41 +45,71 @@ if [ -n "$denylist" ] && { [ ! -f "$denylist" ] || [ ! -r "$denylist" ]; }; then
     exit 2
 fi
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/leakscan.XXXXXX") || exit 2
+# From here on the only line on stderr is the one of die.
+exec 3>&2 2>/dev/null
+die() {
+    printf '%s\n' "leakscan: $1" >&3
+    exit 2
+}
+step="a step or a temporary file failed"
+
+[ -n "$root" ] || die "--root is empty"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/leakscan.XXXXXX") || die "$step"
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+
+# The list must be the one of --root. A git hook, for one, sets these variables, and git would then list the files of
+# another repository or index. GIT_CONFIG* stays: it can hold the safe.directory that git needs to read --root at all.
+unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+    GIT_NAMESPACE
+
+# In a subfolder, or with a core.worktree above --root, git lists names that are not those of --root.
+inside=$(git -C "$root" rev-parse --is-inside-work-tree) || die "not a git repository"
+up=$(git -C "$root" rev-parse --show-cdup) || die "not a git repository"
+[ "$inside" = true ] && [ -z "$up" ] || die "--root is not the top level of its own work tree"
+
+# look OUT ARGS...: grep with ARGS into the file OUT; 0 a match, 1 none. Any other exit code of grep ends the scan.
+look() {
+    out=$1
+    shift
+    true > "$out" || die "$step"            # else grep's 1 could mean "not written"
+    grep "$@" > "$out"
+    case $? in
+        0) return 0 ;;
+        1) return 1 ;;
+        *) die "cannot be searched: $f" ;;
+    esac
+}
 
 # Names come from "ls-files -z": NUL becomes the line separator and a newline inside a
 # name becomes \001 (mapped back by unmap before a name is used).
-if ! git -C "$root" ls-files -z > "$tmp/files0" 2>/dev/null; then
-    echo "leakscan: not a git repository" >&2
-    exit 2
-fi
-tr '\000\n' '\n\001' < "$tmp/files0" > "$tmp/files"
+git -C "$root" ls-files -z > "$tmp/files0" || die "git cannot list the files"
+LC_ALL=C tr -dc '\001' < "$tmp/files0" > "$tmp/marks" || die "$step"
+[ ! -s "$tmp/marks" ] || die "a tracked name holds the byte \001"
+LC_ALL=C tr '\000\n' '\n\001' < "$tmp/files0" > "$tmp/files" || die "$step"
 
 # unmap STRING: set $r to STRING with \001 mapped back to a newline.
 unmap() {
-    r=$(printf '%s\n' "$1" | tr '\001' '\n'; echo x)
+    r=$(printf '%s\n' "$1" | LC_ALL=C tr '\001' '\n' && echo x) || die "$step"
     r=${r%x}
     r=${r%?}
 }
 
-: > "$tmp/hits"
+true > "$tmp/hits" || die "$step"
 
 # Prepared denylist: comments and blank lines removed, one term per line.
+f="the denylist"
 if [ -n "$denylist" ]; then
-    if ! cat "$denylist" > "$tmp/deny.raw" 2>/dev/null; then
-        echo "leakscan: denylist file not readable" >&2
-        exit 2
-    fi
-    tr -d '\r' < "$tmp/deny.raw" | tr '\t' ' ' | sed -e 's/#.*//' -e 's/^ *//' -e 's/ *$//' |
-        grep -v '^$' > "$tmp/terms"
-    [ -s "$tmp/terms" ] || : > "$tmp/terms"
+    cat < "$denylist" > "$tmp/deny.raw" || die "denylist file not readable"
+    tr -d '\r' < "$tmp/deny.raw" > "$tmp/deny.lf" || die "$step"
+    tr '\t' ' ' < "$tmp/deny.lf" > "$tmp/deny.sp" || die "$step"
+    sed -e 's/#.*//' -e 's/^ *//' -e 's/ *$//' < "$tmp/deny.sp" > "$tmp/deny.cut" || die "$step"
+    look "$tmp/terms" -v '^$' "$tmp/deny.cut"
 fi
 
 # Generic content patterns: "category<TAB>flags<TAB>pattern". Written with character
 # classes so that this file does not match itself. The rules ipv4 and number-12 are
 # done per match by scan_numbers below, because a few exact values are allowed.
-cat > "$tmp/patterns" <<'PATS'
+cat > "$tmp/patterns" <<'PATS' || die "$step"
 home-path	-E	/Use[r]s/[^/[:space:]]+
 home-path	-E	/hom[e]/[^/[:space:]]+
 email	-E	[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}
@@ -82,22 +122,28 @@ slice-id	-Ei	a[3][-_]f[0-9]+
 PATS
 
 # File names.
+hit() { printf '%s:%s: %s\n' "$f" "$1" "$2" >> "$tmp/hits" || die "$step"; }
+# named CATEGORY ARGS...: a hit when grep with ARGS finds the name in the file "name".
+named() {
+    category=$1
+    shift
+    if look "$tmp/found" "$@" "$tmp/name"; then hit 0 "$category"; fi
+}
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     unmap "$f"
-    rf=$r
-    hit() { printf '%s:0: %s\n' "$f" "$1" >> "$tmp/hits"; }
-    printf '%s\n' "$rf" | grep -Eiq 'a[3][-_]f[0-9]+' && hit slice-id
-    printf '%s\n' "$rf" | grep -Eq '(^|/)__pyca[c]he__(/|$)' && hit pycache
-    printf '%s\n' "$rf" | grep -Eq '\.py[c]$' && hit pyc
-    printf '%s\n' "$rf" | grep -Eq '(^|/)\.DS_Stor[e]$' && hit ds-store
-    printf '%s\n' "$rf" | grep -Eq '/Use[r]s/|/hom[e]/' && hit home-path
+    printf '%s\n' "$r" > "$tmp/name" || die "$step"
+    named slice-id -Ei 'a[3][-_]f[0-9]+'
+    named pycache -E '(^|/)__pyca[c]he__(/|$)'
+    named pyc -E '\.py[c]$'
+    named ds-store -E '(^|/)\.DS_Stor[e]$'
+    named home-path -E '/Use[r]s/|/hom[e]/'
     if [ -n "$denylist" ] && [ -s "$tmp/terms" ]; then
-        printf '%s\n' "$rf" | grep -Fiq -f "$tmp/terms" && hit denylist
+        named denylist -Fi -f "$tmp/terms"
     fi
-done < "$tmp/files"
+done < "$tmp/files" || die "$step"
 
-# scan_numbers FILE: print "N: ipv4" or "N: number-12" for each line N of a text file that holds
+# scan_numbers FILE: a hit ipv4 or number-12 for each line of a text file that holds
 # a whole run of digits and dots that is exactly 4 groups of 1 to 3 digits (an address), or a
 # whole run of exactly 12 digits, as the old rules did. The decision is per match, never per
 # line. These whole matches are allowed: 127.0.0.1 and 0.0.0.0 (loopback and any-address
@@ -105,44 +151,59 @@ done < "$tmp/files"
 # the same line is still a hit.
 tab=$(printf '\t')
 scan_numbers() {
-    grep -Iq . "$1" 2>/dev/null || return 0
+    look "$tmp/found" -I . -- "$1" || return 0
     LC_ALL=C awk '{
         s = $0
         while (match(s, /[0-9.]+/)) { print NR "\td\t" substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) }
         s = $0
         while (match(s, /[0-9]+/)) { print NR "\tn\t" substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) }
-    }' < "$1" > "$tmp/runs"
-    {
-        grep -E "^[0-9]+${tab}d${tab}([0-9]{1,3}\.){3}[0-9]{1,3}\$" "$tmp/runs" |
-            grep -Ev "${tab}(127\.0\.0\.1|0\.0\.0\.0)\$" | cut -f1 | sed 's/$/: ipv4/'
-        grep -E "^[0-9]+${tab}n${tab}[0-9]{12}\$" "$tmp/runs" |
-            grep -Ev "${tab}999999999999\$" | cut -f1 | sed 's/$/: number-12/'
-    }
+    }' < "$1" > "$tmp/runs" || die "$step"
+    if look "$tmp/whole" -E "^[0-9]+${tab}d${tab}([0-9]{1,3}\.){3}[0-9]{1,3}\$" "$tmp/runs" &&
+        look "$tmp/found" -Ev "${tab}(127\.0\.0\.1|0\.0\.0\.0)\$" "$tmp/whole"; then lines ipv4 "$tab"; fi
+    if look "$tmp/whole" -E "^[0-9]+${tab}n${tab}[0-9]{12}\$" "$tmp/runs" &&
+        look "$tmp/found" -Ev "${tab}999999999999\$" "$tmp/whole"; then lines number-12 "$tab"; fi
+}
+
+# lines CATEGORY SEPARATOR: a hit for each line of the file "found"; the number stands before the separator.
+lines() {
+    cut -d "$2" -f 1 < "$tmp/found" > "$tmp/numbers" || die "$step"
+    while IFS= read -r n; do
+        hit "$n" "$1"
+    done < "$tmp/numbers" || die "$step"
 }
 
 # Contents.
 while IFS= read -r f; do
     [ -n "$f" ] || continue
-    unmap "$root/$f"
-    p=$r
-    [ -f "$p" ] || continue
-    while IFS='	' read -r cat flags pat; do
-        grep -In $flags -e "$pat" "$p" 2>/dev/null | cut -d: -f1 | while IFS= read -r n; do
-            printf '%s:%s: %s\n' "$f" "$n" "$cat" >> "$tmp/hits"
-        done
-    done < "$tmp/patterns"
-    scan_numbers "$p" | while IFS= read -r hit_line; do
-        printf '%s:%s\n' "$f" "$hit_line" >> "$tmp/hits"
-    done
-    if [ -n "$denylist" ] && [ -s "$tmp/terms" ]; then
-        grep -InFi -f "$tmp/terms" "$p" 2>/dev/null | cut -d: -f1 | while IFS= read -r n; do
-            printf '%s:%s: denylist\n' "$f" "$n" >> "$tmp/hits"
-        done
+    unmap "$f"
+    p=$root/$r
+    if [ ! -f "$p" ]; then
+        # Only the reason that ls gives tells an absent name from one that cannot be reached. With "/." it is the reason
+        # of the target of a link.
+        q=$p
+        if [ -L "$p" ] && [ ! -e "$p" ]; then q=$p/.; fi
+        if why=$(LC_ALL=C ls -d -- "$q" 2>&1 > "$tmp/found"); then
+            [ -L "$p" ] || [ -d "$p" ] || die "no regular file: $f"
+        else
+            case $why in
+                *": No such file or directory" | *": Not a directory") ;;
+                *) die "cannot be read: $f" ;;
+            esac
+        fi
+        continue
     fi
-done < "$tmp/files"
+    while IFS='	' read -r category flags pat; do
+        if look "$tmp/found" -In $flags -e "$pat" -- "$p"; then lines "$category" :; fi
+    done < "$tmp/patterns" || die "$step"
+    scan_numbers "$p"
+    if [ -n "$denylist" ] && [ -s "$tmp/terms" ]; then
+        if look "$tmp/found" -InFi -f "$tmp/terms" -- "$p"; then lines denylist :; fi
+    fi
+done < "$tmp/files" || die "$step"
 
-sort -u "$tmp/hits" > "$tmp/out"
-count=$(wc -l < "$tmp/out" | tr -d ' ')
-cat "$tmp/out"
-echo "leakscan: $count hits"
+sort -u "$tmp/hits" > "$tmp/out" || die "$step"
+count=$(wc -l < "$tmp/out") || die "$step"
+count=$((count))
+cat "$tmp/out" || die "$step"
+echo "leakscan: $count hits" || die "$step"
 [ "$count" -eq 0 ]

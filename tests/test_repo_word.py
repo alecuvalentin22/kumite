@@ -1,3 +1,8 @@
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git  # noqa: E402,F401
+
 import contextlib
 import io
 import itertools
@@ -81,14 +86,19 @@ class Base(unittest.TestCase):
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return ("--task-log", str(path), "--word-line", "1")
 
-    def ask(self, act="push-branch", *extra, word=("--standing",), at=None, **options):
+    def ask(self, act="push-branch", *extra, word=("--standing",), at=None, child=None, **options):
         given = {"push-branch": {"branch": "agent/x", "sha": self.sha}, "read": {"scope": "repo"},
                  "update-own-pr-body": {"branch": "agent/x", "pr": "7"}}.get(act, {"branch": "agent/x"})
         given = {name: value for name, value in dict(given, **options).items() if value is not None}
         return self.run_tool("ask", "--act", act, "--checkout", str(at or self.main), *word,
-                             *("--%s=%s" % pair for pair in given.items()), *extra)
+                             *("--%s=%s" % pair for pair in given.items()), *extra, child=child)
 
-    def run_tool(self, *argv):
+    def run_tool(self, *argv, child=None):
+        """With `child`, variables that send git elsewhere, the tool runs in a process that alone has them."""
+        if child:
+            done = subprocess.run([sys.executable, "-B", str(SOURCE)] + list(argv), env=dict(os.environ, **child), timeout=60,
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            return done.returncode, done.stdout.decode("utf-8"), done.stderr.decode("utf-8")
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = repo_word.main(list(argv))
@@ -658,11 +668,31 @@ class RepositoryTests(Base):
 
     def test_a_variable_that_sends_git_elsewhere_is_exit_2(self):
         for name, value in (("GIT_DIR", ".git"), ("GIT_COMMON_DIR", ".git"), ("GIT_WORK_TREE", "."),
-                            ("GIT_INDEX_FILE", str(self.tmp / "index")), ("GIT_CONFIG", str(self.tmp / "gitconfig"))):
-            with mock.patch.dict(os.environ, {name: str(self.main / value)}):
-                answer = self.ask()
-                self.assertEqual(answer[0], 2, answer)
-                self.assertIn(name + " is set", answer[2])
+                            ("GIT_INDEX_FILE", str(self.tmp / "index")), ("GIT_CONFIG", str(self.tmp / "gitconfig")),
+                            ("GIT_OBJECT_DIRECTORY", ".git/objects"), ("GIT_ALTERNATE_OBJECT_DIRECTORIES", ".git/objects"),
+                            ("GIT_NAMESPACE", "n")):
+            for act in ("read", "push-branch", "open-pr"):
+                with self.subTest(name=name, act=act):
+                    answer = self.ask(act, child={name: str(self.main / value)})
+                    self.assertEqual(answer[0], 2, answer)
+                    self.assertIn(name + " is set", answer[2])
+                    self.assertNotIn("allowed", answer[1])
+
+    def test_a_commit_that_only_another_object_store_has_is_not_allowed(self):
+        other = self.tmp / "other"
+        self.git("init", "-q", str(other), at=self.tmp)
+        self.git("commit", "-q", "--allow-empty", "-m", "only here", at=other)
+        foreign = self.git("rev-parse", "HEAD", at=other)
+        self.assertNotEqual(foreign, self.sha)
+        for name in ("GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"):
+            with self.subTest(name=name):
+                code, out, err = self.ask(sha=foreign, child={name: str(other / ".git" / "objects")})
+                self.assertEqual(code, 2, err)
+                self.assertIn(name + " is set", err)
+                self.assertNotIn("allowed", out)
+        plain = {"LC_ALL": "C"}                                # a child too, without the variable
+        self.assertEqual(self.ask(sha=foreign, child=plain)[0], 1)         # the checkout does not have it
+        self.assertIn(self.sha, self.command(self.ask(child=plain)))      # the twin: its own commit
 
     def test_the_forms_of_the_first_path_that_git_lists(self):
         head, more = "HEAD " + self.sha + "\nbranch refs/heads/main\n\n", "worktree /other\nHEAD " + self.sha + "\ndetached\n\n"

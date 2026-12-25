@@ -9,6 +9,11 @@ Every process a test starts is ended in a cleanup, also when the test fails, and
 temp folder is removed. The ten-second wait between TERM and KILL is cut to one second
 for the tests that need it (run_limited.GRACE), and the constant itself is checked apart.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git  # noqa: E402,F401
+
 import ast
 import os
 import re

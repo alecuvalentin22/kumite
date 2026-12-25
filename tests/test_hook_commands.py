@@ -1,4 +1,9 @@
 """Every hook command ends with 0, so a missing or broken hook script never blocks a prompt."""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git  # noqa: E402,F401
+
 import importlib.util
 import json
 import os

@@ -1,4 +1,9 @@
 """Tests for tools/run_ends.py. No test waits: --wait gets a clock that only its own sleep moves."""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git  # noqa: E402,F401
+
 import contextlib
 import io
 import os

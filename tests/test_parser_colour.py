@@ -4,6 +4,11 @@ argparse colours its help and its usage errors from Python 3.14 on. On an older 
 tests pass by nature; they are skipped on no version.
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git  # noqa: E402,F401
+
+import os
 import re
 import subprocess
 import sys

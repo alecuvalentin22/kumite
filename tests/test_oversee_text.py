@@ -3,6 +3,11 @@
 The skill is read by an agent and followed by hand, so these tests pin the phrases that carry each rule.
 They do not show Agora behaviour; only a live trial does.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git  # noqa: E402,F401
+
 import re
 import unittest
 from pathlib import Path

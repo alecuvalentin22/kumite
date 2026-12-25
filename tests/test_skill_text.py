@@ -6,6 +6,11 @@ but the number of skills and agents is fixed (KIT_SKILL_COUNT, KIT_AGENT_COUNT),
 so a new skill needs its count raised in this file.
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git  # noqa: E402,F401
+
+import os
 import re
 import shlex
 import stat
@@ -17,6 +22,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
 MAX_LINES = 90
 LINE_LIMITS = {"oversee.md": 110}     # the one skill whose cap is raised; every other skill keeps 90
 NOT_VERIFIED = "## Not verified"
