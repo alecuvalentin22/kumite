@@ -1179,79 +1179,74 @@ class TestAndLaunchTextTests(unittest.TestCase):
         self.assertNotIn("read its number back", intent)
 
 
-# A start of a side, also with options before `exec` or `-p`; it ends at the next command of the line.
-CLI_SIDE = re.compile(r"codex\s(?:[^;&|]*?\s)?exec(?![\w-])|claude\s(?:[^;&|]*?\s)?(?:-p|--print)(?![\w-])"
-                      r"|copilot\s(?:[^;&|]*?\s)?(?:-p|--prompt)(?![\w-])")
-FILE_ARGUMENT = re.compile(r"\s-o\s+\S|--output-last-message|\.exit\b|>")      # an output file, an exit file or a redirect
-# The one start that the texts use, letter for letter; anything else fails, a correct one too.
+# The start that the texts use, letter for letter; anything else fails, a correct one too.
 LIMITED_START = "python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> --exit-file <file>.exit -- "
 CLAUDE_ENV = "CLAUDE_CODE_DISABLE_ATTACHMENTS=1"
+# The full start commands that the texts may hold. No other form is read or judged: it is refused. A new one is added here.
+ALLOWED_STARTS = (
+    LIMITED_START + "codex exec -m <id> -s read-only --ignore-user-config -c project_doc_max_bytes=0 -o <file> -",
+)
+# The inline mentions that stand in the texts and start nothing as written; `ps -p` is another tool's flag.
+ALLOWED_MENTIONS = (
+    "claude -p", "claude -p --output-format json", "env " + CLAUDE_ENV + ' claude -p ... --setting-sources ""',
+    "codex exec", "codex exec -m <id>", "codex exec -o", "codex exec -s read-only", "codex exec --json",
+    "copilot -p", "ps -p",
+)
+CLI_WORD = re.compile(r"(?<![\w.-])(?:claude|codex|copilot)(?!\w)")
+START_WORD = re.compile(r"(?<![\w-])(?:-\w*p\w*|--print|--prompt|exec|e(?=\s|$))(?![\w-])")   # `e` is short for `exec`
 
 
-def joined_lines(text):
-    """_kinds(text), with a code line that ends in a backslash joined to the next one as a shell does; blanks at the join become one."""
-    found, open_line = [], False
+def text_blocks(text):
+    """[(is it code, block)]: each code block whole, each paragraph on one line, and each fence line alone."""
+    blocks, last = [], None
     for kind, line in _kinds(text):
-        if open_line and found[-1][0] == kind:
-            before = found[-1][1][:-1]
-            blank = " " if before[-1:].isspace() or line[:1].isspace() else ""
-            found[-1] = (kind, before.rstrip() + blank + line.lstrip())
+        if kind == "text" and not line.strip():
+            last = None
+            continue
+        if kind == "indent" and last == "text":
+            kind = "text"                                     # it goes on with the paragraph above
+        line = " ".join(re.split(r"[ \t]+", line)).strip()
+        if kind == last:
+            blocks[-1] = (kind != "text", blocks[-1][1] + (" " if kind == "text" else "\n") + line)
         else:
-            found.append((kind, line))
-        tail = line[len(line.rstrip("\\")):]
-        open_line = kind != "text" and len(tail) % 2 == 1       # two backslashes are one plain backslash
-    return found
+            blocks.append((kind != "text", line))
+        last = kind
+    return blocks + [(True, ln.strip()) for ln in text.splitlines() if ln.strip()[:3] in ("```", "~~~")]
 
 
-def code_pieces(text):
-    """The inline code spans, and every command line of a fenced or indented block, of a text."""
-    pieces = []
-    for kind, line in joined_lines(text):
-        spans = [] if kind == "fence" else re.findall(r"`([^`]+)`", line)
-        # An indented line can also be the text of a nested list; then its spans are the code.
-        pieces.extend(spans if spans or kind == "text" else [line])
-    return pieces
+def refused_starts(text):
+    """The blocks that hold the word of a CLI and a word that starts a side anywhere, once the listed commands are taken out.
+    A code block is listed only as a whole; in a paragraph a code span is. Nothing in a block is parsed as shell."""
+    refused = []
+    for code, block in text_blocks(text):
+        rest = "" if code and block in ALLOWED_STARTS else block
+        if not code:
+            for entry in ALLOWED_STARTS + ALLOWED_MENTIONS:
+                rest = rest.replace("`" + entry + "`", " ")
+        if CLI_WORD.search(rest) and START_WORD.search(rest):
+            refused.append(block)
+    return refused
 
 
-def full_starts(text):
-    """The code pieces that hold a full start command of a command-line side."""
-    found = []
-    for piece in code_pieces(text):
-        blank = re.sub(r"<[^<>\s]*>", "X", piece)             # a placeholder is no redirect
-        if CLI_SIDE.search(blank) and FILE_ARGUMENT.search(blank):
-            found.append(piece)
-    return found
+def is_limited(command):
+    """True when the command starts one side with the literal text LIMITED_START."""
+    return command.startswith(tuple(LIMITED_START + side for side in ("codex exec ", "env " + CLAUDE_ENV + " claude -p "))) \
+        and len(CLI_WORD.findall(command)) == 1
 
 
-def is_limited(piece):
-    """True when the piece starts one side with the literal text LIMITED_START; two sides are written as two pieces."""
-    piece = piece.strip()
-    return piece.startswith(tuple(LIMITED_START + side for side in (
-        "codex exec ", "claude -p ", "env " + CLAUDE_ENV + " claude -p "))) \
-        and len(CLI_SIDE.findall(piece)) == 1
-
-
-def unlimited_starts(text):
-    """The full start commands that do not go through run_limited.py with --minutes and --stdin."""
-    return [p for p in full_starts(text) if not is_limited(p)]
-
-
-def is_closed(piece):
-    """True when the one side that the piece starts carries both settings of its CLI, each once and with the exact value."""
-    lexer = shlex.shlex(re.sub(r"<[^<>\s]*>", "X", piece), posix=True, punctuation_chars=";&|")
-    lexer.whitespace_split = True
+def is_closed(command):
+    """True when the one side that the command starts carries both settings of its CLI, each once and with the exact value.
+    It judges listed commands only, so it takes no other shell command, comment or second line."""
     try:
-        words = list(lexer)
+        words = shlex.split(command)
     except ValueError:                                        # an open quote
         return False
     sides = [i for i, pair in enumerate(zip(words, words[1:])) if pair in (("codex", "exec"), ("claude", "-p"))]
-    if len(sides) != 1 or len(CLI_SIDE.findall(piece)) != 1:
+    if len(sides) != 1 or re.search(r"[;&|#\\\n]", command):
         return False
     before, options = words[:sides[0]], words[sides[0] + 2:]
-    for i, word in enumerate(options):
-        if word == "--" or set(word) <= set(";&|") and word:  # what follows is a prompt or another command
-            options = options[:i]
-            break
+    if "--" in options:                                       # what follows is a prompt
+        return False
     if words[sides[0]] == "codex":
         limits = [i for i, word in enumerate(options) if "project_doc_max_bytes" in word]
         return "--ignore-user-config" in options and len(limits) == 1 \
@@ -1259,11 +1254,6 @@ def is_closed(piece):
     sources = [i for i, word in enumerate(options) if word.startswith("--setting-sources")]
     return before[-2:] == ["env", CLAUDE_ENV] and len(sources) == 1 \
         and options[sources[0]:sources[0] + 2] == ["--setting-sources", ""]
-
-
-def open_starts(text):
-    """The full start commands that lack a setting of their CLI's pair."""
-    return [p for p in full_starts(text) if not is_closed(p)]
 
 
 def start_command_files():
@@ -1274,51 +1264,97 @@ def start_command_files():
 
 
 def scan_starts(paths):
-    """(number of full start commands, [(file, command that is not limited)]); a file that cannot be read raises."""
-    total, bad = 0, []
-    for path in paths:
-        text = path.read_text(encoding="utf-8")
-        total += len(full_starts(text))
-        bad += [(str(path), piece) for piece in unlimited_starts(text)]
-    return total, bad
+    """[(file, refused block)]; a file that cannot be read raises."""
+    return [(str(path), block) for path in paths for block in refused_starts(path.read_text(encoding="utf-8"))]
+
+
+def fenced(command):
+    return "```\n" + command + "\n```"
+
+
+def indented(command):
+    return "    " + command.replace("\n", "\n    ")
 
 
 class StartCommandTests(unittest.TestCase):
-    OLD = "`codex exec -m <id> -s read-only -o <file>; echo $? > <file>.exit`"
-    NEW = ("`python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> --exit-file <file>.exit -- "
-           "codex exec -m <id> -s read-only --ignore-user-config -c project_doc_max_bytes=0 -o <file> -`")
+    """The texts hold few start commands, so each is on a list; a form that is not on it is refused, never read as shell."""
+    CODEX = LIMITED_START + "codex exec -m <id> -s read-only --ignore-user-config -c project_doc_max_bytes=0 -o <file> -"
+    CLAUDE = LIMITED_START + "env CLAUDE_CODE_DISABLE_ATTACHMENTS=1 claude -p --model <id> --strict-mcp-config " \
+                             '--setting-sources "" > <file>'
 
-    def test_the_old_form_fails_and_the_new_form_passes_on_made_up_lines(self):
-        self.assertEqual(unlimited_starts("The wrapper saves it (" + self.OLD + ")."), [self.OLD.strip("`")])
-        self.assertEqual(unlimited_starts("Run " + self.NEW + " now."), [])
-        self.assertEqual(len(full_starts("Run " + self.NEW + " now.")), 1)
+    def assert_refused(self, *commands):
+        for command in commands:
+            for text in (fenced(command), indented(command), "~~~sh\n" + command + "\n~~~", "Run `" + command + "` now.",
+                         "- a list\n\n" + indented(command), "```\ntrue\n\n" + command + "\n```"):
+                self.assertEqual(len(refused_starts(text)), 1, text)
 
-    def test_a_fenced_line_and_a_claude_redirect_are_checked_too(self):
-        fenced = "```\nclaude -p --model <id> < <brief> > <file>\n```"
-        self.assertEqual(unlimited_starts(fenced), ["claude -p --model <id> < <brief> > <file>"])
-        line = LIMITED_START + "claude -p --model <id> > <file>"
-        self.assertEqual(unlimited_starts("```\n" + line + "\n```"), [])
-        # The env form is the only other start of a claude side; another variable or value is refused.
-        env = LIMITED_START + "env CLAUDE_CODE_DISABLE_ATTACHMENTS=1 claude -p --model <id> > <file>"
-        self.assertEqual(unlimited_starts("```\n" + env + "\n```"), [])
-        for wrong in (env.replace("ATTACHMENTS=1", "ATTACHMENTS=0"), env.replace("CLAUDE_CODE_DISABLE_ATTACHMENTS", "OTHER"),
-                      env.replace(LIMITED_START, ""), env.replace("env ", "env A=1 "), env + " && claude -p"):
-            self.assertNotEqual(wrong, env)
-            self.assertEqual(unlimited_starts("```\n" + wrong + "\n```"), [wrong])
+    def test_each_listed_start_is_limited_and_closed_and_each_entry_stands_in_the_texts(self):
+        # Wrong version: a listed start that lacks a setting or the limit, or an entry that no text needs any more.
+        for start in ALLOWED_STARTS:
+            self.assertTrue(is_limited(start), start)
+            self.assertTrue(is_closed(start), start)
+        paragraphs = [block for path in start_command_files() for code, block in text_blocks(path.read_text(encoding="utf-8")) if not code]
+        for entry in ALLOWED_STARTS + ALLOWED_MENTIONS:
+            self.assertTrue(any("`" + entry + "`" in block for block in paragraphs), entry)
+        for mention in ALLOWED_MENTIONS:
+            self.assertNotRegex(re.sub(r"<[^<>\s]*>", "X", mention), r"\s-o\s+\S|\.exit\b|[>;&|]", mention)      # no full start among them
 
-    def test_a_line_that_does_not_close_the_fence_hides_no_command(self):
-        start = "codex exec -o answer -"
-        for text in ("````\n```\n" + start + "\n````", "```\n``` more\n" + start + "\n```", "    " + start):
-            self.assertEqual([p.strip() for p in unlimited_starts(text)], [start], text)
+    def test_the_kit_docs_readme_and_examples_hold_only_listed_starts_and_mentions(self):
+        self.assertEqual(scan_starts(start_command_files()), [])
+        self.assertIn("`" + self.CODEX + "`", read_kit("kit/skills/spar.md"))
 
-    def test_a_start_without_a_limit_or_a_stdin_file_fails(self):
-        for missing in ("--minutes 60", "--stdin <brief>"):
-            piece = self.NEW.replace(missing + " ", "")
-            self.assertNotEqual(piece, self.NEW)
-            self.assertEqual(len(unlimited_starts(piece)), 1, missing)
+    def test_a_listed_start_passes_and_any_change_to_it_is_refused(self):
+        for text in (fenced(self.CODEX), indented(self.CODEX), "Run `" + self.CODEX + "` now.", "Run `" + self.CODEX.replace(" -s", "\n  -s") + "` now.",
+                     fenced(self.CODEX.replace(" -s", "   -s"))):
+            self.assertEqual(refused_starts(text), [], text)
+        self.assert_refused(self.CODEX.replace("<id>", "x"), self.CODEX + " x", self.CODEX.replace("bytes=0", "bytes=1"), self.CLAUDE,
+                            self.CODEX.replace("--ignore-user-config ", ""), self.CODEX + "\n" + self.CODEX, "true\n" + self.CODEX)
+        # Two lines with no backslash are two commands: the first one starts a side without its settings.
+        for text in (fenced(self.CODEX.replace(" --ignore", "\n--ignore")), indented(self.CODEX.replace(" --ignore", "\n--ignore"))):
+            self.assertEqual(len(refused_starts(text)), 1, text)
 
-    def test_a_side_that_the_tool_does_not_start_itself_fails(self):
+    def test_a_mention_passes_only_as_a_whole_span_of_a_paragraph(self):
+        for mention in ALLOWED_MENTIONS:
+            self.assertEqual(refused_starts("Use `" + mention + "` here, or codex."), [], mention)
+        for text in (fenced("claude -p"), indented("codex exec"), "Use `claude -p x` here.", "Use `` claude `date` -p `` here.",
+                     "Use claude -p here.", "Use `claude\n-p x` here.", "- Use `claude\n      -p x` here.", "```claude -p x > y```",
+                     "> Use `codex\n> exec x` here."):
+            self.assertEqual(len(refused_starts(text)), 1, text)
+
+    def test_text_without_both_words_is_no_start(self):
+        for text in ("a `copilot --model <id>` session", "`claude mcp list`", "`mkdir -p a`", "`codex --version > <file>`",
+                     "`~/.claude/x` and `mkdir -p a`", "`echo $? > <file>.exit`", fenced("claude --model <id>"),
+                     "Use `claude`.\n\nUse `ps -p x`."):
+            self.assertEqual(refused_starts(text), [], text)
+
+    def test_a_quote_an_indent_or_a_join_hides_no_start(self):
+        # Wrong version: a parser of shell text, which misses the forms its author did not think of.
+        glued = LIMITED_START + "env CLAUDE_CODE_DISABLE_ATTACHMENTS=1 claude -p --setting-sources \"\"\\\nuser > <file>"
+        self.assert_refused(glued, "claude --append-system-prompt 'Review docs & examples' -p > answer",
+                            "codex -c 'a=\"b; c\"' exec -o answer -", "claude \\\n  --model <id> \\\n  -p x", "\"claude\" '-p' x",
+                            "codex exec -m <id> \\\n  -o <file> -", "claude -p \\\n  --model <id> \\\n  > <file>",
+                            "codex exec \\\\\necho a > b", "/opt/bin/claude -cp x", "npx @anthropic-ai/claude-code -p x", "codex e x")
+
+    def test_a_start_of_copilot_or_with_an_option_first_is_refused(self):
+        # Wrong version: a scan for `codex exec` and `claude -p` side by side only.
+        for start in ("copilot -p <text> > <file>", "copilot --model <id> -p <text> > <file>", "copilot --prompt <text> > <file>",
+                      "claude --model <id> -p > <file>", "claude --print > <file>", "codex -m <id> exec -o <file> -",
+                      "claude -p --model <id> < <brief> > <file>", self.CODEX[len(LIMITED_START):], "codex exec -o answer -",
+                      "codex exec -m <id> -s read-only -o <file>; echo $? > <file>.exit"):
+            self.assert_refused(start, LIMITED_START + start if start != self.CODEX[len(LIMITED_START):] else start,
+                                self.CODEX + " && " + start)
+
+    def test_a_new_unlisted_mention_is_refused_with_its_file_named(self):
+        with tempfile.TemporaryDirectory() as folder:
+            good, new = Path(folder) / "good.md", Path(folder) / "new.md"
+            good.write_text("Use `codex exec`.\n", encoding="utf-8")
+            new.write_text("# T\n\nUse `codex exec`.\n\nUse `codex exec --new`.\n", encoding="utf-8")
+            self.assertEqual(scan_starts([good, new]), [(str(new), "Use `codex exec --new`.")])
+
+    def test_a_side_that_the_tool_does_not_start_itself_is_not_limited(self):
         tool = LIMITED_START
+        self.assertTrue(is_limited(self.CODEX))
+        self.assertTrue(is_limited(self.CLAUDE))
         for line in (tool + "true && codex exec -o answer -",
                      tool + "codex exec -o one - && codex exec -o two -",
                      tool + "codex exec -o one - && codex  exec -o two -",
@@ -1329,41 +1365,23 @@ class StartCommandTests(unittest.TestCase):
                      tool + "codex exec -o one - && " + tool + "codex exec -o two -",
                      "echo run_limited.py --minutes --stdin; codex exec -o answer -",
                      tool.replace(" ", "  ") + "codex  exec -o answer -",
+                     tool.replace("--minutes 60 ", "") + "codex exec -o answer -",
+                     tool.replace("--stdin <brief> ", "") + "codex exec -o answer -",
                      tool.replace("--minutes 60", "--minutes 0") + "codex exec -o answer -",
                      tool.replace("--minutes 60", "--minutes .") + "codex exec -o answer -",
                      tool.replace("tools/run_limited.py", "tools/not_run_limited.py") + "codex exec -o answer -",
-                     tool.replace("--stdin <brief>", "--stdin >brief") + "codex exec -o answer -"):
-            self.assertEqual(unlimited_starts("```\n" + line + "\n```"), [line])
-        line = tool + "codex exec -o answer -"
-        self.assertEqual(len(full_starts("```\n" + line + "\n```")), 1)
-        self.assertEqual(unlimited_starts("```\n" + line + "\n```"), [])
-
-    def test_a_command_with_no_output_or_exit_file_is_not_a_full_start(self):
-        for text in ("a `codex exec -m <id>` run", "`claude -p --output-format json` gives the cost",
-                     "(`codex exec -o`)", "`echo $? > <file>.exit`"):
-            self.assertEqual(full_starts(text), [], text)
-
-    def test_every_full_start_command_in_the_kit_docs_readme_and_examples_goes_through_the_tool(self):
-        total, bad = scan_starts(start_command_files())
-        self.assertEqual(bad, [])
-        self.assertGreaterEqual(total, 1)                         # the spar skill holds one: the scan reads something
-
-    def test_every_full_start_command_carries_the_pair_of_its_cli(self):
-        # Wrong version: a start command with one setting of the pair, or with none.
-        total = 0
-        for path in start_command_files():
-            text = path.read_text(encoding="utf-8")
-            total += len(full_starts(text))
-            self.assertEqual(open_starts(text), [], str(path))
-        self.assertGreaterEqual(total, 1)
+                     tool.replace("--stdin <brief>", "--stdin >brief") + "codex exec -o answer -",
+                     tool + "copilot -p x > <file>", tool + "claude -p > <file>",
+                     self.CLAUDE.replace("ATTACHMENTS=1", "ATTACHMENTS=0"), self.CLAUDE.replace("CLAUDE_CODE_DISABLE_ATTACHMENTS", "OTHER"),
+                     self.CLAUDE.replace("env ", "env A=1 "), self.CLAUDE + " && claude -p"):
+            self.assertFalse(is_limited(line), line)
 
     def test_a_codex_start_with_half_the_pair_or_another_value_is_caught(self):
         user, doc = "--ignore-user-config", "-c project_doc_max_bytes=0"
         good = LIMITED_START + "codex exec -m <id> " + user + " " + doc + " -o <file> -"
         for line in (good, good.replace(user + " " + doc, doc + " " + user), good.replace(doc, doc + " -c effort=high"),
                      good.replace("0 -o", "'0' -o"), good.replace(LIMITED_START, "")):
-            self.assertEqual(len(full_starts("```\n" + line + "\n```")), 1, line)
-            self.assertEqual(open_starts("```\n" + line + "\n```"), [], line)
+            self.assertTrue(is_closed(line), line)
         for line in (good.replace(user + " ", ""), good.replace(doc + " ", ""), good.replace(user + " " + doc + " ", ""),
                      good.replace("bytes=0", "bytes="), good.replace("bytes=0", "bytes=1"), good.replace("bytes=0", "bytes=00"),
                      good.replace("bytes=0", "bytes"), good.replace("-c project", "project"),
@@ -1371,17 +1389,16 @@ class StartCommandTests(unittest.TestCase):
                      good.replace(user, user + "s"), good.replace(user, "'" + user + " x'"),
                      good.replace(user + " ", "") + " ; echo " + user, good.replace(user + " ", "") + " && echo " + user,
                      good.replace(user + " ", "") + " # " + user, good.replace(user + " ", "") + " -- " + user,
-                     good.replace("codex exec", "codex exec '"), good + " && codex exec -o <file> -"):
+                     good.replace(user + " ", "") + "\necho " + user,
+                     good.replace("codex exec", "codex exec '"), good + " && codex exec -o <file> -", good + " codex exec"):
             self.assertNotEqual(line, good)
-            self.assertEqual(open_starts("```\n" + line + "\n```"), [line])
+            self.assertFalse(is_closed(line), line)
 
     def test_a_claude_start_with_half_the_pair_or_another_value_is_caught(self):
-        env, sources = "env CLAUDE_CODE_DISABLE_ATTACHMENTS=1 ", '--setting-sources ""'
-        good = LIMITED_START + env + "claude -p --model <id> --strict-mcp-config " + sources + " > <file>"
+        env, sources, good = "env CLAUDE_CODE_DISABLE_ATTACHMENTS=1 ", '--setting-sources ""', self.CLAUDE
         for line in (good, good.replace('""', "''"), good.replace("--strict-mcp-config", '--disallowedTools "mcp__*"'),
                      good.replace(LIMITED_START, "")):
-            self.assertEqual(len(full_starts("```\n" + line + "\n```")), 1, line)
-            self.assertEqual(open_starts("```\n" + line + "\n```"), [], line)
+            self.assertTrue(is_closed(line), line)
         for line in (good.replace(env, ""), good.replace(sources + " ", ""), good.replace(env, "").replace(sources + " ", ""),
                      good.replace("=1 ", "= "), good.replace("=1 ", "=0 "), good.replace(env, env + "A=1 "),
                      good.replace("env CLAUDE", "echo CLAUDE"), good.replace('""', "user"), good.replace('""', '"user"'),
@@ -1391,46 +1408,7 @@ class StartCommandTests(unittest.TestCase):
                      good.replace(sources + " ", "") + " ; echo " + sources,
                      good.replace(env, "").replace("claude -p", "claude -p " + env)):
             self.assertNotEqual(line, good)
-            self.assertEqual(open_starts("```\n" + line + "\n```"), [line])
-
-    def test_a_start_over_several_lines_is_read_as_one_command(self):
-        # Wrong version: a scan of each line alone, which sees no output file on the line of the CLI.
-        codex = "codex exec -m <id> --ignore-user-config \\\n  -c project_doc_max_bytes=0 \\\n  -o <file> -"
-        for good in (LIMITED_START + "\\\n  " + codex,
-                     LIMITED_START + "env CLAUDE_CODE_DISABLE_ATTACHMENTS=1 claude -p \\\n--setting-sources \"\" \\\n> <file>"):
-            text = "```\n" + good + "\n```"
-            self.assertEqual((len(full_starts(text)), unlimited_starts(text), open_starts(text)), (1, [], []), good)
-        for bad in ("codex exec -m <id> \\\n  -o <file> -", "claude -p \\\n  --model <id> \\\n  > <file>"):
-            for text in ("```\n" + bad + "\n```", "    " + bad.replace("\n", "\n    ")):
-                self.assertEqual((len(unlimited_starts(text)), len(open_starts(text))), (1, 1), text)
-        # A join adds no blank of its own: this value is `user`, not an empty one.
-        glued = LIMITED_START + "env CLAUDE_CODE_DISABLE_ATTACHMENTS=1 claude -p --setting-sources \"\"\\\nuser > <file>"
-        self.assertEqual(len(open_starts("```\n" + glued + "\n```")), 1)
-        # Two backslashes, or none, end the command: the next line is one of its own.
-        for end in ("\\\\", ""):
-            self.assertEqual(full_starts("```\ncodex exec " + end + "\necho a > b\n```"), [])
-
-    def test_a_start_of_copilot_is_never_allowed_and_its_prose_is_no_start(self):
-        # Wrong version: a scan that knows two CLIs only.
-        for start in ("copilot -p <text> > <file>", "copilot --model <id> -p <text> > <file>", "copilot --prompt <text> > <file>"):
-            for line in (start, LIMITED_START + start):
-                text = "```\n" + line + "\n```"
-                self.assertEqual((unlimited_starts(text), open_starts(text)), ([line], [line]))
-        for text in ("a `copilot --model <id>` session", "`copilot -p`: no flag stopped a hook", "`copilot --model <id> > <file>`"):
-            self.assertEqual(full_starts(text), [], text)
-
-    def test_an_option_before_the_word_that_starts_a_side_hides_no_start(self):
-        # Wrong version: a scan for `codex exec` and `claude -p` side by side only.
-        pair = " --ignore-user-config -c project_doc_max_bytes=0"
-        for start in ("claude --model <id> -p > <file>", "claude --print > <file>", "codex -m <id> exec -o <file> -"):
-            for line in (start, LIMITED_START + start):
-                text = "```\n" + line + "\n```"
-                self.assertEqual((unlimited_starts(text), open_starts(text)), ([line], [line]))
-            second = LIMITED_START + "codex exec" + pair + " -o <file> - && " + start
-            text = "```\n" + second + "\n```"
-            self.assertEqual((unlimited_starts(text), open_starts(text)), ([second], [second]))
-        for text in ("`claude --model <id> > <file>`", "`claude mcp list; mkdir -p a > b`", "`codex --version > <file>`"):
-            self.assertEqual(full_starts(text), [], text)
+            self.assertFalse(is_closed(line), line)
 
     def test_the_scan_covers_every_part_and_fails_on_a_file_it_cannot_read(self):
         names = {p.relative_to(ROOT).as_posix() for p in start_command_files()}
@@ -1492,8 +1470,8 @@ class ClosedStartTextTests(unittest.TestCase):
     def test_models_page_starts_no_read_only_role_with_the_copilot_cli(self):
         # Wrong version: the Copilot start for each role with no limit, against the rule of the spar skill.
         bullet = flat("docs/models.md").split("- **Copilot.**")[1].split("- **Codex.**")[0]
-        self.assertIn("A separate `copilot --model <id>` session per role sets the model for that whole session; a read-only role "
-                      "is not started that way (`kit/skills/spar.md`, \"Roles\").", bullet)
+        self.assertIn("A separate `copilot --model <id>` session per role sets the model for that whole session. Not tested here. "
+                      "A read-only role is not started that way (`kit/skills/spar.md`, \"Roles\").", bullet)
 
     def test_not_verified_page_names_the_versions_and_the_open_limits(self):
         # Wrong version: the rule with no word on where it was seen and what it leaves open.
@@ -1502,7 +1480,8 @@ class ClosedStartTextTests(unittest.TestCase):
             "On Copilot CLI 1.0.116 no such pair was found: its hook still ran with `--no-custom-instructions`.",
             "2026-12-25", "a stub endpoint",
             "The lead sets them by hand; `tools/run_limited.py` starts the command it is given and does not look for them.",
-            "`--setting-sources \"\"` drops the user's own Claude settings too; a real login still worked with it on 2.1.358.",
+            "With `--setting-sources \"\"`, hooks in the user's, the project's and the local settings did not run (2.1.352, 3 of 3 "
+            "runs); a real login still worked with it on 2.1.358.",
             "Managed settings were not measured.",
             "Codex still reads the user's own `AGENTS.md`.",
             "A brief that a person pastes by hand into an interactive session was not measured; treat an `@path` in it as "
