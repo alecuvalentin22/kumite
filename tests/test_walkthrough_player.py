@@ -195,6 +195,59 @@ class PlayerTests(unittest.TestCase):
             p = player.Player(make()[0].tour, spk, Clock(), speak=True, auto=True)
             self.assertEqual((p.tick(), p.i), (moved, int(moved)))
 
+    def test_the_timer_and_the_end_of_speech_move_on_from_approval(self):
+        p, _, clock = make(auto=True)
+        clock.now = 12
+        feed(p, "a")  # reading the approval view does not start the wait again
+        clock.now = 19
+        self.assertFalse(p.tick())
+        clock.now = 20
+        self.assertEqual((p.tick(), p.i, p.screen), (True, 1, "stop"))  # the next stop is shown, not passed unseen
+        p, spk, clock = make(speak=True, auto=True)
+        feed(p, "a")
+        clock.now = 1000
+        self.assertFalse(p.tick())
+        spk.running = False
+        self.assertEqual((p.tick(), p.i, p.screen, spk.said[-1]), (True, 1, "stop", "head 2. story 2"))
+
+    def test_pause_replay_and_gaps_with_the_timer(self):
+        p, _, clock = make(auto=True, gaps=True)
+        clock.now = 500
+        self.assertFalse(p.tick())
+        feed(p, "n")
+        clock.now = 510
+        feed(p, "r")  # the wait starts again
+        clock.now = 529
+        self.assertFalse(p.tick())
+        feed(p, " ")
+        clock.now = 600
+        self.assertEqual((p.tick(), p.i, p.status), (False, 0, "auto off"))
+        feed(p, " ")
+        clock.now = 619
+        self.assertFalse(p.tick())
+        clock.now = 620
+        self.assertEqual((p.tick(), p.i), (True, 1))
+
+    def test_approval_from_gaps_starts_the_wait_and_passes_no_stop(self):
+        p, spk, clock = make(auto=True, gaps=True)
+        clock.now = 500
+        feed(p, "a")
+        self.assertFalse(p.tick())
+        clock.now = 520
+        self.assertEqual((p.tick(), p.i, p.screen), (True, 0, "stop"))  # stop 1 was not shown before
+        clock.now = 540
+        self.assertEqual((p.tick(), p.i), (True, 1))
+        p, spk, clock = make(speak=True, gaps=True)
+        feed(p, "a", "a")
+        self.assertEqual((p.screen, p.i, spk.said), ("stop", 0, ["head 1. story 1"]))
+
+    def test_approval_starts_at_its_top(self):
+        p = make()[0]
+        feed(p, *"jjJJa")
+        self.assertEqual((p.diff_top, p.text_top), (0, 0))
+        feed(p, *"jja")
+        self.assertEqual((p.screen, p.diff_top), ("stop", 0))
+
     def test_end_of_tour_turns_auto_off(self):
         p, _, clock = make(n=2, auto=True)
         for now in (20, 40):

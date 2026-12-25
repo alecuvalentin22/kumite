@@ -27,6 +27,7 @@ class Player:
         self.i, self.auto, self.speech, self.screen = 0, auto, bool(speak) and not no_speak, "gaps" if gaps else "stop"
         self.diff_top = self.text_top = 0
         self.status, self.entry, self.finished, self.voiced, self.shown = "", None, False, False, clock()
+        self.seen = not gaps  # False until the stop i was on the screen
         self._say()
 
     @property
@@ -44,8 +45,7 @@ class Player:
 
     def _go(self, i):
         self.i, self.diff_top, self.text_top, self.status = i, 0, 0, ""
-        self.screen = "stop"
-        self.shown = self.clock()
+        self.screen, self.seen, self.shown = "stop", True, self.clock()
         self._say()
 
     def _step(self, way):
@@ -110,7 +110,11 @@ class Player:
         self.status = "auto on" if self.auto else "auto off"
 
     def _toggle_approval(self):
-        self.screen = "stop" if self.screen == "approval" else "approval"
+        if self.screen == "approval" and not self.seen:
+            return self._go(self.i)
+        if self.screen == "gaps":  # which held the timer
+            self.shown = self.clock()
+        self.screen, self.diff_top, self.text_top = "stop" if self.screen == "approval" else "approval", 0, 0
 
     def _quit(self):
         self.speaker.stop()
@@ -128,12 +132,15 @@ class Player:
             self.status = "unknown command"
 
     def tick(self):
-        """Auto-advance (4.12). True when something moved. Not on `gaps` or `approval`."""
-        if not self.auto or self.screen != "stop" or self.finished:
+        """Auto-advance (4.12). True when something moved. Only `gaps` holds it; from `approval` it shows the next
+        stop, or this one when it was not shown yet."""
+        if not self.auto or self.screen == "gaps" or self.finished:
             return False
         if not (self.speaker.done() if self.voiced else self.clock() - self.shown >= self.auto_seconds):
             return False
-        if self.i == len(self.tour["stops"]) - 1:
+        if not self.seen:
+            self._go(self.i)
+        elif self.i == len(self.tour["stops"]) - 1:
             self.auto, self.status = False, "end of tour"
         else:
             self._go(self.i + 1)

@@ -8,14 +8,15 @@ import os
 import re
 import sys
 
-from kumite_walkthrough import Problem, cover, describe, files, gaps, gitrun, render_html, render_md, select, sources, term, viewer_plain
+from kumite_walkthrough import Problem, cover, describe, files, gaps, gitrun, render_html, render_md, select, sources, term, viewer_curses, viewer_plain
 from kumite_walkthrough.model import shown, writable, writing_to
 
 EMPTY = "the diff is empty; there is nothing to walk through"
 KEYS = ("id", "path", "n", "old_start", "old_count", "new_start", "new_count", "added", "removed", "kind")
+SECONDS = "must be a whole number from 1 to 600"
 # What argparse says of an argument, in the words of 3.9 to 3.14, and what we say instead: its text holds what was typed.
 FORMS = ((r"invalid choice: ", "invalid choice"), (r"invalid \S+ value: ", "invalid value"), (r"expected .*\bargument", "expected an argument"),
-         (r"ignored explicit argument ", "takes no value"), (r"not allowed with argument ", "not allowed with another argument"))
+         ("%s$" % SECONDS, SECONDS), (r"ignored explicit argument ", "takes no value"), (r"not allowed with argument ", "not allowed with another argument"))
 
 
 class Parser(argparse.ArgumentParser):
@@ -189,21 +190,42 @@ def _view(args):
     if result.may_show:
         if args.file == "-":  # standard input was the tour, so the keys come from the terminal (4.15)
             with term.open_keys() as keys:
-                _walk(result, keys)
+                _walk(result, keys, args)
         elif sys.stdin is None:
             raise Problem("cannot read the keys: standard input is closed")
         else:
-            _walk(result, sys.stdin)
+            _walk(result, sys.stdin, args)
     return 0 if result.ok else 1
 
 
-def _walk(result, keys):
+def _full_screen():
+    """The curses module when it is there and can use this terminal, else None and one line that says why."""
+    try:
+        import curses
+    except ImportError:
+        _say("curses not available; using --plain")
+        return None
+    why = viewer_curses.refusal(curses)
+    if why:
+        _say(why + "; using --plain")
+    return None if why else curses
+
+
+def _walk(result, keys, args):
     """The viewer until its end. Ctrl-C and a reader that closed the output are ways to leave it, like q."""
     out = _stdout()
+    curses = None if args.plain or not (keys.isatty() and out.isatty()) else _full_screen()
+    if args.auto and curses is None:
+        _say("--auto has no effect: this viewer has no timer yet")
     try:
         with writing_to(out):
             fresh = cover.again(result)
-        viewer_plain.run(fresh, keys, out)
+            if curses is None:
+                viewer_plain.run(fresh, keys, out)
+            else:
+                if keys is not sys.stdin:  # curses reads file descriptor 0
+                    term.put_on_stdin(keys)
+                viewer_curses.run(fresh, viewer_plain.Silent(), curses, args.auto, args.auto_seconds, term.use_color(out, no_color=args.no_color))
     except KeyboardInterrupt:
         return
     except BrokenPipeError:
@@ -211,6 +233,12 @@ def _walk(result, keys):
     except OSError as err:  # what goes wrong with the keys is a Problem already
         _drop(out)
         raise Problem("cannot write standard output: %s" % term.said(err.strerror))
+
+
+def _seconds(text):
+    if not re.fullmatch("[0-9]{1,3}", text) or not 1 <= int(text) <= 600:
+        raise argparse.ArgumentTypeError(SECONDS)
+    return int(text)
 
 
 def build_parser():
@@ -249,7 +277,10 @@ def build_parser():
     p.set_defaults(run=_render)
     p = commands.add_parser("view", help="check, then show the tour stop by stop")
     file(p)
-    p.add_argument("--plain", action="store_true", help="the viewer that prints lines (the only one for now)")
+    p.add_argument("--plain", action="store_true", help="the viewer that prints lines; also used when the full screen cannot be shown")
+    p.add_argument("--auto", action="store_true", help="go to the next stop by itself (full screen only for now)")
+    p.add_argument("--auto-seconds", metavar="N", type=_seconds, default=20, help="how long --auto shows a stop, 1 to 600 (default: 20)")
+    p.add_argument("--no-color", action="store_true", help="no colours")
     p.set_defaults(run=_view)
     return parser
 

@@ -23,6 +23,7 @@ HANDLERS = {
     ("cli.py", "_out", "OSError"): (1, RAISES),
     ("cli.py", "_err", "OSError"): (1, RAISES),
     ("cli.py", "_show", "ValueError"): (1, "no JSON string, so no form of an id: a Problem"),
+    ("cli.py", "_full_screen", "ImportError"): (1, "the plain viewer, and a line that says so"),
     ("cli.py", "_walk", "KeyboardInterrupt"): (1, "Ctrl-C leaves the viewer; the code is that of the check"),
     ("cli.py", "_walk", "BrokenPipeError"): (1, "the reader has left; the code is that of the check"),
     ("cli.py", "_walk", "OSError"): (1, RAISES),
@@ -72,6 +73,9 @@ HANDLERS = {
     ("term.py", "use_color", "(AttributeError, ValueError)"): (1, "display: no colours"),
     ("term.py", "open_keys", "OSError"): (1, RAISES),
     ("untracked.py", "from_disk", "OSError"): (1, RAISES),
+    ("viewer_curses.py", "refusal", "lib.error"): (1, "the terminal type is not known: the plain viewer, and a line that says so"),
+    ("viewer_curses.py", "Viewer._put", "self.lib.error"): (1, "display: the end of one row, on a terminal with wider characters than Unicode says"),
+    ("viewer_curses.py", "_styles", "lib.error"): (1, "display: colours on black"),
     ("viewer_plain.py", "run", "(OSError, ValueError)"): (1, RAISES),
 }
 # Names of calls that turn an error into "no", into an empty list or into another path; and the three tests
@@ -174,7 +178,7 @@ class SaidTests(unittest.TestCase):
                 with mock.patch.object(sys, "stderr", shut):
                     texts["error output"] = problem(cli._err, "x")
                 with mock.patch.object(viewer_plain, "run", fail), mock.patch.object(cover, "again"):
-                    texts["view"] = problem(cli._walk, None, None)
+                    texts["view"] = problem(cli._walk, None, None, types.SimpleNamespace(plain=True, auto=False))
             with mock.patch.object(cli.describe, "plain", side_effect=RuntimeError(says)):
                 texts["internal"] = main("format")
             with mock.patch.object(viewer_plain, "Pages"), mock.patch.object(viewer_plain, "Player", return_value=mock.Mock(screen="stop")), mock.patch.object(viewer_plain, "_write"):
