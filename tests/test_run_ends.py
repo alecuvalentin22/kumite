@@ -36,6 +36,8 @@ class Case(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(os.path.realpath(tmp.name))
+        self.nap = mock.patch.object(run_ends.time, "sleep").start()     # the moment before a second look
+        self.addCleanup(mock.patch.stopall)
         self.log = self.root / "log.md"
         self.log.write_text("# Log\n")
 
@@ -208,9 +210,17 @@ class EvidenceTests(Case):
         self.exit.unlink()
         self.exit.write_text("0\n")                  # a file of its own with the same content
         self.assertEqual(self.call(), (0, [self.ended("r2", 0)]))
-        os.link(str(self.root / "r2.exit"), str(self.root / "new"))
-        with self.before("open", self.exit, lambda: (self.root / "new").replace(self.exit)):   # the read file counts
+        with self.before("open", self.exit, lambda: (self.exit.unlink(), os.link(self.root / "r2.exit", self.exit))):
             self.assertIn("shares its exit file", self.call()[1][-1])
+
+    def test_a_file_with_two_names_gets_a_second_look(self):
+        two = self.root / "r2.exit"
+        [self.run_of(name, code) for name, code in (("r", 0), ("r2", None))]
+        for self.nap.side_effect, told in ((lambda _: two.unlink(), self.ended("r", 0)),      # done between two looks
+                (None, "end not proven: a file with more than one name | r | %s" % self.exit),
+                (lambda _: (self.exit.unlink(), self.exit.write_text("5")), self.ended("r", 5))):
+            two.exists() or os.link(self.exit, two)
+            self.assertEqual((self.call()[1][0], self.nap.call_args), (told, mock.call(0.2)))
 
     def test_a_late_error_does_not_hide_a_shared_file(self):
         [self.run_of(name, 0) for name in ("r2", "r")]           # r a second time, with the same path

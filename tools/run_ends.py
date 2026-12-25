@@ -19,7 +19,8 @@ and a file of 64 bytes or more holds none.
 Printed on stdout, control and non-ASCII characters escaped:
   ended: <id> | exit <code> | <path> | after reading the answer, write: <the line>
   end not proven: <why> | <id> | <path>      empty, no exit code, no plain file, unreadable,
-                    or a file with more than one name (a hard link)
+                    or a file with more than one name (a hard link), also at
+                    a second look 0.2 seconds later
   fault: <what>     a bad line; an id with two paths, also when both name one file (the text is
                     compared, and the path it gives in its folder); a path or a file with two ids;
                     an acknowledgement of a run that is not registered or has no exit file
@@ -56,6 +57,7 @@ from run_usage import Parser, Usage, put  # noqa: E402
 sys.dont_write_bytecode = _KEEP
 
 EVERY = 3                  # seconds between two looks of --wait
+AGAIN = 0.2                # seconds before the second look at a file with more than one name
 MOST = 60                  # minutes, the longest --wait
 ID = r"([!-{}~](?:[ -{}~]{0,98}[!-{}~])?)"
 CODE = "(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])"
@@ -110,11 +112,15 @@ def opened(path, most=-1):
 
 
 def exit_file(path):
-    """(device and inode, exit code, what is wrong) of one opening, or GONE."""
+    """(device and inode, exit code, what is wrong) of one opening, or GONE. run_limited.py gives its file
+    a second name for a moment, so such a file is opened once more, and only that opening counts."""
     try:
         if not there(path):
             return GONE
         info, data = opened(path, 64)      # 64 bytes: there may be more, so no code
+        if info.st_nlink > 1:
+            time.sleep(AGAIN)
+            info, data = opened(path, 64)
     except Odd as err:
         return err.info and (err.info.st_dev, err.info.st_ino), None, str(err)
     good = len(data) < 64 and info.st_nlink < 2 and IN_FILE.fullmatch(data)     # the other name may be another run's
