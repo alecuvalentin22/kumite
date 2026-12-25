@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Do the declared inputs of a gate match the real ones? (standard library, read-only, no network)
+
+Usage: gate_inputs.py <pins.json>
+
+A gate script calls it first, before anything slow starts. The pins file is one JSON object
+with exactly these keys; a path is relative to the folder of the pins file, or absolute:
+  version            1
+  repo               the top folder of the worktree under test
+  base, head         full shas, 40 digits (0-9, a-f)
+  files              {"<path>": "<sha256>", ...}, at least one
+  addenda            the same form, for files that must also not be empty; {} for none
+  go                 {"file": "<path>", "line": "<the exact line, with the full head sha>"}
+  environment_check  the same form: the record that the unit's check ran once in the gate's
+                     own environment on this head
+A gate that has no go or no environment check writes the reason as a string in its place.
+It is printed as `not checked: <reason>`.
+
+Checked: HEAD is the head sha, the worktree is clean (untracked files count), the base is an
+ancestor of the head, each sha256, and that each recorded line is there as a whole line.
+
+Exit codes: 0 every pin holds. 1 a pin does not hold: one line for each on stderr, with what
+was expected and what was found; an input that is missing or cannot be read counts here, and so
+does a git that fails. 2 a usage error, a pins file that cannot be read or has another form, or
+a line that could not be written.
+
+Exit 0 is not a gate result: it says only that the gate may start. Check the pins again after
+any change. The tool writes no file and changes no pin; a person corrects an old pin by hand.
+The content of a file is never printed.
+"""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+
+_KEEP = sys.dont_write_bytecode
+sys.dont_write_bytecode = True      # the tool writes nothing
+_TOOLS = os.path.dirname(os.path.realpath(__file__))
+if _TOOLS not in sys.path:
+    sys.path.insert(0, _TOOLS)
+from run_usage import Parser, Untrusted, Usage, no_constant, no_duplicates, put  # noqa: E402
+from save_answer import from_text, head_of, read_file  # noqa: E402
+sys.dont_write_bytecode = _KEEP
+
+VERSION = 1
+KEYS = ("version", "repo", "base", "head", "files", "addenda", "go", "environment_check")
+RECORDS = ("go", "environment_check")
+SHA = re.compile("[0-9a-f]{40}")
+SHA256 = re.compile("[0-9a-f]{64}")
+
+
+# ------------------------------------------------------------- the pins file
+
+def is_text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def exact_keys(holder, keys, what):
+    if not isinstance(holder, dict):
+        raise Untrusted("%s is not an object" % what)
+    missing = [key for key in keys if key not in holder]
+    if missing:
+        raise Untrusted("%s has no key %s" % (what, ", ".join(missing)))
+    if len(holder) != len(keys):               # the unknown name is not printed: the file may be another one
+        raise Untrusted("%s has an unknown key; known: %s" % (what, ", ".join(keys)))
+
+
+def read_pins(path):
+    text = from_text(path)
+    try:
+        pins = json.loads(text, parse_constant=no_constant, object_pairs_hook=no_duplicates)
+    except (ValueError, RecursionError):
+        raise Untrusted("not JSON, or a key appears twice")
+    exact_keys(pins, KEYS, "the pins file")
+    if type(pins["version"]) is not int or pins["version"] != VERSION:     # `true` is equal to 1
+        raise Untrusted("version is not %d" % VERSION)
+    if not is_text(pins["repo"]):
+        raise Untrusted("repo is not a path")
+    for key in ("base", "head"):
+        if not isinstance(pins[key], str) or not SHA.fullmatch(pins[key]):
+            raise Untrusted("%s is not a full sha (40 digits, 0-9 and a-f)" % key)
+    for key in ("files", "addenda"):
+        table = pins[key]
+        if not isinstance(table, dict) or not all(
+                is_text(name) and isinstance(value, str) and SHA256.fullmatch(value) for name, value in table.items()):
+            raise Untrusted("%s is not an object of paths, each with a sha256 (64 digits, 0-9 and a-f)" % key)
+    if not pins["files"]:
+        raise Untrusted("files names no file")
+    for key in RECORDS:
+        record = pins[key]
+        if isinstance(record, str):
+            if not is_text(record):
+                raise Untrusted("%s is a string with no reason in it" % key)
+            continue
+        exact_keys(record, ("file", "line"), key)
+        if not is_text(record["file"]) or not is_text(record["line"]) or re.search("[\r\n]", record["line"]):
+            raise Untrusted("%s needs a path as file and one line, without a line end, as line" % key)
+    return pins
+
+
+# ----------------------------------------------------------------------- git
+
+def git(folder, *args, codes=(0,), off=()):
+    """(exit code, output) of one git command that only reads. No program that the repository configures is started:
+    not the fsmonitor, and not the filters named in `off`. Anything on stderr counts as a failure."""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    env.update(LC_ALL="C", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1")      # no index write, no network
+    options = ["-c", "core.fsmonitor=false"]
+    for name in off:
+        options += ["-c", name + ".clean=", "-c", name + ".process=", "-c", name + ".required=false"]
+    try:
+        done = subprocess.run(["git", "--no-replace-objects"] + options + ["-C", folder] + list(args), env=env,
+                              timeout=10, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE)
+    except (OSError, ValueError, subprocess.SubprocessError) as err:
+        raise Untrusted("%s: git did not run (%s)" % (folder, type(err).__name__))
+    if done.returncode not in codes or done.stderr:
+        raise Untrusted("%s: git %s failed (exit %d)" % (folder, args[0], done.returncode))
+    return done.returncode, os.fsdecode(done.stdout)
+
+
+def filters(folder):
+    """The `filter.<name>` sections of the configuration; `git status` can start their programs."""
+    keys = git(folder, "config", "-z", "--name-only", "--get-regexp", r"^filter\.", codes=(0, 1))[1].split("\0")
+    names = {key.rpartition(".")[0] for key in keys if key.count(".") > 1}
+    if any("=" in name for name in names):     # `-c` would set another key
+        raise Untrusted("%s: a git filter has a `=` in its name, so it cannot be turned off" % folder)
+    return sorted(names)
+
+
+def changes(folder):
+    """The lines of `git status`; a checked-out submodule is asked by itself, since it has its own configuration."""
+    lines = git(folder, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=dirty",
+                off=filters(folder))[1].splitlines()
+    if lines:
+        return lines
+    for entry in git(folder, "ls-files", "-s", "-z")[1].split("\0"):
+        mode, _, name = entry.partition("\t")
+        if mode.startswith("160000 ") and os.path.lexists(os.path.join(folder, name, ".git")):
+            lines += changes(os.path.join(folder, name))
+    return lines
+
+
+# ---------------------------------------------------------------------- pins
+# Each check returns None when the pin holds, else what was found in place of the expected thing.
+
+def check_head(repo, head):
+    found = head_of(repo)
+    return None if found == head else found
+
+
+def check_clean(repo):
+    lines = changes(repo)
+    return "%d changed or untracked, the first: %s" % (len(lines), lines[0]) if lines else None
+
+
+def check_base(repo, base, head):
+    code, out = git(repo, "rev-parse", "-q", "--verify", base + "^{commit}", codes=(0, 1))
+    if code or out.strip() != base:
+        return "no such commit"
+    apart = git(repo, "merge-base", "--is-ancestor", base, head, codes=(0, 1))[0]
+    return "a commit that is no ancestor" if apart else None
+
+
+def check_file(path, sha256, may_be_empty):
+    data = read_file(path)
+    if not data and not may_be_empty:
+        return "an empty file"
+    found = hashlib.sha256(data).hexdigest()
+    return None if found == sha256 else found
+
+
+def check_record(path, line, head):
+    if not re.search("(?<![0-9A-Za-z])%s(?![0-9A-Za-z])" % head, line):
+        return "a pinned line without that sha"
+    data, line = read_file(path), line.encode("utf-8", "surrogatepass")
+    if line in [found[:-1] if found.endswith(b"\r") else found for found in data.split(b"\n")]:
+        return None
+    return "only a part of a longer line" if line in data else "no such line"
+
+
+def checks(pins, folder):
+    """(pin, what is expected, function, arguments) for each pin that is checked."""
+    def place(path):
+        return os.path.join(folder, path)
+    repo, base, head = place(pins["repo"]), pins["base"], pins["head"]
+    yield "head", head, check_head, (repo, head)
+    yield "worktree", "no change", check_clean, (repo,)
+    yield "base", "%s, an ancestor of the head" % base, check_base, (repo, base, head)
+    for key in ("files", "addenda"):
+        for path, sha256 in pins[key].items():
+            yield "%s %s" % (key, path), sha256, check_file, (place(path), sha256, key == "files")
+    for key in RECORDS:
+        if isinstance(pins[key], dict):
+            path = pins[key]["file"]
+            yield "%s %s" % (key, path), "the recorded line with %s" % head, check_record, (
+                place(path), pins[key]["line"], head)
+
+
+def compare(pins, folder):
+    """(number of pins checked, one line for each that does not hold)."""
+    count, bad = 0, []
+    for pin, expected, check, args in checks(pins, folder):
+        count += 1
+        try:
+            found = check(*args)
+        except Untrusted as err:
+            found = err.reason
+        if found is not None:
+            bad.append("%s: expected %s, found %s" % (pin, expected, found))
+    return count, bad
+
+
+# ---------------------------------------------------------------------- main
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    path = None
+    try:
+        if "-h" in argv or "--help" in argv:
+            return 0 if all([put(sys.stdout, line) for line in __doc__.strip().split("\n")]) else 2
+        parser = Parser(prog="gate_inputs.py", allow_abbrev=False, add_help=False)
+        parser.add_argument("pins")
+        path = parser.parse_args(argv).pins
+        pins = read_pins(path)
+        count, bad = compare(pins, os.path.dirname(os.path.abspath(path)))
+    except Usage as err:
+        reason = "usage error: %s" % err
+    except Untrusted as err:
+        reason = err.reason if err.reason.startswith(path + ": ") else "%s: %s" % (path, err.reason)
+    except Exception as err:                   # fail closed: no traceback, no text of a file
+        reason = "internal: %s" % type(err).__name__
+    else:
+        written = [put(sys.stdout, "%s: not checked: %s" % (key, pins[key])) for key in RECORDS
+                   if isinstance(pins[key], str)]
+        written += [put(sys.stderr, "refused: " + line) for line in bad]
+        if not bad:
+            line = "ok: %d pins hold for %s; this is not a gate result" % (count, pins["head"])
+            written.append(put(sys.stdout, line))
+        return 2 if not all(written) else 1 if bad else 0
+    put(sys.stderr, "error: " + reason)
+    return 2
+
+
+if __name__ == "__main__":
+    # put() has flushed every line; a second flush at shutdown could change the exit code
+    os._exit(main())
