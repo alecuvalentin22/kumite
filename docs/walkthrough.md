@@ -1,0 +1,129 @@
+# The walkthrough
+
+`tools/walkthrough.py` shows a person what a change did, stop by stop. An agent writes the tour, a JSON file; the
+tool checks it against the real diff and then shows it. A tour that leaves out a hunk, names one that does not exist
+or was written for another state of the change does not pass. The tool approves nothing, runs no command of a tour,
+opens no link and calls no model. It needs Python 3.9 or later and git, nothing else.
+
+`<kit>` is the kit root.
+
+```
+python3 <kit>/tools/walkthrough.py hunks --worktree
+python3 <kit>/tools/walkthrough.py check tour.json
+python3 <kit>/tools/walkthrough.py view tour.json
+```
+
+## Commands
+
+Each command has `--help`, and each but `format` has `--repo DIR`: a folder in the git work tree, the current one by
+default. A flag is written in full; a shortened one is refused.
+
+### `format`
+
+Prints each field of a tour file with its type and rule, then the error codes. `--json` gives the same as one JSON
+object, with the size limit and a small example.
+
+### `hunks`
+
+Prints the source, the commit ids, the hash of the diff, the default path of the tour file and one line per hunk: old
+lines, new lines, added, removed, kind, id. `--json` gives one JSON object. A change with no hunk is exit 0 with a
+message. It takes exactly one selection:
+
+| Selection | The change |
+|---|---|
+| `--base B` with `--head H` | from commit B to commit H |
+| `--since B`, with or without `--head H` | since the branch left B, up to H (`HEAD` by default) |
+| `--commit C` | one commit against its first parent; a first commit has none and is refused |
+| `--worktree` | the work tree against `HEAD`, new files that git does not ignore included |
+| `--staged` | the index against `HEAD` |
+
+A rename is two hunks: a removal and an addition. The command does not make the folder of the tour file.
+
+### `check`
+
+`check [FILE]` compares the tour with the change as it is now and prints one line when it passes, else the errors on
+standard error. At most 200 errors are printed, then how many more there are.
+
+For `check`, `render` and `view`, FILE `-` is standard input. With no FILE the command takes the one tour in the git
+folder of the work tree, and refuses when there is none or more than one.
+
+### `render`
+
+`render [FILE]` checks, then writes the tour as a document: `--md OUT` for markdown, `--html OUT` for one HTML page
+with no script, or both. It refuses to write over the tour file, through a link or into the git folder. A document of
+a worktree tour must be outside the work tree or ignored by git, or it would become part of the change. The folder
+must exist.
+
+### `view`
+
+`view [FILE]` checks, then prints one stop at a time and waits for a line. `--plain` names this viewer; it is the only
+one, so the flag changes nothing. With FILE `-` the lines are read from the terminal.
+
+| Line | Does |
+|---|---|
+| Enter or `n` | next stop |
+| `p` | the stop before |
+| a number | that stop |
+| `a` | what to look at before approving, and the commands for after the merge |
+| `u` | the problems, and the hunks that no stop claims |
+| `q` | leave |
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | passed |
+| 1 | the tour failed a rule; the lines on standard error name each one |
+| 2 | wrong usage, or something could not be read, run or written |
+
+Exit 2 is also an answer that could not be given in full, for example when the reader of a pipe closes it before the
+end (`check | head`). It never means that the tour is wrong or right. In `view`, a closed pipe is a way to leave, like
+`q`.
+
+## Error codes
+
+The rules run in five stages: the file (`E-JSON`), its fields and ids (`E-FIELD`, `E-ID`), the commits and the place
+of the file (`E-REF`, `E-SELF`), the hash and the masked paths (`E-STALE`, then `E-MASK`), and the rest. A stage runs
+only when the ones before it passed. After an error in the first four, `render` and `view` show nothing. After an error
+in the last they show the tour, marked `NOT READY`, with the problems and the unclaimed hunks first, and end with 1.
+
+| Code | Meaning |
+|---|---|
+| `E-JSON` | the input is empty, too big, not UTF-8, not one JSON object, or repeats a key |
+| `E-FIELD` | an unknown or missing key, or a value of the wrong type, size or form |
+| `E-ID` | an id used twice, a reference to an unknown id, or a tie that repeats or joins a part to itself |
+| `E-REF` | base or head is not a commit here, or base is not HEAD now for worktree or staged |
+| `E-SELF` | the tour file is an untracked file of the work tree it describes |
+| `E-STALE` | diff_sha256 is not the hash of the diff now |
+| `E-MASK` | an entry of masked_paths is not a changed path |
+| `E-HUNK-UNKNOWN` | a stop names a hunk that is not in the diff |
+| `E-HUNK-TWICE` | more than one stop claims the same hunk |
+| `E-HUNK-UNCLAIMED` | no stop claims this hunk of the diff |
+| `E-FOCUS` | the focus lines are not inside one hunk that the stop claims |
+| `E-TEXT-PATH` | the text names a file or lines that are not in the diff |
+| `E-FINDING` | a finding does not belong to exactly one stop that claims its path and line |
+
+## Ready or not
+
+`READY` means that the check passed and that the tour lists no open `blocker` or `important` finding. It says nothing
+about findings that the writer left out, and it is no approval.
+
+A line `not compared: <path>` names a file that is marked in git as assume-unchanged or skip-worktree. The tool did
+not look at it, and it is not an error: look at such a file yourself.
+
+## Masking
+
+What is shown is masked, what is checked is not. Hidden are: the content of a file listed in `masked_paths` or with
+the name of a secret file (`.env`, `*.pem` and others), and in other text the known forms of passwords, tokens and
+keys. The output says how many lines hold masked values. File names and ids are never masked.
+
+## Not verified
+
+- Nothing was run on Windows.
+- Masking hides what the fixed corpus of the tests holds (`tests/test_walkthrough_mask.py`). Beyond that it is best
+  effort: a secret of another form is shown. The sure way to hide a file is `masked_paths`.
+- A masked file that is renamed to an ordinary name is shown under the new name, unless that name is listed too.
+- The check cannot tell whether a story is true, whether a risk is right, or whether every finding and command was
+  copied. File names in the title, the summary and the text of a finding are not checked either.
+- The content of a nested repository is not read; its hunk says so.
+- Nothing enforces the rules of the skill, such as reading a diff as untrusted text.

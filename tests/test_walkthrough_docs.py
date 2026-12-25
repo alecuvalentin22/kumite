@@ -1,0 +1,85 @@
+"""The page of the walkthrough against the command itself: it names all of it, and nothing more."""
+import argparse
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from kumite_walkthrough import cli, describe  # noqa: E402
+
+PAGE = (ROOT / "docs" / "walkthrough.md").read_text(encoding="utf-8")
+FLAG = re.compile(r"(?<![\w-])--[a-z][a-z-]*")
+CODE = re.compile(r"\bE-[A-Z]+(?:-[A-Z]+)*")
+CALL = re.compile(r"tools/walkthrough\.py ([^`\n]+)")
+LATER = re.compile(r"(?i)voice|speech|speak|spoken|popup|pop-up|full.?screen|curses|tmux|\bdemo\b|auto.?advance|\btimer\b")
+
+
+def parser_flags():
+    """{command: its long flags, --help left out}, from the parser."""
+    subs = next(a for a in cli.build_parser()._actions if isinstance(a, argparse._SubParsersAction))
+    return {name: {o for a in p._actions for o in a.option_strings if o.startswith("--")} - {"--help"}
+            for name, p in subs.choices.items()}
+
+
+def sections(page):
+    """{command: text} of the ### parts of "Commands"."""
+    body = page.split("\n## Commands\n", 1)[1].split("\n## ", 1)[0]
+    parts = re.split(r"(?m)^### `(.+)`$", body)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+def page_problems(page):
+    """What the page lacks of the parser and of the error table, and what it names that neither has."""
+    want, have, out = parser_flags(), sections(page), []
+    out += ["command %s" % c for c in sorted(set(want) ^ set(have))]
+    for name in set(want) & set(have):  # --repo stands once, above the commands
+        out += ["%s %s" % (name, f) for f in sorted((want[name] - {"--repo"}) ^ set(FLAG.findall(have[name])))]
+    known = set().union(*want.values()) | {"--help"}
+    out += ["flag %s" % f for f in sorted(known ^ set(FLAG.findall(page)))]
+    rows = re.findall(r"(?m)^\| `(E-[A-Z-]+)` \| (.+) \|$", page)
+    out += ["error row %s" % code for code, _ in sorted(set(describe.ERRORS) ^ set(rows))]
+    out += ["error code %s" % c for c in sorted({c for c, _ in describe.ERRORS} ^ set(CODE.findall(page)))]
+    return out + call_problems(page)
+
+
+def call_problems(text):
+    """Each command line of a text that names a command or a flag which the parser does not have."""
+    want, out = parser_flags(), []
+    for call in CALL.findall(text):
+        name = call.split()[0]
+        if name not in want or not set(FLAG.findall(call)) <= want[name]:
+            out.append("call " + call)
+    return out
+
+
+class PageTests(unittest.TestCase):
+    def test_the_page_names_all_of_the_command_and_nothing_else(self):
+        self.assertEqual(page_problems(PAGE), [])
+
+    def test_each_thing_that_is_missing_or_made_up_is_found(self):
+        for old, new, found in (("### `check`", "### `prove`", "command prove"), ("`--commit C`", "`C`", "hunks --commit"),
+                                ("`--plain` names", "`--fancy` names", "view --fancy"), ("has `--repo DIR`", "has a folder", "flag --repo"),
+                                ("| `E-MASK` |", "| `E-MASKS` |", "error row E-MASK"), ("(`E-JSON`)", "(`E-JSN`)", "error code E-JSN"),
+                                ("not one JSON object, or", "or", "error row E-JSON"),
+                                ("walkthrough.py view", "walkthrough.py show", "call show tour.json")):
+            with self.subTest(new=new):
+                self.assertEqual(PAGE.count(old), 1)
+                self.assertIn(found, page_problems(PAGE.replace(old, new)))
+
+    def test_exit_codes_and_limits_are_on_the_page(self):
+        self.assertEqual(re.findall(r"(?m)^\| ([0-9]) \| ", PAGE), ["0", "1", "2"])
+        self.assertEqual(re.findall(r"(?m)^## .+$", PAGE)[-1], "## Not verified")
+        limits = " ".join(PAGE.split("## Not verified", 1)[1].split())
+        for phrase in ("Nothing was run on Windows.", "the fixed corpus of the tests", "best effort",
+                       "renamed to an ordinary name is shown under the new name"):
+            self.assertIn(phrase, limits)
+        self.assertIn("an answer that could not be given in full", " ".join(PAGE.split()))
+
+    def test_the_page_names_nothing_that_does_not_exist_yet(self):
+        self.assertEqual(LATER.findall(PAGE), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
