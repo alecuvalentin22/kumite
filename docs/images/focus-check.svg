@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="578" viewBox="0 0 960 578" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
-  <title id="t">focus_check.py: five checks of the intent lines</title>
-  <desc id="d">tools/focus_check.py takes a focus folder and changes nothing. It reads log.md, next.md, the intents folder and the HANDED-BACK markers, and looks whether charter.md is there. K1, form: every lead Intent has a unit and the four parts, none empty, and a run with git merge is in the one accepted form. K2, pairing: every intent reference names an earlier Intent; each Intent has at most one running entry and one closing Result; where charter.md is there, the Intent line of next.md is the last Intent of the log. K3, new files: every closing Result has a new files field; undeclared fails until a later entry says Handled. K4, records: a writing agent's Intent lists its record, and the record has well formed I and R lines; conduct.md says when it may be missing. K5, hand-back: the last line of each HANDED-BACK marker, except one from before the first Intent, closes the Intent that wrote it; while one of these is still named HANDED-BACK, an open Intent needs an - Id: entry. Exit 0: pass. Exit 1: one or more failures, one line each; other open Intents are printed as open lines and do not fail. Exit 2: a usage error or a read failure, a missing log.md too. K3 and K4 prove form, not truth.</desc>
+  <title id="t">focus_check.py: five of the six checks of the intent lines</title>
+  <desc id="d">tools/focus_check.py takes a focus folder and changes nothing. It reads log.md, next.md, the intents folder and the HANDED-BACK markers, and looks whether charter.md is there. K1, form: every lead Intent has a unit and the four parts, none empty, and a run with git merge is in the one accepted form. K2, pairing: every intent reference names an earlier Intent; each Intent has at most one running entry and one closing Result; where charter.md is there, the Intent line of next.md is the last Intent of the log. K3, new files: every closing Result has a new files field; undeclared fails until a later entry says Handled. K4, records: a writing agent's Intent lists its record, and the record has well formed I and R lines; conduct.md says when it may be missing. K5, hand-back: the last line of each HANDED-BACK marker, except one from before the first Intent, closes the Intent that wrote it; while one of these is still named HANDED-BACK, an open Intent needs an - Id: entry. K6, merge evidence, has no box: each merge Intent of log.md has a passing review or the owner's word in an earlier entry. Exit 0: pass. Exit 1: one or more failures, one line each; other open Intents are printed as open lines and do not fail. Exit 2: a usage error or a read failure, a missing log.md too. K3 and K4 prove form, not truth.</desc>
   <rect x="2" y="2" width="956" height="574" rx="24" fill="#161b26" stroke="#2c3547" stroke-width="2"/>
-  <text x="32" y="44" font-size="20" font-weight="700" fill="#e8edf4">focus_check.py: five checks of the intent lines</text>
+  <text x="32" y="44" font-size="20" font-weight="700" fill="#e8edf4">focus_check.py: five of the six checks of the intent lines</text>
   <text x="32" y="66" font-size="14" fill="#9fb0c3">It reads a focus folder and changes nothing. It proves form, not truth.</text>
 
   <g font-size="13" fill="#9fb0c3">
@@ -53,7 +53,7 @@
     <rect x="338" y="426" width="283" height="84" rx="12" fill="#1e2533" stroke="#ff6b6b" stroke-width="2"/>
     <text x="354" y="450" font-size="15" font-weight="700" fill="#ff6b6b">Exit 1</text>
     <text x="354" y="472" fill="#e8edf4">one or more failures, one</text>
-    <text x="354" y="490" fill="#e8edf4">line each (K1 to K5)</text>
+    <text x="354" y="490" fill="#e8edf4">line each (K1 to K6)</text>
 
     <rect x="645" y="426" width="283" height="84" rx="12" fill="#1e2533" stroke="#f2b134" stroke-width="2"/>
     <text x="661" y="450" font-size="15" font-weight="700" fill="#f2b134">Exit 2</text>
