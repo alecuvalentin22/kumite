@@ -72,12 +72,17 @@ def _say(message):
     _err("walkthrough: " + message)
 
 
+def _writable(text):
+    """The text with each character that standard output cannot write as its number."""
+    code = getattr(sys.stdout, "encoding", None) or "utf-8"
+    return text.encode(code, "backslashreplace").decode(code)
+
+
 def _exact(value):
     """A path or id that a reader can copy: as it is, or a JSON string when it holds what a terminal must not
     get or the stream cannot write."""
-    text, code = shown(value), getattr(sys.stdout, "encoding", None) or "utf-8"
-    plain = term.clean(text, True) == text and text.encode(code, "backslashreplace").decode(code) == text
-    return text if plain else json.dumps(value)
+    text = shown(value)
+    return text if term.clean(text, True) == text == _writable(text) else json.dumps(value)
 
 
 def _not_compared(paths):
@@ -90,9 +95,25 @@ def _format(args):
     return 0
 
 
+def _show(source, asked):
+    """One hunk by its id, or by the form in which `hunks` prints it. The two never clash: an id ends with a number,
+    a JSON string with a quote."""
+    h = next((h for h in source.hunks if asked in (h.id, _exact(h.id), json.dumps(h.id))), None)
+    if h is None:
+        raise Problem("no hunk %s in the diff; give an id as hunks prints it" % gaps.name(asked))
+    rows, hidden = gaps.hunk(h, {}, gaps.same_content(source))
+    rows = [row.text for row in rows] + ["%d lines hold masked values" % hidden] * bool(hidden)
+    _out(_writable("\n".join(rows)) + "\n")
+    return 0
+
+
 def _hunks(args):
+    if args.show is not None and args.json:
+        raise Problem("--show prints text; leave out --json")
     top = gitrun.top(args.repo)
     source = sources.read(top, *select.choose(top, args.base, args.head, args.since, args.commit, args.worktree, args.staged))
+    if args.show is not None:
+        return _show(source, args.show)
     facts = [("source", source.source), ("base", source.base)] + [("head", source.head)] * (source.head is not None)
     facts += [("diff_sha256", source.sha256), ("tour", select.tour_path(top, source.source, source.base, source.head))]
     if args.json:
@@ -189,6 +210,7 @@ def build_parser():
     p.add_argument("--commit", metavar="C", help="one commit against its first parent")
     p.add_argument("--worktree", action="store_true", help="the work tree against HEAD, new files included")
     p.add_argument("--staged", action="store_true", help="the index against HEAD")
+    p.add_argument("--show", metavar="ID", help="print the lines of this one hunk instead; ID as hunks prints it")
     p.add_argument("--json", action="store_true", help="as one JSON object")
     repo(p)
     p.set_defaults(run=_hunks)

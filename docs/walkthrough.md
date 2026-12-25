@@ -37,7 +37,14 @@ message. It takes exactly one selection:
 | `--worktree` | the work tree against `HEAD`, new files that git does not ignore included |
 | `--staged` | the index against `HEAD` |
 
-A rename is two hunks: a removal and an addition. The command does not make the folder of the tour file.
+`--show ID` prints the lines of that one hunk and nothing else, masked like every other output; the last line says how
+many lines hold masked values, if any do. Give the id as `hunks` prints it, in single quotes for the shell: also one in
+double quotes, which is a JSON string. For an id that starts with `-`, write `--show='<id>'`. An id that is not in the
+diff is exit 2. `--show` does not go with `--json`, and leaves out the `not compared:` lines. It knows no tour, so the
+`masked_paths` of one hide nothing here.
+
+A rename is two hunks: a removal and an addition. Each new, removed or mode-changed file has a note with its mode, which
+says so when it is a link, executable or a nested repository. The command does not make the folder of the tour file.
 
 ### `check`
 
@@ -68,6 +75,11 @@ one, so the flag changes nothing. With FILE `-` the lines are read from the term
 | `u` | the problems, and the hunks that no stop claims |
 | `q` | leave |
 
+## The copy of the index
+
+For `worktree` and `staged` the tool works on a private copy of the index and removes it at the end. The copy goes to the temp
+folder, or into the git folder when the temp folder is inside the work tree.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -75,6 +87,8 @@ one, so the flag changes nothing. With FILE `-` the lines are read from the term
 | 0 | passed |
 | 1 | the tour failed a rule; the lines on standard error name each one |
 | 2 | wrong usage, or something could not be read, run or written |
+
+A complaint of git during the diff is exit 2, also when git itself ends well.
 
 Exit 2 is also an answer that could not be given in full, for example when the reader of a pipe closes it before the
 end (`check | head`). It never means that the tour is wrong or right. In `view`, a closed pipe is a way to leave, like
