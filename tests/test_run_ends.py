@@ -2,6 +2,7 @@
 import contextlib
 import io
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -184,7 +185,8 @@ class EvidenceTests(Case):
                 (self.root / name).write_text("")
             self.run_of("r", path=one)
             self.add("- Run: r | exit file: " + two, to=self.root / to)
-            self.assertEqual(self.call("--focus", here, "--focus", here + "/sub"), (2, [
+            odd = ["end not proven: cannot be looked up: Not a directory | r | %s/%s" % (here, two)] * ("/../" in two)
+            self.assertEqual(self.call("--focus", here, "--focus", here + "/sub"), (2, odd + [
                 "fault: run r is registered with more than one path: " + told]) if told else (0, [self.ended("r", 0)]))
 
     def test_two_ids_with_one_exit_file_give_no_end(self):
@@ -209,9 +211,9 @@ class EvidenceTests(Case):
             self.assertEqual(self.call()[0], 2)
 
     def test_a_late_error_does_not_hide_a_shared_file(self):
-        self.run_of("r2", 0)
-        self.exit.write_text("0\n")
-        really, error = os.fdopen, mock.Mock(side_effect=OSError(5, "late"))
+        [self.run_of(name, 0) for name in ("r2", "r")]           # r a second time, with the same path
+        really, error, two = os.fdopen, mock.Mock(side_effect=OSError(5, "late")), str(self.root / "r2.exit")
+        share = lambda: (self.exit.unlink(missing_ok=True), os.link(two, str(self.exit)))
 
         @contextlib.contextmanager
         def late(number, mode):
@@ -224,11 +226,26 @@ class EvidenceTests(Case):
                 when = [step, ""]                    # the log is opened first, then one of the exit files
                 with self.before("open", self.exit, error) if step == "open" else mock.patch.object(os, "fdopen", late):
                     code, lines = self.call()
-                self.assertEqual((code, [line.split(": ")[0] for line in lines]),
-                                 (2, ["fault"] * 2 if shared else ["ended", "end not proven"]), lines)
-                self.assertEqual(sum("shares its exit file" in line for line in lines), 2 * shared)
-            os.link(str(self.exit), str(self.root / "new"))
-            (self.root / "new").replace(self.root / "r2.exit") if not shared else None
+                got = [code] + ["same" if " shares its exit file" in line else line[:4] for line in lines]
+                self.assertEqual(got, [2, "end ", "same", "same"] if shared and step != "open" else [2, "ende", "end "])
+            share()                                  # from here one file with two names; not opened, its path counts
+        with mock.patch.object(os, "open", lambda *a, o=os.open: (o(*a), self.exit.unlink(missing_ok=True))[0]):
+            self.assertEqual(run_ends.exit_file(str(self.exit)), run_ends.exit_file(two))   # the name is gone
+        for then, told in ((error, (2, [self.ended("r2", 0), "end not proven: late | r | %s" % self.exit])),
+                           (lambda: None, (0, [self.ended("r", 5), self.ended("r2", 0)]))):
+            share()                                  # until just before the open
+            with self.before("open", self.exit, lambda: (self.exit.unlink(), self.exit.write_text("5"), then())):
+                self.assertEqual(self.call(), told)
+
+    def test_an_odd_file_is_told_beside_the_fault(self):
+        for name, path, faults in ("r2", "r.exit", ["fault"] * 2), ("r", "other", ["fault"]):
+            self.log.write_text("- Run: r | exit file: r.exit\n- Run: %s | exit file: %s\n" % (name, path))
+            for holds in ({"r.exit": one, "other": two} for one in ("ok", "0") for two in ("ok", "0")):
+                [(self.root / at).write_text(text) for at, text in holds.items()]
+                odd = ["end not proven: holds no exit code | %s | %s/%s" % (who, self.root, at)
+                       for who, at in (("r", "r.exit"), (name, path)) if holds[at] == "ok"]
+                code, lines = self.call()
+                self.assertEqual([code] + [line[:5] if line[0] == "f" else line for line in lines], [2] + odd + faults)
 
     def test_an_acknowledgement_needs_a_run_with_a_file(self):
         self.add("- Read end: r | exit 0")
@@ -362,15 +379,20 @@ class SourceTests(Case):
             (self.root / name).write_bytes((ROOT / "tools" / name).read_bytes())
         env = {name: value for name, value in os.environ.items() if not name.startswith("PYTHON")}
         env["PYTHONPYCACHEPREFIX"] = str(self.root / "cache")        # some builds keep it far from the source
-        done = subprocess.run([sys.executable, str(self.root / "run_ends.py"), "--focus", str(self.root)], env=env,
-                              stdout=subprocess.PIPE)
+        argv = [sys.executable, str(self.root / "run_ends.py"), "--focus", str(self.root)]
+        done = subprocess.run(argv, env=env, stdout=subprocess.PIPE)
         self.assertEqual((done.returncode, done.stdout), (1, b"no run is registered\n"))
-        errors = []                                  # a folder that cannot be listed is no proof
-        found = lambda: [name for _, _, names in os.walk(str(self.root), onerror=errors.append) for name in names
-                         if name.startswith(("focus_check.c", "run_usage.c"))]
-        self.assertEqual(found() + errors, [])
-        with mock.patch.object(os, "scandir", side_effect=PermissionError):
-            self.assertEqual((found(), len(errors)), ([], 1))
+        def files(folder):                           # what cannot be looked at is no proof: every error comes out
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    yield from files(entry.path) if stat.S_ISDIR(os.lstat(entry.path).st_mode) else [entry.name]
+        found = lambda: [name for name in files(str(self.root)) if name.startswith(("focus_check.c", "run_usage.c"))]
+        self.assertEqual(found(), [])
+        os.renames(str(self.root / "run_usage.py"), str(self.root / "cache" / "in" / "run_usage.c"))
+        self.assertEqual(found(), ["run_usage.c"])
+        for name in ("scandir", "lstat"):
+            with self.before(name, self.root / "cache", mock.Mock(side_effect=PermissionError)):
+                self.assertRaises(PermissionError, found)
 
     def test_the_help_and_the_docstring_say_the_rules(self):
         for text in ("\n".join(self.command("--help")[1]) + "\n", run_ends.__doc__):
@@ -382,10 +404,11 @@ Exit codes:
      or an end that is not proven (ends are still listed), or a stdout that takes no text
 """, text)
             for rule in ("runs with no exit file, also those with a fault: running, or lost",
-                         "a path or a file with two ids;",
+                         "a path or a file with two ids;", "takes it as proof that a run ended or that its answer",
                          "an id with two paths, also when both name one file (the text is compared, and the path it",
                          "with no space at its ends;", "with no white space at its ends,", "white space behind it is a",
-                         "An exit code is 0 to 255 without a leading zero.", "of 64 bytes or more holds none."):
+                         "An exit code is 0 to 255 without a leading zero.", "of 64 bytes or more holds none.",
+                         "cannot tell for certain it prints as `end not proven` or as a fault, never as `ended`."):
                 self.assertIn(rule, " ".join(text.split()))
         doc = " ".join((ROOT / "docs" / "run-ends.md").read_text(encoding="utf-8").split())
         for rule in ("A second path for one id is a fault, also another spelling of the same file.",

@@ -27,6 +27,10 @@ An acknowledgement holds for the same id and the code that the file holds now; e
 is listed again, with the reason. --wait looks every few seconds and returns at once when there
 is a line to print or no run is left to wait for, and at the limit (above 0, at most 60 minutes).
 
+What the tool cannot tell for certain it prints as `end not proven` or as a fault, never as
+`ended`. The list is an aid for a lead: no other tool or rule takes it as proof that a run ended
+or that its answer was read.
+
 Exit codes:
   0  something ended and is listed, and nothing is wrong
   1  nothing to tell: `nothing ended, <n> running` or `no run is registered`
@@ -68,7 +72,7 @@ class HelpParser(Parser):
 
 
 class Odd(Exception):
-    """A file that gives no content; the text says why, `info` is what was known of the file by then."""
+    """A file that gives no content; the text says why, `info` is what fstat said of it, if it was opened."""
     info = None
 
 
@@ -88,12 +92,11 @@ def regular(info):
 
 def opened(path, most=-1):
     """(what fstat says, the bytes) of a regular file. The look at the name comes before the open, since opening a
-    fifo wakes its writer; the look at the opened file finds what took its place in between. An error keeps the last
-    look: a file with two names is still known as one."""
+    fifo wakes its writer; the look at the opened file finds what took its place in between. Only that second
+    look says which file it is; a later error keeps it, and a file that was not opened has none."""
     info = None
     try:
-        info = os.stat(path)
-        regular(info)
+        regular(os.stat(path))
         with os.fdopen(os.open(path, OPEN_FLAGS), "rb") as file:
             info = os.fstat(file.fileno())
             regular(info)
@@ -176,7 +179,9 @@ def look(paths):
     for name, places in runs.items():
         texts, places = (list(dict.fromkeys(column)) for column in zip(*places))
         path, told = ", ".join(places), acks.get(name, {})
-        _, code, wrong = found[places[0]]
+        code = found[places[0]][1]
+        wrong = ["end not proven: %s | %s | %s" % (found[at][2], name, at) for at in places if found[at][2]]
+        odd += wrong                                   # also beside a fault
         unclear = ("is registered with more than one path" if len(places) > 1 or len(texts) > 1 else      # whose code?
                    "shares its exit file with another run" if any(users[mark] > 1 for mark in marks[name]) else "")
         if unclear:
@@ -184,11 +189,7 @@ def look(paths):
         if all(found[place] == GONE for place in places):
             running += 1
             faults += ["%s acknowledges run %s, which has no exit file: %s" % (at, name, path) for at in told.values()]
-        elif unclear:
-            continue
-        elif wrong:
-            odd.append("end not proven: %s | %s | %s" % (wrong, name, path))
-        elif code not in told:
+        elif not unclear and not wrong and code not in told:
             again = "acknowledged with exit %s, not with this code | " % ", ".join(map(str, told)) if told else ""
             ended.append("ended: %s | exit %d | %s | %safter reading the answer, write: - Read end: %s | exit %d"
                          % (name, code, path, again, name, code))
