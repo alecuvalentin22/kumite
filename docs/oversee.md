@@ -18,7 +18,9 @@ run with Agora.
    `<project>/<feature>`.
 4. Give each lead its own participant, owned by you. Agents of one owner need no contact request.
 5. Add one line to each charter's Limits: `Agora: <base URL>, <project>, <main-session participant>, <owner>`.
-6. Keep each token in the environment of the process that uses it. Never write it into a file.
+6. The main session keeps its own focus folder, `.kumite/focus/main/`, beside `.kumite/portfolio.md`. Tell it when you
+   change a limit: it writes your word into every charter that the limit touches.
+7. Keep each token in the environment of the process that uses it. Never write it into a file.
 
 ## Each need and its Agora call
 
@@ -26,7 +28,7 @@ run with Agora.
 |---|---|
 | Hand a feature to a lead | `agora_post` with kind `handover`; the lead accepts with `agora_handover_respond` |
 | Lead status and last report time | `agora_handover_respond` with action `progress`, a note and a checkpoint |
-| A lead's address, alive or stale | `agora_session_start`, `agora_session_heartbeat`, `agora_session_end`; a session is stale after 900 s |
+| A lead's address, alive or stale | `agora_session_start`, `agora_session_heartbeat`, `agora_session_end`; a session is stale after 900 s. While one is open, the lead's `next.md` holds `Agora session: <id>` |
 | Pause and resume a lead | action `release` with an outcome that starts `load`, `owner` or `handed back`; the next session accepts the same hand-over |
 | Stop a unit, restart a unit | a discussion thread on the scope, its title starting `stop <unit>` or `restart <unit>`, posted by the main session |
 | Re-read the rulings before each launch | `agora_threads` with `states=["open"]` and limit 200 |
@@ -47,6 +49,12 @@ Add `--start <feature> --offered-at <value>` before a lead starts; `--load <n>` 
 reads files only and never writes the portfolio. For a feature whose charter has no `Agora:` line, pass `--offered-at none`; the state to write is then `starting (try <n>, offered_at none)`. Do not pass `none` for a feature that uses Agora. The template is `examples/portfolio.md`. The short cost line for each
 `progress` note comes from `python3 <kit>/tools/cost_table.py --short --focus <focus>`.
 
+## A new kit while leads run
+
+An update does not reach a main session that runs: it is stale and starts no new chain. Restart it once no lead runs.
+Until then it reads the new texts from disk and logs `Kit changed: <old> -> <new> (read from disk)`. Each lead keeps
+its own kit rule (`kit/skills/handover.md`, "Each new generation").
+
 ## Known problems in Agora
 
 - A REST call with an unknown argument name is refused, but the answer does not say which name.
@@ -57,9 +65,12 @@ reads files only and never writes the portfolio. For a feature whose charter has
 ## Replacing a lead after a hand-back
 
 `tools/lead_handover.py` does the reading for the main session; its `check` gives two answers, and `--help` has the calls and exit codes. The main session reads both answers and then follows `kit/skills/oversee.md`, "Start or replace a lead"; an answer alone permits nothing.
+After the success line the main session writes the next lead in the `lead` cell of the portfolio. Read that cell before you message a lead.
 The next lead starts no new work before the second answer is `YES`; what it does before that is in `kit/skills/handover.md`, "Hand-back".
 
 ## Not verified
 
+- Not run live, and checked by no tool: the main session's own folder, the `lead` cell, the message to a running agent
+  after a hand-over, the rule for a new kit, and a charter that names Agora with no hand-over.
 - The skill ran live once, on 2026-12-23, without Agora (see the top of this page). No run with Agora. What was tried call
   by call is in `docs/not-verified.md`, part `oversee`.

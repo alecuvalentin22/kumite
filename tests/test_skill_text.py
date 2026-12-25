@@ -556,7 +556,7 @@ class KitVersionTests(unittest.TestCase):
         self.assertIn("\nKit: ", read_kit("examples/focus/charter.md"))
 
     def test_edited_skills_keep_their_line_counts(self):
-        counts = {"handover": 84, "conduct": 74, "kumite": 50, "quick-lane": 63, "budget": 69, "oversee": 87}
+        counts = {"handover": 81, "conduct": 74, "kumite": 50, "quick-lane": 63, "budget": 69, "oversee": 89}
         for name, count in counts.items():
             self.assertEqual(len(read_kit("kit/skills/%s.md" % name).splitlines()), count, name)
 
@@ -2529,3 +2529,109 @@ class RuleStaysAtItsStepTests(unittest.TestCase):
         several = section(read_kit("kit/skills/handover.md"), "### Several features at once")
         self.assertIn("The main session follows each feature as `oversee.md`, \"What the main session reads\", says.", several)
         self.assertIn("## What the main session reads", read_kit("kit/skills/oversee.md"))
+
+
+LEAD_CELL = "The `lead` cell (no portfolio: the main session's `next.md`) names the current lead"
+NEW_LEAD_CELL = "At once after a success line, write the next lead in the `lead` cell (other new leads: at their start)."
+AGENT_MESSAGE = ("An agent that this read shows running, and no stop line `interrupted` or `unknown`, gets one message, only where "
+                 "the harness can: report to the next lead. A result by file stays as it is.")
+# (file, heading, start of the one line, the rule as it must stand, a plausible wrong version of it)
+MAIN_SESSION_RULES = (
+    ("kit/skills/oversee.md", "## Portfolio", "- Beside it,",
+     "`.kumite/focus/main/` is the main session's own focus folder (`handover.md`): charter, and a log and next that hold what a "
+     "restart would lose.", "the main session keeps its state in a notes file."),
+    ("kit/skills/oversee.md", "## Portfolio", "- Beside it,", "Two charters never list the same file.", ""),
+    ("kit/skills/oversee.md", "## Portfolio", "- Beside it,",
+     "goes into every charter it touches in the same step, each with its `## Changes` line (a slot move: \"Limits\").",
+     "goes into the charter of the feature at its next start."),
+    ("kit/skills/oversee.md", "## Portfolio", "- Only the main session writes", LEAD_CELL + ": read it before you message a lead; "
+     "one that handed back gets nothing.", LEAD_CELL + "."),
+    ("kit/skills/oversee.md", "## Portfolio", "- A new kit",
+     "makes the main session stale, and \"Loaded kit\" (`quick-lane.md`, \"Roles\") holds: it starts no new chain and is restarted once "
+     "no lead runs.", "is loaded by reading it from disk, and the main session goes on with it."),
+    ("kit/skills/oversee.md", "## Portfolio", "- A new kit",
+     "logs `Kit changed: <old> -> <new> (read from disk)` and stays stale. Leads keep their own rule (`handover.md`, \"Each new "
+     "generation\", step 3).", "logs `Kit changed: <old> -> <new>` and is no longer stale. Leads follow it."),
+    ("kit/skills/oversee.md", "## Start or replace a lead", "  4. ", NEW_LEAD_CELL,
+     "Write the next lead in the `lead` cell at the next read."),
+    ("kit/skills/oversee.md", "## Lead and Agora", "- An `Agora:` line but no hand-over:",
+     "the lead asks the main session once, logs that and goes on by files (\"Without Agora\"), with no holder check until it accepts one.",
+     "the lead goes on by files."),
+    ("kit/skills/oversee.md", "## Lead and Agora", "- The lead starts a session",
+     "While its session is open, `next.md` holds `Agora session: <id>`.", ""),
+    ("kit/skills/oversee.md", "## Without Agora", "Without an `Agora:` line", "hand-over columns empty (not `lead`)", "hand-over columns empty"),
+    ("kit/skills/handover.md", HAND_BACK, "3. Agents.", AGENT_MESSAGE, "Each listed agent gets a message with the new lead's id."),
+    ("CONTRIBUTING.md", "## The /correct rule", "A ledger row", "of kind mistake closes with the name of its check, or with the words `text only`.",
+     "of kind mistake closes when it is fixed."),
+)
+
+
+def rule_stands(text, rule):
+    """True when the one line of the section that starts so holds the rule."""
+    _, heading, start, phrase, _ = rule
+    lines = [ln for ln in section(text, heading).splitlines() if ln.startswith(start)]
+    return len(lines) == 1 and phrase in lines[0]
+
+
+def checklist_problems(text):
+    """What is wrong with the release checklist of CONTRIBUTING.md: its length and the order of its steps."""
+    body = section(text, "## Release checklist")
+    lines = [ln for ln in body.splitlines() if ln.strip()]
+    order = ["Put no pipe behind a command whose exit code counts", "wait until CI is green on it", "The newest Python",
+             "2. Push the release branch.", "git ls-remote origin refs/heads/<branch>", "3. Only then push the tag.",
+             "git ls-remote origin \"refs/tags/<tag>\"", "4. Only then make the release"]
+    places = [body.find(part) for part in order]
+    found = [] if 0 < len(lines) <= 14 else ["length"]
+    if -1 in places:
+        found.append("missing")
+    elif places != sorted(places):
+        found.append("order")
+    return found
+
+
+class MainSessionTextTests(unittest.TestCase):
+    """The session that runs several leads: its own state, who leads now, a new kit, a missing hand-over; and the release checklist."""
+
+    def test_each_rule_stands_at_its_step_and_its_wrong_version_is_caught(self):
+        for rule in MAIN_SESSION_RULES:
+            with self.subTest(rule=rule[3][:60]):
+                text = read_kit(rule[0])
+                self.assertTrue(rule_stands(text, rule))
+                self.assertFalse(rule_stands(text.replace(rule[3], rule[4]), rule))
+
+    def test_the_next_lead_messages_no_agent_that_must_not_be_resumed_and_never_the_old_lead(self):
+        # Wrong version: the message goes to every agent that runs, also to one that gets only its `resumed` line.
+        step = [ln for ln in section(read_kit("kit/skills/handover.md"), HAND_BACK).splitlines() if ln.startswith("3. Agents.")][0]
+        self.assertIn("One that still runs gets its `resumed` line and no message.", step)
+        self.assertIn(AGENT_MESSAGE + " The old lead's id never gets a message.", step)
+
+    def test_the_stale_rule_that_a_new_kit_points_to_stands_in_quick_lane(self):
+        roles = section(read_kit("kit/skills/quick-lane.md"), "## Roles")
+        self.assertIn("**Loaded kit.**", roles)
+        self.assertIn("no new chain starts, and the user restarts", roles)
+
+    def test_several_features_repeats_no_rule_of_oversee(self):
+        several = section(read_kit("kit/skills/handover.md"), "### Several features at once")
+        self.assertNotIn("Two charters", several)
+        self.assertIn("Each orchestrator owns one folder.", several)
+        self.assertIn("Only the main session changes it", read_kit("kit/skills/handover.md"))
+
+    def test_the_examples_and_the_use_page_follow(self):
+        self.assertIn("\nAgora session: <id", read_kit("examples/focus/next.md"))
+        portfolio = read_kit("examples/portfolio.md")
+        self.assertIn("The `lead` cell names the current lead", portfolio)
+        self.assertIn("| lead-search, agent-example1 |", portfolio)
+        page = flat("docs/oversee.md")
+        for phrase in ("`.kumite/focus/main/`", "`Agora session: <id>`", "in the `lead` cell of the portfolio",
+                       "it is stale and starts no new chain. Restart it once no lead runs."):
+            self.assertIn(phrase, page)
+
+    def test_the_release_checklist_is_short_and_in_order(self):
+        text = read_kit("CONTRIBUTING.md")
+        self.assertEqual(checklist_problems(text), [])
+        two, three = "2. Push the release branch.", "3. Only then push the tag."
+        swapped = text.replace(two, "@").replace(three, two).replace("@", three)
+        self.assertEqual(checklist_problems(swapped), ["order"])
+        for part in ("Put no pipe behind", "The newest Python", "git ls-remote origin refs/heads/<branch>", "git ls-remote origin \"refs/tags"):
+            self.assertEqual(checklist_problems(text.replace(part, "")), ["missing"], part)
+        self.assertEqual(checklist_problems(text.replace(two, "- one more line\n" * 14 + two)), ["length"])
