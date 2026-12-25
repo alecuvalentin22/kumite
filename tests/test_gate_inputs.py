@@ -64,7 +64,7 @@ class Case(unittest.TestCase):
     def git(self, *args, at=None):
         done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t", "-c", "protocol.file.allow=always",
                                "-C", str(at or self.repo)] + list(args), check=True, stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                              capture_output=True)
         return done.stdout.decode("utf-8").strip()
 
     def commit(self, text, at=None):
@@ -74,9 +74,8 @@ class Case(unittest.TestCase):
         return self.git("rev-parse", "HEAD", at=at)
 
     def file(self, name, text):
-        data = text.encode("utf-8")
-        (self.gate / name).write_bytes(data)
-        return sha256(data)
+        (self.gate / name).write_bytes(text.encode("utf-8"))
+        return sha256(text.encode("utf-8"))
 
     def repository_stays(self):
         """From here on only the inputs change, so each question to git is asked once."""
@@ -129,8 +128,7 @@ class PastCase(Case):
 
         def gate():
             self.file("gate-pins.json", json.dumps(self.pins))
-            return subprocess.run(["sh", "gate.sh"], cwd=str(self.gate), stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, timeout=60)
+            return subprocess.run(["sh", "gate.sh"], cwd=str(self.gate), capture_output=True, timeout=60)
         self.file("spec.md", "first correction\n")
         new = self.file("spec.md", "second correction\n")
         done = gate()
@@ -164,10 +162,15 @@ class PinTests(Case):
         away, path = self.root / "away" / "deep", self.save()
         away.mkdir(parents=True)
         (self.gate / "below").mkdir()
-        for name, target in (("link", self.gate), ("below", self.gate / "below"), ("pins.json", path)):
+        for name, target in (("link", self.gate), ("below", self.gate / "below"), ("link.json", path)):
             (away / name).symlink_to(target, target_is_directory=target.is_dir())
-        for given in (path, away / "link" / "pins.json", away / "pins.json", str(away / "below") + "/../pins.json"):
+        (away / "pins.json").write_text("{}", encoding="utf-8")        # not the file that `below/../pins.json` names
+        for given in (path, away / "link" / "pins.json", away / "link.json", str(away / "below") + "/../pins.json"):
             self.assertEqual(self.run_tool(given)[::2], (0, ""), given)
+        self.unusable("FileNotFoundError", str(self.gate / "gone") + "/../pins.json")
+        for real in ("pins.json", "link.json"):          # another file; a link that was not followed
+            with mock.patch.object(os.path, "realpath", return_value=str(away / real)):
+                self.unusable("its real path is another file", away / "link.json")
 
     def test_inputs_that_are_no_readable_regular_file(self):
         self.repository_stays()
@@ -239,13 +242,13 @@ class PinTests(Case):
 
     def test_control_characters_in_a_name_are_escaped(self):
         self.pins["files"]["a\x1b[2J\nok: \u2028"] = "0" * 64
-        self.assertRegex(self.run_tool()[2], r"\Arefused: files a\\x1b\[2J\\nok: \\u2028: expected .*\n\Z")
+        self.refused((r"files a\x1b[2J\nok: \u2028", "FileNotFoundError"))       # exit 1, one line, no `ok:` on stdout
 
 
 class HeadTests(Case):
     def test_the_worktree_is_clean(self):
-        (self.repo / ".git" / "info").mkdir(exist_ok=True)
-        (self.repo / ".git" / "info" / "exclude").write_text("ignored\n", encoding="utf-8")
+        self.file("ignore", "ignored\n")
+        self.git("config", "core.excludesFile", str(self.gate / "ignore"))
         (self.repo / "ignored").write_text("", encoding="utf-8")
         self.holds()
         self.git("config", "status.showUntrackedFiles", "no")
@@ -268,11 +271,14 @@ class HeadTests(Case):
         self.assertEqual(self.git("status", "--porcelain"), "")        # exit 0, and a warning on stderr
         self.refused(("worktree", "git status failed (exit 0)"))
 
-    def test_the_head_that_moves_during_the_checks(self):
-        def check(*args):
-            self.git("checkout", "-q", "--detach", self.base)
-        with mock.patch.object(gate_inputs, "check_record", check):
+    def test_the_worktree_and_then_the_head_are_read_again_as_the_last_two(self):
+        moves = [self.base, self.head]         # HEAD during the second look at the worktree, and during the first
+        with mock.patch.object(gate_inputs, "check_clean",
+                               lambda repo: self.git("checkout", "-q", "--detach", moves.pop()) or None):
             self.refused(("head", self.base))
+        self.git("checkout", "-q", "--detach", self.head)
+        with mock.patch.object(gate_inputs, "check_record", lambda *args: (self.repo / "new").touch()):
+            self.refused(("worktree", "?? new"))
 
     def test_the_base_is_an_ancestor_of_the_head(self):
         self.pins["base"] = self.head
@@ -299,8 +305,8 @@ class HeadTests(Case):
         for error in (FileNotFoundError(), subprocess.TimeoutExpired("git", 10)):
             with mock.patch.object(subprocess, "run", side_effect=error) as run:
                 self.refused(*[(pin, "git did not run") for pin in ("head", "worktree", "base")])
-            for _, how in run.call_args_list:
-                self.assertEqual((how["timeout"], how["env"]["GIT_NO_LAZY_FETCH"], "shell" in how), (10, "1", False))
+            self.assertEqual([(how["timeout"], how["env"]["GIT_NO_LAZY_FETCH"], "shell" in how)
+                              for _, how in run.call_args_list], [(10, "1", False)] * 3)     # and nothing is read again
 
     def test_the_environment_leads_git_nowhere_else(self):
         with mock.patch.dict(os.environ, GIT_DIR=str(self.root / "gone"), GIT_INDEX_FILE=str(self.root / "gone")):
@@ -314,7 +320,7 @@ class HeadTests(Case):
         for path in traces:
             path.unlink()
         self.holds()
-        self.assertEqual([path for path in traces if path.exists()], [])
+        self.assertEqual({path.name for path in traces} & set(os.listdir(str(self.root))), set())
 
     def program(self, name):
         """A program that leaves a file when it runs, then does what `cat` does."""
@@ -351,9 +357,8 @@ class HeadTests(Case):
     @unittest.skipIf(os.name == "nt", "the programs are shell scripts")
     def test_no_program_of_the_repository_or_of_its_submodule_is_started(self):
         part = self.add_submodule()
-        attributes = self.repo / ".git" / "modules" / "part" / "info" / "attributes"
-        attributes.parent.mkdir(exist_ok=True)
-        attributes.write_text("*.txt filter=sub\n", encoding="utf-8")
+        self.file("attributes", "*.txt filter=sub\n")
+        self.git("config", "core.attributesFile", str(self.gate / "attributes"), at=part)
         for folder, name, kind in ((self.repo, "own.one", "clean"), (part, "sub", "process")):
             self.git("config", "core.fsmonitor", self.program(name + ".fsmonitor"), at=folder)
             self.git("config", "filter.%s.%s" % (name, kind), self.program(name + "." + kind), at=folder)
@@ -419,7 +424,8 @@ class CommandTests(Case):
             self.unusable("usage error", *argv)
         code, out, _ = self.run_tool("--help")
         self.assertEqual((code, self.run_tool("-h")[:2]), (0, (0, out)))
-        for words in ("not a gate result", "Check the pins again after\nany change", "writes no file"):
+        self.assertIn("One that is added during the check can run", DOC)
+        for words in ("not a gate result", "added during the check", "pins again after\nany change", "writes no file"):
             self.assertIn(words, out)
 
     def test_nothing_is_written_and_it_is_fast(self):
@@ -427,13 +433,12 @@ class CommandTests(Case):
 
         def state():
             return {str(path): (path.lstat().st_mtime_ns, path.is_file() and path.read_bytes())
-                    for path in self.root.rglob("*")}
+                    for top in (self.repo, self.gate) for path in top.rglob("*")}     # Python itself may write in HOME
         path = self.save()
         before, times = state(), []
         for _ in range(3):                     # the best of three: another program can slow one run down
             started = time.monotonic()
-            done = subprocess.run([sys.executable, str(SOURCE), str(path)], cwd=str(self.gate), stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, timeout=60)
+            done = subprocess.run([sys.executable, SOURCE, "pins.json"], cwd=self.gate, capture_output=True, timeout=60)
             times.append(time.monotonic() - started)
             self.assertEqual((done.returncode, done.stderr), (0, b""))
         self.assertLess(min(times), 1)

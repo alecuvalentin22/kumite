@@ -18,9 +18,9 @@ file (of a link to one: the folder of the file itself):
 A gate that has no go or no environment check writes the reason as a string in its place.
 It is printed as `not checked: <reason>`.
 
-Checked: HEAD is the head sha, at the start and at the end; the worktree is clean (untracked
-files count); the base is an ancestor of the head; each sha256; and that each recorded line is
-there as a whole line. `-h` or `--help` counts only alone.
+Checked: HEAD is the head sha; the worktree is clean (untracked files count); the base is an
+ancestor of the head; each sha256; each recorded line is there as a whole line. The worktree and
+then HEAD are read again last, each only if it held at first. `-h` or `--help` counts only alone.
 
 Exit codes: 0 every pin holds. 1 a pin does not hold: one line for each on stderr, with what
 was expected and what was found; an input that is missing or cannot be read counts here, and so
@@ -29,8 +29,8 @@ a line that could not be written.
 
 Exit 0 is not a gate result: it says only that the gate may start. Check the pins again after
 any change. The tool writes no file and changes no pin; a person corrects an old pin by hand.
-The content of a file is never printed. What git itself may write, fetch or start with some
-settings or in an old version: see the limits in docs/gate-inputs.md.
+The content of a file is never printed. What git may still write, fetch or start (a
+filter that is added during the check can run): see the limits in docs/gate-inputs.md.
 """
 import hashlib
 import json
@@ -58,6 +58,16 @@ SHA256 = re.compile("[0-9a-f]{64}")
 
 
 # ------------------------------------------------------------- the pins file
+
+def real_path(given):
+    """The file behind `given`. realpath alone passes over a missing folder and a link that it cannot read."""
+    try:
+        if os.path.samestat(os.stat(given), os.lstat(real := os.path.realpath(given))):
+            return real
+    except (OSError, ValueError) as err:
+        raise Untrusted("cannot find the file (%s)" % type(err).__name__)
+    raise Untrusted("its real path is another file")
+
 
 def is_text(value):
     return isinstance(value, str) and bool(value.strip())
@@ -109,18 +119,16 @@ def read_pins(path):
 # ----------------------------------------------------------------------- git
 
 def git(folder, *args, codes=(0,), off=()):
-    """(exit code, output) of one git command that only reads. No program that the repository configures is started:
-    not the fsmonitor, and not the filters named in `off`. Anything on stderr counts as a failure."""
+    """(exit code, output) of one git command that only reads. It starts no fsmonitor of the repository
+    and none of the filters named in `off`. Anything on stderr counts as a failure."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     env.update(LC_ALL="C", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1",      # no index write, no network
                GIT_TRACE2="0", GIT_TRACE2_EVENT="0", GIT_TRACE2_PERF="0")      # no trace that a configuration asks for
-    options = ["-c", "core.fsmonitor=false"]
-    for name in off:
-        options += ["-c", name + ".clean=", "-c", name + ".process=", "-c", name + ".required=false"]
+    options = ["-c", "core.fsmonitor=false"] + [word for name in off for key in (
+        ".clean=", ".process=", ".required=false") for word in ("-c", name + key)]
     try:
         done = subprocess.run(["git", "--no-replace-objects"] + options + ["-C", folder] + list(args), env=env,
-                              timeout=10, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE)
+                              timeout=10, stdin=subprocess.DEVNULL, capture_output=True)
     except (OSError, ValueError, subprocess.SubprocessError) as err:
         raise Untrusted("%s: git did not run (%s)" % (folder, type(err).__name__))
     if done.returncode not in codes or done.stderr:
@@ -154,8 +162,7 @@ def changes(folder):
     return lines
 
 
-# ---------------------------------------------------------------------- pins
-# Each check returns None when the pin holds, else what was found in place of the expected thing.
+# ----- pins: each check returns None when the pin holds, else what was found in place of the expected thing
 
 def check_head(repo, head):
     top, _, found = git(repo, "rev-parse", "--show-toplevel", "HEAD^{commit}")[1].rstrip("\n").rpartition("\n")
@@ -212,19 +219,16 @@ def checks(pins, folder):
             yield "%s %s" % (key, path), sha256, check_file, (place(path), sha256, key == "files")
     for key in RECORDS:
         if isinstance(pins[key], dict):
-            path = pins[key]["file"]
-            yield "%s %s" % (key, path), "the recorded line with %s" % head, check_record, (
-                place(path), pins[key]["line"], head)
+            path, line = pins[key]["file"], pins[key]["line"]
+            yield "%s %s" % (key, path), "the recorded line with %s" % head, check_record, (place(path), line, head)
 
 
 def compare(pins, folder):
     """(number of pins checked, one line for each that does not hold)."""
     todo, bad = list(checks(pins, folder)), {}
-    for pin, expected, check, args in todo + todo[:1]:       # the head again: it can move during the checks
-        if pin in bad:
-            continue
+    for pin, expected, check, args in todo + todo[1::-1]:    # the worktree and the head again: they can change
         try:
-            found = check(*args)
+            found = None if pin in bad else check(*args)
         except Untrusted as err:
             found = err.reason
         if found is not None:
@@ -244,7 +248,8 @@ def main(argv=None):
             raise Usage("--help goes alone")
         parser = Parser(prog="gate_inputs.py", allow_abbrev=False, add_help=False)
         parser.add_argument("pins")
-        path = os.path.realpath(parser.parse_args(argv).pins)      # `..` after a link is not the folder before it
+        path = parser.parse_args(argv).pins
+        path = real_path(path)                 # `..` after a link is not the folder before it
         pins = read_pins(path)
         count, bad = compare(pins, os.path.dirname(path))
     except Usage as err:
