@@ -3,6 +3,11 @@
 Each clause is one line-local edit in an existing skill. The rules themselves live in kit/skills/oversee.md
 and are tested in test_oversee_text.py.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git  # noqa: E402,F401
+
 import unittest
 from pathlib import Path
 

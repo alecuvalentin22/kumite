@@ -1,8 +1,11 @@
 """Importing this module takes the variables away that send git to another repository or to another configuration.
 
 A git hook, or a caller that works on another checkout, sets them. A test that then starts git works on the caller's
-repository and not on its own. So each test file that starts git, or a tool that does, has `import own_git` at its top
-level; tests/test_own_git.py finds a file without it. Every other GIT_ variable stays.
+repository and not on its own. So each file tests/test*.py starts, below its docstring, with the four lines that
+tests/test_own_git.py holds as START, whether it starts git or not. Every other GIT_ variable stays.
+
+The files of guard/tests are left out: they belong to the guard, which works alone in another repository, without this
+file. Run them without these variables.
 """
 import os
 

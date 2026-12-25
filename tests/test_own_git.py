@@ -1,26 +1,30 @@
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git  # noqa: E402,F401
+
 import ast
 import json
-import os
-import re
+import stat
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tests"))
-import own_git  # noqa: E402
 
 POINTERS = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM",
             "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0")
 KEPT = ("GIT_EDITOR", "GIT_AUTHOR_NAME", "GIT_DIRECTORY", "GITHUB_ACTIONS")
-# Tests of four files, each with what it does to the caller's repository when nothing takes the variables away.
-SMALL = (("test_leakscan.NumberRuleTests.test_other_lines_keep_their_own_verdict", "changes"),
-         ("test_focus_doctor.Left.test_dirty", "changes"),
-         ("test_parser_colour.ParserColourTests.test_the_table_names_each_file_that_makes_a_parser", "reads"),
-         ("test_skill_text.StartCommandTests.test_the_scan_covers_every_part_and_fails_on_a_file_it_cannot_read", "reads"))
+# Tests of four files, each with what happens when nothing takes the variables away: the file that it adds to the caller's
+# index, or None and the words with which it fails, since git gave it the caller's list, which has none of the kit's files.
+SMALL = (("test_leakscan.NumberRuleTests.test_other_lines_keep_their_own_verdict", "note.txt", ""),
+         ("test_focus_doctor.Left.test_dirty", "w.txt", ""),
+         ("test_parser_colour.ParserColourTests.test_the_table_names_each_file_that_makes_a_parser", None,
+          "AssertionError: Items in the second set but not the first:\n"),
+         ("test_skill_text.StartCommandTests.test_the_scan_covers_every_part_and_fails_on_a_file_it_cannot_read", None,
+          "AssertionError: 'README.md' not found in set()\n"))
 RUN = """import sys, types, unittest
 sys.path.insert(0, sys.argv[1])
 if sys.argv[2] == "off":
@@ -29,99 +33,38 @@ done = unittest.TextTestRunner(verbosity=0).run(unittest.defaultTestLoader.loadT
 sys.exit(3 if done.testsRun != 1 or done.skipped else 0 if done.wasSuccessful() else 1)
 """
 
-# ---------------------------------------------------------------- which files start git
-
-GIT = re.compile(r"(?<![\w.-])git(?![\w./:@=-])")
-STARTERS = {"subprocess", "pty", "asyncio", "importlib", "runpy"}
-OS_STARTERS = re.compile(r"system|popen|startfile|(?:posix_)?spawn\w*|exec[lv]\w*")
-
-
-def parts(source):
-    """(the names of the modules that a Python source loads, can it start a program or load a module by name, its texts)"""
-    loads, starts, texts = set(), False, []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            loads.update(name.name.split(".")[0] for name in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            loads.update([(node.module or "").split(".")[0]] + [name.name for name in node.names])
-            starts = starts or node.module == "os" and any(OS_STARTERS.fullmatch(name.name) for name in node.names)
-        elif isinstance(node, ast.Attribute):
-            starts = starts or isinstance(node.value, ast.Name) and node.value.id == "os" \
-                and bool(OS_STARTERS.fullmatch(node.attr))
-        elif isinstance(node, ast.Name):
-            starts = starts or node.id == "__import__"
-        elif isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
-            texts.append(node.value if isinstance(node.value, str) else node.value.decode("latin-1"))
-    return loads, starts or bool(loads & STARTERS), texts
+START = """import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git
+"""
 
 
-def starts_git(source, tools):
-    """Does this source start git, or one of the tools that do? A text that only speaks of git counts too, when the
-    file can start a program: the two cannot be told apart. A name that is put together from pieces is not seen."""
-    loads, starts, texts = parts(source)
-    named = re.compile(r"(?<![\w-])(?:%s)(?![\w-])" % "|".join(sorted(tools) or ["(?!)"]))
-    return bool(loads & tools) or starts and any(GIT.search(text) or named.search(text) for text in texts)
-
-
-def git_tools(files):
-    """The names, without suffix, of the tools that start git; `files` is {path: source}."""
-    found = {Path(name).stem for name, source in files.items() if name.endswith(".sh")
-             and GIT.search("\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#")))}
-    while True:                                # a tool that starts such a tool starts git too
-        more = {Path(name).stem for name, source in files.items() if name.endswith(".py") and starts_git(source, found)}
-        if more <= found:
-            return found
-        found |= more
-
-
-def has_helper(source):
-    """`import own_git` as a statement of the module itself: one in a test, a branch or a `try` may never run."""
-    return any(isinstance(node, ast.Import) and any(name.name == "own_git" for name in node.names)
-               for node in ast.parse(source).body)
-
-
-def sources(*patterns):
-    return {str(path.relative_to(ROOT)): path.read_text(encoding="utf-8")
-            for pattern in patterns for path in sorted(ROOT.glob(pattern))}
+def starts_right(source):
+    """Are the first statements of this source, below its docstring, the four lines of START? So nothing runs before them."""
+    module = ast.parse(source)
+    rest = module.body[1:] if ast.get_docstring(module) is not None else module.body
+    return [ast.dump(line) for line in rest[:4]] == [ast.dump(line) for line in ast.parse(START).body]
 
 
 class GuardTests(unittest.TestCase):
-    def test_each_test_file_that_starts_git_has_the_helper(self):
-        tools = git_tools(sources("tools/*.py", "tools/*.sh"))
-        self.assertLessEqual({"focus_doctor", "gate_inputs", "leakscan", "repo_word", "save_answer"}, tools)
-        files = sources("tests/*.py", "guard/tests/*.py")
-        starting = {name for name, source in files.items() if starts_git(source, tools)}
-        self.assertLessEqual({"tests/test_%s.py" % name for name in (
-            "focus_doctor", "gate_inputs", "leakscan", "parser_colour", "repo_word", "save_answer", "skill_text")}, starting)
-        self.assertEqual({name for name in starting if not has_helper(files[name])}, set(), "no `import own_git`")
+    def test_each_test_file_starts_with_the_helper(self):
+        with os.scandir(str(ROOT / "tests")) as entries:             # a folder that cannot be read is an error
+            files = [Path(entry.path) for entry in entries if entry.name.startswith("test") and entry.name.endswith(".py")]
+        self.assertIn(Path(__file__).resolve().name, [path.name for path in files])
+        self.assertEqual([path.name for path in sorted(files) if not starts_right(path.read_text(encoding="utf-8"))], [],
+                         "these files do not start with:\n" + START)
 
-    def test_what_starts_git(self):
-        for source in ("import subprocess\nsubprocess.run(['git', 'init'])", "import subprocess as s\ns.run('cd x && git add .')",
-                       "from subprocess import run\nrun(['/usr/bin/git', 'init'])", "import os\nos.system('git init')",
-                       "import os\nos.execvp('git', [])", "from os import popen\npopen('git status')",
-                       "import subprocess\nsubprocess.run([b'git'])", "import subprocess\nsubprocess.run(f'git -C {x} add')",
-                       "import tool", "def f():\n    from tool import main", "import subprocess\nsubprocess.run('tools/tool.sh')",
-                       "import importlib\nimportlib.import_module('tool')", "x = __import__('tool')"):
-            with self.subTest(source=source):
-                self.assertTrue(starts_git(source, {"tool"}))
-        for source in ("x = ['git', 'init']", "import subprocess\nsubprocess.run(['ls', '.git', 'digit', 'git.example.org'])",
-                       "import tools", "x = 'tools/tool.py'", "import subprocess\nsubprocess.run('my-tool')",
-                       "import os\nos.path.join('git', 'x')", "import subprocess\n# git init"):
-            with self.subTest(source=source):
-                self.assertFalse(starts_git(source, {"tool"}))
-        self.assertFalse(starts_git("import subprocess\nsubprocess.run('x')", set()))
-
-    def test_a_tool_that_starts_such_a_tool_counts(self):
-        self.assertEqual(git_tools({"a.sh": "# git\n  git add .\n", "b.sh": "# git add\nls .git\n", "c.py": "import d",
-                                    "d.py": "import subprocess\nsubprocess.run(['sh', 'a.sh'])", "e.py": "x = 'git'"}),
-                         {"a", "c", "d"})
-
-    def test_where_the_helper_counts(self):
-        for source in ("import own_git", "import os, own_git", "import os\nimport own_git  # noqa"):
-            self.assertTrue(has_helper(source), source)
-        for source in ("", "# import own_git", "'import own_git'", "def f():\n    import own_git", "if x:\n    import own_git",
-                       "try:\n    import own_git\nexcept ImportError:\n    pass", "import own_git_2"):
-            self.assertFalse(has_helper(source), source)
+    def test_what_a_right_start_is(self):
+        for source in (START, '"""Text."""\n' + START, "# Text\n" + START + "import subprocess\n",
+                       START.replace("own_git", "own_git  # noqa")):
+            self.assertTrue(starts_right(source), source)
+        for source in ("", '"""%s"""' % START, "import subprocess\n" + START, "print()\n" + START, "x = 1\n" + START,
+                       START.replace("import own_git", "import own_git_2"), START.replace("import own_git", "import re, own_git"),
+                       START.replace("import own_git", "if x:\n    import own_git"), "def f():\n    " + START.replace("\n", "\n    "),
+                       START.replace("import own_git", "try:\n    import own_git\nexcept ImportError:\n    pass"),
+                       START.replace("sys.path", "os.system('git init')\nsys.path", 1)):
+            self.assertFalse(starts_right(source), source)
 
 
 class DecoyTests(unittest.TestCase):
@@ -134,17 +77,29 @@ class DecoyTests(unittest.TestCase):
         self.git("init", "-q", str(self.decoy), at=tmp.name)
         (self.decoy / "a.txt").write_text("a\n", encoding="utf-8")
         self.git("add", "a.txt")
+        self.git("symbolic-ref", "HEAD", "refs/heads/decoy")
         self.git("commit", "-q", "-m", "one")
 
     def git(self, *args, at=None):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t", "-C", str(at or self.decoy)] + list(args),
-                       env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"), check=True,
-                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t", "-C", str(at or self.decoy)] + list(args),
+                              env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"), check=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.decode("utf-8")
 
     def state(self):
-        """Every entry of the decoy, its .git with the refs and the index too; the bytes of each file."""
-        return {str(path.relative_to(self.decoy)): path.read_bytes() if path.is_file() else None
-                for path in self.decoy.rglob("*")}
+        """Every entry of the decoy, its .git with the refs and the index too: its mode and, of a file, the bytes. What
+        cannot be read is an error, so that two snapshots are never the same for want of a part."""
+        def fail(error):
+            raise error
+        found = {}
+        for folder, folders, files in os.walk(str(self.decoy), onerror=fail):
+            for name in folders + files:
+                path = os.path.join(folder, name)
+                mode = os.lstat(path).st_mode
+                found[os.path.relpath(path, str(self.decoy))] = (
+                    mode, Path(path).read_bytes() if stat.S_ISREG(mode) else os.readlink(path) if stat.S_ISLNK(mode) else None)
+        self.assertIn(os.path.join(".git", "index"), found)
+        self.assertIn(os.path.join(".git", "refs", "heads", "decoy"), found)
+        return found
 
     def run_small(self, helper, name):
         """The exit code of one test in a child with the decoy in its environment, and what the child said."""
@@ -155,22 +110,33 @@ class DecoyTests(unittest.TestCase):
 
     def test_the_decoy_stays_as_it_was(self):
         before = self.state()
-        self.assertIn(os.path.join(".git", "index"), before)
-        for name, _ in SMALL:
+        for name, _, _ in SMALL:
             with self.subTest(name=name):
                 code, said = self.run_small("on", name)
                 self.assertEqual(code, 0, said)
                 self.assertEqual(self.state(), before)
 
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads a folder without read permission")
+    def test_a_snapshot_with_a_part_that_cannot_be_read_is_an_error(self):
+        self.state()
+        for name, mode in (("refs", 0o755), ("index", 0o644)):
+            path = self.decoy / ".git" / name
+            self.addCleanup(path.chmod, mode)
+            path.chmod(0)
+            with self.assertRaises(PermissionError):
+                self.state()
+            path.chmod(mode)
+
     def test_without_the_helper_the_decoy_is_changed_or_read(self):
-        for name, does in SMALL:
+        for name, added, words in SMALL:
             with self.subTest(name=name):
                 before = self.state()
+                self.assertNotIn(added, self.git("ls-files").splitlines())
                 code, said = self.run_small("off", name)
-                self.assertIn(code, (0, 1), said)
-                if does == "changes":
-                    self.assertNotEqual(self.state(), before)
-                else:                          # it fails, since it was given the list of the decoy
+                if added:
+                    self.assertIn(added, self.git("ls-files").splitlines(), said)
+                else:
+                    self.assertIn(words, said.replace("\r", ""))
                     self.assertEqual((code, self.state()), (1, before), said)
 
     def test_which_variables_go(self):

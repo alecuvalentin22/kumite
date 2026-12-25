@@ -3,6 +3,11 @@
 The texts are read by an agent and followed by hand, so these tests pin the phrases that carry each rule, in the step or
 section where it belongs. Each test names the wrong version that it catches. They do not show how an agent behaves.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git  # noqa: E402,F401
+
 import unittest
 from pathlib import Path
 

@@ -4,6 +4,11 @@ argparse colours its help and its usage errors from Python 3.14 on. On an older 
 tests pass by nature; they are skipped on no version.
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git  # noqa: E402,F401
+
+import os
 import re
 import subprocess
 import sys
@@ -14,8 +19,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-sys.path.insert(0, str(ROOT / "tests"))
-import own_git  # noqa: E402,F401
 import lead_handover  # noqa: E402
 
 BAD = "--no-such-option"

@@ -1,4 +1,9 @@
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git  # noqa: E402,F401
+
+import os
 import re
 import shutil
 import subprocess
@@ -10,8 +15,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-sys.path.insert(0, str(ROOT / "tests"))
-import own_git  # noqa: E402,F401
 import focus_check  # noqa: E402
 
 SHA64 = "a" * 64

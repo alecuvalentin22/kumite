@@ -2,6 +2,11 @@
 
 Each test pins one claim of the README, the CHANGELOG, the docs or a picture to the rule it summarises.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git  # noqa: E402,F401
+
 import html
 import json
 import os
@@ -15,8 +20,6 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tests"))
-import own_git  # noqa: E402,F401
 
 
 def flat(rel):

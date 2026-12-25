@@ -1,3 +1,8 @@
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_git  # noqa: E402,F401
+
 import contextlib
 import hashlib
 import io
@@ -17,8 +22,6 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-sys.path.insert(0, str(ROOT / "tests"))
-import own_git  # noqa: E402,F401
 import focus_check  # noqa: E402
 import focus_doctor  # noqa: E402
 import lead_handover  # noqa: E402
