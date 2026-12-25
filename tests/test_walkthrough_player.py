@@ -190,7 +190,7 @@ class PlayerTests(unittest.TestCase):
                 if self.child:
                     self.child.wait()
         for path, moved in ((sys.executable, True), (None, False)):
-            spk = Quick(platform="linux", which=lambda name: path, notice=lambda text: None)
+            spk = Quick(platform="darwin", which=lambda name: path, notice=lambda text: None)
             self.addCleanup(spk.stop)
             p = player.Player(make()[0].tour, spk, Clock(), speak=True, auto=True)
             self.assertEqual((p.tick(), p.i), (moved, int(moved)))
