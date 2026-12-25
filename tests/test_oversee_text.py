@@ -85,9 +85,26 @@ class LeadAndAgoraTests(Base):
                  "Another session: stop and write nothing; the main session sees it at its next read")
 
     def test_progress_carries_a_checkpoint_and_the_short_cost_line(self):
-        self.has(self.lead, "`progress` with a checkpoint (done, left, branch, commit)",
-                 "`tokens=<v>; unknown <n>, pending <m>; usd=<v>; unknown <n>, pending <m>`",
-                 "`>999999999999999`", "`>999999999999.99`", "`999+`", "under 120 characters")
+        self.has(self.lead, "`progress` with a checkpoint (done, left, branch, commit) and in the note the short cost line, if any")
+        # The exact form of the line stands on the use page only.
+        form = ("`tokens=<v>; unknown <n>, pending <m>; usd=<v>; unknown <n>, pending <m>`",
+                "`>999999999999999`", "`>999999999999.99`", "`999+`", "under 120 characters")
+        self.has(USE_PAGE, *form)
+        self.assertEqual(missing(SKILL, form), list(form))
+
+    def test_next_md_is_renewed_before_the_note_is_posted(self):
+        # Wrong version: the note is posted first, so it carries the step of an old next.md.
+        self.has(self.lead, "On accept and at each checkpoint the lead appends its log entry, renews `next.md`, then posts `progress`")
+        self.has(section(SKILL, "Portfolio"), "Budget line and report time are the note's cost line and the time of the newest `progress` message")
+
+    def test_the_agora_tool_replaces_raw_calls_and_its_sentences_can_be_cut_out_whole(self):
+        tool = (" From a shell, both roles send the calls named here with `python3 <kit>/tools/agora_call.py` (`--help`), never raw."
+                " Its `note --focus <folder>` prints the whole note; on exit 1 fix the reason before you post.")
+        self.assertEqual(self.lead.count(tool), 1)
+        rest = SKILL.replace(tool, "")
+        self.assertNotIn("agora_call", rest)
+        self.has(rest, "the short cost line, if any (`<kit>` is the kit root, see `budget.md`): "
+                       "`python3 <kit>/tools/cost_table.py --short --focus <folder>`.\n", "the present step, budget lines")
 
     def test_write_list_names_start_accept_reply_decision_end(self):
         self.has(self.lead, "one session start", "a heartbeat when a round ends", "one accept",
@@ -194,6 +211,23 @@ class ReadSetTests(Base):
         # Wrong version: the sentence that stays is deleted.
         self.has(self.reads, "While a writing agent runs, that line is the lead's dispatch Intent; the agent's own lines reach the folder when it ends.")
 
+    def test_a_wait_for_runs_has_a_limit_and_alarms_nobody(self):
+        waits = [l for l in self.reads.splitlines() if "tools/run_ends.py" in l]
+        self.assertEqual(len(waits), 1)
+        # Wrong versions: a wait with no limit, a `Read end` line for an answer nobody read, a gate registered after its start,
+        # a lead that is replaced or an owner who is alarmed because a wait reached its limit.
+        self.has(waits[0], "The main session and a lead wait for runs with `python3 <kit>/tools/run_ends.py --focus <folder> --wait <minutes>` (`--help`), always with a limit",
+                 "at it report `nothing ended, <n> running`", "A gate's `- Run:` line is written before it starts",
+                 "a `- Read end:` line only after the answer was read",
+                 "A reached limit, a stale session or a stalled hand-over alone stops, restarts or replaces nothing and alarms no owner.")
+        self.assertNotIn("quiet since", SKILL)
+        self.has(self.reads, "neither prints a log line (`run_ends.py` apart)")
+
+    def test_the_words_about_a_wait_are_those_of_the_tool(self):
+        tool = (ROOT / "tools" / "run_ends.py").read_text(encoding="utf-8")
+        self.has(tool, "nothing ended, <n> running", "--focus <folder>", "--wait <minutes>", "- Run: <id>", "- Read end: <id>", "at most 60 minutes")
+        self.has(USE_PAGE, "at most 60 minutes for one wait", "`nothing ended, <n> running`")
+
     def test_read_set_lists_what_is_read(self):
         self.has(self.reads, "the hand-over, that scope's threads, the state column of `units.md`, `gates.md`, `next.md` and its own `charter.md`")
 
@@ -276,10 +310,10 @@ class ReplaceTests(Base):
     def test_resume_checks_starting_rows_against_harness(self):
         self.has(self.replace, "asks the harness for a task of every `starting` row's lead", "A task running keeps the row",
                  "A harness that cannot answer keeps the reservation, and the owner is told once", "It never messages a lead to ask",
-                 "acts when the harness reports that the lead ended, or when a `HANDED-BACK` marker is there", "\"quiet since <time>\"")
+                 "acts when the harness reports that the lead ended, or when a `HANDED-BACK` marker is there")
 
     def test_dead_lead_path_names_owner_release_not_takeover(self):
-        self.has(self.replace, "A dead lead is not taken over", "The owner releases the hand-over, which sends the old session a stop notice",
+        self.has(self.replace, "A dead lead is not taken over. The main session tells the owner once. The owner releases the hand-over, which sends the old session a stop notice",
                  "the row goes to `offered`", "the log's line count and sha256, the hand-over id and the old session id",
                  "ends the old session")
 
@@ -385,6 +419,16 @@ class DocsAndTemplateTests(Base):
             self.assertNotIn("0.13", text, path.name)
             self.assertNotIn("knaisoma", text, path.name)
         self.assertIn("Agora", SKILL)
+
+    def test_the_agora_tool_is_in_the_lists_and_the_use_page_says_what_it_lacks(self):
+        parts = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")
+        rows = [line.split("|") for line in parts.splitlines() if line.startswith("| Agora call |")]
+        self.assertEqual([(len(row), row[3].strip()) for row in rows], [(6, "`tools/agora_call.py`")])
+        self.assertIn("`tools/agora_call.py`", README)
+        self.has(" ".join(USE_PAGE.split()), "`agora_decide`, `agora_inbox` and the events stream are not among them",
+                 "prints the whole note: the active units, the present step, and the cost line if there are cost records. It sends nothing.",
+                 "after exit 3 a write may have arrived, so read the state in Agora first",
+                 "its tests use a stub server on loopback, not Agora")
 
     def test_parts_page_lists_the_skill_and_the_tool(self):
         parts = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")

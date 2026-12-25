@@ -38,8 +38,8 @@ run with Agora.
 | Live alert to the owner | the events stream with `needs_me=true`, and the owner's `agora_inbox` |
 
 Agora never blocks or waits, so a lead reads its inbox and threads itself. It allows 300 writes an hour for one
-participant and 32 sessions for one participant. It has no retention or erasure tool: post unit names, states, shas
-and paths, never file content or secrets.
+participant and 32 sessions for one participant. It has no retention or erasure tool: post unit names, states, shas,
+paths and the present step, never file content or secrets.
 
 ## The portfolio check
 
@@ -47,8 +47,29 @@ and paths, never file content or secrets.
 Add `--start <feature> --offered-at <value>` before a lead starts; `--load <n>` sets the load average and
 `--agora down` refuses every start. Exit 0 is ok, 1 a bad row, 2 a file that cannot be read or a usage error, 3 a refused start, also
 when the charter has an `Agora:` line and the `hand-over` cell is `none`: make the hand-over first. It
-reads files only and never writes the portfolio. For a feature whose charter has no `Agora:` line, pass `--offered-at none`; the state to write is then `starting (try <n>, offered_at none)`. Do not pass `none` for a feature that uses Agora. The template is `examples/portfolio.md`. The short cost line for each
-`progress` note comes from `python3 <kit>/tools/cost_table.py --short --focus <focus>`.
+reads files only and never writes the portfolio. For a feature whose charter has no `Agora:` line, pass `--offered-at none`; the state to write is then `starting (try <n>, offered_at none)`. Do not pass `none` for a feature that uses Agora. The template is `examples/portfolio.md`.
+
+## The progress note and the cost line
+
+The short cost line of each `progress` note comes from `python3 <kit>/tools/cost_table.py --short --focus <focus>`. Its
+form is `tokens=<v>; unknown <n>, pending <m>; usd=<v>; unknown <n>, pending <m>`, under 120 characters. A long value
+prints `>999999999999999` (tokens) or `>999999999999.99` (dollars), a long count `999+`. With no cost record it prints
+nothing on stdout, and the note has no cost line. The lead renews `next.md` before it posts the note.
+
+`python3 <kit>/tools/agora_call.py note --focus <focus>` prints the whole note: the active units, the present step, and
+the cost line if there are cost records. It sends nothing. It refuses when `next.md` does not fit `log.md`.
+
+`python3 <kit>/tools/agora_call.py --url <base> <operation> --json-file <path>` sends one call. The token comes from the
+environment variable `AGORA_TOKEN`. The tool has the calls that the skill uses; `agora_decide`, `agora_inbox` and the
+events stream are not among them. It never tries twice: after exit 3 a write may have arrived, so read the state in Agora
+first. `--help` has the operations, the form of the `Agora:` line for a remote endpoint, and the exit codes.
+
+## Waiting for runs
+
+A notice that a run ended can get lost. So the main session and the leads wait with
+`python3 <kit>/tools/run_ends.py --focus <focus> --wait <minutes>`, at most 60 minutes for one wait. It lists each
+registered run that ended and that nobody has acknowledged. At the limit it prints `nothing ended, <n> running`; that is
+no alarm, and nothing is stopped or restarted for it. The two lines that it reads are in `docs/run-ends.md`.
 
 ## A new kit while leads run
 
@@ -75,5 +96,6 @@ The next lead starts no new work before the second answer is `YES`; what it does
   the rule for a new kit, and whether the `lead` cell names the right lead. `oversee_check.py` sees only whether the
   `lead` and `hand-over` cells of a row are empty, and only if its charter has an `Agora:` line; it accepts `none`,
   but not in the `hand-over` cell at `--start`.
+- `agora_call.py`: its tests use a stub server on loopback, not Agora.
 - The skill ran live once, on 2026-12-23, without Agora (see the top of this page). No run with Agora. What was tried call
   by call is in `docs/not-verified.md`, part `oversee`.
