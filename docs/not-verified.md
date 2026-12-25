@@ -52,6 +52,8 @@ Nothing enforces the round rule, the recurring class rule, the merge gate or the
 
 The lead follows this by hand. Run live on 2026-12-22, before the later fixes. Nothing checks the scope rule, the masking, the `HOME` rule or the model a side ran ("Pick the pair" step 5 is the lead's check by hand), or the after-run compare (limits: `conduct.md`, "Not verified").
 
+The two settings for each command-line side ("Roles") were added after 0.1.11. Their effect was seen on 2026-12-25 with a stub endpoint in place of the model, on Claude Code 2.1.352 and 2.1.358, Codex 0.177.4 and Copilot CLI 1.0.116 (there no flag that was tried stopped a hook); another version may differ. Nothing checks that a lead uses them. Managed settings were not measured. With both of its settings, Codex still reads the user's own `AGENTS.md`. A brief that a person pastes by hand into an interactive session was not measured; treat an `@path` in it as expanded.
+
 ## split
 
 The lead follows this by hand. Run live on 2026-12-22, before the later fixes. Nothing checks the table, the order or the checker rule.

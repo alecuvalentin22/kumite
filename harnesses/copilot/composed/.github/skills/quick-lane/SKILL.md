@@ -15,7 +15,7 @@ A fast way to do bounded work: a lead briefs, an implementer works in its own is
 - **Implementer**: works in its own worktree, on the files named in its brief, and nothing else.
 - **Reviewer**: read-only, and last.
 
-Run the lane in the current session or an interactive one the user starts: a headless `claude -p` lead started from another Claude Code session can be refused by its auto mode.
+Run the lane in the current session or an interactive one the user starts: a headless `claude -p` lead started from another Claude Code session can be refused by its auto mode. A command-line reviewer, arbiter or other read-only agent follows `spar.md`, "Roles"; a `claude -p` implementer or runner gets at least `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`.
 
 The lead asks the models command which model each role uses, run from the kit root, the one the harness text at the end of this skill names (a kit path with a version number from a brief, a note or an earlier session is never used). The kit version is `version` in the manifest that text names; if it cannot be read, write `Kit: unknown (<reason>)`, never a guess:
 
