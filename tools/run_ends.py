@@ -18,7 +18,8 @@ and a file of 64 bytes or more holds none.
 
 Printed on stdout, control and non-ASCII characters escaped:
   ended: <id> | exit <code> | <path> | after reading the answer, write: <the line>
-  end not proven: <why> | <id> | <path>      empty, no exit code, no plain file, unreadable
+  end not proven: <why> | <id> | <path>      empty, no exit code, no plain file, unreadable,
+                    or a file with more than one name (a hard link)
   fault: <what>     a bad line; an id with two paths, also when both name one file (the text is
                     compared, and the path it gives in its folder); a path or a file with two ids;
                     an acknowledgement of a run that is not registered or has no exit file
@@ -28,8 +29,9 @@ is listed again, with the reason. --wait looks every few seconds and returns at 
 is a line to print or no run is left to wait for, and at the limit (above 0, at most 60 minutes).
 
 What the tool cannot tell for certain it prints as `end not proven` or as a fault, never as
-`ended`. The list is an aid for a lead: no other tool or rule takes it as proof that a run ended
-or that its answer was read.
+`ended`. One exception: two paths lead to one file through a link, and one of them cannot be
+opened: the other run is listed. The list is an aid for a lead: no other tool or rule takes it
+as proof that a run ended or that its answer was read.
 
 Exit codes:
   0  something ended and is listed, and nothing is wrong
@@ -115,8 +117,9 @@ def exit_file(path):
         info, data = opened(path, 64)      # 64 bytes: there may be more, so no code
     except Odd as err:
         return err.info and (err.info.st_dev, err.info.st_ino), None, str(err)
-    good = len(data) < 64 and IN_FILE.fullmatch(data)
-    wrong = None if good else "holds no exit code" if data.strip() else "an empty file"
+    good = len(data) < 64 and info.st_nlink < 2 and IN_FILE.fullmatch(data)     # the other name may be another run's
+    wrong = (None if good else "a file with more than one name" if info.st_nlink > 1 else
+             "holds no exit code" if data.strip() else "an empty file")
     return (info.st_dev, info.st_ino), int(data) if good else None, wrong
 
 
@@ -172,7 +175,7 @@ def look(paths):
     runs, acks, faults, ended, odd, running = {}, {}, [], [], [], 0
     for path in paths:
         parse(path, runs, acks, faults)
-    found = {path: exit_file(path) for path in {path for places in runs.values() for _, path in places}}
+    found = {path: exit_file(path) for path in dict.fromkeys(path for places in runs.values() for _, path in places)}
     marks = {name: {mark for _, path in places for mark in (path, found[path][0]) if mark}
              for name, places in runs.items()}
     users = Counter(mark for own in marks.values() for mark in own)

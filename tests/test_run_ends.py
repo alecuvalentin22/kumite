@@ -202,13 +202,15 @@ class EvidenceTests(Case):
             if not self.exit.exists():
                 told[1:1] = ["fault: %s line 1 acknowledges run r, which has no exit file: %s" % (self.log, self.exit)]
                 told += ["2 running"]
-            self.assertEqual(self.call(), (2, told))
+            odd = ["end not proven: a file with more than one name | %s | %s/%s.exit" % (name, self.root, name)
+                   for name in ("r", "r2")] if path == "r2.exit" else []
+            self.assertEqual(self.call(), (2, odd + told))
         self.exit.unlink()
         self.exit.write_text("0\n")                  # a file of its own with the same content
         self.assertEqual(self.call(), (0, [self.ended("r2", 0)]))
         os.link(str(self.root / "r2.exit"), str(self.root / "new"))
         with self.before("open", self.exit, lambda: (self.root / "new").replace(self.exit)):   # the read file counts
-            self.assertEqual(self.call()[0], 2)
+            self.assertIn("shares its exit file", self.call()[1][-1])
 
     def test_a_late_error_does_not_hide_a_shared_file(self):
         [self.run_of(name, 0) for name in ("r2", "r")]           # r a second time, with the same path
@@ -227,8 +229,9 @@ class EvidenceTests(Case):
                 with self.before("open", self.exit, error) if step == "open" else mock.patch.object(os, "fdopen", late):
                     code, lines = self.call()
                 got = [code] + ["same" if " shares its exit file" in line else line[:4] for line in lines]
-                self.assertEqual(got, [2, "end ", "same", "same"] if shared and step != "open" else [2, "ende", "end "])
-            share()                                  # from here one file with two names; not opened, its path counts
+                same = ["same"] * 2 * (step != "open")          # not opened: it counts by its path alone
+                self.assertEqual(got, [2, "end ", "end "] + same if shared else [2, "ende", "end "])
+            share()                                  # from here one file with two names, which is never an end
         with mock.patch.object(os, "open", lambda *a, o=os.open: (o(*a), self.exit.unlink(missing_ok=True))[0]):
             self.assertEqual(run_ends.exit_file(str(self.exit)), run_ends.exit_file(two))   # the name is gone
         for then, told in ((error, (2, [self.ended("r2", 0), "end not proven: late | r | %s" % self.exit])),
@@ -236,6 +239,10 @@ class EvidenceTests(Case):
             share()                                  # until just before the open
             with self.before("open", self.exit, lambda: (self.exit.unlink(), self.exit.write_text("5"), then())):
                 self.assertEqual(self.call(), told)
+        self.exit.unlink()
+        self.exit.symlink_to(two)                    # the one exception that the help names
+        with self.before("open", self.exit, error):
+            self.assertEqual(self.call(), (2, [self.ended("r2", 0), "end not proven: late | r | %s" % self.exit]))
 
     def test_an_odd_file_is_told_beside_the_fault(self):
         for name, path, faults in ("r2", "r.exit", ["fault"] * 2), ("r", "other", ["fault"]):
@@ -379,8 +386,7 @@ class SourceTests(Case):
             (self.root / name).write_bytes((ROOT / "tools" / name).read_bytes())
         env = {name: value for name, value in os.environ.items() if not name.startswith("PYTHON")}
         env["PYTHONPYCACHEPREFIX"] = str(self.root / "cache")        # some builds keep it far from the source
-        argv = [sys.executable, str(self.root / "run_ends.py"), "--focus", str(self.root)]
-        done = subprocess.run(argv, env=env, stdout=subprocess.PIPE)
+        done = subprocess.run([sys.executable, "run_ends.py", "--focus=."], cwd=self.root, env=env, capture_output=True)
         self.assertEqual((done.returncode, done.stdout), (1, b"no run is registered\n"))
         def files(folder):                           # what cannot be looked at is no proof: every error comes out
             with os.scandir(folder) as entries:
@@ -404,18 +410,22 @@ Exit codes:
      or an end that is not proven (ends are still listed), or a stdout that takes no text
 """, text)
             for rule in ("runs with no exit file, also those with a fault: running, or lost",
-                         "a path or a file with two ids;", "takes it as proof that a run ended or that its answer",
+                         "a path or a file with two ids;", "An exit code is 0 to 255 without a leading zero.",
                          "an id with two paths, also when both name one file (the text is compared, and the path it",
                          "with no space at its ends;", "with no white space at its ends,", "white space behind it is a",
-                         "An exit code is 0 to 255 without a leading zero.", "of 64 bytes or more holds none.",
-                         "cannot tell for certain it prints as `end not proven` or as a fault, never as `ended`."):
+                         "of 64 bytes or more holds none.", "cannot tell for certain it prints as `end not proven` or "
+                         "as a fault, never as `ended`. One exception: two paths lead to one file through a link, and "
+                         "one of them cannot be opened: the other run is listed. The list is an aid for a lead: no "
+                         "other tool or rule takes it as proof that a run ended or that its answer was read."):
                 self.assertIn(rule, " ".join(text.split()))
-        doc = " ".join((ROOT / "docs" / "run-ends.md").read_text(encoding="utf-8").split())
+        doc = (ROOT / "docs" / "run-ends.md").read_text(encoding="utf-8")
+        self.assertLessEqual(len(doc.splitlines()), 45)
         for rule in ("A second path for one id is a fault, also another spelling of the same file.",
                      "- 0: something ended and is listed, and nothing is wrong. - 1: nothing to tell: ",
                      "White space at the ends of an id or a path, or behind the line, is a fault.",
-                     "An exit code is 0 to 255 without a leading zero.", "under 64 bytes."):
-            self.assertIn(rule, doc)
+                     "An exit code is 0 to 255 without a leading zero.", "under 64 bytes and with one name.",
+                     "through a link, and one of them cannot be opened: the other run is listed."):
+            self.assertIn(rule, " ".join(doc.split()))
 
 
 class WaitTests(Case):
