@@ -7,6 +7,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -56,8 +57,7 @@ class Case(unittest.TestCase):
         self.pins = {"version": 1, "repo": "../worktree", "base": self.base, "head": self.head,
                      "files": {"spec.md": self.file("spec.md", "spec %s\n" % SECRET)},
                      "addenda": {"add.md": self.file("add.md", "addendum %s\n" % SECRET)},
-                     "go": {"file": "log.md", "line": self.go},
-                     "environment_check": {"file": "env.txt", "line": ran}}
+                     "go": {"file": "log.md", "line": self.go}, "environment_check": {"file": "env.txt", "line": ran}}
         self.file("log.md", "# Log\n%s\nmore\n" % self.go)
         self.file("env.txt", ran + "\n")
 
@@ -171,6 +171,9 @@ class PinTests(Case):
         for real in ("pins.json", "link.json"):          # another file; a link that was not followed
             with mock.patch.object(os.path, "realpath", return_value=str(away / real)):
                 self.unusable("its real path is another file", away / "link.json")
+        (away / "pins.json").unlink()
+        os.link(str(path), str(away / "pins.json"))      # now `below/../pins.json` is one file in both folders
+        self.unusable("it has 2 names (hard links), not one", str(away / "below") + "/../pins.json")
 
     def test_inputs_that_are_no_readable_regular_file(self):
         self.repository_stays()
@@ -260,6 +263,8 @@ class HeadTests(Case):
         self.holds()
         (self.repo / "code.txt").write_text("changed\n", encoding="utf-8")
         self.refused(("worktree", " M code.txt"))
+        self.git("config", "filter.a=b.clean", "cat")        # a filter with a name that no `-c` can turn off
+        self.refused(("worktree", "cannot be turned off"))
 
     @unittest.skipIf(os.name == "nt" or not os.geteuid(), "the mode of a folder stops nobody")
     def test_a_warning_of_git_status_refuses(self):
@@ -277,8 +282,25 @@ class HeadTests(Case):
                                lambda repo: self.git("checkout", "-q", "--detach", moves.pop()) or None):
             self.refused(("head", self.base))
         self.git("checkout", "-q", "--detach", self.head)
-        with mock.patch.object(gate_inputs, "check_record", lambda *args: (self.repo / "new").touch()):
+        with mock.patch.object(gate_inputs, "check_record", lambda path, *args: (        # only the last record
+                (self.repo / "new").touch() if path.endswith("env.txt") else None)):
             self.refused(("worktree", "?? new"))
+
+    def test_a_setting_of_the_repository_hides_no_change_and_no_graft(self):
+        code = self.repo / "code.txt"
+        for name in ("core.trustctime false", "core.checkStat minimal", "advice.graftFileDeprecated false"):
+            self.git("config", *name.split())
+        os.utime(str(code), (1, 1))
+        self.git("status")
+        self.holds()
+        time.sleep(1.1)                        # git may compare whole seconds
+        code.write_bytes(b"x" * code.stat().st_size)
+        os.utime(str(code), (1, 1))
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.refused(("worktree", " M code.txt"))
+        (self.repo / ".git" / "info").mkdir(exist_ok=True)
+        (self.repo / ".git" / "info" / "grafts").write_text("%s %s\n" % (self.head, self.base), encoding="utf-8")
+        self.refused(*[(pin, "failed (exit 0)") for pin in ("head", "worktree", "base")])
 
     def test_the_base_is_an_ancestor_of_the_head(self):
         self.pins["base"] = self.head
@@ -308,12 +330,10 @@ class HeadTests(Case):
             self.assertEqual([(how["timeout"], how["env"]["GIT_NO_LAZY_FETCH"], "shell" in how)
                               for _, how in run.call_args_list], [(10, "1", False)] * 3)     # and nothing is read again
 
-    def test_the_environment_leads_git_nowhere_else(self):
+    def test_the_environment_leads_git_nowhere_else_and_no_trace_is_written(self):
         with mock.patch.dict(os.environ, GIT_DIR=str(self.root / "gone"), GIT_INDEX_FILE=str(self.root / "gone")):
             self.holds()
-
-    def test_a_trace_that_the_configuration_asks_for_is_not_written(self):
-        traces = [self.root / kind for kind in ("normal", "event", "perf")]
+        traces = [self.root / kind for kind in ("normal", "event", "perf")]        # the configuration asks for them
         for path in traces:
             self.git("config", "--global", "trace2.%sTarget" % path.name, str(path))
         self.git("status")                     # the twin: a plain git writes them
@@ -375,10 +395,6 @@ class HeadTests(Case):
         self.commit("later", at=part)
         self.refused(("worktree", " M part"))
 
-    def test_a_filter_name_that_cannot_be_turned_off(self):
-        self.git("config", "filter.a=b.clean", "cat")
-        self.refused(("worktree", "cannot be turned off"))
-
 
 class PinsFileTests(Case):
     def test_wrong_values(self):
@@ -430,23 +446,29 @@ class CommandTests(Case):
 
     def test_nothing_is_written_and_it_is_fast(self):
         os.utime(str(self.repo / "code.txt"), (1, 1))        # a plain git status would write the index
-
-        def state():
-            return {str(path): (path.lstat().st_mtime_ns, path.is_file() and path.read_bytes())
-                    for top in (self.repo, self.gate) for path in top.rglob("*")}     # Python itself may write in HOME
-        path = self.save()
-        before, times = state(), []
+        def state(found, folder):              # the whole temporary HOME; no error is caught
+            with os.scandir(folder) as entries:
+                for path in [entry.path for entry in entries]:
+                    seen = os.lstat(path)
+                    found[path] = (seen.st_mtime_ns, stat.S_ISREG(seen.st_mode) and Path(path).read_bytes())
+                    if stat.S_ISDIR(seen.st_mode):
+                        state(found, path)
+            return {**found, home: os.lstat(home).st_mtime_ns}         # a file made and deleted changes this time
+        path, home = self.save(), str(self.root)
+        os.environ["PYTHONDONTWRITEBYTECODE"] = "1"          # some Pythons keep the bytecode of their library in HOME
+        before, times = state({}, home), []
         for _ in range(3):                     # the best of three: another program can slow one run down
             started = time.monotonic()
             done = subprocess.run([sys.executable, SOURCE, "pins.json"], cwd=self.gate, capture_output=True, timeout=60)
             times.append(time.monotonic() - started)
             self.assertEqual((done.returncode, done.stderr), (0, b""))
         self.assertLess(min(times), 1)
-        self.assertEqual(state(), before)
+        self.assertEqual(state({}, home), before)
         self.file("spec.md", "corrected\n")
-        before = state()
+        before = state({}, home)
         self.assertEqual(self.run_tool(path)[0], 1)
-        self.assertEqual(state(), before)      # an old pin is never refreshed
+        self.assertEqual(state({}, home), before)            # an old pin is never refreshed
+        self.assertRaises(FileNotFoundError, state, {}, home + "/gone")
 
     def test_a_line_that_cannot_be_written_or_an_unknown_error_is_2(self):
         path = self.save()
@@ -466,7 +488,7 @@ class CommandTests(Case):
         code, out, err = self.run_tool(self.save(text))
         self.assertEqual((code, err), (0, ""))
         self.assertIn("environment_check: not checked: the gate runs on this machine", out)
-        self.assertLessEqual(len(DOC.splitlines()), 66)
+        self.assertLessEqual(len(DOC.splitlines()), 60)
 
 
 if __name__ == "__main__":

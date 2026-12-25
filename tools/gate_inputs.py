@@ -62,11 +62,15 @@ SHA256 = re.compile("[0-9a-f]{64}")
 def real_path(given):
     """The file behind `given`. realpath alone passes over a missing folder and a link that it cannot read."""
     try:
-        if os.path.samestat(os.stat(given), os.lstat(real := os.path.realpath(given))):
-            return real
+        found, real = os.stat(given), os.path.realpath(given)
+        same = os.path.samestat(found, os.lstat(real))
     except (OSError, ValueError) as err:
         raise Untrusted("cannot find the file (%s)" % type(err).__name__)
-    raise Untrusted("its real path is another file")
+    if not same:
+        raise Untrusted("its real path is another file")
+    if found.st_nlink != 1:                    # the same file in another folder would lead to other inputs
+        raise Untrusted("it has %d names (hard links), not one" % found.st_nlink)
+    return real
 
 
 def is_text(value):
@@ -120,11 +124,12 @@ def read_pins(path):
 
 def git(folder, *args, codes=(0,), off=()):
     """(exit code, output) of one git command that only reads. It starts no fsmonitor of the repository
-    and none of the filters named in `off`. Anything on stderr counts as a failure."""
+    and none of the filters named in `off`. Anything on stderr counts as a failure: so does a graft file."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     env.update(LC_ALL="C", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1",      # no index write, no network
                GIT_TRACE2="0", GIT_TRACE2_EVENT="0", GIT_TRACE2_PERF="0")      # no trace that a configuration asks for
-    options = ["-c", "core.fsmonitor=false"] + [word for name in off for key in (
+    options = ["-c", "core.fsmonitor=false", "-c", "core.trustctime=true", "-c", "core.checkStat=default",
+               "-c", "advice.graftFileDeprecated=true"] + [word for name in off for key in (
         ".clean=", ".process=", ".required=false") for word in ("-c", name + key)]
     try:
         done = subprocess.run(["git", "--no-replace-objects"] + options + ["-C", folder] + list(args), env=env,
