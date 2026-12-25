@@ -20,7 +20,8 @@ FIXED = {"GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C", "GIT_NO_REPLACE_OBJECTS": "1"
 PINS = ["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull]
 TIMEOUT = 600  # seconds for one call
 # The diff command of 3.4 up to the revisions; callers add them and the `--`.
-DIFF = ["-c", "core.quotepath=off", "-c", "core.bigFileThreshold=512m",
+# With core.safecrlf git would complain about line ends it only might change one day.
+DIFF = ["-c", "core.quotepath=off", "-c", "core.safecrlf=false", "-c", "core.bigFileThreshold=512m",
         "-c", "diff.suppressBlankEmpty=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false",
         "-c", "diff.relative=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
         "--diff-algorithm=myers", "--no-indent-heuristic", "--full-index", "--src-prefix=a/",
@@ -97,6 +98,22 @@ def read_all(folder, args, env=None):
     return out
 
 
+# A complaint of git itself. A filter writes to the same stderr, and git goes on in the line it left open.
+# No complaint: git never reads an attributes file through a link, and says so for one behind a link to itself.
+_COMPLAINT = re.compile(rb"(?m)^(?!warning: unable to access '(?!/)[^\n]*\.gitattributes': Too many levels of symbolic links$)"
+                        rb"(?:error|warning|fatal):[^\n]*|error: [^\n]*external filter[^\n]*")
+
+
+def read_diff(folder, args, env=None):
+    """run() for a diff or a blob: a complaint of git (a filter that failed) is a Problem, for the bytes are
+    then not what they should be, though git ends with 0. The chatter of a filter that worked is none."""
+    out, err = _call(folder, args, env, None)
+    found = _COMPLAINT.search(err.replace(b"\r", b"\n"))
+    if found:
+        raise Problem("git failed: " + found.group().decode("utf-8", "replace"))
+    return out
+
+
 def one_path(out):
     """The path git printed on one line: only the line end is cut, a name may end in a space."""
     return os.fsdecode(out[:-1] if out.endswith(b"\n") else out)
@@ -161,10 +178,10 @@ def objects_diff(folder, revs, tree=None, env=None):
     env = dict(git_env() if env is None else env, GIT_ATTR_NOSYSTEM="1")
     if tree is not None:
         env["GIT_ATTR_SOURCE"] = tree  # git 2.41 and later; an older one reads the work tree's
-    return run(folder, ["-c", "core.attributesFile=" + os.devnull] + DIFF + list(revs) + ["--"], env)
+    return read_diff(folder, ["-c", "core.attributesFile=" + os.devnull] + DIFF + list(revs) + ["--"], env)
 
 
 def range_text(folder, base, head):
     """The canonical text of the diff between two commit ids (3.4)."""
     raw = objects_diff(folder, [base, head], head)
-    return diff.canonical(pin(raw, lambda p: run(folder, ["cat-file", "blob", head + ":" + os.fsdecode(p)])))
+    return diff.canonical(pin(raw, lambda p: read_diff(folder, ["cat-file", "blob", head + ":" + os.fsdecode(p)])))

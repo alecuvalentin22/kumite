@@ -22,16 +22,29 @@ def _copy(source, target):
     os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
 
 
+def _folder(top, source):
+    """The folder to make the private one in: the temp folder, or that of the index when the temp folder is in
+    the work tree, where git would list the copy as a new file. Compared as folders, for a path has many spellings."""
+    temp = os.path.realpath(tempfile.gettempdir())
+    tree, here = os.stat(top), temp
+    while not os.path.samestat(os.stat(here), tree):
+        if os.path.dirname(here) == here:
+            return temp
+        here = os.path.dirname(here)
+    return os.path.dirname(source)
+
+
 @contextlib.contextmanager
 def private_index(top):
     """Give the environment for git calls that read the index of the work tree `top`.
 
-    GIT_INDEX_FILE names a copy in a new folder that only this user can open. With no index in the
-    repository it names no file, which git reads as an empty index. The folder goes at the end."""
+    GIT_INDEX_FILE names a copy in a new folder that only this user can open, where git does not list
+    it. With no index in the repository it names no file, which git reads as an empty index. The folder goes at
+    the end."""
     env = gitrun.git_env()
     source = os.path.join(top, gitrun.one_path(gitrun.run(top, ["rev-parse", "--git-path", "index"])))
     try:
-        folder = tempfile.mkdtemp(prefix="kumite-index-")  # made with mode 0700
+        folder = tempfile.mkdtemp(prefix="kumite-index-", dir=_folder(top, source))  # made with mode 0700
     except OSError as err:
         raise Problem("cannot make a temp folder: %s" % err)
     try:

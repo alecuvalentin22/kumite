@@ -3,10 +3,12 @@ import collections
 import json
 import re
 
+from kumite_walkthrough import term
+
 MAX_BYTES = 2 * 1024 * 1024
 MAX_DIGITS = 4300  # newer Pythons refuse a longer whole number, older ones take minutes over it
-# What would split an error line, drive a terminal or fail to print: controls, line ends, lone surrogates.
-_ODD = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
+# All that term.clean would change, so that two names never look alike because of the cleaning.
+_ODD = re.compile("[\t\n]|" + term._UNSAFE.pattern)
 Error = collections.namedtuple("Error", "code location text")
 
 
@@ -162,7 +164,7 @@ def _scalar(kw, typ, loc, val, err):
             return err(loc, "must be one of " + ", ".join(kw["enum"]))
         if "pat" in kw and not re.fullmatch(kw["pat"], val):
             return err(loc, "does not match " + kw["pat"])
-        if kw.get("rel") and (val.startswith(("/", "\\", "~")) or re.match("[A-Za-z]:", val)):
+        if kw.get("rel") and re.match(r"[/\\]|[A-Za-z]:|~\Z|~[^/\\]*[/\\]", val):
             return err(loc, "must be a relative path")
     if "eq" in kw and val != kw["eq"]:
         return err(loc, "must be %s" % kw["eq"])

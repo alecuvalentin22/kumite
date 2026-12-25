@@ -253,6 +253,40 @@ class SourcesTests(unittest.TestCase):
         os.rmdir(os.path.join(repo.top, "d"))
         os.symlink("d", os.path.join(repo.top, "d"))
         self.assertEqual(sources.read(repo.top, "worktree").ids, ("d/x#1", "d#1"))
+        os.symlink("a.txt", os.path.join(repo.top, ".gitattributes"))
+        self.assertEqual(sources.read(repo.top, "worktree").ids, ("d/x#1", ".gitattributes#1", "d#1"))
+
+    def test_a_clean_filter_that_fails_is_refused_and_one_that_chats_is_not(self):
+        repo = self.repo(**{".gitattributes": "a.txt filter=f\n"})
+        repo.write("a.txt", "two\n")
+        want = sources.read(repo.top, "worktree")
+        repo.git("config", "filter.f.clean", "echo reading >&2; cat")
+        self.assertEqual(sources.read(repo.top, "worktree"), want)
+        for failing in ("false", "printf 'no line end' >&2; exit 1"):
+            repo.git("config", "filter.f.clean", failing)
+            with self.subTest(failing), self.assertRaises(Problem) as ctx:
+                sources.read(repo.top, "worktree")
+            self.assertIn("error: external filter ", str(ctx.exception))
+
+    def test_a_repository_with_line_end_settings_gives_no_complaint_and_the_same_bytes(self):
+        repo = self.repo(crlf="1\n2\n")
+        repo.write("a.txt", "two\n")
+        repo.write("crlf", b"1\r\n3\r\n")
+        for eol in ("true", "input"):
+            repo.git("config", "core.autocrlf", eol)
+            texts = set()
+            for safe in ("false", "warn", "true"):
+                repo.git("config", "core.safecrlf", safe)
+                texts.add(sources.read(repo.top, "worktree").text)
+            self.assertEqual(len(texts), 1)
+            self.assertIn(b"-2\n+3\n", texts.pop())
+
+    def test_a_new_time_with_no_edit_is_no_change_with_auto_refresh_off(self):
+        repo = self.repo(b="b\n")
+        repo.write("b", "c\n")
+        repo.git("config", "diff.autoRefreshIndex", "false")
+        os.utime(os.path.join(repo.top, "a.txt"), (1, 1))
+        self.assertEqual(sources.read(repo.top, "worktree").ids, ("b#1",))
 
 
 if __name__ == "__main__":

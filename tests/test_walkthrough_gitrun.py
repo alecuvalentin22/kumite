@@ -244,6 +244,27 @@ class GitRunTests(unittest.TestCase):
         self.assertIn(b"kumite-content-sha256 " + hashlib.sha256(b"\0two").hexdigest().encode() + b"\n", text)
         self.assertEqual([(h.kind, h.file) for h in diff.parse(text)], [("binary", "changed")])
 
+    def test_a_complaint_during_a_diff_or_a_blob_read_is_a_problem(self):
+        repo, base, head = two_commits(self)
+        repo.write("b.bin", b"\0")
+        tip = repo.commit("three")
+        real = gitrun.subprocess.run
+
+        def said(word, text):
+            def call(args, **kw):
+                done = real(args, **kw)
+                if word in args:
+                    done.stderr += text
+                return done
+            return mock.patch.object(gitrun.subprocess, "run", call)
+        for word in ("diff", "blob"):
+            for text in (b"error: bad\n", b"chat\nwarning: bad\n", b"50%\rfatal: bad", b"hint: x\nerror: bad\n"):
+                with self.subTest(word=word, text=text), said(word, text), self.assertRaises(Problem) as ctx:
+                    gitrun.range_text(repo.top, base, tip)
+                self.assertRegex(str(ctx.exception), "^git failed: (error|warning|fatal): bad$")
+            with said(word, b"chat\n error: not of git\nhint: x\n"):
+                gitrun.range_text(repo.top, base, tip)
+
 
 if __name__ == "__main__":
     unittest.main()

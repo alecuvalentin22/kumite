@@ -13,6 +13,7 @@ from kumite_walkthrough.model import shown
 # "header" or "diff" line, as in the ids, for the choice of a lexer; None for the others.
 Line = collections.namedtuple("Line", "kind text path")
 _INDEX = re.compile(rb"index ([0-9a-f]+)\.\.([0-9a-f]+)(?: [0-7]{6})?")
+_MODES = {"120000": " (symbolic link)", "160000": " (nested repository)", "100755": " (executable)"}
 _WHY = {"binary": " (git treats this file as binary)", "other": " (nested repository: content not read)"}
 
 
@@ -28,9 +29,10 @@ def need_shown(result):
 
 
 def same_content(source):
-    """{path: path} for each removed file whose blob id an added file has too, and the other way round; with
-    more than one, the first in the diff. For display only. An untracked file has no blob id in the diff, so
-    it is never named here: no entry does not mean that the content differs."""
+    """{(path, "deleted" or "new"): path} for each removed file whose blob id an added file has too, and the
+    other way round; with more than one, the first in the diff. A path can have a block of each
+    kind. For display only. An untracked file has no blob id in the diff, so it is never named here: no entry
+    does not mean that the content differs."""
     found = {"deleted": {}, "new": {}}  # blob id: paths
     if {"deleted", "new"} <= {h.file for h in source.hunks}:
         for block in diff._blocks(source.text):
@@ -45,8 +47,14 @@ def same_content(source):
             for path in paths:
                 twin = next((p for p in found[other].get(oid, [])[:2] if p != path), None)
                 if twin is not None:
-                    out.setdefault(path, twin)
+                    out[path, mine] = twin
     return out
+
+
+def _mode(h):
+    """What the head of a file block says of the file itself: is it new or removed, and its mode."""
+    old, new = (bits and bits + _MODES.get(bits, "") for bits in h.mode)
+    return "new file, mode " + new if old is None else "removed file, mode " + old if new is None else "mode: %s -> %s" % (old, new)
 
 
 def hunk(h, tour, same):
@@ -56,8 +64,10 @@ def hunk(h, tour, same):
 
     def note(text):
         out.append(Line("note", text, None))
-    if h.path in same:
-        note("same content as " + name(same[h.path]))
+    if (h.path, h.file) in same:
+        note("same content as " + name(same[h.path, h.file]))
+    if h.mode:
+        note(_mode(h))
     if h.kind != "text":
         note("no lines to show: %s%s" % (h.kind, _WHY.get(h.kind, "")))
         return out, 0

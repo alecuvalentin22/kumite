@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from kumite_walkthrough import ids, model  # noqa: E402
+from kumite_walkthrough import ids, model, term  # noqa: E402
 
 GOOD = {
     "kumite_tour": 1, "source": "range", "base": "a" * 40, "head": "b" * 40, "diff_sha256": "c" * 64,
@@ -167,6 +167,19 @@ class ModelTests(unittest.TestCase):
         ends("after_merge[0].run", 1, 500, lambda o, s, n: o.update(after_merge=[{"run": x * n}]))
         ends("after_merge_source", 1, 200, lambda o, s, n: o.update(after_merge=[STEP], after_merge_source=x * n))
         ends("masked_paths[0]", 1, 1000, lambda o, s, n: o.update(masked_paths=[x * n]))
+
+    def test_a_relative_path_may_start_with_a_tilde(self):
+        for path, good in (("~draft.md", True), ("~", False), ("~/x", False), ("~user/x", False), ("~\\x", False), ("a/~", True)):
+            for change in (lambda o, s: o.update(findings=[dict(FINDING, report=path)]),
+                           lambda o, s: o.update(after_merge=[STEP], after_merge_source=path)):
+                self.assertEqual([w for w in where(change) if w in ("findings[0].report", "after_merge_source")] == [], good, path)
+
+    def test_shown_changes_every_character_that_a_terminal_line_would(self):
+        for code in range(0x10000):
+            text = "a%sb" % chr(code)
+            if term.clean(text, True) != text:
+                self.assertRegex(model.shown(text), '^"a.*[a-z0-9]b"$')
+            self.assertEqual(term.clean(model.shown(text), True), model.shown(text))
 
 
 if __name__ == "__main__":

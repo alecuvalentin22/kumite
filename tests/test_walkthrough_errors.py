@@ -67,6 +67,7 @@ HIDING = set("exists lexists isdir isfile islink ismount isjunction is_file is_d
 CALLS = {
     ("files.py", "_checked", "access"): (1, "no refuses the write"),
     ("select.py", "_resolve", "resolve"): (1, "gitrun.resolve, not a path: it raises"),
+    ("snapshot.py", "_folder", "realpath"): (1, "a path it cannot resolve makes the stat after it fail, or the mkdtemp"),
     ("sources.py", "head_commit", "resolve"): (1, "gitrun.resolve, not a path: it raises"),
 }
 

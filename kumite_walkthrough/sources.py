@@ -98,7 +98,7 @@ def _read(top, source, base):
         index = _index(top, env)
 
         def blob(path):
-            return gitrun.run(top, ["cat-file", "blob", ":0:" + os.fsdecode(path)], env)
+            return gitrun.read_diff(top, ["cat-file", "blob", ":0:" + os.fsdecode(path)], env)
         if source == "staged":
             raw = gitrun.objects_diff(top, ["--cached", base], env=env)
             return _Pass(diff.canonical(gitrun.pin(raw, blob)), frozenset(index), ())
@@ -106,7 +106,7 @@ def _read(top, source, base):
         # For these git compares the index and never the file. A skipped file that is not there is a
         # sparse checkout; one assumed unchanged that is not there is a removal git does not show.
         unseen = {p for p, tag in index.items() if tag != b"H"}
-        raw = gitrun.run(top, gitrun.DIFF + [base, "--"], env)
+        raw = gitrun.read_diff(top, gitrun.DIFF + [base, "--"], env)
         text = diff.canonical(gitrun.pin(raw, lambda p: blob(p) if p in unseen else _content(top, p)))
         extra = sorted(_names(top, ["ls-files", "--others", "--exclude-standard", "-z"], env))
         text += b"".join(untracked.from_disk(top, p) for p in extra)

@@ -101,7 +101,12 @@ class DiffTests(unittest.TestCase):
         b = b"diff --git a/a%FF b/a%FF\nBinary files a/a%FF and b/a%FF differ\n"
         with self.assertRaises(Problem) as ctx:
             diff.parse(a + b)
-        self.assertEqual(str(ctx.exception), "two paths give the same hunk id: a%FF#0")
+        self.assertEqual(str(ctx.exception), "two files are shown with one path: a%FF")
+        text = b"diff --git a/a\xff b/a\xff\nindex 11..22 100644\n--- a/a\xff\n+++ b/a\xff\n@@ -1 +1 @@\n-a\n+b\n"
+        for both in (text + b, b + text):  # #0 and #1: the ids differ, the path does not
+            with self.assertRaises(Problem) as ctx:
+                diff.parse(both)
+            self.assertEqual(str(ctx.exception), "two files are shown with one path: a%FF")
 
     def test_heading_text_is_not_hashed(self):
         one = lines(text_block("a.py", ["@@ -1,2 +1,2 @@ def f():", " keep", "-old", "+new"]))
@@ -259,6 +264,14 @@ class DiffTests(unittest.TestCase):
                          [("a b", "text", 4, "new"), ('q"\t\\', "text", 1, "new"), ("e", "empty", 0, "new"),
                           ("n", "binary", 0, "new"), ("sub/", "other", 0, "new")])
         self.assertEqual(diff.canonical(text), text)
+
+    def test_the_mode_is_on_the_first_hunk_of_a_block_only(self):
+        two = "@@ -1 +1 @@\n-a\n+b\n@@ -9 +9 @@\n-a\n+b\n"
+        text = "diff --git a/r b/r\nold mode 100644\nnew mode 100755\nindex 11..22\n--- a/r\n+++ b/r\n" + two
+        text += "diff --git a/s b/s\nindex 11..22 100644\n--- a/s\n+++ b/s\n" + two
+        got = diff.parse(text.encode())
+        self.assertEqual([h.mode for h in got], [("100644", "100755"), None, None, None])
+        self.assertIsNone(diff.Hunk(*got[0][:-1]).mode)  # the field has a default
 
 
 if __name__ == "__main__":

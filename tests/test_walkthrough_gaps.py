@@ -1,5 +1,8 @@
+import contextlib
 import html
+import io
 import json
+import os
 import re
 import sys
 import unittest
@@ -9,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 import walkthrough_fixture as fixture  # noqa: E402
-from kumite_walkthrough import cover, describe, gaps, sources  # noqa: E402
+from kumite_walkthrough import cli, cover, describe, gaps, gitrun, render_md, sources  # noqa: E402
 
 SECRET = "hun" + "ter2"
 
@@ -63,7 +66,7 @@ class GapsTests(unittest.TestCase):
             ("title", "Not covered"),
             ("hunk", "b.py#1"), ("header", "@@ -1 +1,2 @@"),
             ("diff", "-old"), ("diff", "+new"), ("diff", "+password = ***"),
-            ("hunk", "x.bin#0"), ("note", "no lines to show: binary (git treats this file as binary)")])
+            ("hunk", "x.bin#0"), ("note", "new file, mode 100644"), ("note", "no lines to show: binary (git treats this file as binary)")])
         self.assertEqual(hidden, 1)
         self.assertEqual({r.path for r in rows if r.kind in ("header", "diff")}, {"b.py"})
 
@@ -131,8 +134,9 @@ class GapsTests(unittest.TestCase):
             with self.subTest(source):
                 repo, got = change(self, before, after, source)
                 same = gaps.same_content(got)
-                self.assertEqual(same, {"old.py": "new.py", "new.py": "old.py", "id_rsa": "keys/id_rsa",
-                                        "keys/id_rsa": "id_rsa", "e.bin": "f.bin", "f.bin": "e.bin"})
+                self.assertEqual(same, {
+                    ("old.py", "deleted"): "new.py", ("new.py", "new"): "old.py", ("id_rsa", "deleted"): "keys/id_rsa",
+                    ("keys/id_rsa", "new"): "id_rsa", ("e.bin", "deleted"): "f.bin", ("f.bin", "new"): "e.bin"})
                 result = check(repo, tour_of(got, ("new.py#1", "keys/id_rsa#1")))
                 self.assertEqual(result.coverage.unclaimed, ("keys/id_rsa#1", "new.py#1"))
                 text = [r.text for r in gaps.lines(result)[0]]
@@ -152,6 +156,94 @@ class GapsTests(unittest.TestCase):
         got = sources.read(repo.top, "staged")
         self.assertEqual([(h.id, h.file) for h in got.hunks], [("moved#1", "new"), ("sub#1", "deleted")])
         self.assertEqual(gaps.same_content(got), {})  # a commit id, and its content was not read
+
+    def notes(self, got, tour=None, same=None):
+        """{id: its notes} as every view shows them."""
+        same = gaps.same_content(got) if same is None else same
+        return {h.id: [r.text for r in gaps.hunk(h, tour or {}, same)[0] if r.kind == "note"] for h in got.hunks}
+
+    @unittest.skipIf(os.name == "nt", "no execute bit and no plain links")
+    def test_the_mode_and_the_state_of_a_file_are_shown(self):
+        long = "".join("%d\n" % i for i in range(30))
+
+        def run_bit(name, mode):
+            return lambda repo: os.chmod(os.path.join(repo.top, name), mode)
+
+        def edited(repo):
+            repo.write("run.sh", long.replace("2\n", "two\n", 1).replace("28\n", "x\n"))
+            os.chmod(os.path.join(repo.top, "run.sh"), 0o755)
+
+        def tool(repo):
+            repo.write("tool", "t\n")
+            os.chmod(os.path.join(repo.top, "tool"), 0o755)
+
+        def link(name):
+            def make(repo):
+                if os.path.lexists(os.path.join(repo.top, name)):
+                    os.unlink(os.path.join(repo.top, name))
+                os.symlink("a/b", os.path.join(repo.top, name))
+            return make
+        before = {"run.sh": long, "only": "o\n", "gone": "g\n", "emptied": "g\n", "swap": "s\n", "id_rsa": SECRET + "\n", "was": ""}
+        after = {"1": edited, "2": run_bit("only", 0o755), "gone": None, "emptied": "", "3": link("cfg"), "4": link("swap"), "5": tool,
+                 "6": run_bit("id_rsa", 0o755), "new": "n\n", "none": "", "was": None}
+        for source in ("range", "staged", "worktree"):
+            with self.subTest(source):
+                got = change(self, before, after, source)[1]
+                self.assertEqual(self.notes(got, same={}), {
+                    "run.sh#1": ["mode: 100644 -> 100755 (executable)"], "run.sh#2": [],
+                    "only#0": ["mode: 100644 -> 100755 (executable)", "no lines to show: mode"],
+                    "id_rsa#0": ["mode: 100644 -> 100755 (executable)", "no lines to show: mode"],
+                    "gone#1": ["removed file, mode 100644"], "emptied#1": [], "new#1": ["new file, mode 100644"],
+                    "cfg#1": ["new file, mode 120000 (symbolic link)"], "tool#1": ["new file, mode 100755 (executable)"],
+                    "swap#1": ["removed file, mode 100644"], "swap#2": ["new file, mode 120000 (symbolic link)"],
+                    "none#0": ["new file, mode 100644", "no lines to show: empty"],
+                    "was#0": ["removed file, mode 100644", "no lines to show: empty"]})
+                self.assertEqual(self.notes(got, {"masked_paths": ["run.sh"]})["run.sh#1"],
+                                 ["mode: 100644 -> 100755 (executable)", "masked: +1 -1 lines (masked_paths)"])
+
+    def test_the_mode_of_a_nested_repository_and_a_lost_execute_bit(self):
+        repo = fixture.make(self)
+        repo.write("a.sh", "a\n")
+        repo.git("add", "a.sh")
+        repo.git("update-index", "--chmod=+x", "a.sh")
+        repo.git("commit", "-q", "-m", "one")
+        repo.git("update-index", "--chmod=-x", "a.sh")
+        repo.git("update-index", "--add", "--cacheinfo", "160000,%s,sub" % repo.git("rev-parse", "HEAD"))
+        self.assertEqual(self.notes(sources.read(repo.top, "staged")), {
+            "a.sh#0": ["mode: 100755 (executable) -> 100644", "no lines to show: mode"], "sub#1": ["new file, mode 160000 (nested repository)"]})
+        gitrun.run(repo.dir, ["init", "-q", os.path.join(repo.top, "inner")], repo.env)
+        self.assertEqual(self.notes(sources.read(repo.top, "worktree"))["inner/#0"],
+                         ["new file, mode 160000 (nested repository)", "no lines to show: other (nested repository: content not read)"])
+
+    @unittest.skipIf(os.name == "nt", "no plain links")
+    def test_same_content_is_said_of_the_block_that_has_it(self):
+        def swap(repo):
+            repo.write("y", "old text\n")
+            os.unlink(os.path.join(repo.top, "x"))
+            os.symlink("elsewhere", os.path.join(repo.top, "x"))
+        got = change(self, {"x": "old text\n"}, {"mark": swap}, "staged")[1]
+        said = {hid: [n for n in notes if n.startswith("same")] for hid, notes in self.notes(got).items()}
+        self.assertEqual(said, {"x#1": ["same content as y"], "x#2": [], "y#1": ["same content as x"]})
+
+    @unittest.skipIf(os.name == "nt", "names that Windows does not take")
+    def test_two_names_never_look_alike_because_of_cleaning(self):
+        names = ["a?b", "a\u202eb", "a\u200eb", "a\u2066b", "a\u061cb", "a    b", "a\tb"]
+        repo, got = change(self, {}, {n: "x\n" for n in names})
+        self.assertEqual(len(got.ids), len(names))
+        result = check(repo, tour_of(got, got.ids, stops=describe.example()["stops"]))
+        rows = gaps.lines(result)[0]
+        for kind, count in (("hunk", 7), ("error", 8)):  # one more error: the hunk of the example
+            text = [r.text for r in rows if r.kind == kind]
+            self.assertEqual((len(text), len(set(text))), (count, count), kind)
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said), contextlib.redirect_stdout(io.StringIO()):
+            tour = os.path.join(repo.dir, "tour.json")
+            Path(tour).write_text(json.dumps(tour_of(got, got.ids, stops=describe.example()["stops"])))
+            self.assertEqual(cli.main(["check", tour, "--repo", repo.top]), 1)
+        page = render_md.render(result)
+        for out in (said.getvalue(), page):
+            self.assertIn("u202eb#1", out)
+            self.assertNotIn("\u202e", out)
 
 
 if __name__ == "__main__":

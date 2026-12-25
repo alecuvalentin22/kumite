@@ -1,6 +1,8 @@
+import json
 import os
 import stat
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -9,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 import walkthrough_fixture as fixture  # noqa: E402
-from kumite_walkthrough import Problem, diff, gitrun, snapshot  # noqa: E402
+from kumite_walkthrough import Problem, cover, describe, diff, gitrun, snapshot, sources  # noqa: E402
 
 
 def staged(repo):
@@ -118,6 +120,34 @@ class SnapshotTests(unittest.TestCase):
         with snapshot.private_index(repo.top) as env:
             gitrun.run(repo.top, gitrun.DIFF + ["HEAD", "--"], env)
         self.assertFalse(os.path.lexists(mark))
+
+    def test_a_temp_folder_inside_the_work_tree_is_not_used(self):
+        repo, index = self.repo()
+        repo.write("tmp/kept.txt", "k\n")
+        repo.write("a.txt", "two\n")
+        inside, link = os.path.join(repo.top, "tmp"), os.path.join(repo.dir, "link")
+        ways = [inside, repo.top]
+        if os.name != "nt":
+            os.symlink(inside, link)
+            ways.append(link)
+        if os.path.exists(inside.upper()):  # a file system that does not tell the case of a name
+            ways.append(inside.upper())
+        self.addCleanup(setattr, tempfile, "tempdir", tempfile.tempdir)
+        want = sources.read(repo.top, "worktree")
+        before = sorted(os.listdir(str(index.parent)))
+        for way in ways:
+            with self.subTest(way), mock.patch.dict(os.environ, {"TMPDIR": way}):
+                tempfile.tempdir = None
+                with snapshot.private_index(repo.top) as env:
+                    self.assertEqual(Path(env["GIT_INDEX_FILE"]).parent.parent.resolve(), index.parent.resolve())
+                    self.assertEqual(stat.S_IMODE(Path(env["GIT_INDEX_FILE"]).parent.stat().st_mode) & 0o77 if os.name != "nt" else 0, 0)
+                got = sources.read(repo.top, "worktree")
+                self.assertEqual((got, sources.read(repo.top, "worktree")), (want, want))
+                tour = dict(describe.example(), source="worktree", base=got.base, diff_sha256=got.sha256)
+                tour["stops"] = [dict(tour["stops"][0], hunks=list(got.ids))]
+                self.assertEqual(cover.check(repo.top, json.dumps(tour).encode()).errors, ())
+                self.assertEqual(sorted(os.listdir(str(index.parent))), before)
+                self.assertEqual(os.listdir(inside), ["kept.txt"])
 
 
 if __name__ == "__main__":

@@ -11,9 +11,10 @@ from kumite_walkthrough import Problem
 # kind: text (an @@ hunk), binary, mode, empty or other. header: the @@ line or None. lines: the
 # content lines, or the block's own lines for a block with no hunk (its old_*, new_* are None).
 # file: "new" (no old side), "deleted" (no new side) or "changed". new_count == 0 does not mean that
-# the file is gone: an emptied file has it too. Only file == "deleted" says that.
+# the file is gone: an emptied file has it too. Only file == "deleted" says that. mode: (old, new) as git
+# writes them, None for a side that does not exist, on the first Hunk of a block with a mode line; else None.
 Hunk = collections.namedtuple(
-    "Hunk", "id path n old_start old_count new_start new_count added removed kind header lines file")
+    "Hunk", "id path n old_start old_count new_start new_count added removed kind header lines file mode", defaults=(None,))
 
 _N = rb"([0-9]{1,18})(?:,([0-9]{1,18}))?"
 _HEADER = re.compile(rb"@@ -" + _N + rb" \+" + _N + rb" @@(?: .*)?", re.S)
@@ -22,7 +23,7 @@ _NAMED = {ord(c): v for c, v in (("a", 7), ("b", 8), ("t", 9), ("n", 10), ("v", 
                                  ("r", 13), ('"', 34), ("\\", 92))}
 # The lines of a file block before its first hunk, in the order git (or untracked.py) writes them.
 _HEAD = re.compile(
-    rb"(?:(?P<mode>old mode )[0-7]{6}\nnew mode [0-7]{6}\n|(?P<made>new|deleted) file mode (?P<bits>[0-7]{6})\n)?"
+    rb"(?:old mode (?P<mode>[0-7]{6})\nnew mode (?P<then>[0-7]{6})\n|(?P<made>new|deleted) file mode (?P<bits>[0-7]{6})\n)?"
     rb"(?:index (?P<old>[0-9a-f]+)\.\.(?P<new>[0-9a-f]+)(?: [0-7]{6})?\n)?"
     rb"(?:kumite-content-sha256 (?:-|[0-9a-f]{64})\n)?"
     rb"(?:--- (?P<a>[^\n]*)\n\+\+\+ (?P<b>[^\n]*)\n"
@@ -110,6 +111,7 @@ class _Block:
     def __init__(self, line):
         self.names = _names(line[len(b"diff --git "):])
         self.head = []
+        self.mode = None  # as in Hunk, set by check()
         self.hunks = []  # [the four numbers, header line, content lines]
 
     def path(self):
@@ -125,6 +127,9 @@ class _Block:
             raise Problem("git failed: the block of %s is cut off" % where)
         old, new = self.names[:2]
         made = {b"new": "new", b"deleted": "deleted"}.get(m["made"], "changed")
+        if m["mode"] or m["made"]:
+            sides = {"new": (None, m["bits"]), "deleted": (m["bits"], None), "changed": (m["mode"], m["then"])}[made]
+            self.mode = tuple(bits and bits.decode("ascii") for bits in sides)
         if m["a"] is not None or m["binary"]:
             for file, a, b in (("changed", old, new), ("new", _NULL, new), ("deleted", old, _NULL)):
                 # git ends a name with a space in it with one tab, on these two lines only
@@ -209,8 +214,12 @@ def _blocks(text):
 
 def parse(text):
     """The hunks of diff text (canonical or raw), in output order, each with its id (3.6)."""
-    counts, out, ids = {}, [], set()  # counts: blocks seen, hunks counted, what the first block was
-    for block in _blocks(text):
+    counts, out, names = {}, [], {}  # counts: blocks seen, hunks counted, what the first block was
+    blocks = _blocks(text)
+    for block in blocks:  # one shown path is one file, so no two ids are the same either
+        if names.setdefault(path_text(block.path()), block.path()) != block.path():
+            raise Problem("two files are shown with one path: %s" % path_text(block.path()))
+    for block in blocks:
         raw_path = block.path()
         shown = path_text(raw_path)
         file, kind = block.check()
@@ -230,9 +239,6 @@ def parse(text):
         if not found:
             hid = "%s#%s" % (shown, "0" if state[0] == 1 else "0b")
             found.append(Hunk(hid, shown, 0, None, None, None, None, 0, 0, kind, None, block.head, file))
-        for h in found:
-            if h.id in ids:
-                raise Problem("two paths give the same hunk id: %s" % h.id)
-            ids.add(h.id)
+        found[0] = found[0]._replace(mode=block.mode)
         out.extend(found)
     return out
