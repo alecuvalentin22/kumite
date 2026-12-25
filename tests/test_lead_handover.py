@@ -1789,7 +1789,8 @@ class TheLastLineSettles(Base):
 
     def test_a_state_that_goes_against_the_stop_lines_is_settled_by_nothing(self):
         # Wrong versions: only the last stop line, or only one that has to be settled, is held against the state; a line is
-        # still printed for the log; the state of this call is held against an older marker.
+        # still printed for the log; the state of this call is held against an older marker; an `.exit` that counts does not
+        # show that a run went on to its end after the stop, or one that shows no end does.
         ended, runs = lead_handover.ENDED, ("running", "unknown before, running after")
         unknown = ("running before, unknown after", "unknown before and after")
         lines = [self.NONE] + [self.COUNTS.replace("its answer counts", why) for why in lead_handover.WHY.values()]
@@ -1799,14 +1800,25 @@ class TheLastLineSettles(Base):
             self.write("inbox.md", "")
             self.stop_line("a1 " + stops[0])
             self.stop_line("a1 " + stops[-1])
-            for state, code in itertools.product(("ended", "running", "unreadable"), ("", "0")):
-                against = bool(state == "running" and set(stops) & set(ended) or state == "ended" and stops[-1] in runs)
-                self.at("a1.txt.exit", code, "10:15")
+            for state, code in itertools.product(("ended", "running", "unreadable"), (None, "", "words", "0", "124")):
+                against = bool(state == "running" and set(stops) & set(ended)
+                               or state == "ended" and stops[-1] in runs and code not in ("0", "124"))
+                self.at("a1.txt.exit", code or "", "10:15" if stops[-1] in ended or len(stops) > 1 else "10:25")
+                if code is None:
+                    (self.focus / "a1.txt.exit").unlink()
                 with self.subTest(stops=stops, state=state, code=code):
                     seen = [self.judge(*pair, task=state) for pair in [()] + [(n, n.replace("line 1", "line 2")) for n in lines]]
                     self.assertEqual(("YES", []) in seen, not against)
                     told = "--task=a1=%s goes against the stop lines: read its state again" % state
                     self.assertEqual((told in self.check("--task", "a1=" + state)[2], ("NO", []) in seen), (against, against))
+        self.write("inbox.md", "")
+        self.stop_line("a1 running")
+        self.at("a1.txt", "0", "10:25")
+        for make, want in ((os.link, (1, ("DONE", "NO"))), (lambda _, path: os.mkfifo(path), (2, ()))):
+            (self.focus / "a1.txt.exit").unlink()       # one file as both, and one that cannot be read
+            make(str(self.focus / "a1.txt"), str(self.focus / "a1.txt.exit"))
+            self.assertEqual(self.check("--task", "a1=ended")[:2], want)
+        (self.focus / "a1.txt.exit").unlink()
         self.put_marker(name="HANDED-BACK.11", agents=["agents:", "- agent a1: a1.txt"], number=11)
         self.stop_line("a1 finished before the stop", number=11)
         self.write("inbox.md", self.inbox.read_text(encoding="utf-8").replace("stopped 12", "stopped 10"))

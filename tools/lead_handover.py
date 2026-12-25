@@ -31,7 +31,7 @@ it; after the owner's word go on with stopline.
 The last line on an agent settles it, and only as `check` prints it for what is seen now, --task too: other words in an
 older log open it again. Only `not resumed` for an agent with no answer file may give its own reason, and not while
 --task says running or unreadable. Nothing settles a wrapper that is ended in a stop line and running in --task, or running
-there and ended here, whatever its `.exit` holds: read its state again; if it stays so, only a new stop line helps. If the
+there and ended here with no `.exit` that counts: read its state again; if it stays so, only a new stop line helps. If the
 spellings of a path lead to more than one file, or the `.exit` is not beside the answer or is the same file, no answer
 counts and check says so. What cannot be read, or an answer replaced meanwhile, gives exit 2, but the exit code of a run
 with no result comes first: its answer is not opened. Not supported: an answer path that is the `.exit` name of another.
@@ -859,7 +859,8 @@ class View:
             return "unsettled"
         shown = [state for line in self.stops(marker) for i, state in line.agents if i == agent]
         state = self.tasks.get(agent) if shown and marker.name == self.marker.name else None
-        against = set(shown) & set(ENDED) if state == "running" else state == "ended" and shown[-1] in RUNS
+        against = (set(shown) & set(ENDED) if state == "running"
+                   else state == "ended" and shown[-1] in RUNS and not self.record(listed)[1])
         return "contrary" if against else self.left(marker, listed)
 
     def settle_lines(self, marker, kind, agent, k):
