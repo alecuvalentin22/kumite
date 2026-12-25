@@ -29,12 +29,13 @@ WAIT and never YES. A doubt alone is never STOP NOW: that is for no marker, late
 marker is not in that form) and newer files that nothing listed can have written. Each WAIT says what ends
 it; after the owner's word go on with stopline.
 The last line on an agent settles it, and only as `check` prints it for what is seen now, --task too: other words in an
-older log open it again. Only `not resumed` for an agent with no answer file may give its own reason, and not while
---task says running or unreadable. Nothing settles a wrapper that is ended in a stop line and running in --task, or running
-there and ended here with no `.exit` that counts: read its state again; if it stays so, only a new stop line helps. If the
-spellings of a path lead to more than one file, or the `.exit` is not beside the answer or is the same file, no answer
-counts and check says so. What cannot be read, or an answer replaced meanwhile, gives exit 2, but the exit code of a run
-with no result comes first: its answer is not opened. Not supported: an answer path that is the `.exit` name of another.
+older log open it again. Only `not resumed` for an agent with no answer file may give its own reason, and not while --task
+says running or unreadable. Nothing settles a wrapper that --task says is running and any stop line shows ended, or that
+--task says ended and the last stop line shows running, with no `.exit` that counts; the first answer is then no YES and
+no DONE: read its state again; if it stays so, tell the main session. If the spellings of a path lead to more than one
+file, or the `.exit` is not beside the answer or is the same file, no answer counts and check says so. What cannot be
+read, or an answer replaced meanwhile, gives exit 2, but the exit code of a run with no result comes first: its answer is
+not opened. Not supported: an answer path that is the `.exit` name of another.
 A list that stopline cannot read ends in `stop failed`, outside this tool, and goes back to the owner.
 
 Exit 2: a usage error, or something could not be read, listed, run or written.
@@ -960,11 +961,16 @@ class View:
                 unseen = unseen or state != "ended"
                 continue
             kind = self.kind(marker, agent.id)
+            if kind == "contrary":
+                wait.append(Reason(kind, "agent %s: --task=%s=%s %s" % (agent.id, agent.id, state, AGAINST), agent.id))
             ended = state == "ended" or (state is None and self.record(agent)[1])
             if kind not in ("saved", "contrary") and (ended or (state != "running" and kind == "recover")):
                 recover.append(self.no_answer(marker, agent, kind, code))
         stops = self.stops(marker)
         if stops and stops[-1].problem(marker) is None:
+            against = [r for r in wait if r.kind == "contrary"]
+            if against:
+                return "WAIT", against, recover, notes
             done = "stop line %d of marker %d is a success" % (len(stops), marker.number)
             return "DONE", [Reason("done", done)], recover, notes
         for process in marker.processes:
