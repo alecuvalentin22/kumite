@@ -4,11 +4,23 @@ import json
 import re
 
 MAX_BYTES = 2 * 1024 * 1024
+MAX_DIGITS = 4300  # newer Pythons refuse a longer whole number, older ones take minutes over it
+# What would split an error line, drive a terminal or fail to print: controls, line ends, lone surrogates.
+_ODD = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
 Error = collections.namedtuple("Error", "code location text")
 
 
+def shown(name):
+    """A location, or a name inside an error text, as it is printed: a JSON string when it is empty, holds
+    an odd character or starts with a quote, else as it is. The errors of this package carry it in this form."""
+    if name and not _ODD.search(name) and not name.startswith('"'):
+        return name
+    return _ODD.sub(lambda m: "\\u%04x" % ord(m.group()), json.dumps(name, ensure_ascii=False))
+
+
 class Field(collections.namedtuple("Field", "path type required kw")):
-    """A row of the field table. kw: eq, lo, hi, enum, pat, line; of and item for arrays; note."""
+    """A row of the field table. kw: eq, lo, hi, enum, pat, line; of and item for arrays; note.
+    eg: the value in the smallest valid tour, for a required field whose value no other entry gives."""
 
     @property
     def type_name(self):
@@ -23,16 +35,16 @@ class Field(collections.namedtuple("Field", "path type required kw")):
             parts.append("one of " + ", ".join(kw["enum"]))
         if "pat" in kw:
             parts.append("matches " + kw["pat"])
-        unit = {"string": " chars", "array": " items", "int": ""}[self.type]
+        unit = {"string": " chars", "array": " items"}.get(self.type, "")
         if "hi" in kw:
             parts.append("%s-%s%s" % (kw.get("lo", 0), kw["hi"], unit))
         elif "lo" in kw:
-            parts.append("at least %s%s" % (kw["lo"], unit))
+            parts.append("at least %s%s" % (kw["lo"], unit[:-1] if kw["lo"] == 1 else unit))
         if kw.get("line"):
             parts.append("one line")
-        if "item" in kw:
+        if kw.get("item"):
             item = kw["item"]
-            parts.append("each item " + ("%s-%s chars" % (item.get("lo", 0), item["hi"]) if "hi" in item else "a non-empty string" if item else "a string"))
+            parts.append("each item " + ("%s-%s chars" % (item.get("lo", 0), item["hi"]) if "hi" in item else "a non-empty string"))
         if kw.get("rel"):
             parts.append("a relative path")
         if "note" in kw:
@@ -48,58 +60,64 @@ def _f(path, type_, required=True, **kw):
 
 
 _f("kumite_tour", "int", eq=1)
-_f("source", "string", enum=["range", "worktree", "staged"])
-_f("base", "string", pat=r"^([0-9a-f]{40}|[0-9a-f]{64})$")
+_f("source", "string", enum=["range", "worktree", "staged"], eg="worktree")
+_f("base", "string", pat=r"^([0-9a-f]{40}|[0-9a-f]{64})$", eg="0" * 40)
 _f("head", "string", False, pat=r"^([0-9a-f]{40}|[0-9a-f]{64})$", note="required for range, absent otherwise")
-_f("diff_sha256", "string", pat=r"^[0-9a-f]{64}$")
-_f("title", "string", lo=1, hi=120, line=True)
-_f("summary", "string", lo=1, hi=2000)
+_f("diff_sha256", "string", pat=r"^[0-9a-f]{64}$", eg="0" * 64)
+_f("title", "string", lo=1, hi=120, line=True, eg="A title")
+_f("summary", "string", lo=1, hi=2000, eg="What changed and why.")
 _f("parts", "array", lo=0, hi=40, of="object")
-_f("parts[].id", "string", pat=r"^P[0-9]{1,2}$")
+_f("parts[].id", "string", pat=r"^P[0-9]{1,2}$", note="unique")
 _f("parts[].name", "string", lo=1, hi=40, line=True)
-_f("ties", "array", lo=0, hi=120, of="object")
+_f("ties", "array", lo=0, hi=120, of="object", note="from is not to, each from and to pair once")
 _f("ties[].from", "string", note="a known part id")
 _f("ties[].to", "string", note="a known part id")
 _f("ties[].note", "string", False, lo=1, hi=40, line=True)
 _f("stops", "array", lo=1, hi=200, of="object")
-_f("stops[].id", "string", pat=r"^S[0-9]{1,3}$")
-_f("stops[].heading", "string", lo=1, hi=120, line=True)
-_f("stops[].story", "string", lo=1, hi=4000)
+_f("stops[].id", "string", pat=r"^S[0-9]{1,3}$", note="unique", eg="S1")
+_f("stops[].heading", "string", lo=1, hi=120, line=True, eg="A heading")
+_f("stops[].story", "string", lo=1, hi=4000, eg="What this step shows.")
 _f("stops[].risk", "string", enum=["low", "medium", "high"])
 _f("stops[].risk_reason", "string", False, lo=1, hi=300, note="required unless risk is low")
-_f("stops[].hunks", "array", lo=1, of="string", item={"lo": 1}, note="unique")
-_f("stops[].part_ids", "array", False, of="string", item={})
+_f("stops[].hunks", "array", lo=1, of="string", item={"lo": 1, "eg": "a.py#1"}, note="unique")
+_f("stops[].part_ids", "array", False, of="string", item={}, note="each a known part id")
 _f("stops[].focus", "array", False, lo=0, hi=20, of="object")
 _f("stops[].focus[].path", "string", lo=1)
 _f("stops[].focus[].side", "string", enum=["new", "old"])
 _f("stops[].focus[].first", "int", lo=1)
 _f("stops[].focus[].last", "int", lo=1, note="not before first")
 _f("stops[].check_by_hand", "array", lo=0, hi=20, of="string", item={"lo": 1, "hi": 300})
-_f("stops[].finding_ids", "array", of="string", item={})
-_f("stops[].example", "object", False)
+_f("stops[].finding_ids", "array", of="string", item={}, note="each a known finding id")
+_f("stops[].example", "object", False, note="holds given and yields")
 _f("stops[].example.given", "string", lo=1, hi=1000)
 _f("stops[].example.yields", "string", lo=1, hi=1000)
 _f("stops[].see_also", "array", False, lo=0, hi=10, of="object")
 _f("stops[].see_also[].title", "string", lo=1, hi=120, line=True)
 _f("stops[].see_also[].href", "string", pat=r"^https://[!-~]+$", lo=9, hi=2000)
 _f("findings", "array", lo=0, hi=500, of="object")
-_f("findings[].id", "string", pat=r"^F[0-9]{1,3}$")
+_f("findings[].id", "string", pat=r"^F[0-9]{1,3}$", note="unique")
 _f("findings[].level", "string", enum=["blocker", "important", "nit"])
 _f("findings[].state", "string", enum=["open", "closed"])
 _f("findings[].text", "string", lo=1, hi=1000)
-_f("findings[].path", "string", False, lo=1, hi=1000)
+_f("findings[].path", "string", False, lo=1)
 _f("findings[].line", "int", False, lo=1, note="only with path")
 _f("findings[].side", "string", False, enum=["new", "old"], note="only with line")
 _f("findings[].report", "string", False, lo=1, hi=200, rel=True)
 _f("after_merge", "array", lo=0, hi=200, of="object")
 _f("after_merge[].run", "string", lo=1, hi=500, line=True)
 _f("after_merge[].stop", "string", note="a known stop id")
-_f("after_merge_source", "string", lo=1, hi=200, rel=True, note="none if and only if after_merge is empty")
+_f("after_merge_source", "string", lo=1, hi=200, rel=True, note="none if and only if after_merge is empty", eg="none")
 _f("masked_paths", "array", False, lo=0, hi=200, of="string", item={"lo": 1, "hi": 1000}, note="unique")
 
 
 def _no_constant(name):
-    raise ValueError(name)
+    raise ValueError("%s is not a JSON number" % name)
+
+
+def _int(digits):
+    if len(digits) > MAX_DIGITS:
+        raise ValueError("a number has over %d digits" % MAX_DIGITS)
+    return int(digits)
 
 
 def load(raw):
@@ -117,7 +135,7 @@ def load(raw):
         return fail("the input is over %d bytes" % MAX_BYTES)
     try:
         text = raw.decode("utf-8")
-        obj = json.loads(text, object_pairs_hook=pairs, parse_constant=_no_constant)
+        obj = json.loads(text, object_pairs_hook=pairs, parse_int=_int, parse_constant=_no_constant)
     except UnicodeDecodeError:
         return fail("the input is not UTF-8")
     except (ValueError, RecursionError) as err:
@@ -136,6 +154,8 @@ def _scalar(kw, typ, loc, val, err):
         size = len(val)
         if "\0" in val:
             return err(loc, "must not hold U+0000")
+        if re.search("[\ud800-\udfff]", val):
+            return err(loc, "must not hold half of a surrogate pair")
         if kw.get("line") and re.search("[\x00-\x1f\x7f-\x9f]", val):
             return err(loc, "must be one line")
         if "enum" in kw and val not in kw["enum"]:
@@ -232,7 +252,7 @@ def validate(obj):
     found = collections.OrderedDict()
 
     def err(loc, text):
-        found.setdefault(loc, Error("E-FIELD", loc, text))
+        found.setdefault(loc, Error("E-FIELD", shown(loc), text))
     _object("", "", obj, err)
     _cross(obj, err)
     return list(found.values())

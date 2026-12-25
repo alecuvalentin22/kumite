@@ -57,6 +57,31 @@ class IdTests(unittest.TestCase):
     def test_wrong_types_do_not_raise(self):
         self.assertEqual(ids.check({"stops": [1, {"id": 5}], "ties": [{"from": []}], "after_merge": None}), [])
 
+    def test_an_unknown_reference_stays_on_one_line(self):
+        obj = copy.deepcopy(TOUR)
+        for bad in ("F9\nE-ID ok", "F9\r", "\x1b[2J", "\x85", "\u2028", "\ud800", '"F1"'):
+            obj.update(stops=[{"id": "S1", "finding_ids": [bad], "part_ids": [bad]}], ties=[{"from": bad, "to": "P1"}, {"from": bad, "to": bad}],
+                       after_merge=[{"run": "x", "stop": bad}], parts=[{"id": "P1"}, {"id": bad}, {"id": bad}])
+            errors = ids.check(obj)
+            self.assertEqual(len(errors), 4, bad)  # finding, stop, duplicate part, self tie
+            obj["parts"] = TOUR["parts"]
+            errors += ids.check(obj)
+            self.assertEqual(len(errors), 4 + 7)
+            for e in errors:
+                self.assertEqual(e.text.splitlines(), [e.text])
+                self.assertIn(model.shown(bad), e.text)
+                self.assertNotIn("\x1b", e.text)
+                e.text.encode("utf-8")
+
+    def test_no_follow_on_error_from_a_list_or_id_with_a_field_error(self):
+        obj = copy.deepcopy(TOUR)
+        obj.update(stops=[], parts=None, after_merge=[{"run": "x", "stop": "S1"}])
+        errors = [model.Error("E-FIELD", at, "x") for at in ("stops", "parts")]
+        self.assertEqual(ids.check(obj, errors), [])
+        obj = copy.deepcopy(TOUR)
+        obj["findings"][0]["id"] = obj["stops"][0]["finding_ids"][0] = "f1"
+        self.assertEqual(ids.check(obj, [model.Error("E-FIELD", "findings[0].id", "x")]), [])
+
 
 if __name__ == "__main__":
     unittest.main()

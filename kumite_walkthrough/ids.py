@@ -1,5 +1,5 @@
 """R3 (spec 3.7): ids are unique and every reference names a known id."""
-from kumite_walkthrough.model import Error
+from kumite_walkthrough.model import Error, shown
 
 
 def _items(obj, key, skip):
@@ -9,21 +9,24 @@ def _items(obj, key, skip):
 
 
 def _ids(rows, name, skip, err):
-    """The set of ids of the rows; the second and later holder of an id is an error."""
+    """The set of ids of the rows; the second and later holder of an id is an error. An id with an E-FIELD
+    error is only collected. None, for not known, when the whole list has an E-FIELD error."""
+    if name in skip:
+        return None
     seen = set()
     for i, row in rows:
         loc, val = "%s[%d].id" % (name, i), row.get("id")
-        if loc in skip or not isinstance(val, str):
+        if not isinstance(val, str):
             continue
-        if val in seen:
-            err(loc, "duplicate id %s" % val)
+        if val in seen and loc not in skip:
+            err(loc, "duplicate id %s" % shown(val))
         seen.add(val)
     return seen
 
 
 def _refs(loc, value, known, skip, err, label):
-    if loc not in skip and isinstance(value, str) and value not in known:
-        err(loc, "unknown %s id %s" % (label, value))
+    if known is not None and loc not in skip and isinstance(value, str) and value not in known:
+        err(loc, "unknown %s id %s" % (label, shown(value)))
 
 
 def check(obj, field_errors=()):
@@ -53,9 +56,9 @@ def check(obj, field_errors=()):
         locs = ["ties[%d].from" % i, "ties[%d].to" % i]
         if all(isinstance(e, str) for e in ends) and not skip & set(locs):
             if ends[0] == ends[1]:
-                err("ties[%d]" % i, "a tie from %s to itself" % ends[0])
+                err("ties[%d]" % i, "a tie from %s to itself" % shown(ends[0]))
             elif tuple(ends) in pairs:
-                err("ties[%d]" % i, "repeats the tie %s -> %s" % tuple(ends))
+                err("ties[%d]" % i, "repeats the tie %s -> %s" % (shown(ends[0]), shown(ends[1])))
             pairs.add(tuple(ends))
     for i, cmd in _items(obj, "after_merge", skip):
         _refs("after_merge[%d].stop" % i, cmd.get("stop"), stop_ids, skip, err, "stop")
