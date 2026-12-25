@@ -44,12 +44,12 @@ class Player:
 
     def _go(self, i):
         self.i, self.diff_top, self.text_top, self.status = i, 0, 0, ""
-        self.screen = "stop" if self.screen == "gaps" else self.screen
+        self.screen = "stop"
         self.shown = self.clock()
         self._say()
 
     def _step(self, way):
-        if self.screen == "gaps":
+        if self.screen != "stop":  # back to the stop; to go on from here would pass one that was not shown
             return self._go(self.i)
         if 0 <= self.i + way < len(self.tour["stops"]):
             self._go(self.i + way)

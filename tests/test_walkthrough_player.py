@@ -100,6 +100,19 @@ class PlayerTests(unittest.TestCase):
         feed(clean, "u")
         self.assertEqual((clean.screen, clean.status), ("stop", "nothing uncovered"))
 
+    def test_a_step_or_a_jump_from_approval_shows_the_stop(self):
+        for start, key, want in ((0, "n", 0), (1, "p", 1), (2, "n", 2), (0, "RIGHT", 0)):
+            p = make()[0]
+            p.i = start
+            feed(p, "a", key)
+            self.assertEqual((p.screen, p.i, p.status), ("stop", want, ""))
+        p = make()[0]
+        feed(p, "a", "g", "3", "ENTER")
+        self.assertEqual((p.screen, p.i), ("stop", 2))
+        p = make(gaps=True)[0]
+        feed(p, "a", "n")  # stop 1 was not shown yet
+        self.assertEqual((p.screen, p.i), ("stop", 0))
+
     def test_no_key_and_no_line_opens_a_link(self):
         p = make()[0]
         before = dict(vars(p))
