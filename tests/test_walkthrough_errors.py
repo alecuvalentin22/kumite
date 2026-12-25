@@ -24,6 +24,7 @@ HANDLERS = {
     ("cli.py", "_err", "OSError"): (1, RAISES),
     ("cli.py", "_show", "ValueError"): (1, "no JSON string, so no form of an id: a Problem"),
     ("cli.py", "_full_screen", "ImportError"): (1, "the plain viewer, and a line that says so"),
+    ("cli.py", "_walk", "popup.Ended"): (1, "a signal that ends the run, raised again: exit code 2"),
     ("cli.py", "_walk", "KeyboardInterrupt"): (1, "Ctrl-C leaves the viewer; the code is that of the check"),
     ("cli.py", "_walk", "BrokenPipeError"): (1, "the reader has left; the code is that of the check"),
     ("cli.py", "_walk", "OSError"): (1, RAISES),

@@ -76,7 +76,8 @@ class PageTests(unittest.TestCase):
         for phrase in ("Nothing was run on Windows.", "tmux 3.2 itself was not run", "the fixed corpus of the tests", "best effort",
                        "renamed to an ordinary name is shown under the new name"):
             self.assertIn(phrase, limits)
-        self.assertIn("an answer that could not be given in full", " ".join(PAGE.split()))
+        for phrase in ("an answer that could not be given in full", "After SIGKILL nothing is cleaned up"):
+            self.assertIn(phrase, " ".join(PAGE.split()))
 
     def test_the_page_names_nothing_that_does_not_exist_yet(self):
         self.assertEqual(LATER.findall(PAGE), [])

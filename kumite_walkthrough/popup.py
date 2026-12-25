@@ -22,6 +22,7 @@ from kumite_walkthrough.term import said
 
 NEEDS = "--popup needs a tmux session and tmux 3.2 or later"
 NO_RESULT = "popup ended without a result"
+SIGNALS = [getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name)]  # Windows has no SIGHUP
 LOOK = 0.2  # seconds between two looks into the folder
 TOOL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "walkthrough.py")
 # A popup has the environment of the tmux server, not of the caller. These change what the viewer reads or shows; the
@@ -36,7 +37,7 @@ def run(args, say, start_wait=5, end_wait=1):
     top = gitrun.top(args.repo)
     name = select.find_tour(top) if args.file is None else args.file
     raw = files.read(name, args.repo).raw if name == "-" else None
-    with _signals() as hold, _folder(top) as folder:
+    with signals(), _folder(top) as folder:
         if raw is not None:
             name = os.path.join(folder, "tour.json")
             _write(folder, "tour.json", raw)
@@ -47,7 +48,7 @@ def run(args, say, start_wait=5, end_wait=1):
             _tmux(["display-popup", "-E", "-w", "90%", "-h", "90%", "-d", os.sep, shlex.join(_inner(args, name, top, folder))])
             return _wait(folder, start_wait, end_wait)
         finally:
-            hold()
+            _hold()
             if not _end(folder, end_wait):
                 for line in (_read(folder, "said") or "").splitlines():
                     say(line)
@@ -73,18 +74,36 @@ def _inner(args, name, top, folder):
         "--auto-seconds", str(args.auto_seconds), "--status-dir", folder]
 
 
+class Ended(KeyboardInterrupt):
+    """SIGTERM or SIGHUP. Like Ctrl-C, but it never counts as a way to leave the viewer: the run was cut off."""
+
+
+def _late(number, frame):
+    """Does nothing. Not SIG_IGN: for a signal that has just come Python would then print a traceback."""
+
+
+def _hold():
+    """From here on these signals stop nothing: for the way out."""
+    for n in SIGNALS:
+        if signal.getsignal(n) is _stop:
+            signal.signal(n, _late)
+
+
+def _stop(number, frame):
+    _hold()  # tmux sends SIGTERM to a popup and SIGHUP follows: a second signal must not cut the way out short
+    raise KeyboardInterrupt if number == signal.SIGINT else Ended
+
+
 @contextlib.contextmanager
-def _signals():
-    """SIGTERM and SIGHUP end the outer run as Ctrl-C does, so that nothing of it is left behind. Gives a function
-    that makes all three wait for nothing more: for the way out. One that was ignored before stays ignored."""
-    def stop(number, frame):
-        raise KeyboardInterrupt
-    old = {n: signal.getsignal(n) for n in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
-    old = {n: how for n, how in old.items() if how not in (signal.SIG_IGN, None)}
+def signals():
+    """SIGTERM and SIGHUP end the run as Ctrl-C does, so that nothing of it is left behind. One that was ignored
+    before stays ignored. Inside another signals() this changes nothing."""
+    old = {n: signal.getsignal(n) for n in SIGNALS}
+    old = {n: how for n, how in old.items() if how not in (signal.SIG_IGN, None, _stop, _late)}
     try:
         for n in old:
-            signal.signal(n, stop)
-        yield lambda: [signal.signal(n, signal.SIG_IGN) for n in old]
+            signal.signal(n, _stop)
+        yield
     finally:
         for n, how in old.items():
             signal.signal(n, how)
@@ -169,10 +188,8 @@ def _end(folder, wait):
 
 
 def report(folder, coded, show):
-    """The inner run: show() with the caller's environment; coded(work) gives the exit code of work, whatever happens."""
-    _write(folder, "started", b"%d" % os.getpid())
-    _write(folder, "said", b"")
-
+    """The inner run: show() with the caller's environment; coded(work) gives the exit code of work, whatever happens,
+    also when the popup is closed from outside."""
     def work():
         to = os.open(os.path.join(folder, "said"), os.O_WRONLY | os.O_APPEND)
         os.dup2(to, 2)
@@ -186,6 +203,10 @@ def report(folder, coded, show):
                 os.environ[key] = value
         with model.writing_to(*[argparse.Namespace(encoding=code) for code in codes]):
             return show()
-    code = coded(work)
-    _write(folder, "status", b"%d" % code)
+    with signals():
+        _write(folder, "started", b"%d" % os.getpid())
+        _write(folder, "said", b"")
+        code = coded(work)
+        _hold()
+        _write(folder, "status", b"%d" % code)
     return code

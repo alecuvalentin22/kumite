@@ -519,8 +519,8 @@ with open(sys.argv[1], "w") as out:
 
         def sends(number):
             return lambda pid, master: os.kill(pid, number)
-        for name, act, want in (("q", types(b"q"), 0), ("Ctrl-C", types(b"\x03"), 0), ("SIGTERM", sends(signal.SIGTERM), -signal.SIGTERM),
-                                ("SIGHUP", sends(signal.SIGHUP), -signal.SIGHUP)):
+        for name, act, want in (("q", types(b"q"), 0), ("Ctrl-C", types(b"\x03"), 0), ("SIGTERM", sends(signal.SIGTERM), 2),
+                                ("SIGHUP", sends(signal.SIGHUP), 2)):
             with self.subTest(name):
                 code, shown = self.real(self.args, act)
                 self.assertEqual(code, want, shown)

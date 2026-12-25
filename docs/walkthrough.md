@@ -130,6 +130,10 @@ folder, or into the git folder when the temp folder is inside the work tree.
 When git takes too long, and on Ctrl-C, git is ended, with all it started that is still in its process group. A process
 that left the group stays. On Windows only git itself is ended.
 
+A closed terminal or popup (SIGHUP, SIGTERM) ends every command in the same way: git is ended, the temp files are
+removed, and the exit code is 2, also in the middle of `view`. A signal that was ignored before, as `nohup` does, stays
+ignored. After SIGKILL nothing is cleaned up: git, what it started and temp files can stay.
+
 A complaint of git during the diff is exit 2, also when git itself ends well. A message of git that may hold a secret is
 not shown, only git's exit status; what the system says ends at the first `***`. A usage error does not repeat what was
 typed.

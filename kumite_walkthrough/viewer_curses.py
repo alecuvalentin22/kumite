@@ -258,7 +258,7 @@ class Signals:
             signal.signal(number, handler)
 
     def deliver(self):
-        """Do now what the signal asked for: the program ends as it would have without the viewer."""
+        """Do now what the signal asked for: the run ends as it would have without the viewer."""
         if self.got == signal.SIGINT:
             raise KeyboardInterrupt
         if self.got:
@@ -290,8 +290,8 @@ def _loop(viewer, signals, alive):
 
 def run(result, speaker, lib, auto=False, auto_seconds=20, color=True, environ=None, clock=time.monotonic, alive=lambda: os.isatty(0)):
     """Show the tour of a cover.Result until q. lib: the curses module, after refusal(lib) gave None. On every way out
-    the terminal is restored and the speaker stopped. Ctrl-C raises KeyboardInterrupt; SIGTERM and SIGHUP then end
-    the program as they do without a viewer."""
+    the terminal is restored and the speaker stopped. Ctrl-C raises KeyboardInterrupt; SIGTERM and SIGHUP then do
+    what they do without a viewer."""
     environ = os.environ if environ is None else environ
     signals = Signals()
     try:

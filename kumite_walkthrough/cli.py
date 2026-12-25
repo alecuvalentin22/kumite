@@ -221,7 +221,8 @@ def _full_screen():
 
 
 def _walk(result, keys, args):
-    """The viewer until its end. Ctrl-C and a reader that closed the output are ways to leave it, like q."""
+    """The viewer until its end. Ctrl-C and a reader that closed the output are ways to leave it, like q;
+    a signal that ends the run is not."""
     out = _stdout()
     curses = None if args.plain or not (keys.isatty() and out.isatty()) else _full_screen()
     if args.auto and curses is None:
@@ -235,6 +236,8 @@ def _walk(result, keys, args):
                 if keys is not sys.stdin:  # curses reads file descriptor 0
                     term.put_on_stdin(keys)
                 viewer_curses.run(fresh, viewer_plain.Silent(), curses, args.auto, args.auto_seconds, term.use_color(out, no_color=args.no_color))
+    except popup.Ended:
+        raise
     except KeyboardInterrupt:
         return
     except BrokenPipeError:
@@ -301,7 +304,7 @@ def main(argv=None):
     def work():
         args = build_parser().parse_args(argv)
         return args.run(args)
-    with writing_to(sys.stdout, sys.stderr):
+    with writing_to(sys.stdout, sys.stderr), popup.signals():
         return _coded(work)
 
 

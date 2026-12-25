@@ -38,6 +38,18 @@ def start(keys):
 WAITS = "child = start(subprocess.PIPE)\nchild.communicate(b'q\\n')\nsys.exit(9)\n"
 LEAVES = ("if os.fork() == 0:\n    child = start(subprocess.PIPE)\n    time.sleep(%s)\n    child.communicate(b'q\\n')\n    os._exit(0)\n")
 
+# The inner run alone, with a temp folder and a git that hangs; it says how report() ended.
+INNER = """import signal, sys, tempfile
+sys.path.insert(0, sys.argv[1])
+from kumite_walkthrough import cli, gitrun, popup
+if "ignore" in sys.argv:
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+def show():
+    with tempfile.TemporaryDirectory():
+        gitrun.run(".", ["diff"])
+print("end", popup.report(sys.argv[2], cli._coded, show))
+"""
+
 
 @unittest.skipUnless(os.name == "posix", "tmux is for POSIX systems")
 class PopupTests(Base):
@@ -165,19 +177,82 @@ class PopupTests(Base):
                 self.assertNotIn("\n", said)
                 self.assertIn(made if place == "remove" else r"a\u000ab", said)
 
-    def test_no_git_of_the_viewer_is_left_after_an_interrupt(self):
-        repo, tour = self.ready(LEAVES % 20)
+    def hangs(self):
+        """A git whose diff never ends, and the file where it notes its process id."""
         note = self.dir / "git pid"
         self.git('case " $* " in *" diff "*) echo $$ > %s.new; mv %s.new %s; exec sleep 60;; esac' % ((shlex.quote(str(note)),) * 3))
-        run = subprocess.Popen([sys.executable, TOOL, "view", tour, "--popup", "--plain", "--repo", repo.top], stderr=subprocess.PIPE)
+        return note
+
+    def ends(self, args, note, *numbers):
+        """Start it, send the signals once its git hangs: (exit code, output, errors). That git must be gone, and every temp file."""
+        run = subprocess.Popen([sys.executable] + args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(run.kill)
         until = time.monotonic() + 30
         while not note.exists() and time.monotonic() < until:
             time.sleep(0.05)
         pid = int(note.read_text())
-        run.send_signal(signal.SIGINT)
-        self.assertEqual((run.communicate(timeout=30)[1], run.returncode), (b"walkthrough: interrupted\n", 2))
-        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], stdout=subprocess.PIPE).stdout.strip()
-        self.assertIn(state[:1], (b"", b"Z"))
+        note.unlink()
+        try:
+            for number in numbers:
+                if number is None:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        run.wait(0.3)
+                else:
+                    run.send_signal(number)
+            out, err = run.communicate(timeout=30)
+            state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], stdout=subprocess.PIPE).stdout.strip()
+            self.assertIn(state[:1], (b"", b"Z"), "git still runs")
+        finally:
+            if popup._alive(pid):
+                os.kill(pid, signal.SIGKILL)
+        self.assertEqual(os.listdir(self.temp), [])
+        return run.returncode, out, err
+
+    def test_no_git_of_the_viewer_is_left_after_an_interrupt(self):
+        repo, tour = self.ready(LEAVES % 20)
+        end = self.ends([TOOL, "view", tour, "--popup", "--plain", "--repo", repo.top], self.hangs(), signal.SIGINT)
+        self.assertEqual(end, (2, b"", b"walkthrough: interrupted\n"))
+
+    def meeting(self):
+        """A folder as the outer run makes it."""
+        folder = tempfile.mkdtemp(dir=str(self.dir))
+        popup._write(folder, "caller", b'[["utf-8"], {}]')
+        return folder
+
+    def test_a_popup_closed_from_outside_ends_the_viewer_as_ctrl_c_does(self):
+        self.ready("")
+        note, hup, term = self.hangs(), signal.SIGHUP, signal.SIGTERM
+        # tmux sends SIGTERM, and with the terminal gone comes SIGHUP: the second must not cut the way out short
+        for numbers, more in (((hup,), []), ((term,), []), ((term, hup, term, hup), []), ((hup, None, term), ["ignore"])):
+            with self.subTest(numbers=numbers):
+                folder = self.meeting()
+                self.assertEqual(self.ends(["-c", INNER, str(ROOT), folder] + more, note, *numbers), (0, b"end 2\n", b""))
+                self.assertEqual((popup._read(folder, "status"), popup._read(folder, "said")), ("2", "walkthrough: interrupted\n"))
+
+    def test_a_viewer_that_is_closed_from_outside_has_not_passed(self):
+        repo, tour = self.ready("")
+        for number, want in ((signal.SIGINT, 0), (signal.SIGTERM, 2), (signal.SIGHUP, 2)):
+            with self.subTest(number=number):
+                folder = self.meeting()
+                run = subprocess.Popen([sys.executable, TOOL, "view", tour, "--plain", "--repo", repo.top, "--status-dir", folder],
+                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                self.addCleanup(run.kill)
+                shown = b""
+                while b"Stop 1 of" not in shown:
+                    part = os.read(run.stdout.fileno(), 65536)
+                    self.assertTrue(part, shown)
+                    shown += part
+                run.send_signal(number)
+                run.communicate(timeout=30)
+                self.assertEqual((run.returncode, popup._read(folder, "status")), (want, str(want)))
+
+    def test_every_command_ends_its_git_when_the_terminal_is_closed(self):
+        repo, tour = self.ready("")
+        note = self.hangs()
+        for args in (["check", tour], ["hunks", "--staged"], ["render", tour, "--md", str(self.dir / "out.md")], ["view", tour, "--plain"]):
+            for number in (signal.SIGHUP, signal.SIGTERM):
+                with self.subTest(command=args[0], number=number):
+                    self.assertEqual(self.ends([TOOL] + args + ["--repo", repo.top], note, number), (2, b"", b"walkthrough: interrupted\n"))
 
     def test_tmux_that_returns_before_the_viewer_ends(self):
         repo, tour = self.ready(LEAVES % 3, leave=("b.py#1",))
