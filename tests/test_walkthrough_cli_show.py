@@ -99,8 +99,7 @@ class ShowTests(unittest.TestCase):
             with self.subTest(hid=hid):
                 code, out, err = self.show(repo, hid)
                 self.assertEqual((code, out), (2, ""))
-                self.assertRegex(err, r"\Awalkthrough: no hunk [^\n]+ in the diff[^\n]*\n\Z")
-                self.assertNotRegex(err, CONTROL)
+                self.assertEqual(err, "walkthrough: no hunk with this id in the diff; give an id as hunks prints it\n")
         self.assertEqual(self.show(repo, "a#1", "--staged")[:2], (2, ""))  # an empty diff
 
     def test_json_with_show_is_refused(self):

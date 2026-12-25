@@ -88,7 +88,7 @@ class RenderTests(Base):
         before = everything(repo.dir)
         ok, inside = os.path.join(repo.dir, "ok.md"), os.path.join(repo.top, "new.md")
         for args, message in [(("--html", n), "refusing to overwrite the tour file: " + n) for n in (path, repo.dir + "/soft", repo.dir + "/hard")] + [
-                ((), "render needs --md OUT, --html OUT or both"), (("--html", ok), "--md and --html name the same file: " + ok),
+                ((), "render needs --md OUT, --html OUT or both"), (("--html", ok), "--md and --html name the same file"),
                 (("--html", inside), inside + " is in the work tree and not ignored; it would make this tour stale"),
                 (("--html", repo.dir + "/no/a"), "cannot write %s/no/a: No such file or directory" % repo.dir)]:
             with self.subTest(message):

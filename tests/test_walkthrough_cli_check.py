@@ -236,7 +236,7 @@ class StreamTests(Base):
             with self.subTest(args=args):
                 code, out, err = tool(*args, cwd=repo.top)
                 self.assertEqual((code, out), (1 if args[-1] == path or args[0] == "render" else 2, ""))
-                self.assertIn("[2J", err)
+                (self.assertNotIn if "see walkthrough --help" in err else self.assertIn)("[2J", err)  # a usage error does not repeat it
                 self.assertNotRegex(err, CONTROL)
                 self.assertEqual(err.count("\n"), 1)
 

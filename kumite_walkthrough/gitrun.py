@@ -111,7 +111,7 @@ def _call(folder, args, env, stdin):
         raise Problem("git failed: stopped by signal %d" % -code)
     if code:
         first = _first(err)
-        raise GitExit("git failed: " + (said(first) if first else "exit status %d" % code), None if first else code)
+        raise GitExit(_failed(err, first, code), None if first else code)
     return out, err
 
 
@@ -119,6 +119,14 @@ def _first(stderr):
     """The first line of a complaint, or "": git's hints are advice (GIT_GRAFT_FILE brings one), no complaint."""
     lines = stderr.decode("utf-8", "replace").strip().split("\n")
     return next((ln for ln in lines if ln.strip() and not ln.startswith("hint:")), "")
+
+
+def _failed(stderr, line, code=0):
+    """The message for a failure of git: `line` of its standard error, or the exit status when there is none. When a
+    secret is anywhere in that text, no line of it: what marks the secret can stand in another line than its value."""
+    if "***" in said(stderr.decode("utf-8", "replace")):
+        return "git failed: exit status %d; its message is not shown, it may hold a secret" % code
+    return "git failed: " + (said(line) if line else "exit status %d" % code)
 
 
 def run(folder, args, env=None, stdin=None):
@@ -131,7 +139,7 @@ def read_all(folder, args, env=None):
     then not whole, though git ends with 0."""
     out, err = _call(folder, args, env, None)
     if _first(err):
-        raise Problem("git failed: " + said(_first(err)))
+        raise Problem(_failed(err, _first(err)))
     return out
 
 
@@ -149,7 +157,7 @@ def read_diff(folder, args, env=None):
     out, err = _call(folder, args, env, None)
     found = _COMPLAINT.search(err.replace(b"\r", b"\n"))
     if found:
-        raise Problem("git failed: " + said(found.group().decode("utf-8", "replace")))
+        raise Problem(_failed(err, found.group().decode("utf-8", "replace")))
     return out
 
 
@@ -189,7 +197,7 @@ def is_commit(folder, oid):
     if words == [oid, "commit"]:
         return True
     if words == [oid, "missing"] and _first(err):
-        raise Problem("git failed: " + said(_first(err)))
+        raise Problem(_failed(err, _first(err)))
     if len(words) != 2:
         raise Problem("git failed: no clear answer about the object %s" % shown(oid))
     return False

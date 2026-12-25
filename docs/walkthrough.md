@@ -86,7 +86,8 @@ cannot write, that Python does not count as printable, or that is on a fixed lis
 
 Two outputs of `render` whose names differ only by case, or by the way an accent is stored, count as one and are
 refused, also when both files exist. The same holds for an output and the tour file. A name with a drive and no
-separator after it, such as `D:out.md`, is refused as an output and as the tour file of `render`.
+separator after it, such as `D:out.md`, is refused as an output and as the tour file of `render`, and so is one with a
+drive inside a later part.
 
 ## The copy of the index
 
@@ -104,7 +105,9 @@ folder, or into the git folder when the temp folder is inside the work tree.
 When git takes too long, and on Ctrl-C, git is ended, with all it started that is still in its process group. A process
 that left the group stays. On Windows only git itself is ended.
 
-A complaint of git during the diff is exit 2, also when git itself ends well.
+A complaint of git during the diff is exit 2, also when git itself ends well. A message of git that may hold a secret is
+not shown, only git's exit status; what the system says ends at the first `***`. A usage error does not repeat what was
+typed.
 
 Exit 2 is also an answer that could not be given in full, for example when the reader of a pipe closes it before the
 end (`check | head`). It never means that the tour is wrong or right. In `view`, a closed pipe is a way to leave, like
@@ -149,7 +152,8 @@ keys. The output says how many lines hold masked values. File names and ids are 
 
 ## Not verified
 
-- Nothing was run on Windows. What git started there can go on after git was ended.
+- Nothing was run on Windows. What git started there can go on after git was ended; elsewhere, a process that left
+  git's group can.
 - Masking hides what the fixed corpus of the tests holds (`tests/test_walkthrough_mask.py`). Beyond that it is best
   effort: a secret of another form is shown. The sure way to hide a file is `masked_paths`.
 - A masked file that is renamed to an ordinary name is shown under the new name, unless that name is listed too.

@@ -82,9 +82,11 @@ def _split(name):
 
 def _walk(name):
     """The _Place of a name. Each part is asked for with lstat, as os.path.realpath does, but an error is
-    raised (realpath hides it): only the last part may be missing."""
+    raised (realpath hides it): only the last part may be missing. Windows takes `..` and the part before it out of the
+    name as written, before it follows a link; the `..` of a link's own target comes after the link everywhere."""
     _split(name)  # before the join, which drops a drive that is the current one
-    drive, tail = _split(os.path.join(os.getcwd(), name))
+    name = os.path.join(os.getcwd(), name)
+    drive, tail = _split(os.path.normpath(name) if os.sep == "\\" else name)
     root = drive + os.sep
     above, rest, links, link = [(root, os.lstat(root))], _parts(tail), 0, False
     while rest:
@@ -144,7 +146,7 @@ def write(top, source, tour, outs):
     for name, _ in outs:
         place = _checked(top, source, tour, name)
         if any(_same(place, other) for other in places):
-            raise Problem("--md and --html name the same file: %s" % shown(name))
+            raise Problem("--md and --html name the same file")
         places.append(place)
     temps = []
     try:

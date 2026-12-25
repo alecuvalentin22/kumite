@@ -13,6 +13,9 @@ from kumite_walkthrough.model import shown, writable, writing_to
 
 EMPTY = "the diff is empty; there is nothing to walk through"
 KEYS = ("id", "path", "n", "old_start", "old_count", "new_start", "new_count", "added", "removed", "kind")
+# What argparse says of an argument, in the words of 3.9 to 3.14, and what we say instead: its text holds what was typed.
+FORMS = ((r"invalid choice: ", "invalid choice"), (r"invalid \S+ value: ", "invalid value"), (r"expected .*\bargument", "expected an argument"),
+         (r"ignored explicit argument ", "takes no value"), (r"not allowed with argument ", "not allowed with another argument"))
 
 
 class Parser(argparse.ArgumentParser):
@@ -21,15 +24,23 @@ class Parser(argparse.ArgumentParser):
             kwargs["color"] = False
         super().__init__(allow_abbrev=False, **kwargs)
 
-    def parse_known_args(self, args=None, namespace=None):
-        self.given = sys.argv[1:] if args is None else list(args)
-        return super().parse_known_args(args, namespace)
-
     def error(self, message):
-        for part in [p for arg in self.given for p in (arg, arg.partition("=")[2])]:
-            if "***" in term.said(part):  # argparse quotes it, and in that form mask can miss the secret
-                message = message.replace(repr(part), "***")
-        raise Problem("%s; see %s --help" % (term.said(message), self.prog))
+        raise Problem("%s; see %s --help" % (self._usage(message), self.prog))
+
+    def _usage(self, message):
+        """A usage error in words of our own. Of the message only the names of our own arguments are taken; a form
+        that is not known here is "wrong usage"."""
+        actions = {"/".join(a.option_strings) or a.metavar or a.dest: a for a in self._actions}
+        start, _, rest = message.partition(": ")
+        if start == "unrecognized arguments":
+            return start
+        if start == "the following arguments are required":
+            return "%s: %s" % (start, ", ".join(name for name in rest.split(", ") if name in actions))
+        action = actions.get(start[len("argument "):]) if start.startswith("argument ") else None
+        ours = next((ours for form, ours in FORMS if re.match(form, rest)), None)
+        if action is None or ours is None:
+            return "wrong usage"
+        return "%s: %s" % (start, ours) + (" (choose from %s)" % ", ".join(action.choices) if action.choices else "")
 
     def print_help(self, file=None):
         _out(self.format_help())
@@ -99,7 +110,7 @@ def _show(source, asked):
         hid = None
     h = next((h for h in source.hunks if h.id == hid), None)
     if h is None:
-        raise Problem("no hunk %s in the diff; give an id as hunks prints it" % gaps.name(asked))
+        raise Problem("no hunk with this id in the diff; give an id as hunks prints it")
     rows, hidden = gaps.hunk(h, {}, gaps.same_content(source))
     rows = [row.text for row in rows] + ["%d lines hold masked values" % hidden] * bool(hidden)
     _out("\n".join(rows) + "\n")

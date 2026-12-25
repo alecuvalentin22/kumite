@@ -1,5 +1,6 @@
 """What git, the system or an exception says goes through term.said, and a name through model.shown, before it
 enters a message. The first test reads the code: a new way into a message fails until somebody has looked at it."""
+import argparse
 import ast
 import io
 import os
@@ -23,6 +24,11 @@ MAKERS = {"Problem", "GitExit"}
 # (file, function, value): why it is safe there
 LISTED = {
     ("cli.py", "error", "self.prog"): "the name of a command of ours",
+    ("cli.py", "error", "self._usage(message)"): "words of ours only",
+    ("gitrun.py", "_call", "_failed(err, first, code)"): "said of the line, or no line at all",
+    ("gitrun.py", "read_all", "_failed(err, _first(err))"): "the same",
+    ("gitrun.py", "read_diff", "_failed(err, found.group().decode('utf-8', 'replace'))"): "the same",
+    ("gitrun.py", "is_commit", "_failed(err, _first(err))"): "the same",
     ("gitrun.py", "_call", "why(err)"): "said of its text, shown of the file it names",
     ("snapshot.py", "private_index", "gitrun.why(err)"): "the same",
     ("files.py", "read", "_why(err)"): "said of its text; the name is in the message",
@@ -108,7 +114,7 @@ def secrets():
         def call(value):
             out = real(value)
             old, new = ["\n".join(line[1:] for line in v) if lines else v for v in (value, out[0])]
-            if old != new and len(old) < 5000:
+            if old != new:
                 start = len(new[:new.index("***")].rstrip(" ")) if lines else new.index("***")
                 if start == 0 and corpus.MIXED in old:  # rule 6 takes the name before the = too
                     start = old.index(corpus.MIXED)
@@ -116,10 +122,14 @@ def secrets():
             return out
         return call
     with mock.patch.multiple(mask, **{n: record(getattr(mask, n), n in ("hunk", "block")) for n in ("command", "text", "hunk", "block")}):
-        names = [n for n in unittest.defaultTestLoader.getTestCaseNames(corpus.MaskTests) if "linear" not in n]
         ran = unittest.TestResult()
-        unittest.TestSuite(map(corpus.MaskTests, names)).run(ran)
+        unittest.defaultTestLoader.loadTestsFromTestCase(corpus.MaskTests).run(ran)
     return sorted(found.items()), ran
+
+
+COMMANDS = "argument COMMAND: invalid choice (choose from format, hunks, check, render, view); see walkthrough --help"
+UNKNOWN = "unrecognized arguments; see walkthrough --help"
+MISSING = "the following arguments are required: COMMAND; see walkthrough --help"
 
 
 def refusal(*argv):
@@ -130,38 +140,75 @@ def refusal(*argv):
 
 
 class CorpusTests(unittest.TestCase):
-    """Nothing from the start of the first secret on gets out, neither of a text nor of the form argparse gives it."""
+    """Nothing from the start of the first secret on gets out of said, and nothing at all of what was typed out of a usage error."""
+
+    def usage(self, want, *argv):
+        code, err = refusal(*argv)
+        self.assertTrue(code == 2 and err in {"walkthrough: %s\n" % text for text in want}, err[:300])
 
     def test_every_secret_of_the_corpus(self):
         texts, ran = secrets()
-        self.assertTrue(ran.wasSuccessful() and len(texts) > 50, len(texts))
-        head, tail = "unrecognized arguments: ", "; see walkthrough --help\n"
+        self.assertTrue(ran.wasSuccessful() and len(texts) > 60 and max(len(text) for text, _ in texts) > 100000, len(texts))
         for text, start in texts:
-            with self.subTest(text=text):
+            with self.subTest(text=text[:200]):
                 quote = repr(text)[0]
                 before = quote + "".join("\\" + c if c == quote else c if c in "'\"" else repr(c)[1:-1] for c in text[:start])
-                code, usage = refusal("hunks", text)
-                self.assertEqual((code, usage[:13], usage[-len(tail):]), (2, "walkthrough: ", tail))
-                for said, most in ((term.said(text), term.clean(text[:start], True)), (term.said(repr(text)), before),
-                                   (usage[13:-len(tail)], head + term.clean(text[:start], True))):
+                for said, most in ((term.said(text), term.clean(text[:start], True)), (term.said(repr(text)), before)):
                     self.assertEqual(said[-3:], "***")
-                    self.assertTrue(most.startswith(said[:-3].rstrip(" ")), said)
-                why = "the following arguments are required: COMMAND" if text[0] == "-" and " " not in text else "argument COMMAND: invalid choice: ***"
-                self.assertEqual(refusal(text), (2, "walkthrough: " + why + tail))
+                    self.assertTrue(most.startswith(said[:-3].rstrip(" ")), said[:300])
+                for words in ([text], text.split()):
+                    self.usage({COMMANDS, MISSING}, *words)
+                    self.usage({UNKNOWN}, "hunks", *words)
+                    self.usage({UNKNOWN}, "check", "t.json", *words)
+                    if len(words) > 1:
+                        self.usage({UNKNOWN}, "check", *words)
 
-    def test_a_secret_that_only_the_quoted_form_hides_from_mask(self):
+    def test_no_typed_word_is_in_a_usage_error(self):
         word = "short" + "-value"
-        for text in ("--password " + word, "x\n--password " + word, "x\tBearer " + word):
-            self.assertIn(word, term.said(repr(text)))
-            self.assertEqual(refusal(text)[1], "walkthrough: argument COMMAND: invalid choice: ***; see walkthrough --help\n")
-            self.assertEqual(refusal("hunks", "--worktree=" + text)[1],
-                             "walkthrough: argument --worktree: ignored explicit argument ***; see walkthrough hunks --help\n")
-        self.assertIn("invalid choice: 'chekc'", refusal("chekc")[1])
+        for command in ("check", "render", "view"):
+            self.usage({UNKNOWN}, command, "password:", "hunter2")
+        for text in ("--password " + word, "x\n--password " + word, "x\tBearer " + word, "chekc"):
+            self.usage({COMMANDS}, text)
+            self.usage({"argument --worktree: takes no value; see walkthrough hunks --help"}, "hunks", "--worktree=" + text)
+        self.usage({COMMANDS}, "--password", word)
+        self.usage({MISSING}, "--password=" + word)
+        self.usage({"argument --show: expected an argument; see walkthrough hunks --help"}, "hunks", "--show", "--" + word)
+        self.usage({"--diff-sha256 takes the 64 lower-case hex digits that hunks prints after diff_sha256:"}, "hunks", "--commit", "x", "--show", "x", "--diff-sha256", word)
+
+    def test_each_form_of_argparse(self):
+        word = "short" + "-value"
+
+        def free(text):
+            raise argparse.ArgumentTypeError("bad " + text)
+
+        def said(*argv):
+            parser = cli.Parser(prog="p")
+            parser.add_argument("--width", type=int)
+            parser.add_argument("--free", type=free)
+            parser.add_argument("--side", choices=["old", "new"])
+            group = parser.add_mutually_exclusive_group()
+            group.add_argument("--a", action="store_true")
+            group.add_argument("--b", action="store_true")
+            parser.add_argument("file", metavar="FILE")
+            with self.assertRaises(Problem) as ctx:
+                parser.parse_args(argv)
+            return str(ctx.exception)
+        for argv, want in ((("--width=" + word,), "argument --width: invalid value"), (("--width", word), "argument --width: invalid value"),
+                           (("--free", word), "wrong usage"), (("--side", word), "argument --side: invalid choice (choose from old, new)"),
+                           (("--a", "--b"), "argument --b: not allowed with another argument"), ((), "the following arguments are required: FILE"),
+                           (("f", word), "unrecognized arguments")):
+            self.assertEqual(said(*argv), want + "; see p --help")
+        for message in (word, "argument %s: invalid choice: 'x'" % word, "argument --width: " + word, "ambiguous option: --%s could match --x" % word):
+            parser = cli.Parser(prog="p")
+            parser.add_argument("--width")
+            with self.assertRaisesRegex(Problem, "^wrong usage; see p --help$"):
+                parser.error(message)
 
 
 @unittest.skipIf(os.name == "nt", "needs a shell script as git")
 class SecretTests(unittest.TestCase):
     OID = "1" * 40
+    HIDDEN = "git failed: exit status %d; its message is not shown, it may hold a secret"
 
     def setUp(self):
         self.folder = tempfile.mkdtemp(prefix="kw-")
@@ -191,9 +238,26 @@ class SecretTests(unittest.TestCase):
                 with self.subTest(call=call.__name__, status=status, text=text), self.git_says(text, status, out):
                     with self.assertRaises(Problem) as ctx:
                         call(tempfile.gettempdir(), *args)
-                    self.assertTrue(str(ctx.exception).startswith("git failed: " + text[:6]), str(ctx.exception))
-                    self.assertIn("***", str(ctx.exception))
+                    self.assertEqual(str(ctx.exception), self.HIDDEN % status)
                     self.assertNotIn(secret, str(ctx.exception))
+
+    def test_a_secret_in_another_line_than_the_shown_one(self):
+        word = "short" + "-value"
+        option, key = "tool --password \\\n  " + word + "\n", corpus.KEY_BEGIN + "\nMIIEvQIBADANBgkq\n"
+        top = mock.patch.object(gitrun, "top", return_value=tempfile.gettempdir())  # so the first call that fails is the one for the commit
+        for text in ("hint: " + option, "hint: " + key, "fatal: bad\n" + option, "fatal: bad\nhint: " + key, "fatal: bad\rwarning: --password " + word + "\n"):
+            with self.subTest(text=text), self.git_says(text, 128), top:
+                self.assertEqual(refusal("hunks", "--commit", "main"), (2, "walkthrough: " + self.HIDDEN % 128 + " (main)\n"))
+            for call in (gitrun.read_all, gitrun.read_diff):
+                if call is gitrun.read_all or "fatal" in text:
+                    with self.subTest(call=call.__name__, text=text), self.git_says(text, 0), self.assertRaises(Problem) as ctx:
+                        call(tempfile.gettempdir(), ["x"])
+                    self.assertEqual(str(ctx.exception), self.HIDDEN % 0)
+        with self.git_says("hint: --password " + word + "\n", 1), self.assertRaises(gitrun.GitExit) as ctx:
+            gitrun.run(tempfile.gettempdir(), ["x"])
+        self.assertEqual((str(ctx.exception), ctx.exception.silent), (self.HIDDEN % 1, 1))  # hints are still no complaint
+        with self.git_says("hint: a\nfatal: bad\nmore\n", 128), top:
+            self.assertEqual(refusal("hunks", "--commit", "main"), (2, "walkthrough: git failed: fatal: bad (main)\n"))
 
     def test_only_what_git_says_decides_whether_it_was_silent(self):
         for text, silent in (("", 1), ("hint: x\n", 1), ("\x1b\n", None)):

@@ -169,7 +169,7 @@ class SaidTests(unittest.TestCase):
                 return str(got.exception)
             shut = types.SimpleNamespace(write=fail, flush=fail, fileno=lambda: 1, encoding="utf-8")
             with mock.patch.object(cli, "_drop"):
-                texts = {"usage": main("hunks", *says.split(" ")), "output": main("format", stdout=shut)}
+                texts = {"output": main("format", stdout=shut)}
                 with mock.patch.object(sys, "stderr", shut):
                     texts["error output"] = problem(cli._err, "x")
                 with mock.patch.object(viewer_plain, "run", fail), mock.patch.object(cover, "again"):

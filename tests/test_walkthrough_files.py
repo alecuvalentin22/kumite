@@ -179,7 +179,7 @@ class WriteTests(Base):
         self.put(self.at("x"))
         os.link(self.at("x"), self.at("y"))
         for one, two in ((self.at("n"), self.at("n")), (self.at("n"), self.at("N")), (self.at("x"), self.at("y"))):
-            self.refused("--md and --html name the same file: " + two, one, two)
+            self.refused("--md and --html name the same file", one, two)
         self.write(self.at("n"), self.at("x"))
 
     def test_two_new_names_that_differ_by_case_or_by_the_way_an_accent_is_written(self):
@@ -189,7 +189,7 @@ class WriteTests(Base):
         for a, b in (("caf\u00e9", "cafe\u0301"), ("CAF\u00c9", "cafe\u0301"), ("A", "a"), ("\u1fb3\u0301", "\u03b1\u0301\u0345")):
             self.assertTrue(files._same(place(a), place(b)) and files._same(place(b), place(a)), ascii((a, b)))
         self.assertFalse(files._same(place("cafe"), place("caf\u00e9")))
-        with self.assertRaisesRegex(Problem, "^--md and --html name the same file: "):
+        with self.assertRaisesRegex(Problem, "^--md and --html name the same file$"):
             files.write(self.top, "range", files.read(self.file, self.top), [(self.at("caf\u00e9"), b"1"), (self.at("cafe\u0301"), b"2")])
         self.assertEqual(os.listdir(self.out), ["t.json"])
 
@@ -204,7 +204,7 @@ class WriteTests(Base):
         tour = files.Tour(b"", None, mock.Mock(st_dev=0, st_ino=0))
         for one, two in (("caf\u00e9", "cafe\u0301"), ("x", "X")):
             with mock.patch.object(os, "lstat", lstat), mock.patch.object(os, "access", return_value=True), mock.patch.object(os, "replace") as moved:
-                with self.assertRaisesRegex(Problem, "^--md and --html name the same file: "):
+                with self.assertRaisesRegex(Problem, "^--md and --html name the same file$"):
                     files.write(self.top, "range", tour, [(self.at(one), b"1"), (self.at(two), b"2")])
             self.assertEqual((moved.called, len(ids)), (False, 2))
             ids.clear()
@@ -233,6 +233,30 @@ class WriteTests(Base):
                     files._walk("C:\\link")
             target = "D:\\new.md"
             self.assertEqual(files._walk("C:\\link").path, "D:\\new.md")
+
+    def test_on_windows_two_dots_go_before_a_link_is_followed(self):
+        folder, link = mock.Mock(st_mode=stat.S_IFDIR), mock.Mock(st_mode=stat.S_IFLNK)
+        links = {"C:\\work\\link": "..\\archive\\sub", "C:\\work\\up": "link\\..\\report.md"}
+
+        def lstat(path):
+            if path.endswith("report.md"):
+                raise FileNotFoundError(errno.ENOENT, "no such file")
+            return link if path in links else folder
+        with mock.patch.multiple(os, path=ntpath, sep="\\", altsep="/", getcwd=lambda: "C:\\work", lstat=lstat, readlink=links.get):
+            for name, path in (("link\\..\\report.md", "C:\\work\\report.md"), ("C:/work/link/../report.md", "C:\\work\\report.md"),
+                               ("link\\report.md", "C:\\archive\\sub\\report.md"), ("up", "C:\\archive\\report.md")):
+                self.assertEqual(files._walk(name).path, path, name)
+            for name in ("link\\..\\D:\\report.md", ".\\D:\\report.md"):
+                with self.assertRaisesRegex(OSError, "a drive can only come first"):
+                    files._walk(name)
+
+    @unittest.skipIf(os.name == "nt", "there the name is taken as written")
+    def test_elsewhere_two_dots_go_up_from_where_the_link_leads(self):
+        os.makedirs(self.at("archive", "sub"))
+        os.symlink(os.path.join("archive", "sub"), self.at("link"))
+        self.write(self.at("link", "..", "report.md"))
+        self.assertEqual(self.get(self.at("archive", "report.md")), b"new 0")
+        self.assertFalse(os.path.exists(self.at("report.md")))
 
     def test_links_are_not_written_through_and_folder_links_are_resolved(self):
         self.put(self.at("target"))
