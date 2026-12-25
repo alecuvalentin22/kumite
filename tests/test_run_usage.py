@@ -376,9 +376,12 @@ class CodexTests(Case):
         self.refused([thread("a")] + first + [thread("a")] + second, why, 4)
         self.refused([thread("a")] + first + [thread("b")] + second + [thread("a")] + second, why, 7)
         self.refused(first + [thread("a")] + second, why, 3)
-        for ident in (None, "", 7):
-            self.refused([thread("a")] + first + [thread(ident)] + second, why, 4)
-            self.refused([thread(ident)] + first + [thread("a")] + second, why, 4)
+        bare = {"type": "thread.started"}
+        for start in (bare, thread(None), thread(""), thread(" "), thread(7), thread(["a"])):
+            for records, line in (([start] + first, 1), ([start, start] + first, 1), ([thread("a"), start] + first, 2),
+                                  ([thread("a")] + first + [start] + second, 4), ([start] + first + [thread("a")] + second, 1)):
+                self.refused(records, "a thread has no usable id", line)
+        self.assertEqual(self.lines([thread("a")] + first)[-1], "total tokens=101")
         # allowed: two sessions, and one session with no turn before its second start
         self.assertEqual(self.lines([thread("a")] + first + [thread("b")] + second)[-1], "total tokens=352")
         self.assertEqual(self.lines([thread("a"), thread("a")] + second)[-1], "total tokens=251")

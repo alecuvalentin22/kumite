@@ -26,11 +26,12 @@ LINE = "- Agora: %s, demo, coordinator, owner, approved 2026-01-02 %s"
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         self.server.seen.append((self.path, self.headers, body))
         status, headers, data = self.server.answer
-        self.send_response(status)
+        self.wfile.write(status) if isinstance(status, bytes) else self.send_response(status)     # a raw line, or a number
         for name, value in dict({"Content-Length": len(b"".join(data))}, **headers).items():
             for one in value if isinstance(value, list) else [value]:       # [] sends no such header
                 self.send_header(name, one)
@@ -74,9 +75,8 @@ class Case(unittest.TestCase):
         server.seen, server.answer = [], (status, headers, data if isinstance(data, list) else [data])
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         thread.start()
-        self.addCleanup(thread.join)
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
+        for end in (thread.join, server.server_close, server.shutdown):
+            self.addCleanup(end)
         server.url = "http://127.0.0.1:%d" % server.server_port
         return server
 
@@ -85,9 +85,8 @@ class CallTests(Case):
     def test_m1_a_call_is_one_post_with_the_token_and_the_json(self):
         server = self.server(data=b'{"offered_at": 1766500000.25, "t": "a\\u001b\\n\\u007f\xc3\xa9"}')
         path = self.file("body.json", '{"scope": "\u00e9"}')
-        code, out, err = run("--url", server.url, "threads", "--json-file", path)
-        self.assertEqual((code, err), (0, ""))
-        self.assertEqual(out, '{"offered_at": 1766500000.25, "t": "a\\u001b\\n\\u007f\\u00e9"}\n')
+        self.assertEqual(run("--url", server.url, "threads", "--json-file", path),
+                         (0, '{"offered_at": 1766500000.25, "t": "a\\u001b\\n\\u007f\\u00e9"}\n', ""))
         run("--url", server.url + "/", "session_end", "--json", '{"session": "s"}')
         run("--url", server.url, "threads")
         self.assertEqual([(path, json.loads(body)) for path, _, body in server.seen], [
@@ -104,9 +103,8 @@ class CallTests(Case):
                      ["post", "--url", server.url], ["post", "--json", "{}", "--json={}"],
                      ["post", "--json-file", self.file("ok.json", "{}")] + ["--json-file", self.file("ok.json", "{}")],
                      ["post", "--json", "", "--json", "{}"], ["post", "--charter", "a", "--charter", "a"]):
-            with self.subTest(argv=argv):
-                code, out, err = run("--url", server.url, *argv)
-                self.assertEqual((code, out, err.count("\n")), (2, "", 1), err)
+            code, out, err = run("--url", server.url, *argv)
+            self.assertEqual((code, out, err.count("\n")), (2, "", 1), (argv, err))
         self.assertEqual(server.seen, [])
 
     def test_m1_the_operations_are_those_of_the_skill(self):
@@ -118,11 +116,8 @@ class CallTests(Case):
     def test_m3_no_usable_token_is_exit_two_and_nothing_is_sent(self):
         server = self.server()
         for token in (None, "", "short", "has a space in it", "line-break\r\nX: 1", "not-ascii-\u00e9\u00e9"):
-            with self.subTest(token=token):
-                code, out, err = run("--url", server.url, "threads", token=token)
-                self.assertEqual((code, out), (2, ""))
-                self.assertIn("AGORA_TOKEN", err)
-                self.assertFalse(token and token in err)
+            code, out, err = run("--url", server.url, "threads", token=token)
+            self.assertEqual((code, out, "AGORA_TOKEN" in err, bool(token) and token in err), (2, "", True, False), token)
         self.assertEqual(server.seen, [])
 
     def test_m3_the_token_is_never_printed(self):
@@ -163,11 +158,8 @@ class CallTests(Case):
         for status in (400, 404, 409, 429, 500):
             server = self.server(status, b'{"error": "not_found"}')
             code, out, err = run("--url", server.url, "session_end")
-            self.assertEqual((code, out), (1, '{"error": "not_found"}\n'))
-            self.assertIn("status %d" % status, err)
-            self.assertEqual("may have arrived" in err, status == 500)
-            self.assertEqual(len(server.seen), 1)
-        self.assertEqual(run("--url", self.server(201).url, "post")[0], 0)
+            self.assertEqual((code, out, len(server.seen)), (1, '{"error": "not_found"}\n', 1))
+            self.assertEqual(("status %d" % status in err, "may have arrived" in err), (True, status == 500))
         with mock.patch.object(sys, "stdout", None), mock.patch.dict(os.environ, AGORA_TOKEN=TOKEN), \
                 contextlib.redirect_stderr(io.StringIO()):       # an answer that nobody could read is lost
             self.assertEqual(agora_call.main(["--url", self.server().url, "post"]), 3)
@@ -176,11 +168,9 @@ class CallTests(Case):
         for status, data, headers in ((200, b"<html>", {}), (200, b"", {}), (200, b'{"a": ', {}), (404, b"no", {}),
                                       (200, b"12", {}), (200, b'{"a": 1, "a": 2}', {}), (200, b'{"a": "\xff"}', {}),
                                       (200, b'{"a": 1}', {"Content-Length": "99"}), (200, b'{"a": 1e999}', {})):
-            with self.subTest(data=data, status=status):
-                server = self.server(status, data, **headers)
-                code, out, err = run("--url", server.url, "post")
-                self.assertEqual((code, out, len(server.seen)), (3, "", 1))
-                self.assertIn("A write may have arrived", err)
+            server = self.server(status, data, **headers)
+            code, out, err = run("--url", server.url, "post")
+            self.assertEqual((code, out, len(server.seen), "A write may have arrived" in err), (3, "", 1, True), data)
         server = self.server()
         server.shutdown()
         server.server_close()
@@ -197,9 +187,21 @@ class CallTests(Case):
             for status in (200, 404, 500):
                 code, out, err = run("--url", self.server(status, data, **headers).url, "post")
                 self.assertEqual((code, out, "may have arrived" in err), (3, "", True), (headers, status))
-        for status, code in ((206, 3), (101, 3), (600, 3), (200, 0), (203, 0), (404, 1), (500, 1)):
-            self.assertEqual(run("--url", self.server(status, body).url, "post")[0], code, status)
+        others = 101, 199, 201, 202, 203, 204, 205, 206, 207, 226, 299, 600       # only 200 is a success
+        for status, code in [(200, 0), (404, 1), (500, 1)] + [(status, 3) for status in others]:
+            self.assertEqual(run("--url", self.server(status, body).url, "post")[:2], (code, "" if code == 3 else '{"a": 1}\n'))
         self.assertEqual(run("--url", self.server(data=body, **{size: "008"}).url, "post")[0], 0)
+
+    def test_m4_the_status_line_is_read_as_it_came(self):
+        for line in (b"HTTP/1.1 +200 OK", b"HTTP/1.1  200 OK", b"HTTP/1.1 2_00 OK", b"HTTP/1.0 200 OK", b"HTTP/1.1 0200 OK",
+                     b"HTTP/1.1\t200 OK", b"HTTP/1.1 200\tOK", b"HTTP/1.1 200OK", b"HTTP/1.1 20 OK", b"HTTP/1.1 200\x0b",
+                     b"http/1.1 200 OK", b" HTTP/1.1 200 OK", b"HTTP/1.10 200 OK", b"HTTP/1.1 200 O\rK", b"HTTP/1.1",
+                     b"\r\nHTTP/1.1 200 OK", b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK"):
+            for sent in (line, line.replace(b"200", b"404"), line.replace(b"2_00", b"5_00")):
+                code, out, err = run("--url", self.server(sent + b"\r\n").url, "post")
+                self.assertEqual((code, out, "may have arrived" in err), (3, "", True), sent)
+        for line, code in ((b"200 OK", 0), (b"200", 0), (b"200 ", 0), (b"200 All 2 \xe9", 0), (b"404 No", 1), (b"500", 1)):
+            self.assertEqual(run("--url", self.server(b"HTTP/1.1 " + line + b"\r\n").url, "post")[0], code, line)
 
     def test_m2_a_slow_server_meets_the_time_limit(self):
         # each byte comes in time for a socket; only a limit on the whole call ends this
@@ -217,8 +219,7 @@ class CallTests(Case):
             for host in ("127.0.0.1", "localhost"):          # another port, and another host name
                 place = "http://%s:%d/x" % (host, other.server_port)
                 code, out, err = run("--url", self.server(status, b"{}", Location=place).url, "post")
-                self.assertEqual((code, out), (3, ""))
-                self.assertIn("redirect", err)
+                self.assertEqual((code, out, "redirect" in err), (3, "", True))
         proxy = {name: other.url for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY", "https_proxy")}
         self.assertEqual(run("--url", self.server().url, "post", no_proxy="", NO_PROXY="", **proxy)[0], 0)
         self.assertEqual(other.seen, [])
@@ -274,26 +275,23 @@ class EndpointTests(Case):
         self.assertEqual(self.base("http://127.0.0.1"), ("http", "127.0.0.1", 80))
         for url in ("http://localhost:8080", "http://127.0.0.1.example.com", "https://127.0.0.1", "http://127.1",
                     "http://0.0.0.0:8080", "http://0x7f000001", "http://[::ffff:127.0.0.1]", "http://2130706433", REMOTE):
-            with self.subTest(url=url):
-                self.assertIsNone(self.base(url))
-                self.assertIsNotNone(self.base(url, self.file("c.md", LINE % (url, url))))
+            self.assertIsNone(self.base(url), url)
+            self.assertIsNotNone(self.base(url, self.file("c.md", LINE % (url, url))))
 
     def test_m2_a_url_of_another_form_is_refused_with_a_mark_too(self):
         for url in ("http://user@127.0.0.1:8080", "http://127.0.0.1:8080@localhost", "http://127.0.0.1:99999",
                     "http://127.0.0.1:8080/x", "http://127.0.0.1:8080?x", "http://127.0.0.1:8080#x", "127.0.0.1:8080",
                     "ftp://127.0.0.1", "HTTP://127.0.0.1", "http://127.0.0.1:8080\n", "http://127.0.0.1\\@example.com",
                     "http://127.0.0.1:8080//", "http://::1", "http://127.0.0.1:"):
-            with self.subTest(url=url):
-                self.assertIsNone(self.base(url))
-                self.assertIsNone(self.base(url, self.file("c.md", LINE % (url, url))))
+            self.assertIsNone(self.base(url), url)
+            self.assertIsNone(self.base(url, self.file("c.md", LINE % (url, url))), url)
 
     def test_m2_the_mark_must_be_the_owners_form_for_this_endpoint(self):
         good, other = LINE % (REMOTE, REMOTE), "https://other.example.com"
         for text in (good, "# Charter\n\n%s\n- Agora is up\n" % good, LINE % (REMOTE + "/", REMOTE + "/"),
                      good.replace("approved", "`approved") + "`", good.replace("demo", "`demo`"),
                      good.replace(REMOTE + ", ", "`%s`, " % REMOTE)):
-            with self.subTest(text=text):
-                self.assertEqual(self.base(REMOTE, self.file("c.md", text)), ("https", "agora.example.com", 8443))
+            self.assertEqual(self.base(REMOTE, self.file("c.md", text)), ("https", "agora.example.com", 8443))
         for text in (LINE % (REMOTE, other), LINE % (other, REMOTE), LINE % (REMOTE, REMOTE + "0"), "", good + "\n" + good,
                      LINE.split(", approved")[0] % REMOTE, good.replace("2026-01-02", "2026-02-30"),
                      good.replace("2026-01-02 ", ""), good.replace("approved", "not approved"), good + " later",
@@ -302,8 +300,7 @@ class EndpointTests(Case):
                      good.replace("approved", "app`rov`ed"), good.replace("example", "`example`"), good + "`",
                      good.replace("approved", "``approved") + "``", good.replace("approved", "` approved") + "`",
                      good.replace(" " + REMOTE + ",", " `%s," % REMOTE), good.replace("demo", "de`mo"), "`%s`" % good):
-            with self.subTest(text=text):
-                self.assertIsNone(self.base(REMOTE, self.file("c.md", text)))
+            self.assertIsNone(self.base(REMOTE, self.file("c.md", text)), text)
         self.assertIsNone(self.base(REMOTE, self.dir / "none.md"))
 
 
@@ -331,8 +328,7 @@ class NoteTests(Case):
 
     def refused(self, reason, *args, **files):
         code, out, err = self.note(*args, **files)
-        self.assertEqual((code, out), (1, ""), err)
-        self.assertIn(reason, err)
+        self.assertEqual((code, out, reason in err), (1, "", True), (err, args, files))
 
     def test_m5_the_note_has_units_and_step_and_cost_only_with_records(self):
         lines = self.RUNNING + "Step: Merge U2 when its review ends.\n"
@@ -377,22 +373,26 @@ class NoteTests(Case):
                      good.replace(entry, "").replace("Merge U2", "Last log entry: 2\nMerge U2"),
                      good.replace(entry, "").replace("Scratch: none", "Last log entry: 2"),
                      good.replace(fact, "").replace("Scratch: none", fact[2:]), good + "log.md has 7 lines\n"):
-            with self.subTest(text=text):
-                self.refused("does not give one", text)
+            self.refused("cannot be read", text)
+        # a second fact on any line and in any dress; its twin in the same place holds none
+        sha = "sha256 " + "a" * 64
+        for more in ("  8 lines, " + sha, "  8 lines", "  " + "A" * 64, "- Last `log` entry: 1", "LAST\nLOG\nentry 1", "8 _lines_",
+                     "`last``log` **entry**: 1", "- `8`\n  `Lines`", "lines: 8", "1,008 lines", "- line count: 8",
+                     "- charter.md: 8 lines", "- charter.md:\n  " + sha, "- charter.md: %s, 8 lines" % sha):
+            for before in ("\n- charter.md", "\nScratch", "\n\nMerge U2", "\n\nRunning agents"):
+                self.refused("cannot be read", good.replace(before, "\n" + more + before))
+        for more in ("  as it was", "- Last entry: 1", "line 8 of it", "  " + "a" * 40, "- `Charter.md`: `%s`" % sha):
+            self.assertEqual(self.note(good.replace("\n- charter.md", "\n" + more + "\n- charter.md"))[0], 0, more)
         headed = good.replace("Written against:", "## Facts\n").replace("Intent:", "## Old\nIntent:")
         self.assertEqual(self.note(headed)[0], 0)
         self.assertEqual(self.note(good.replace("log.md:", "`log.md`:") + "\nRead log.md.\n")[0], 0)
-
-    def test_m5_facts_that_are_missing_or_double_are_refused(self):
         for old, new in (("Written against:", "Older:"), ("Last log entry: 2", "Entry: 2"), (" 7 lines,", ""),
                          ("Scratch: none", "Last log entry: 1"), ("Scratch: none", "The last log entry says it")):
-            with self.subTest(new=new):
-                self.refused("does not give one", self.next().replace(old, new))
+            self.refused("cannot be read", self.next().replace(old, new))
 
     def test_m5_a_step_that_is_not_clear_is_refused(self):
         for step in ("", "- a2 - U2 - waits on: it", "## Then", "none", "<the one next step>"):
-            with self.subTest(step=step):
-                self.refused("no clear step", self.next(step))
+            self.refused("no clear step", self.next(step))
         for step in ("Intent: 2 old", "Open decisions: none", "**Scratch:** none", "1. Open\ndecisions: x"):
             self.refused("begins with a label", self.next(step))
         self.assertIn("Step: Merge U2 now: it is ready\n", self.note(self.next("Merge U2 now: it is ready"))[1])

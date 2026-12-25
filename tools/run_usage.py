@@ -13,7 +13,8 @@ Codex: the file names no model (not_shown). A line is a turn, not a request, so 
 the number of turns and a length is only an upper bound (`length<=<n>`). It is not_shown for a
 turn above 272000 input tokens. `input` is net of cached and cache-write tokens.
 Output of a run and of its resume in one file is refused: the later turn may show a running total
-that holds the earlier one. So is a thread with no completed turn beside turns of another thread.
+that holds the earlier one. So is a thread with no completed turn beside turns of another thread,
+and each thread that starts without a usable id.
 
 Output, key=value: one line per request, one per model and role, advisor_calls, and the total
 tokens of all rows. cache_write_unknown holds cache writes whose lifetime the file does not
@@ -309,12 +310,13 @@ def read_codex(records, since):
             raise Untrusted("the run has a failed turn or an error", line)
         if kind == "thread.started":
             thread = item.get("thread_id")
+            if not isinstance(thread, str) or not thread.strip():
+                raise Untrusted("a thread has no usable id", line)
             if started is not None:
                 raise Untrusted("a turn has no completed end", started)
             if empty is not None and thread != threads[-1]:
                 raise Untrusted("a thread has no completed turn", empty)
-            if rows and (not threads or not all(isinstance(t, str) and t for t in threads + [thread])
-                         or thread in threads):
+            if rows and (not threads or thread in threads):
                 raise Untrusted("a resumed session, or one that cannot be told from it: "
                                 "its turns may show a running total", line)
             threads.append(thread)

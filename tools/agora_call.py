@@ -23,27 +23,28 @@ a message of this tool `[token]` stands for it. A token that the server changed 
 not recognised. A call whose JSON holds the token is not sent.
 
 A call prints the JSON answer on one line, with control and non-ASCII characters escaped.
-There is never a second try. An answer counts only if it is proven whole: exactly one
-Content-Length in plain digits, a body of just that length up to the end of the connection, no
-Transfer-Encoding, no Content-Range, no status 206. Exit codes of a call:
-  0  Agora answered 2xx
+There is never a second try. An answer counts only if it is proven whole: a first line `HTTP/1.1 `,
+three digits, then its end or a space and the reason; exactly one Content-Length in plain digits, a
+body of just that length up to the end of the connection, no Transfer-Encoding, no Content-Range.
+Exit codes of a call:
+  0  Agora answered 200; no other status is a success
   1  Agora refused (4xx or 5xx): the answer is on stdout, its status on stderr
   2  a usage error, a URL or charter that is not allowed, or no usable token; nothing was sent
-  3  Agora was not reached, or the answer is late, not proven whole, of another status, no JSON,
-     holds the token, or could not be printed. A write may have arrived: read the state in Agora
+  3  Agora was not reached, or the answer is late, not proven whole, of another status (201, 204),
+     no JSON, holds the token, or could not be printed. A write may have arrived: read the state in Agora
      before you send it again
 
 `note` sends nothing and needs no token. It prints the active units of units.md (running, review,
 dispatching, orphaned), the present step of next.md, and the short cost line if there are cost records.
 next.md must look like examples/focus/next.md. The last log entry, the line count and the sha256 of
-log.md stand once each in the whole file, in its one facts section, `Written against:`. The step is the
-text between the first empty line after the `Running agents` line and the next empty line: one step,
-no list item or heading, at most 500 characters. It must not begin with one or two words and a colon,
-as `Intent:` or `Open decisions:`. units.md must hold one table with each column name once. A state
-that only begins as an active one (`running:`) is refused: oversee_check.py does not count it.
-Exit codes of `note`: 0 printed; 2 a usage error, or a stdout that takes no text; 1 refused, with
-the reason: a file cannot be read, is unclear or changed during the read, or the facts in next.md are
-not those of log.md now. Then next.md is old: write it anew first.
+log.md stand in its one facts section, `Written against:`. A second last log entry, number of lines or
+sha256 anywhere in the file, of anything, is refused; only the sha256 of charter.md may stand on its
+own line. The step is the text between the first empty line after the `Running agents` line and the
+next one: one step, no list item or heading, at most 500 characters. It must not begin with one or
+two words and a colon, as `Intent:` or `Open decisions:`. units.md must hold one table with each column
+name once. A state that only begins as an active one (`running:`) is refused: oversee_check.py skips it.
+Exit codes of `note`: 0 printed; 2 a usage error, or a stdout that takes no text; 1 refused, with the
+reason: a file cannot be read, is unclear or changed during the read, or next.md is old: write it anew.
 --help goes alone, and each option is given once.
 """
 import argparse
@@ -62,18 +63,16 @@ _KEEP = sys.dont_write_bytecode
 sys.dont_write_bytecode = True      # the tool writes nothing
 import cost_table  # noqa: E402
 import focus_doctor  # noqa: E402
-from focus_check import LAST_ENTRY, SAYS_LAST, Unreadable, read_text  # noqa: E402
-from lead_handover import LINE_COUNTS, SHA, Log  # noqa: E402
+from focus_check import LAST_ENTRY, Unreadable, read_text  # noqa: E402
+from lead_handover import Log  # noqa: E402
 from oversee_check import ACTIVE_EXACT, ACTIVE_PLAIN, AGORA_LINE, count_active, split_row  # noqa: E402
 from run_usage import Parser, Usage, no_constant, no_duplicates, put  # noqa: E402
 sys.dont_write_bytecode = _KEEP
 
 OPERATIONS = ("session_start", "session_heartbeat", "session_end", "post", "reply", "handover_respond",
               "threads", "thread_get", "thread_state")
-LIMIT = 30                 # seconds for a whole call
-STEP_MAX = 500
+LIMIT, STEP_MAX = 30, 500          # seconds for a whole call, characters of a step
 BASE = re.compile(r"(https?)://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::([1-9][0-9]{0,4}))?")
-LOOPBACK = ("127.0.0.1", "[::1]")
 MARKED = re.compile(r"\s*[-*]?\s*Agora:\s*([^\s,`]+),(?:\s*[^\s,;`]+,){2}\s*[^\s,;`]+,"
                     r"\s*approved ([0-9]{4}-[0-9]{2}-[0-9]{2}) ([^\s,;`]+)\s*")
 TICKED = re.compile(r"(Agora:|,)\s*`(?!\s)([^`,]+)(?<!\s)`\s*(?=,|$)")       # around a whole field
@@ -81,6 +80,10 @@ TOKEN = re.compile(r"[!-~]{8,}")
 AGENTS = re.compile(r"Running agents\b", re.I)
 NOT_A_STEP = re.compile(r"\s*(?:[-*]\s|#|<|none\.?\s*$)", re.I)
 LABEL = re.compile(r"[\W_]*(?:\d+[.)]\s+)?[^\s:]+(?:\s+[^\s:]+)?\s*:")
+STATUS = re.compile(rb"HTTP/1\.1 ([0-9]{3})(?: [\t -~\x80-\xff]*)?\r\n")      # http.client takes more
+CHARTER_SHA = re.compile(r"\s*(?:[-+]\s+)?charter\.md:?\s+sha256:?\s+[0-9a-f]{64}\s*", re.I)
+ONCE = (re.compile(r"last[\W_]*log[\W_]*entr", re.I), re.compile(r"[0-9a-f]{64}", re.I),   # a fact, wherever it stands
+        re.compile(r"[0-9]\s*lines?\b|\bline(?:s|\s+count)\b[\s:=]*[0-9]", re.I))
 MAY_HAVE_ARRIVED = "no second try was made. A write may have arrived: read the state in Agora before you send it again"
 
 
@@ -113,7 +116,7 @@ def check_base(url, charter):
     if not found or int(found.group(3) or 1) > 65535:
         raise Usage("--url must be http(s)://<host>[:<port>], with no user name and no path")
     scheme, host, port = found.groups()
-    if scheme != "http" or host not in LOOPBACK:
+    if scheme != "http" or host not in ("127.0.0.1", "[::1]"):
         if charter is None:
             raise Usage("--url is not http on 127.0.0.1 or [::1]: it needs --charter with the owner's mark")
         check_mark(base, charter)
@@ -138,9 +141,7 @@ def check_mark(base, charter):
 
 
 def body_of(args, token):
-    text = "{}" if args.json is None else args.json
-    if args.json_file is not None:
-        text = read_text(args.json_file)
+    text = read_text(args.json_file) if args.json_file is not None else "{}" if args.json is None else args.json
     try:
         body = json.loads(text, parse_constant=no_constant, object_pairs_hook=no_duplicates)
         sent = json.dumps(body, allow_nan=False)
@@ -154,7 +155,7 @@ def body_of(args, token):
 
 
 def ask(target, operation, body, token):
-    """(status, bytes) of the one answer. http.client uses no proxy and follows no redirect."""
+    """(status, bytes) of the one answer, read as it came. No proxy is used and no redirect followed."""
     scheme, host, port = target
     kind = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
     connection = kind(host, port, timeout=LIMIT)
@@ -162,18 +163,20 @@ def ask(target, operation, body, token):
         connection.request("POST", "/api/v1/agora/" + operation, body=body, headers={
             "Content-Type": "application/json", "Accept": "application/json", "Connection": "close",
             "Authorization": "Bearer " + token})
-        answer = connection.getresponse()
-        status, head, lengths = answer.status, answer.headers, answer.headers.get_all("Content-Length", [])
+        with connection.sock.makefile("rb") as stream:
+            found = STATUS.fullmatch(stream.readline(65537))
+            if not found:
+                raise Lost("the answer does not begin with `HTTP/1.1`, a space and a status of three digits")
+            status, head = int(found.group(1)), http.client.parse_headers(stream)
+            data = stream.read()       # to the end of the connection
         if 300 <= status < 400:
             raise Lost("status %d, a redirect: it is not followed" % status)
+        lengths = head.get_all("Content-Length", [])
         # a header line that cannot be read ends the headers for the parser: the rest is its payload
-        if (status == 206 or status // 100 not in (2, 4, 5) or head.defects or head.get_payload()
+        if (status != 200 and status // 100 not in (4, 5) or head.defects or head.get_payload()
                 or "Content-Range" in head or "Transfer-Encoding" in head
-                or len(lengths) != 1 or not re.fullmatch("[0-9]+", lengths[0])):
-            raise Lost("status %d, but status and headers do not prove a whole answer" % status)
-        data = answer.fp.read()        # to the end of the connection: read() would hide what follows the length
-        if len(data) != int(lengths[0]):
-            raise Lost("status %d, but the body has not the length that the answer names" % status)
+                or len(lengths) != 1 or not re.fullmatch("[0-9]+", lengths[0]) or len(data) != int(lengths[0])):
+            raise Lost("status %d, but status, headers and length do not prove a whole answer" % status)
         return status, data
     finally:
         connection.close()
@@ -200,11 +203,9 @@ def in_time(*call):
 
 
 def call(args):
-    token = os.environ.get("AGORA_TOKEN")
-    if not token:
-        raise Usage("the environment variable AGORA_TOKEN is not set")
+    token = os.environ.get("AGORA_TOKEN", "")
     if not TOKEN.fullmatch(token):
-        raise Usage("AGORA_TOKEN is not 8 or more printable ASCII characters with no space")
+        raise Usage("AGORA_TOKEN is not set, or not 8 or more printable ASCII characters with no space")
     target = check_base(args.url, args.charter)
     status, data = in_time(target, args.operation, body_of(args, token), token)
     held = "status %d, but the answer held the token: it is not shown" % status
@@ -221,28 +222,27 @@ def call(args):
         raise Lost(held)
     if not put(sys.stdout, line):
         raise Lost("status %d, but the answer could not be printed" % status)
-    if 200 <= status < 300:
+    if status == 200:
         return 0
-    more = "; " + MAY_HAVE_ARRIVED if status >= 500 else ""
-    say(sys.stderr, "agora_call: Agora refused: status %d%s" % (status, more))
+    say(sys.stderr, "agora_call: Agora refused: status %d%s"
+        % (status, "; " + MAY_HAVE_ARRIVED if status >= 500 else ""))
     return 1
 
 
 def check_facts(text, log):
     """next.md must be written against log.md as it is now."""
-    lines, numbers = text.replace("`", "").splitlines(), LAST_ENTRY.findall(text)
-    own = "\n".join(line for line in lines if "log.md" in line)
-    once = (numbers, SAYS_LAST.findall(text), SHA.findall(own), [n for p in LINE_COUNTS for n in p.findall(own)],
-            [line for line in lines if focus_doctor.FACTS.match(line) or re.search("written against", line, re.I)])
+    lines = re.sub("[`*_]", "", text).splitlines()
+    whole = "\n".join(line for line in lines if not CHARTER_SHA.fullmatch(line))
+    once = [[line for line in lines if focus_doctor.FACTS.match(line) or re.search("written against", line, re.I)],
+            LAST_ENTRY.findall(text)] + [fact.findall(whole) for fact in ONCE]
     facts = focus_doctor.log_facts(text)
     # two line counts in place of the entry: the doctor finds no facts then, if it reads that line at all
     probe = focus_doctor.log_facts(LAST_ENTRY.sub("last log.md 1 lines, 2 lines", text))
     if facts is None or probe is not None or any(len(found) != 1 for found in once):
-        raise Refused("next.md does not give one last log entry, one line count and one sha256 of log.md, "
-                      "once each, in one facts section")
+        raise Refused("the facts of next.md cannot be read: each must stand once in the whole file, in one section")
     if not log.entries:
         raise Refused("log.md has no entry that can be read, in the form of examples/focus/log.md")
-    if (int(numbers[0]),) + facts != (log.entries[-1].number, log.total, log.sha(log.total)):
+    if (int(once[1][0]),) + facts != (log.entries[-1].number, log.total, log.sha(log.total)):
         raise Refused("next.md is old: its last log entry, line count or sha256 is not that of log.md now")
 
 
