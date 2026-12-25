@@ -1,9 +1,11 @@
 import contextlib
 import hashlib
+import http.client
 import io
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -29,14 +31,15 @@ class Handler(BaseHTTPRequestHandler):
         self.server.seen.append((self.path, self.headers, body))
         status, headers, data = self.server.answer
         self.send_response(status)
-        for name, value in headers.items():
-            self.send_header(name, value)
+        for name, value in dict({"Content-Length": len(b"".join(data))}, **headers).items():
+            for one in value if isinstance(value, list) else [value]:       # [] sends no such header
+                self.send_header(name, one)
         self.end_headers()
-        for piece in data if isinstance(data, list) else [data]:
+        for piece in data:
             with contextlib.suppress(OSError):
                 self.wfile.write(piece)
                 self.wfile.flush()
-            if isinstance(data, list):
+            if len(data) > 1:
                 time.sleep(0.05)
 
     do_GET = do_POST
@@ -66,9 +69,9 @@ class Case(unittest.TestCase):
         (self.dir / name).write_text(text, encoding="utf-8")
         return self.dir / name
 
-    def server(self, status=200, data=b'{"ok": true}', **headers):
-        server = HTTPServer(("127.0.0.1", 0), Handler)
-        server.seen, server.answer = [], (status, headers, data)
+    def server(self, status=200, data=b'{"ok": true}', kind=HTTPServer, host="127.0.0.1", **headers):
+        server = kind((host, 0), Handler)
+        server.seen, server.answer = [], (status, headers, data if isinstance(data, list) else [data])
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         thread.start()
         self.addCleanup(thread.join)
@@ -97,7 +100,10 @@ class CallTests(Case):
         for argv in (["decide"], ["agora_post"], ["../post"], ["post", "--json", "[]"], ["post", "--json", "{"],
                      ["post", "--json", '{"a": 1, "a": 2}'], ["post", "--json", '{"a": NaN}'],
                      ["post", "--json", "{}", "--json-file", self.file("ok.json", "{}")], ["post", "--focus", "x"],
-                     ["post", "--json-file", self.dir / "none"], ["note"]):
+                     ["post", "--json-file", self.dir / "none"], ["note"], ["post", "--help"], ["-h", "post"],
+                     ["post", "--url", server.url], ["post", "--json", "{}", "--json={}"],
+                     ["post", "--json-file", self.file("ok.json", "{}")] + ["--json-file", self.file("ok.json", "{}")],
+                     ["post", "--json", "", "--json", "{}"], ["post", "--charter", "a", "--charter", "a"]):
             with self.subTest(argv=argv):
                 code, out, err = run("--url", server.url, *argv)
                 self.assertEqual((code, out, err.count("\n")), (2, "", 1), err)
@@ -105,7 +111,7 @@ class CallTests(Case):
 
     def test_m1_the_operations_are_those_of_the_skill(self):
         text = (ROOT / "kit" / "skills" / "oversee.md").read_text(encoding="utf-8")
-        named = set(re.findall(r"\bagora_([a-z_]+)", text))
+        named = set(re.findall(r"\bagora_([a-z_]+)\b(?!\.py)", text))
         # described there in words: a reply to a ruling, and the read of one thread
         self.assertEqual(set(agora_call.OPERATIONS), named | {"reply", "thread_get"})
 
@@ -120,13 +126,18 @@ class CallTests(Case):
         self.assertEqual(server.seen, [])
 
     def test_m3_the_token_is_never_printed(self):
-        echo = json.dumps({"error": "bad token " + TOKEN, TOKEN: ["Bearer " + TOKEN]}).encode()
-        for status, code in ((200, 0), (401, 1)):
-            done = run("--url", self.server(status, echo).url, "threads")
-            self.assertEqual(done[:2], (code, '{"error": "bad token [token]", "[token]": ["Bearer [token]"]}\n'))
-            self.assertNotIn("made-up", done[2])
-        self.assertEqual(run("--url", self.server(data=b'{"n": 1234567890}').url, "threads", token="1234567890")[1],
-                         '{"n": [token]}\n')
+        # an answer that holds it, as a value, a key, a number, an escape or an error's text, is not shown at all
+        escaped = "".join("\\u%04x" % ord(c) for c in TOKEN)
+        for token, data in ((TOKEN, json.dumps({"error": "bad token " + TOKEN})), (TOKEN, json.dumps({TOKEN: 1})),
+                            (TOKEN, '{"a": "%s"}' % escaped), (TOKEN, json.dumps({"a": repr(TOKEN)})), (TOKEN, TOKEN),
+                            ("1234567890", '{"n": 1234567890}'), ("12345678.90", '{"n": 12345678.90}')):
+            for status in (200, 401):
+                code, out, err = run("--url", self.server(status, data.encode()).url, "threads", token=token)
+                self.assertEqual((code, out), (3, ""), data)
+                self.assertRegex(err, "held the token.*may have arrived")
+                self.assertFalse(token in err or "made-up" in err or "bad" in err)
+        near = self.server(data=b'{"n": 123456789}').url
+        self.assertEqual(run("--url", near, "threads", token="1234567890")[1], '{"n": 123456789}\n')
         # an answer that is no JSON, one that breaks HTTP, and arguments that hold it
         plain = self.server(500, TOKEN.encode())
         for argv in ([plain.url, "threads"], ["http://%s@127.0.0.1:1" % TOKEN, "threads"], [plain.url, TOKEN],
@@ -175,6 +186,21 @@ class CallTests(Case):
         server.server_close()
         self.assertEqual(run("--url", server.url, "post")[:2], (3, ""))
 
+    def test_m4_an_answer_that_is_not_proven_whole_is_exit_three(self):
+        body, size = b'{"a": 1}', "Content-Length"
+        chunks = {"Transfer-Encoding": "chunked"}
+        sizes = [], ["8", "8"], "8, 8", "-1", "+8", "x", "7", "9"
+        for data, headers in [(body, {size: value}) for value in sizes] + [
+                (body + b" ", {size: "8"}), (body, {"Content-Range": "bytes 0-7/90"}), (body, chunks),
+                (b"8\r\n" + body + b"\r\n0\r\n", dict(chunks, **{size: []})),
+                (body, {"X": "1\r\nno header line\r\nTransfer-Encoding: chunked"})]:
+            for status in (200, 404, 500):
+                code, out, err = run("--url", self.server(status, data, **headers).url, "post")
+                self.assertEqual((code, out, "may have arrived" in err), (3, "", True), (headers, status))
+        for status, code in ((206, 3), (101, 3), (600, 3), (200, 0), (203, 0), (404, 1), (500, 1)):
+            self.assertEqual(run("--url", self.server(status, body).url, "post")[0], code, status)
+        self.assertEqual(run("--url", self.server(data=body, **{size: "008"}).url, "post")[0], 0)
+
     def test_m2_a_slow_server_meets_the_time_limit(self):
         # each byte comes in time for a socket; only a limit on the whole call ends this
         server = self.server(data=[b" "] * 40 + [b"{}"])
@@ -188,10 +214,12 @@ class CallTests(Case):
     def test_m2_no_redirect_and_no_proxy(self):
         other = self.server()
         for status in (301, 302, 303, 307, 308):
-            code, out, err = run("--url", self.server(status, b"{}", Location=other.url + "/x").url, "post")
-            self.assertEqual((code, out), (3, ""))
-            self.assertIn("redirect", err)
-        proxy = {name: other.url for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY")}
+            for host in ("127.0.0.1", "localhost"):          # another port, and another host name
+                place = "http://%s:%d/x" % (host, other.server_port)
+                code, out, err = run("--url", self.server(status, b"{}", Location=place).url, "post")
+                self.assertEqual((code, out), (3, ""))
+                self.assertIn("redirect", err)
+        proxy = {name: other.url for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY", "https_proxy")}
         self.assertEqual(run("--url", self.server().url, "post", no_proxy="", NO_PROXY="", **proxy)[0], 0)
         self.assertEqual(other.seen, [])
 
@@ -208,6 +236,30 @@ class CallTests(Case):
 
 
 class EndpointTests(Case):
+    def test_m2_the_connection_goes_to_the_host_and_port_that_were_checked(self):
+        places = []
+
+        def connect(connection):
+            places.append((type(connection).__name__, connection.host, connection.port))
+            raise OSError("no connection in this test")
+        charter = self.file("c.md", LINE % ("https://[::2]", "https://[::2]"))
+        with mock.patch.object(http.client.HTTPConnection, "connect", connect), \
+                mock.patch.object(http.client.HTTPSConnection, "connect", connect):
+            for url in ("http://[::1]", "http://[::1]:8080", "http://127.0.0.1", "https://[::2]"):
+                self.assertEqual(run("--url", url, "--charter", charter, "threads")[0], 3)
+        self.assertEqual(places, [("HTTPConnection", "::1", 80), ("HTTPConnection", "::1", 8080),
+                                  ("HTTPConnection", "127.0.0.1", 80), ("HTTPSConnection", "::2", 443)])
+
+    def test_m2_a_call_reaches_the_ipv6_loopback(self):
+        class Six(HTTPServer):
+            address_family = socket.AF_INET6
+        try:
+            server = self.server(kind=Six, host="::1")
+        except OSError as err:
+            self.skipTest("no IPv6 loopback on this machine: %s" % err)
+        self.assertEqual(run("--url", "http://[::1]:%d" % server.server_port, "threads")[:2], (0, '{"ok": true}\n'))
+        self.assertEqual(len(server.seen), 1)
+
     def base(self, url, charter=None):
         """The target that would be called, or None when the tool refuses."""
         with mock.patch.object(agora_call, "ask", return_value=(200, b"{}")) as ask:
@@ -219,7 +271,7 @@ class EndpointTests(Case):
     def test_m2_loopback_needs_no_charter_and_any_other_does(self):
         self.assertEqual(self.base("http://127.0.0.1:8080"), ("http", "127.0.0.1", 8080))
         self.assertEqual(self.base("http://[::1]:8080/"), ("http", "::1", 8080))
-        self.assertEqual(self.base("http://127.0.0.1"), ("http", "127.0.0.1", None))
+        self.assertEqual(self.base("http://127.0.0.1"), ("http", "127.0.0.1", 80))
         for url in ("http://localhost:8080", "http://127.0.0.1.example.com", "https://127.0.0.1", "http://127.1",
                     "http://0.0.0.0:8080", "http://0x7f000001", "http://[::ffff:127.0.0.1]", "http://2130706433", REMOTE):
             with self.subTest(url=url):
@@ -238,14 +290,18 @@ class EndpointTests(Case):
     def test_m2_the_mark_must_be_the_owners_form_for_this_endpoint(self):
         good, other = LINE % (REMOTE, REMOTE), "https://other.example.com"
         for text in (good, "# Charter\n\n%s\n- Agora is up\n" % good, LINE % (REMOTE + "/", REMOTE + "/"),
-                     good.replace("approved", "`approved") + "`"):
+                     good.replace("approved", "`approved") + "`", good.replace("demo", "`demo`"),
+                     good.replace(REMOTE + ", ", "`%s`, " % REMOTE)):
             with self.subTest(text=text):
                 self.assertEqual(self.base(REMOTE, self.file("c.md", text)), ("https", "agora.example.com", 8443))
         for text in (LINE % (REMOTE, other), LINE % (other, REMOTE), LINE % (REMOTE, REMOTE + "0"), "", good + "\n" + good,
                      LINE.split(", approved")[0] % REMOTE, good.replace("2026-01-02", "2026-02-30"),
                      good.replace("2026-01-02 ", ""), good.replace("approved", "not approved"), good + " later",
                      good.replace("- Agora:", "- Remote:"), good.replace("https", "http"),
-                     good.replace(", approved", ". Not yet: approved")):
+                     good.replace(", approved", ". Not yet: approved"), good.replace("approved", "`approved`"),
+                     good.replace("approved", "app`rov`ed"), good.replace("example", "`example`"), good + "`",
+                     good.replace("approved", "``approved") + "``", good.replace("approved", "` approved") + "`",
+                     good.replace(" " + REMOTE + ",", " `%s," % REMOTE), good.replace("demo", "de`mo"), "`%s`" % good):
             with self.subTest(text=text):
                 self.assertIsNone(self.base(REMOTE, self.file("c.md", text)))
         self.assertIsNone(self.base(REMOTE, self.dir / "none.md"))
@@ -263,7 +319,7 @@ class NoteTests(Case):
                 "- charter.md: sha256 %s\n\nIntent: 1 old | run: old step\nScratch: none\n\nRunning agents%s\n\n%s\n"
                 % (entry, count, hashlib.sha256(log.encode()).hexdigest(), "0" * 64, agents, step))
 
-    def note(self, text=None, **files):
+    def note(self, text=None, token=None, **files):
         files = dict({"log": self.LOG, "units": self.UNITS, "next": text or self.next()}, **files)
         for name, content in files.items():
             if content is None:
@@ -271,7 +327,7 @@ class NoteTests(Case):
             else:
                 self.file(name + ".md", content)
         with mock.patch.object(agora_call, "ask", side_effect=AssertionError("sent")):
-            return run("note", "--focus", self.dir, token=None)
+            return run("note", "--focus", self.dir, token=token)
 
     def refused(self, reason, *args, **files):
         code, out, err = self.note(*args, **files)
@@ -281,6 +337,7 @@ class NoteTests(Case):
     def test_m5_the_note_has_units_and_step_and_cost_only_with_records(self):
         lines = self.RUNNING + "Step: Merge U2 when its review ends.\n"
         self.assertEqual(self.note(), (0, lines, ""))
+        self.assertEqual(self.note(token=TOKEN), (0, lines, ""))        # `ask` fails here if it is called
         (self.dir / "cost").mkdir()
         self.assertEqual(self.note(), (0, lines, ""))
         self.file("cost/a.cost", self.COST)
@@ -299,6 +356,33 @@ class NoteTests(Case):
         self.refused("no entry", self.next(log="# Log\n", count=1), log="# Log\n")
         self.assertEqual(self.note(self.next(entry=3, count=10, log=grown), log=grown)[0], 0)
 
+    def test_m5_a_file_that_changes_during_the_read_is_refused(self):
+        real = agora_call.cost_table.cost_files
+        for name in ("next", "log", "units", "other"):
+            def change(focus):
+                with open(self.dir / (name + ".md"), "a", encoding="utf-8") as handle:
+                    handle.write("\nmore\n")
+                return real(focus)
+            with self.subTest(name=name), mock.patch.object(agora_call.cost_table, "cost_files", change):
+                code, _, err = self.note()
+                self.assertEqual((code, "changed during" in err), (0, False) if name == "other" else (1, True))
+
+    def test_m5_the_facts_stand_once_in_one_section(self):
+        good = self.next()
+        fact = re.search("- log.md: .*", good).group()
+        section = good[good.index("Written against:"):good.index("- charter.md")]
+        entry = "- Last log entry: 2 - commit none\n"
+        for text in (good + "\n" + section, good + "\n## Facts\n", good + "\n**Written against:** old\n",
+                     good + fact + "\n", good.replace(fact, fact + "\n" + fact), good.replace(entry, entry * 2),
+                     good.replace(entry, "").replace("Merge U2", "Last log entry: 2\nMerge U2"),
+                     good.replace(entry, "").replace("Scratch: none", "Last log entry: 2"),
+                     good.replace(fact, "").replace("Scratch: none", fact[2:]), good + "log.md has 7 lines\n"):
+            with self.subTest(text=text):
+                self.refused("does not give one", text)
+        headed = good.replace("Written against:", "## Facts\n").replace("Intent:", "## Old\nIntent:")
+        self.assertEqual(self.note(headed)[0], 0)
+        self.assertEqual(self.note(good.replace("log.md:", "`log.md`:") + "\nRead log.md.\n")[0], 0)
+
     def test_m5_facts_that_are_missing_or_double_are_refused(self):
         for old, new in (("Written against:", "Older:"), ("Last log entry: 2", "Entry: 2"), (" 7 lines,", ""),
                          ("Scratch: none", "Last log entry: 1"), ("Scratch: none", "The last log entry says it")):
@@ -309,6 +393,9 @@ class NoteTests(Case):
         for step in ("", "- a2 - U2 - waits on: it", "## Then", "none", "<the one next step>"):
             with self.subTest(step=step):
                 self.refused("no clear step", self.next(step))
+        for step in ("Intent: 2 old", "Open decisions: none", "**Scratch:** none", "1. Open\ndecisions: x"):
+            self.refused("begins with a label", self.next(step))
+        self.assertIn("Step: Merge U2 now: it is ready\n", self.note(self.next("Merge U2 now: it is ready"))[1])
         self.refused("over 500", self.next("x" * 501))
         self.refused("0 `Running agents` lines", self.next().replace("Running agents", "Agents"))
         self.assertIn("Step: 1. Do it\n", self.note(self.next("1. Do it\n\nMore.", agents=": none"))[1])
@@ -316,7 +403,14 @@ class NoteTests(Case):
 
     def test_m5_units_that_cannot_be_told_are_refused(self):
         self.refused("units.md", units="| unit | state |\n|---|---|\n| U1 |\n")
-        self.refused("no table", units="U1 runs\n")
+        table = "| unit | state |%s\n|---|---|%s\n| U1 | running |%s\n"
+        self.assertIn("Running units: U1 (running)\n", self.note(units=table % (" wait |", "---|", " planned |"))[1])
+        for more in (" state |", " **State** |", " unit |"):
+            self.refused("a column name twice", units=table % (more, "---|", " planned |"))
+        self.refused("not one table", units=(table % ("", "", "") + "\n") * 2)
+        self.refused("not one table", units="U1 runs\n")
+        for state in ("running: a1", "running, a1", "**running**", "review."):
+            self.refused("does not count it", units="| unit | state |\n|---|---|\n| U1 | %s |\n" % state)
         self.refused("no clear name", units="| unit | state |\n|---|---|\n| `;` | running |\n")
         self.assertIn("Running units: none\n", self.note(units="| unit | state |\n|---|---|\n| U1 | runningx |\n")[1])
         for name in ("units", "next", "log"):
@@ -325,9 +419,11 @@ class NoteTests(Case):
 
     def test_m5_note_takes_only_a_focus(self):
         self.note()
-        for more in (["--url", "http://127.0.0.1:1"], ["--json", "{}"], ["--charter", "x"], ["x"]):
+        for more in (["--url", "http://127.0.0.1:1"], ["--json", "{}"], ["--charter", "x"], ["x"],
+                     ["--focus", self.dir], ["--help"], ["-h"]):
             self.assertEqual(run("note", "--focus", self.dir, *more)[:2], (2, ""))
         self.assertEqual(run("note", "--focus", "")[0], 2)
+        self.assertEqual([run(one)[0] for one in ("--help", "-h")], [0, 0])
 
 
 if __name__ == "__main__":

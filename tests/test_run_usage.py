@@ -368,7 +368,7 @@ class CodexTests(Case):
 
     def test_k178_a_resumed_codex_session_in_one_file_is_unknown(self):
         # Made up: the second turn shows 250, the total of the session with the first 100 in it.
-        # Wrong versions: the sum (350 is too much), or the last turn alone (too low if it is no total).
+        # Wrong versions: the sum (352 is too much), or the last turn alone (too low if it is no total).
         def thread(ident):
             return {"type": "thread.started", "thread_id": ident}
         first, second = [STARTED, turn(100)], [STARTED, turn(250)]
@@ -382,6 +382,13 @@ class CodexTests(Case):
         # allowed: two sessions, and one session with no turn before its second start
         self.assertEqual(self.lines([thread("a")] + first + [thread("b")] + second)[-1], "total tokens=352")
         self.assertEqual(self.lines([thread("a"), thread("a")] + second)[-1], "total tokens=251")
+        # a thread that begins in an open turn, and one with no completed turn, would make the total too low
+        self.refused([thread("a"), STARTED, thread("b"), turn(250)], "a turn has no completed end", 2)
+        self.refused([thread("a")] + first + [thread("b"), STARTED], "a turn has no completed end", 5)
+        why = "a thread has no completed turn"
+        self.refused([thread("a")] + first + [thread("b")], why, 4)
+        self.refused([thread("a")] + first + [thread("b"), thread("c")] + second, why, 4)
+        self.refused([thread("a"), thread("b")] + second, why, 1)
 
     def test_b5_length_limit(self):
         self.assertTrue(self.lines([turn(272000)])[0].endswith(" length<=272000"))
