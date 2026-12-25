@@ -7,10 +7,10 @@ sys.path.insert(0, str(ROOT))
 from kumite_walkthrough import diff, refs  # noqa: E402
 
 HUNKS = diff.parse(
-    b"diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -10,5 +10,2 @@\n x\n-y\n"
-    b"diff --git a/new.py b/new.py\nnew file mode 100644\n--- /dev/null\n+++ b/new.py\n@@ -0,0 +1,3 @@\n+a\n"
-    b"diff --git a/gone.py b/gone.py\ndeleted file mode 100644\n--- a/gone.py\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n"
-    b"diff --git a/b.py b/b.py\n--- a/b.py\n+++ b/b.py\n@@ -1,1 +1,1 @@\n-a\n"
+    b"diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -10,5 +10,2 @@\n x\n-y\n-y\n-y\n x\n"
+    b"diff --git a/new.py b/new.py\nnew file mode 100644\n--- /dev/null\n+++ b/new.py\n@@ -0,0 +1,3 @@\n+a\n+a\n+a\n"
+    b"diff --git a/gone.py b/gone.py\ndeleted file mode 100644\n--- a/gone.py\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n-a\n"
+    b"diff --git a/b.py b/b.py\n--- a/b.py\n+++ b/b.py\n@@ -1,1 +1,1 @@\n-a\n+b\n"
     b"diff --git a/pic.bin b/pic.bin\nBinary files a/pic.bin and b/pic.bin differ\n")
 
 

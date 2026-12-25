@@ -13,8 +13,8 @@ def hunks_of(*paths):
     """A diff in which each path has one hunk, lines 1-5 on both sides; gone.py is deleted, lines 4-6."""
     text = b""
     for p in paths:
-        head = b"deleted file mode 100644\n--- a/%s\n+++ /dev/null\n@@ -4,3 +0,0 @@\n-x\n" if p == "gone.py" else \
-            b"--- a/%s\n+++ b/%s\n@@ -1,5 +1,5 @@\n-x\n+y\n"
+        head = b"deleted file mode 100644\n--- a/%s\n+++ /dev/null\n@@ -4,3 +0,0 @@\n-x\n-x\n-x\n" if p == "gone.py" else \
+            b"--- a/%s\n+++ b/%s\n@@ -1,5 +1,5 @@\n" + b"-x\n" * 5 + b"+y\n" * 5
         text += (b"diff --git a/%s b/%s\n" + head).replace(b"%s", p.encode())
     return diff.parse(text)
 
