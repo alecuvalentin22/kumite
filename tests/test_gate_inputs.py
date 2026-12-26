@@ -322,17 +322,30 @@ class HeadTests(Case):
 
     def test_an_input_that_changes_for_good_during_the_check_is_refused(self):
         real = gate_inputs.check_record
-        for name, pin in (("spec.md", "files spec.md"), ("add.md", "addenda add.md"), ("log.md", "go log.md")):
+        for name, pin in (("spec.md", "files spec.md"), ("add.md", "addenda add.md"), ("log.md", "go log.md"),
+                          ("env.txt", "environment_check env.txt")):
             text = (self.gate / name).read_bytes()
 
-            def last(path, *args):             # the last record: every other input was read once
+            def last(path, *args):             # after the last record: every input was read once
+                found = real(path, *args)
                 if path.endswith("env.txt"):
                     self.file(name, "corrected\n")
-                return real(path, *args)
+                return found
             with self.subTest(name=name), mock.patch.object(gate_inputs, "check_record", last):
                 self.refused((pin, ""))
             (self.gate / name).write_bytes(text)
             self.holds()
+
+    def test_a_base_that_is_cut_off_during_the_check_is_refused(self):
+        shallow = self.repo / ".git" / "shallow"
+
+        def last(path, *_):
+            if path.endswith("env.txt"):
+                shallow.write_text(self.head + "\n", encoding="utf-8")        # the head has no parent any more
+        with mock.patch.object(gate_inputs, "check_record", last):
+            self.refused(("base", "no ancestor"))
+        shallow.unlink()
+        self.holds()
 
     def test_a_setting_of_the_repository_hides_no_change_and_no_graft(self):
         code = self.repo / "code.txt"

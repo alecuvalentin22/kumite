@@ -14,7 +14,7 @@ the number of turns and a length is only an upper bound (`length<=<n>`). It is n
 turn above 272000 input tokens. `input` is net of cached and cache-write tokens.
 Output of a run and of its resume in one file is refused: the later turn may show a running total
 that holds the earlier one. So is a thread with no completed turn beside turns of another thread,
-and each thread that starts without a usable id.
+and each thread that starts without a usable id (printable text with no space).
 
 Output, key=value: one line per request, one per model and role, advisor_calls, and the total
 tokens of all rows. cache_write_unknown holds cache writes whose lifetime the file does not
@@ -311,7 +311,7 @@ def read_codex(records, since):
         if kind == "thread.started":
             thread = item.get("thread_id")
             if not isinstance(thread, str) or not thread or " " in thread or not thread.isprintable():
-                raise Untrusted("a thread has no usable id", line)
+                raise Untrusted("a thread has no usable id (printable text with no space)", line)
             if started is not None:
                 raise Untrusted("a turn has no completed end", started)
             if empty is not None and thread != threads[-1]:

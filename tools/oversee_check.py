@@ -28,6 +28,14 @@ import re
 import sys
 from pathlib import Path
 
+_KEEP = sys.dont_write_bytecode
+sys.dont_write_bytecode = True      # the tool writes nothing
+_TOOLS = str(Path(__file__).resolve(strict=True).parent)
+if _TOOLS not in sys.path:
+    sys.path.insert(0, _TOOLS)
+from focus_check import Unreadable, read_text  # noqa: E402
+sys.dont_write_bytecode = _KEEP
+
 COLUMNS = ("feature", "focus folder", "scope", "hand-over", "lead", "session",
            "cap", "budget", "reported", "state")
 HEADS = ("leads", "units", "load")
@@ -74,9 +82,9 @@ def cell_text(raw):
 
 def read(path, what):
     try:
-        return Path(path).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as err:
-        raise Usage("cannot read %s %s: %s" % (what, path, err.__class__.__name__))
+        return read_text(path)                 # of a regular file; a FIFO does not make it wait
+    except Unreadable as err:
+        raise Usage(str(err).replace("cannot read", "cannot read " + what, 1))
 
 
 def split_row(line):
@@ -222,17 +230,17 @@ def check_row(row, base, problems):
 
 
 def evaluate(portfolio, load_now, agora_down, start, offered_at):
-    heads, rows, problems = parse_portfolio(read(portfolio, "portfolio"))
     try:
-        base = Path(portfolio).resolve(strict=True).parent
+        portfolio = Path(portfolio).resolve(strict=True)       # the rows and the folders are of this one file
     except (OSError, RuntimeError) as err:     # RuntimeError: a link loop in an old Python
         raise Usage("cannot read portfolio %s: %s" % (portfolio, err.__class__.__name__))
+    heads, rows, problems = parse_portfolio(read(portfolio, "portfolio"))
     seen = set()
     for row in rows:
         if row.feature in seen:
             problems.append("row %s: feature appears twice" % row.name)
         seen.add(row.feature)
-        check_row(row, base, problems)
+        check_row(row, portfolio.parent, problems)
     if problems:
         return 1, problems, []
     leads, units, load = int(heads["leads"]), int(heads["units"]), float(heads["load"])
@@ -281,7 +289,8 @@ class Parser(argparse.ArgumentParser):
 
 
 def run(argv):
-    ap = Parser(prog="oversee_check.py", description=__doc__.splitlines()[0])
+    ap = Parser(prog="oversee_check.py", description=__doc__.splitlines()[0],
+                epilog="A change that another program makes during the run is not seen.")
     ap.add_argument("--portfolio", required=True)
     ap.add_argument("--start")
     ap.add_argument("--offered-at", dest="offered_at")

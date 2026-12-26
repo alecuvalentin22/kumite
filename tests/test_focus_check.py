@@ -1189,7 +1189,11 @@ class K6Evidence(Base):
                     self.fails(good, "- Commit: %s\n%s" % (FULL, line), says="B: ")
                     self.fails(good + "\n" + line, says="B: ")
                     self.passes(good, "- Commit: %s\n%s" % (FULL, line), reviewed("A: PASS, x; B: PASS, x"))
+                    self.fails(good, "- Commit: %s\n%s" % (FULL, line),       # B has to answer in form, at any place
+                               reviewed("A: PASS, x; arbiter confirm B: PASS, x"), says="B: unclear")
                 self.passes(good, "- Commit: %s\n%sReviews: B: PASS, x" % (FULL, start))
+        self.fails(good + "\n- reviews: B: ISSUES, P1", says="B: unclear")       # the name of the field has a capital
+        self.passes(good + "\n- reviews: B: PASS, x")
         self.passes(good, reviewed("none", OTHER) + "\n- B: ISSUES, P1")
 
     def test_only_a_finished_review_opens_the_way_for_the_owner(self):
@@ -1468,6 +1472,8 @@ class K6Evidence(Base):
             text = " ".join(kit_text(*name).split())
             self.assertIn(says, text)
             self.assertEqual(text.count("K6"), count, name)       # and no other claim
+        self.assertIn("looks in `log.md` for a passing review or the owner's word before each merge Intent (K6)",
+                      " ".join(kit_text("docs", "not-verified.md").split()))
 
     def test_help_and_the_example_state_the_forms(self):
         tool = [sys.executable, str(ROOT / "tools" / "focus_check.py")]
