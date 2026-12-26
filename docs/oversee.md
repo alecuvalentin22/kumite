@@ -70,7 +70,10 @@ are in `docs/run-ends.md`.
 ## A new kit while leads run
 
 An update does not reach a main session that runs: it is stale and starts no new chain and no new lead. It lets each lead
-hand back. Then restart it, and it starts the next leads from their folders. It goes on with the old kit only if you say so.
+hand back. Then restart it, and it starts the next leads from their folders.
+If you say to go on with the old kit, it and its leads may start new chains and new leads on it, also where "Loaded kit"
+(`kit/skills/quick-lane.md`, "Roles") says stop, but never when the loaded kit is `unknown`. It tells your word to a lead
+that asks.
 Until the restart it reads the new texts from disk and logs `Kit changed: <old> -> <new> (read from disk)`. Each lead
 keeps its own kit rule (`kit/skills/handover.md`, "Each new generation").
 
@@ -87,7 +90,7 @@ Not proven: whether leads and hand-overs with the new kit's tools work safely be
 ## Replacing a lead after a hand-back
 
 `tools/lead_handover.py` does the reading for the main session; its `check` gives two answers, and `--help` has the calls and exit codes. The main session reads both answers and then follows `kit/skills/oversee.md`, "Start or replace a lead"; an answer alone permits nothing.
-Before a start the main session adds `; next: dispatching` to the `lead` cell of the portfolio, and then the id of that lead. After the success line, or the answer `DONE`, the cell names only the next lead. Read it before you message a lead.
+Before a start the main session adds `; next: dispatching` to the `lead` cell of the portfolio, and then the id of that lead. After the success line, or the answer `DONE`, the cell names only the next lead, or `none` when no next lead starts. Read it before you message a lead.
 The next lead starts no new work before the second answer is `YES`; what it does before that is in `kit/skills/handover.md`, "Hand-back".
 
 ## Not verified
