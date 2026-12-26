@@ -37,6 +37,8 @@ message. It takes exactly one selection:
 | `--worktree` | the work tree against `HEAD`, new files that git does not ignore included |
 | `--staged` | the index against `HEAD` |
 
+With `--worktree` git runs the clean filters that your settings or those of the repository define, as `git diff` does.
+
 `--show ID` prints the id and the lines of that one hunk and nothing else, masked like every other output; the last line says how
 many lines hold masked values, if any do. Give the id as `hunks` prints it, in single quotes for the shell: also one in
 double quotes, which is a JSON string. `--diff-sha256 HASH` goes with it: the `diff_sha256` of the listing that the id

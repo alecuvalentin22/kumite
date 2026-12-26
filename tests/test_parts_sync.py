@@ -8,11 +8,22 @@ from itertools import takewhile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+NEW_IN_0_1_13 = (("Gate inputs", "tools/gate_inputs.py"), ("Run ends", "tools/run_ends.py"), ("Skill: walkthrough", "tools/walkthrough.py"))
 
 
 def missing_entries(paths, text):
     """The paths from the list that the text does not mention."""
     return [p for p in paths if p not in text]
+
+
+def tool_rows(name, tool, text):
+    """(first cell, the tool leads a later cell) of each row of the parts table that is named `name` or whose third cell starts with the tool."""
+    lines = text.splitlines()
+    table = takewhile(str.strip, lines[lines.index("| Part | What it is | Read first | Works alone |"):])
+    rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in table]
+    leads = "`%s`" % tool
+    return [(row[0], any(cell.startswith((leads, "yes; " + leads)) for cell in row[2:4])) for row in rows
+            if row[0] == name or (len(row) > 2 and row[2].startswith(leads))]
 
 
 def kit_files():
@@ -39,10 +50,21 @@ class PartsSync(unittest.TestCase):
 
     def test_parts_names_the_tools_new_in_0_1_13_once_each(self):
         # Wrong version: a merge that keeps the row of one side only, or both copies of a row.
-        rows = [line for line in (ROOT / "docs" / "parts.md").read_text(encoding="utf-8").splitlines() if line.startswith("|")]
-        for tool in ("tools/gate_inputs.py", "tools/run_ends.py", "tools/walkthrough.py"):
-            self.assertEqual(sum("`%s`" % tool in row for row in rows), 1, tool)
+        text = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")
+        for name, tool in NEW_IN_0_1_13:
+            self.assertEqual(tool_rows(name, tool, text), [(name, True)], tool)
             self.assertTrue((ROOT / tool).is_file(), tool)
+
+    def test_a_missing_or_a_second_row_of_a_tool_is_seen(self):
+        # Wrong version: any line with a `|` that mentions the tool counts as its row, and an indented row does not.
+        text = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")
+        for name, tool in NEW_IN_0_1_13:
+            (row,) = [line for line in text.splitlines() if line.startswith("| %s |" % name)]
+            other = "| Other | see `%s` | `x.md` | yes |" % tool
+            for new, want in (("%s\n%s" % (row, other), [(name, True)]), (other, []), ("%s\n  %s" % (row, row), [(name, True)] * 2),
+                              (row.replace(tool, "tools/gone.py"), [(name, False)])):
+                with self.subTest(tool=tool, new=new[-60:]):
+                    self.assertEqual(tool_rows(name, tool, text.replace(row, new)), want)
 
     def test_parts_names_the_run_limited_tool(self):
         text = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")

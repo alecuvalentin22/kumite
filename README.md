@@ -57,7 +57,7 @@ backup then fails, the files before it stay written, and no changed file is lost
 on the paths it is about to write, and stops before any write when it finds one, with `--force` too.
 
 <p align="center">
-  <img src="docs/images/install.svg" alt="install.py is a dry run by default and writes nothing. --apply writes the files and refuses to overwrite an existing file. --apply --force saves the old file as a .kumite-bak copy and refuses when that would lose a changed file." width="100%">
+  <img src="docs/images/install.svg" alt="install.py is a dry run by default and writes nothing. --apply writes the files and refuses to overwrite an existing file. --apply --force saves an old file with other text as a .kumite-bak copy and refuses when that would lose a changed file." width="100%">
 </p>
 
 ## First run

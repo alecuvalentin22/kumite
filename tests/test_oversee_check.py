@@ -587,7 +587,7 @@ class StartTests(unittest.TestCase):
         # Wrong versions: the 5-minute load, or the load for each processor.
         w = self.two()
         for loads, want in (((4.5, 0.0, 0.0), 3), ((4.0, 9.0, 9.0), 0)):
-            with self.subTest(loads=loads), mock.patch.object(os, "getloadavg", lambda: loads), \
+            with self.subTest(loads=loads), mock.patch.object(os, "getloadavg", lambda: loads, create=True), \
                     mock.patch.object(os, "cpu_count", lambda: 8):
                 code, out, err = w.check("--start", "a", "--offered-at", "T1", units=4, load=4)
                 self.assertEqual((code, err), (want, ""))
