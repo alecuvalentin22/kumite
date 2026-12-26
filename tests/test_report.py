@@ -254,7 +254,7 @@ class IssueForms(unittest.TestCase):
     def test_skill_dropdown_lists_the_kit_skills_and_other(self):
         text = (FORMS / "skill_feedback.yml").read_text(encoding="utf-8")
         listed = re.findall(r"^        - (\S+)$", text, re.M)
-        base = ["arbiter", "budget", "conduct", "correct", "handover", "integrate", "kumite", "oversee", "quick-lane", "spar", "split"]
+        base = ["arbiter", "budget", "conduct", "correct", "handover", "integrate", "kumite", "oversee", "quick-lane", "spar", "split", "walkthrough"]
         self.assertEqual(listed, base + ["other"])
         for name in base:
             self.assertTrue((ROOT / "kit" / "skills" / (name + ".md")).is_file(), name)

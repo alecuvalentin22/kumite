@@ -18,6 +18,7 @@ body:
         - quick-lane
         - spar
         - split
+        - walkthrough
         - other
     validations:
       required: true
