@@ -1134,8 +1134,9 @@ class TestAndLaunchTextTests(unittest.TestCase):
         self.assertIn("Up to the limit, no `.exit` file means the side still runs; if the lead's turn must end "
                       "first, it hands back the wait on `<file>.exit` and never restarts the side.", step)
         # Wrong version: a side that a stop line shows ended is held to run until the limit.
-        self.assertIn("never restarts the side. A stop line that shows it ended (`handover.md`, \"Hand-back\") ends it too, "
-                      "also before the limit.", step)
+        # Wrong version: the end of its wrapper alone lets it start again.
+        self.assertIn("never restarts the side. A stop line that shows its wrapper ended (`handover.md`, \"Hand-back\") ends "
+                      "it too, once its process group has ended.", step)
         self.assertEqual(step.count("still runs"), 1)
         self.assertEqual(step.count("never restarts"), 1)
         self.assertLess(step.index("Up to the limit"), step.index("Exit 124 or above 128"))
@@ -2315,7 +2316,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             (new, 3): ["For each listed agent it reads the state itself", "not only its result file",
                        "log its `Settling` line", "log its `resumed` line if it runs",
                        "The agent keeps its row in `next.md`, with the wait \"state of <id>\".",
-                       "an ordinary failure takes the ladder",
+                       "Every other of these gets its `not resumed` line, or step 6's alone; an ordinary failure takes the ladder",
                        "and so does a `no-file` agent not of these that ended before its final answer"],
             (new, 4): ["`- Correction: written after hand-back <n>, writer not known`",
                        "then each `- Late` line that `check` prints",
@@ -2328,7 +2329,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             (new, 6): ["a wrapper that a stop line shows ended, with no single numeric `.exit` older than that line's time, or "
                        "more than one answer or `.exit` file, or",
                        "is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`",
-                       "starts again by the usual rules (`spar.md`, step 2)",
+                       "starts again, its process group ended, by the usual rules (`spar.md`, step 2)",
                        "under a fresh tag", "the 8th too, recorded as \"no result\"", "the spar's 6 sessions",
                        "the start takes a new charge", "no ladder step, no failed confirm"],
             (new, 7): ["counts only if every stop line of the marker shows it `finished before the stop`",
