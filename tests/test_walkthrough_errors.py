@@ -155,7 +155,7 @@ class ErrorSweepTests(unittest.TestCase):
     def test_only_one_place_writes_to_standard_error_or_ends_the_program(self):
         uses = {(name, where) for name, tree in sources() for where, node in nodes(tree)
                 if isinstance(node, ast.Attribute) and node.attr == "stderr" and ast.unparse(node.value) == "sys"}
-        speech = ("speech.py", "Speaker.__init__")  # a sentence of ours with no outside text; no command makes a Speaker yet
+        speech = ("speech.py", "Speaker.__init__")  # a sentence of ours with no outside text; the commands give a notice of their own
         popup = ("popup.py", "report.work")  # sets its encoding, writes nothing
         self.assertEqual(uses, {("cli.py", "_err"), ("cli.py", "main"), popup, speech})
         names = {(name, where) for name, tree in sources() for where, node in nodes(tree) if isinstance(node, ast.Name) and node.id in ("print", "input", "exit", "quit")}
@@ -189,7 +189,7 @@ class SaidTests(unittest.TestCase):
                 with mock.patch.object(sys, "stderr", shut):
                     texts["error output"] = problem(cli._err, "x")
                 with mock.patch.object(viewer_plain, "run", fail), mock.patch.object(cover, "again"):
-                    texts["view"] = problem(cli._walk, None, None, types.SimpleNamespace(plain=True, auto=False))
+                    texts["view"] = problem(cli._walk, None, None, types.SimpleNamespace(plain=True, auto=False, speak=False, no_speak=True))
             with mock.patch.object(cli.describe, "plain", side_effect=RuntimeError(says)):
                 texts["internal"] = main("format")
             with mock.patch.object(viewer_plain, "Pages"), mock.patch.object(viewer_plain, "Player", return_value=mock.Mock(screen="stop")), mock.patch.object(viewer_plain, "_write"):

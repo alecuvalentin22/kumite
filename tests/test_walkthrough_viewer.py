@@ -448,7 +448,7 @@ class ChoiceTests(Base):
         err = io.StringIO()
         with mock.patch.object(sys, "stdin", streams[0]), mock.patch.object(sys, "stdout", streams[1]), mock.patch.object(sys, "stderr", err), \
                 mock.patch.object(viewer_curses, "run") as full, mock.patch.object(viewer_plain, "run") as plain, \
-                mock.patch.object(viewer_curses, "refusal", return_value=kw.pop("refusal", None)), mock.patch.dict(os.environ, {"TERM": "xterm"}):
+                mock.patch.object(viewer_curses, "refusal", return_value=kw.pop("refusal", None)), mock.patch.dict(os.environ, {"TERM": "xterm", "KUMITE_NO_SPEECH": "1"}):
             os.environ.pop("NO_COLOR", None)
             code = cli.main(["view", path, "--repo", self.top] + list(args))
         return code, err.getvalue(), full.call_args, plain.called
@@ -491,7 +491,8 @@ class TerminalTests(Base):
     # The real command with a speaker whose child leads a session of its own, as the one of speech.py does.
     CHILD = """import subprocess, sys
 sys.path.insert(0, sys.argv.pop(1))
-from kumite_walkthrough import cli, viewer_plain
+from kumite_walkthrough import cli, speech, viewer_plain
+speech.muted = lambda no_speak: True  # so the stand-in below is used also on macOS
 note = sys.argv.pop(1)
 class Voice:
     child = None

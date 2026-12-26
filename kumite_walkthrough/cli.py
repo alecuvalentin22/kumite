@@ -8,7 +8,7 @@ import os
 import re
 import sys
 
-from kumite_walkthrough import Problem, cover, describe, files, gaps, gitrun, popup, render_html, render_md, select, sources, term, viewer_curses, viewer_plain
+from kumite_walkthrough import Problem, cover, describe, files, gaps, gitrun, popup, render_html, render_md, select, sources, speech, term, viewer_curses, viewer_plain
 from kumite_walkthrough.model import shown, writable, writing_to
 
 EMPTY = "the diff is empty; there is nothing to walk through"
@@ -195,8 +195,16 @@ def _approval(args):
     return 0 if result.ok else 1
 
 
+def _may_speak(args):
+    """A Problem when --speak cannot be done here; asked before anything is shown. A run that is muted needs no voice."""
+    why = speech.refusal() if args.speak and not speech.muted(args.no_speak) else None
+    if why:
+        raise Problem(why)
+
+
 def _view(args):
     if args.popup:
+        _may_speak(args)
         return popup.run(args, _err)
     if args.status_dir is not None:
         return popup.report(args.status_dir, _coded, lambda: _here(args))
@@ -205,6 +213,7 @@ def _view(args):
 
 def _here(args):
     """The viewer in this terminal."""
+    _may_speak(args)
     _, result = _checked(args, quiet=True)
     if result.may_show:
         if args.file == "-":  # standard input was the tour, so the keys come from the terminal (4.15)
@@ -237,15 +246,19 @@ def _walk(result, keys, args):
     curses = None if args.plain or not (keys.isatty() and out.isatty()) else _full_screen()
     if args.auto and curses is None:
         _say("--auto has no effect: this viewer has no timer yet")
+    late = []  # what would be printed into the full screen
+    voice = not speech.muted(args.no_speak) and speech.refusal() is None
+    speaker = speech.Speaker(notice=_say if curses is None else late.append) if voice else viewer_plain.Silent()
     try:
         with writing_to(out):
             fresh = cover.again(result)
             if curses is None:
-                viewer_plain.run(fresh, keys, out)
+                viewer_plain.run(fresh, keys, out, speaker=speaker, speak=args.speak and voice)
             else:
                 if keys is not sys.stdin:  # curses reads file descriptor 0
                     term.put_on_stdin(keys)
-                viewer_curses.run(fresh, viewer_plain.Silent(), curses, args.auto, args.auto_seconds, term.use_color(out, no_color=args.no_color))
+                viewer_curses.run(fresh, speaker, curses, args.auto, args.auto_seconds, term.use_color(out, no_color=args.no_color),
+                                  speak=args.speak and voice)
     except popup.Ended:
         raise
     except KeyboardInterrupt:
@@ -255,6 +268,9 @@ def _walk(result, keys, args):
     except OSError as err:  # what goes wrong with the keys is a Problem already
         _drop(out)
         raise Problem("cannot write standard output: %s" % term.said(err.strerror))
+    finally:
+        for line in late:
+            _say(line)
 
 
 def _seconds(text):
@@ -306,6 +322,8 @@ def build_parser():
     p.add_argument("--plain", action="store_true", help="the viewer that prints lines; also used when the full screen cannot be shown")
     p.add_argument("--auto", action="store_true", help="go to the next stop by itself (full screen only for now)")
     p.add_argument("--auto-seconds", metavar="N", type=_seconds, default=20, help="how long --auto shows a stop, 1 to 600 (default: 20)")
+    p.add_argument("--speak", action="store_true", help="read each stop aloud; macOS only, with its command say")
+    p.add_argument("--no-speak", action="store_true", help="no speech in this run, also with --speak; KUMITE_NO_SPEECH=1 does the same")
     p.add_argument("--no-color", action="store_true", help="no colours")
     p.add_argument("--popup", action="store_true", help="in a popup over the panes of tmux")
     p.add_argument("--status-dir", help=argparse.SUPPRESS)  # for the run inside the popup

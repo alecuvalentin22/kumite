@@ -308,7 +308,7 @@ def _loop(viewer, signals, alive):
             player.shown = viewer.clock()
 
 
-def run(result, speaker, lib, auto=False, auto_seconds=20, color=True, environ=None, clock=time.monotonic, alive=lambda: os.isatty(0)):
+def run(result, speaker, lib, auto=False, auto_seconds=20, color=True, environ=None, clock=time.monotonic, alive=lambda: os.isatty(0), speak=False):
     """Show the tour of a cover.Result until q. lib: the curses module, after refusal(lib) gave None. On every way out
     the terminal is restored and the speaker stopped. Ctrl-C raises KeyboardInterrupt; SIGTERM, SIGHUP and
     SIGQUIT then do what they do without a viewer."""
@@ -326,7 +326,7 @@ def run(result, speaker, lib, auto=False, auto_seconds=20, color=True, environ=N
                 lib.curs_set(0)
             motion = bool(styles) and environ.get("KUMITE_NO_MOTION") != "1"
             viewer = Viewer(screen, lib, Screens(result, diagram.can_encode(screen)), styles, motion, clock)
-            viewer.player = Player(result.tour, speaker, clock, auto=auto, auto_seconds=auto_seconds, gaps=bool(result.errors), limits=viewer.limits)
+            viewer.player = Player(result.tour, speaker, clock, speak=speak, auto=auto, auto_seconds=auto_seconds, gaps=bool(result.errors), limits=viewer.limits)
             _loop(viewer, signals, alive)
         finally:
             lib.endwin()

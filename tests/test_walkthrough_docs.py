@@ -13,7 +13,6 @@ PAGE = (ROOT / "docs" / "walkthrough.md").read_text(encoding="utf-8")
 FLAG = re.compile(r"(?<![\w-])--[a-z][a-z0-9-]*")
 CODE = re.compile(r"\bE-[A-Z]+(?:-[A-Z]+)*")
 CALL = re.compile(r"tools/walkthrough\.py ([^`\n]+)")
-LATER = re.compile(r"(?i)voice|speech|speak|spoken|\bdemo\b")
 
 
 def parser_flags():
@@ -64,7 +63,7 @@ class PageTests(unittest.TestCase):
                                 ("| `--plain` |", "| `--fancy` |", "view --fancy"), ("has `--repo DIR`", "has a folder", "flag --repo"),
                                 ("| `E-MASK` |", "| `E-MASKS` |", "error row E-MASK"), ("(`E-JSON`)", "(`E-JSN`)", "error code E-JSN"),
                                 ("not one JSON object, or", "or", "error row E-JSON"),
-                                ("walkthrough.py view", "walkthrough.py show", "call show tour.json")):
+                                ("walkthrough.py view tour.json\n", "walkthrough.py show tour.json\n", "call show tour.json")):
             with self.subTest(new=new):
                 self.assertEqual(PAGE.count(old), 1)
                 self.assertIn(found, page_problems(PAGE.replace(old, new)))
@@ -80,8 +79,11 @@ class PageTests(unittest.TestCase):
                        "by its full path", "refuses a path with a backslash", "are cut with `~`", "the first stays written"):
             self.assertIn(phrase, " ".join(PAGE.split()))
 
-    def test_the_page_names_nothing_that_does_not_exist_yet(self):
-        self.assertEqual(LATER.findall(PAGE), [])
+    def test_the_limits_of_speech_are_on_the_page(self):
+        page = " ".join(PAGE.split())
+        for phrase in ("Speech is there on macOS only, with its command `say`.", "Nobody has tried speech by ear."):
+            self.assertIn(phrase, page)
+        self.assertIn("view tour.json --speak", CALL.findall(PAGE))
 
 
 if __name__ == "__main__":

@@ -28,7 +28,7 @@ LOOK = 0.2  # seconds between two looks into the folder
 TOOL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "walkthrough.py")
 # A popup has the environment of the tmux server, not of the caller. These change what the viewer reads or shows; the
 # inner run takes each from the caller, also that it is not set. (`-e` of tmux came after 3.2, and shows in `ps`.)
-CALLERS = ("PATH", "HOME", "XDG_CONFIG_HOME", "TMPDIR", "NO_COLOR", "KUMITE_NO_MOTION") + gitrun.KEPT
+CALLERS = ("PATH", "HOME", "XDG_CONFIG_HOME", "TMPDIR", "NO_COLOR", "KUMITE_NO_MOTION", "KUMITE_NO_SPEECH") + gitrun.KEPT
 
 
 def run(args, say, start_wait=5, end_wait=1):
@@ -70,7 +70,8 @@ def _tmux(args, stdout=subprocess.DEVNULL, timeout=None):
 
 def _inner(args, name, top, folder):
     """The command in the popup. join, not abspath: that would take `link/..` for the folder of the link."""
-    flags = [flag for flag, on in (("--plain", args.plain), ("--auto", args.auto), ("--no-color", args.no_color)) if on]
+    flags = [flag for flag, on in (("--plain", args.plain), ("--auto", args.auto), ("--no-color", args.no_color),
+                              ("--speak", args.speak), ("--no-speak", args.no_speak)) if on]
     words = [sys.executable, TOOL, "view", os.path.join(os.getcwd(), name), "--repo", top] + flags + [
         "--auto-seconds", str(args.auto_seconds), "--status-dir", folder]
     for word in words:

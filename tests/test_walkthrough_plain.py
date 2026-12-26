@@ -298,7 +298,8 @@ class TimedTests(unittest.TestCase):
             self.assertTrue(viewer_plain.timed(keys))
             viewer_plain.run(result, keys, out, **kw)
         self.assertEqual(script, [])
-        return out.getvalue()
+        self.help = re.findall("(?m)^%s(.*)$" % re.escape(viewer_plain.HELP), out.getvalue())
+        return re.sub("(?m)^(%s), .*$" % re.escape(viewer_plain.HELP), r"\1", out.getvalue())  # as without a terminal
 
     def result(self, **more):
         repo, _, tour = self.full()
@@ -327,14 +328,18 @@ class TimedTests(unittest.TestCase):
     def test_t_works_on_a_terminal_only_and_only_when_asked_for(self):
         result, absent = self.result(), viewer_plain.ABSENT
         first, second = show(result, "n")
+        named = [", " + viewer_plain.MORE[key] for key in "tsr"]
         self.assertEqual(self.walk(result, ("Stop 1", b"t\ns\nr\nq\n")), first + "".join(absent[k] + "\n" for k in "tsr"))
         got = self.walk(result, ("Stop 1", b"t\n"), ("Stop 2", b"t\ns\nr\nq\n"), speaker=viewer_plain.Silent(), auto_seconds=0.02)
         self.assertEqual(got, first + "auto on\n" + second + "auto off\n" + absent["s"] + "\n" + absent["r"] + "\n")
+        self.assertEqual(self.help, [named[0]] * 2)
+        self.walk(result, ("Stop 1", b"q\n"), speaker=Voice())
+        self.assertEqual(self.help, ["".join(named)])
         for keys in (io.StringIO("t\n"), io.StringIO("t\n")):
             out = io.StringIO()
             with mock.patch.object(viewer_plain.Player, "tick", side_effect=AssertionError("a timer")):
                 viewer_plain.run(result, keys, out, speaker=Voice(), auto=True, auto_seconds=0)
-            self.assertEqual(out.getvalue(), first + absent["t"] + "\n")
+            self.assertEqual(out.getvalue(), first[:-1] + "".join(named[1:]) + "\n" + absent["t"] + "\n")
 
     def test_timed_says_no_without_a_terminal_and_on_windows(self):
         closed, terminal = io.StringIO(), mock.Mock(closed=False, isatty=lambda: True)

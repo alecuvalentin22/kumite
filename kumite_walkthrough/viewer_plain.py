@@ -11,6 +11,7 @@ from kumite_walkthrough.player import Player
 
 HELP = "Enter or n: next, p: back, a number: go to that stop, a: approval, u: problems and not covered, q: quit"
 ABSENT = {"t": "no timer in this viewer; Enter goes on", "s": "no voice in this viewer", "r": "no voice in this viewer"}
+MORE = {"t": "t: start or stop going on by itself", "s": "s: speech on or off", "r": "r: say this stop again"}  # named where they work
 STEP = 0.1  # seconds: the longest wait for a line before the timer is asked
 
 
@@ -162,10 +163,11 @@ def _run(result, keys, out, width, speaker, speak, timer, auto, auto_seconds):
     player = Player(result.tour, speaker, speak=speak, auto=auto, auto_seconds=auto_seconds, gaps=bool(result.errors))
     absent = ("" if timer else "t") + ("sr" if isinstance(speaker, Silent) else "")
     lines = Lines(keys) if timer else None
+    hint = ", ".join([HELP] + [MORE[key] for key in "tsr" if key not in absent])
 
     def screen():
         return {"gaps": pages.gaps, "approval": pages.approval, "stop": pages.stops[player.i]}[player.screen]
-    _write(out, pages.top + [""] + screen() + ["", HELP])
+    _write(out, pages.top + [""] + screen() + ["", hint])
     while True:
         try:
             line = lines.next(STEP) if lines else keys.readline()
@@ -183,8 +185,8 @@ def _run(result, keys, out, width, speaker, speak, timer, auto, auto_seconds):
         if player.finished:
             return
         if not player.status:
-            _write(out, [""] + screen() + ["", HELP])
+            _write(out, [""] + screen() + ["", hint])
         elif player.status == "nothing uncovered":
             _write(out, [player.status] + pages.notices)
         else:
-            _write(out, [player.status] + [HELP] * (player.status == "unknown command"))
+            _write(out, [player.status] + [hint] * (player.status == "unknown command"))

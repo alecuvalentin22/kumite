@@ -1,0 +1,195 @@
+"""`view` and `demo` on a real terminal, with a stand-in for the `say` of macOS: no test makes a sound."""
+import json
+import os
+import re
+import select as waiting
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+from kumite_walkthrough import popup, viewer_plain  # noqa: E402
+from test_walkthrough_cli_check import Base, tool  # noqa: E402
+
+try:
+    import fcntl
+    import pty
+    import termios
+except ImportError:  # Windows
+    pty = None
+
+# The command as on macOS or on another system. A popup starts this same file, so it is there too.
+TOOL = """import os, sys, types
+sys.path.insert(0, %r)
+from kumite_walkthrough import cli, popup, speech
+speech.sys = types.SimpleNamespace(platform=os.environ.get("FAKE_PLATFORM", "darwin"), stderr=sys.stderr)
+popup.TOOL = os.path.abspath(__file__)
+sys.exit(cli.main(sys.argv[1:]))
+""" % str(ROOT)
+SAY = '#!/bin/sh\necho $$ >> "%s"\ncat >> "%s"\nexec sleep 300\n'
+# A popup whose server has other settings than the caller; q comes after a second.
+TMUX = """#!/bin/sh
+[ "$1" = -V ] && { echo "tmux 3.4"; exit 0; }
+for last; do :; done
+{ sleep 1; echo q; } | env -i PATH=/nonexistent /bin/sh -c "$last"
+"""
+REFUSED = "walkthrough: speech is not there on this system yet\n"
+
+
+@unittest.skipIf(pty is None, "this system has no pty module, so no real terminal run")
+class LiveTests(Base):
+    def setUp(self):
+        self.repo, self.got, self.path = self.made()
+        self.bin, self.temp = os.path.join(self.repo.dir, "bin"), os.path.join(self.repo.dir, "temp")
+        os.mkdir(self.bin)
+        os.mkdir(self.temp)
+        self.pids, self.said = Path(self.repo.dir, "pids"), Path(self.repo.dir, "said")
+        self.script("say", SAY % (self.pids, self.said))
+        self.tool = os.path.join(self.repo.dir, "tool.py")
+        Path(self.tool).write_text(TOOL, encoding="utf-8")
+        self.env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ["PATH"], TERM="xterm-256color", TMPDIR=self.temp)
+        for name in ("KUMITE_NO_SPEECH", "NO_COLOR", "TMUX"):
+            self.env.pop(name, None)
+        self.args = ["view", self.path, "--repo", self.repo.top]
+
+    def script(self, name, text):
+        path = Path(self.bin, name)
+        path.write_text(text, encoding="utf-8")
+        path.chmod(0o755)
+
+    def heard(self):
+        return self.said.read_text(encoding="utf-8") if self.said.exists() else ""
+
+    def run_it(self, args, *steps, **kw):
+        """(exit code, all it showed) on a terminal. steps: (what must be shown, or heard, first; then keys, a signal
+        or a function of the process and the terminal). out: another standard output than the terminal."""
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
+        run = subprocess.Popen([sys.executable, self.tool] + args, stdin=slave, stdout=kw.get("out", slave), stderr=slave, start_new_session=True,
+                               env=dict(self.env, **kw.get("env", {})))
+        os.close(slave)
+        steps, shown, from_here, end = list(steps), b"", 0, time.monotonic() + 40
+        try:
+            while run.poll() is None or waiting.select([master], [], [], 0)[0]:
+                self.assertLess(time.monotonic(), end, "no end: %r, heard %r" % (shown, self.heard()))
+                if waiting.select([master], [], [], 0.05)[0]:
+                    try:
+                        part = os.read(master, 65536)
+                    except OSError:  # so Linux says that the other end is closed
+                        part = b""
+                    if not part:
+                        break
+                    shown += part
+                if steps and (steps[0][0].encode() in shown[from_here:] or steps[0][0] in self.heard()):
+                    from_here, act = len(shown), steps.pop(0)[1]
+                    if isinstance(act, bytes):
+                        os.write(master, act)
+                    elif callable(act):
+                        act()
+                    else:
+                        run.send_signal(act)
+            run.wait(20)
+        finally:
+            os.close(master)
+            run.kill()
+            run.wait()
+        self.assertEqual(steps, [], shown)
+        return run.returncode, shown.decode("utf-8", "replace").replace("\r\n", "\n")
+
+    def none_left(self, count=None):
+        """Each child that spoke is gone; their number, when it is given."""
+        pids = self.pids.read_text().split() if self.pids.exists() else []
+        if count is not None:
+            self.assertEqual(len(pids), count)
+        for pid in pids:
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(pid), 0)
+
+    def story(self):
+        stop = json.loads(Path(self.path).read_text(encoding="utf-8"))["stops"][0]
+        return "%s. %s" % (stop["heading"], stop["story"])
+
+    def test_speak_reads_the_stop_and_every_way_out_ends_the_child(self):
+        for flags in ([], ["--plain"]):
+            for name, act, want in (("q", b"q\n", 0), ("Ctrl-C", signal.SIGINT, 0), ("SIGTERM", signal.SIGTERM, 2), ("SIGHUP", signal.SIGHUP, 2)):
+                with self.subTest(name, flags=flags):
+                    code, shown = self.run_it(self.args + flags + ["--speak"], (self.story(), act))
+                    self.assertEqual(code, want, shown)
+                    self.assertNotIn("Traceback", shown)
+                    self.none_left(1)
+                self.pids.unlink()
+                self.said.unlink()
+
+    def test_a_closed_output_ends_the_child(self):
+        left, right = os.pipe()
+        try:
+            code, shown = self.run_it(self.args + ["--speak"], (self.story(), lambda: os.close(left)), ("", b"p\nn\n"), out=right)
+        finally:
+            os.close(right)
+        self.assertEqual((code, "Traceback" in shown), (0, False), shown)
+        self.none_left()
+
+    def test_s_turns_speech_on_where_it_can_be_had(self):
+        for flags in ([], ["--plain"]):
+            with self.subTest(flags=flags):
+                code, shown = self.run_it(self.args + flags, ("Stop 1 of 2", b"s\n" if flags else b"s"), (self.story(), b"q\n"))
+                self.assertEqual(code, 0, shown)
+                self.assertIn("speech on", shown)
+                self.none_left(1)
+            self.pids.unlink()
+            self.said.unlink()
+            _, shown = self.run_it(self.args + flags, ("Stop 1 of 2", b"s\n" if flags else b"s"), (viewer_plain.ABSENT["s"], b"q\n"), env={"FAKE_PLATFORM": "linux"})
+            self.assertFalse(self.pids.exists(), shown)
+
+    def test_muted_wins_and_says_nothing(self):
+        for flags, env in ((["--no-speak"], {}), ([], {"KUMITE_NO_SPEECH": "1"}), (["--no-speak"], {"FAKE_PLATFORM": "linux"})):
+            for plain in ([], ["--plain"]):
+                with self.subTest(flags=flags + plain, env=env):
+                    code, shown = self.run_it(self.args + ["--speak"] + flags + plain, ("Stop 1 of 2", b"s\n" if plain else b"s"),
+                                              (viewer_plain.ABSENT["s"], b"q\n"), env=env)
+                    self.assertEqual((code, "walkthrough:" in shown, self.pids.exists()), (0, False, False), shown)
+
+    def test_speak_is_refused_before_anything_is_shown(self):
+        for flags in ([], ["--plain"], ["--popup"]):  # the popup is not even asked for: there is no tmux here
+            self.assertEqual(self.run_it(self.args + ["--speak"] + flags, env={"FAKE_PLATFORM": "linux"}), (2, REFUSED))
+        os.unlink(os.path.join(self.bin, "say"))
+        self.assertEqual(self.run_it(self.args + ["--speak"], env={"PATH": self.bin}), (2, "walkthrough: speech needs the macOS command say, and it was not found\n"))
+
+    def test_a_say_that_does_not_start_is_said_after_the_full_screen(self):
+        self.script("say", "#!/no/such/program\n")
+        code, shown = self.run_it(self.args + ["--speak"], ("Stop 1 of 2", b"q"))
+        line = "walkthrough: speech: the say command did not start; the tour goes on without speech\n"
+        self.assertEqual((code, shown.count(line)), (0, 1), shown)
+        self.assertGreater(shown.index(line), shown.index("\x1b[?1049l"))
+        code, shown = self.run_it(self.args + ["--speak", "--plain"], ("Stop 1 of 2", b"q\n"))
+        self.assertEqual((code, shown.count(line)), (0, 1), shown)
+
+    def test_what_is_spoken_is_masked(self):
+        tour, word = json.loads(Path(self.path).read_text(encoding="utf-8")), "gh" + "p_" + "a1B2" * 9
+        tour["stops"][0]["story"] = "It sends " + word
+        path = self.saved(self.repo, tour)
+        self.run_it(["view", path, "--repo", self.repo.top, "--speak", "--plain"], ("A heading. It sends ***", b"q\n"))
+        self.assertNotIn(word, self.heard())
+
+    def test_a_popup_speaks_and_is_muted_as_the_caller_says(self):
+        self.script("tmux", TMUX)
+        self.assertIn("KUMITE_NO_SPEECH", popup.CALLERS)
+        for flags, env, heard in ((["--speak"], {}, True), (["--speak", "--no-speak"], {}, False), (["--speak"], {"KUMITE_NO_SPEECH": "1"}, False)):
+            with self.subTest(flags=flags, env=env):
+                code, shown = self.run_it(self.args + ["--popup", "--plain"] + flags, env=dict(env, TMUX="x,1,0"))
+                self.assertEqual((code, self.story() in self.heard()), (0, heard), shown)
+                self.none_left(int(heard))
+            if heard:
+                self.pids.unlink()
+                self.said.unlink()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -91,11 +91,11 @@ class PopupTests(Base):
 
     def test_one_shell_string_without_popup_flag(self):
         repo, tour = self.ready(WAITS)
-        self.assertEqual(self.view(repo, tour, "--auto", "--auto-seconds", "7", "--no-color")[0], 0)
+        self.assertEqual(self.view(repo, tour, "--auto", "--auto-seconds", "7", "--no-color", "--speak", "--no-speak")[0], 0)
         argv, _ = self.seen()
         self.assertEqual(argv[:-1], ["display-popup", "-E", "-w", "90%", "-h", "90%", "-d", "/"])
         inner = shlex.split(argv[-1])
-        self.assertEqual(inner[:-1], [sys.executable, TOOL, "view", tour, "--repo", repo.top, "--plain", "--auto", "--no-color",
+        self.assertEqual(inner[:-1], [sys.executable, TOOL, "view", tour, "--repo", repo.top, "--plain", "--auto", "--no-color", "--speak", "--no-speak",
                                       "--auto-seconds", "7", "--status-dir"])
         # a new flag of `view` must be passed on too
         view = next(a for a in cli.build_parser()._actions if isinstance(a, argparse._SubParsersAction)).choices["view"]

@@ -25,6 +25,7 @@ MAKERS = {"Problem", "GitExit"}
 LISTED = {
     ("cli.py", "error", "self.prog"): "the name of a command of ours",
     ("cli.py", "error", "self._usage(message)"): "words of ours only",
+    ("cli.py", "_may_speak", "why"): "a sentence of speech.py, with nothing from outside",
     ("gitrun.py", "_call", "_failed(err, first, code)"): "said of the line, or no line at all",
     ("gitrun.py", "read_all", "_failed(err, _first(err))"): "the same",
     ("gitrun.py", "read_diff", "_failed(err, found.group().decode('utf-8', 'replace'))"): "the same",

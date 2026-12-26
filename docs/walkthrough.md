@@ -95,18 +95,29 @@ last two are said in one line on standard error. With FILE `-` the keys are read
 | `--plain` | prints one stop at a time and waits for a line |
 | `--auto` | goes to the next stop by itself; full screen only for now, else a line says that it has no effect |
 | `--auto-seconds N` | how long `--auto` shows a stop: 1 to 600, 20 by default |
+| `--speak` | reads the heading and the story of each stop aloud, masked like what is shown |
+| `--no-speak` | no speech in this run, also with `--speak`; the variable `KUMITE_NO_SPEECH=1` does the same |
 | `--no-color` | no colours and no motion; the variable `NO_COLOR` does the same |
 | `--popup` | shows it in a popup over the panes of tmux, and ends with the exit code from there |
 
 `KUMITE_NO_MOTION=1` stops only the slow blinking of the parts of the current stop.
+
+Speech is there on macOS only, with its command `say`. Elsewhere, or without `say`, `--speak` is refused with one
+sentence and exit 2 before anything is shown, unless speech is turned off. Without `--speak` a tour starts silent, and
+`s` turns speech on where it is there. With both `--auto` and speech the next stop comes when the text was read, not
+after a number of seconds. A `say` that still speaks is ended when you go to another stop and on every way out.
+
+```
+python3 <kit>/tools/walkthrough.py view tour.json --speak
+```
 
 `--popup` needs a tmux session with a terminal attached, and tmux 3.2 or later. The popup takes 90% of the window, so
 the full screen needs a window of about 92 columns and 29 rows. What the viewer has for standard error comes when the
 popup has closed, in the same words as without a popup, but a popup names the tour by its full path. `--popup` refuses
 a path with a backslash, for tmux runs the command in your shell, and some shells read it otherwise. The tour is
 checked once, in the popup, as the change is then. A popup has the environment of the tmux server; `PATH`, `HOME`,
-`XDG_CONFIG_HOME`, `TMPDIR`, `NO_COLOR`, `KUMITE_NO_MOTION` and the variables of git that the tool reads are taken from
-the caller instead. Others, such as the language settings and those of Python, are not. When the command outside is
+`XDG_CONFIG_HOME`, `TMPDIR`, `NO_COLOR`, `KUMITE_NO_MOTION`, `KUMITE_NO_SPEECH` and the variables of git that the tool
+reads are taken from the caller instead. Others, such as the language settings and those of Python, are not. When the command outside is
 interrupted, the popup closes too; a viewer in it that does not end within a second is ended with SIGKILL. A popup that
 does not start, or is closed from outside, is exit 2.
 
@@ -119,6 +130,8 @@ does not start, or is closed from outside, is exit 2.
 | `u` | the problems, and the hunks that no stop claims |
 | `j` `k`, `J` `K` | full screen: scroll the diff, scroll the text |
 | `t` or space | full screen: start or stop going on by itself |
+| `s` | speech on or off, where it is there; else a line says that there is none |
+| `r` | reads this stop again, while speech is on |
 | `q` | leave |
 
 Ctrl-C leaves too. The terminal is put back on every way out, a signal that ends the program included.
@@ -153,8 +166,9 @@ that left the group stays. On Windows only git itself is ended.
 
 A closed terminal or popup (SIGHUP, SIGTERM) ends every command in the same way: git is ended, the temp files are
 removed, and the exit code is 2, also in the middle of `view`. A signal that was ignored before, as `nohup` does, stays
-ignored. After SIGKILL nothing is cleaned up: git, what it started and temp files can stay. A signal in the very moment
-in which git is started or a temp file is made can leave that one too.
+ignored. After SIGKILL nothing is cleaned up: git, what it started and temp files can stay, and `say` reads its stop to the
+end. In the viewer that prints lines the same goes for SIGQUIT (Ctrl-\). A signal in the very moment in which git or
+`say` is started or a temp file is made can leave that one too.
 
 A complaint of git during the diff is exit 2, also when git itself ends well. A message of git that may hold a secret is
 not shown, only git's exit status; what the system says ends at the first `***`. A usage error does not repeat what was
@@ -207,6 +221,7 @@ keys. The output says how many lines hold masked values. File names and ids are 
 - Nothing was run on Windows. What git started there can go on after git was ended; elsewhere, a process that left
   git's group can.
 - `--popup` was run by hand on tmux 3.8. tmux 3.2 itself was not run; the tests use stand-ins for tmux.
+- Nobody has tried speech by ear. The tests use a stand-in for `say`, so none of them makes a sound.
 - Masking hides what the fixed corpus of the tests holds (`tests/test_walkthrough_mask.py`). Beyond that it is best
   effort: a secret of another form is shown. The sure way to hide a file is `masked_paths`.
 - A masked file that is renamed to an ordinary name is shown under the new name, unless that name is listed too.
