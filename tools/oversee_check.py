@@ -18,13 +18,16 @@ now: the prospective count, the load, Agora being reachable, and a hand-over tha
 exit 0 it prints the state cell the main session writes.
 
 Exit codes: 0 ok, 1 a bad row or a count over its limit (one line per problem on
-stderr), 2 a usage error, a file that cannot be read or a charter with an `Agora:` line
-that has no value, 3 --start refused (the reason is on stdout).
+stderr), 2 a usage error, a file or folder that cannot be read, a table of units.md with
+no state column or a row with no state, or a charter with an `Agora:` line that has no
+value (also only a comment or the template's text), 3 --start refused (the reason is on
+stdout).
 """
 import argparse
 import math
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -55,6 +58,7 @@ CAP_LINE = re.compile(r"^\s*[-*]?\s*Most units running at once:\s*(.*?)\s*$", re
 AGORA_LINE = re.compile(r"^\s*[-*]?\s*Agora:\s*\S", re.I)
 AGORA_VALUE = re.compile(r"^\s*[-*]?\s*Agora:(.*)$", re.I)
 COMMENT = re.compile(r"<!--.*?(?:-->|$)")
+HASH_COMMENT = re.compile(r"(?:^|\s)#.*$")
 WHOLE = re.compile(r"^[0-9]+")
 
 
@@ -139,8 +143,8 @@ def parse_state(cell):
 
 def no_value(value):
     """True for nothing, only a comment, or only the template's `<...>` text (an address in `<...>` is a value)."""
-    value = COMMENT.sub("", value).strip()
-    return not value or value[0] == "#" or (value[0] == "<" and value[-1] == ">" and "://" not in value)
+    value = HASH_COMMENT.sub("", COMMENT.sub(" ", value)).strip()
+    return not value or (value[0] == "<" and value[-1] == ">" and "://" not in value)
 
 
 def charter_facts(text, path):
@@ -161,25 +165,25 @@ def charter_facts(text, path):
 
 def count_active(text):
     """Active units of a units.md: running, review, planned (dispatching), blocked (orphaned)."""
-    column, active, table = None, 0, False
-    for line in text.splitlines():
+    names, active = None, 0
+    for number, line in enumerate(text.splitlines(), 1):
         s = line.strip()
         if not s.startswith("|"):
+            names = None                       # the next table has its own header
             continue
-        table = True
         cells = split_row(s)
-        if column is None:
+        if names is None:
             names = [c.lower() for c in cells]
-            if "state" in names:
-                column = names.index("state")
+            if "state" not in names:
+                raise Usage("units.md has a table with no state column (line %d)" % number)
             continue
-        if all(set(c) <= set("-: ") for c in cells) or column >= len(cells):
+        if all(set(c) <= set("-: ") for c in cells):
             continue
-        state = " ".join(cells[column].lower().split())
+        state = " ".join(cells[names.index("state")].lower().split()) if len(cells) >= len(names) else ""
+        if not state:
+            raise Usage("the row at line %d of units.md is too short or has no state" % number)
         if state in ACTIVE_EXACT or state in ACTIVE_PLAIN or any(state.startswith(p + " ") for p in ACTIVE_PLAIN):
             active += 1
-    if table and column is None:
-        raise Usage("units.md has a table with no state column")
     return active
 
 
@@ -217,7 +221,13 @@ def check_row(row, base, problems):
         bad("focus folder is empty")
         return False
     path = (base / folder)
-    if not path.is_dir():
+    try:
+        there = stat.S_ISDIR(os.stat(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError, ValueError):      # ValueError: a name that no path can have
+        there = False
+    except OSError as err:
+        raise Usage("cannot read focus folder %s: %s" % (path, err.__class__.__name__))
+    if not there:
         bad("focus folder %s does not exist" % folder)
         return False
     row.charter_cap, row.agora = charter_facts(read(path / "charter.md", "charter"), path / "charter.md")

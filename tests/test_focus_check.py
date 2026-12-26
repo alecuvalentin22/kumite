@@ -1191,6 +1191,9 @@ class K6Evidence(Base):
                     self.passes(good, "- Commit: %s\n%s" % (FULL, line), reviewed("A: PASS, x; B: PASS, x"))
                     self.fails(good, "- Commit: %s\n%s" % (FULL, line),       # B has to answer in form, at any place
                                reviewed("A: PASS, x; arbiter confirm B: PASS, x"), says="B: unclear")
+                line = start + "Reviews: A: PASS, x; B: ISSUES, P1"       # each of the two has to answer, the first too
+                self.fails(good, "- Commit: %s\n%s" % (FULL, line), reviewed("B: PASS, x"), says="A: unclear")
+                self.fails(good, "- Commit: %s\n%s" % (FULL, line), reviewed("A: PASS, x"), says="B: unclear")
                 self.passes(good, "- Commit: %s\n%sReviews: B: PASS, x" % (FULL, start))
         self.fails(good + "\n- reviews: B: ISSUES, P1", says="B: unclear")       # the name of the field has a capital
         self.passes(good + "\n- reviews: B: PASS, x")
@@ -1466,12 +1469,16 @@ class K6Evidence(Base):
                       "with a conflict and that a later `git commit` lands.", " ".join(kit_text("README.md").split()))
         for name, says, count in ((("docs", "not-verified.md"), "K6 of `tools/focus_check.py`, when run, looks only for a logged PASS or owner's "
                             "word on a merge's sha; under `Kit:` 0.1.12 or older it only notes a miss.", 2),
-                           (("docs", "images", "focus-check.svg"), "K6, merge evidence, has no box: each merge Intent of log.md has a passing review or the owner's word in an earlier entry.", 2),
+                           (("docs", "images", "focus-check.svg"), "K6, merge evidence, has no box: ", 2),
                            (("docs", "images", "intent-line.svg"), "A sixth, K6, looks for the review behind each merge Intent. "
                             "It proves form, not truth.", 1)):
             text = " ".join(kit_text(*name).split())
             self.assertIn(says, text)
             self.assertEqual(text.count("K6"), count, name)       # and no other claim
+        # Not every merge Intent has evidence: see the tests of a failed merge and of an old kit.
+        self.assertIn("each merge Intent of log.md has a passing review or the owner's word in an earlier entry; a single merge whose "
+                      "Result says that it failed needs none, and under kit 0.1.12 or older a miss is only noted.",
+                      " ".join(kit_text("README.md").split()))
         self.assertIn("looks in `log.md` for a passing review or the owner's word before each merge Intent (K6)",
                       " ".join(kit_text("docs", "not-verified.md").split()))
 

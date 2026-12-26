@@ -109,6 +109,22 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("row ghost: focus folder focus/ghost does not exist", err)
 
+    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "the mode of a folder stops nobody")
+    def test_a_folder_that_cannot_be_looked_at_is_exit_2_and_not_called_missing(self):
+        w = World(self)
+        w.feature("a")
+        w.row("a")
+        focus = w.root / "focus"
+        self.addCleanup(focus.chmod, 0o755)
+        focus.chmod(0)
+        want = (2, "", "oversee_check: cannot read focus folder %s: PermissionError\n" % (focus.resolve() / "a"))
+        self.assertEqual(w.check(), want)
+        focus.chmod(0o755)
+        self.assertEqual(w.check()[0], 0)
+        w.rows = []
+        w.row("a", folder="focus/a/charter.md")        # there, and no folder
+        self.assertEqual(w.check()[::2], (1, "oversee_check: row a: focus folder focus/a/charter.md does not exist\n"))
+
     def test_cap_must_match_charter(self):
         w = World(self)
         w.feature("a", charter_cap=2)
@@ -176,7 +192,7 @@ class CheckTests(unittest.TestCase):
             "Agora:", "- Agora:", "* agora:", "  - Agora:", "- Agora:   ", "- Agora:\t", "- Agora: <!-- later -->",
             "- Agora: <!-- http://127.0.0.1:8080 -->", "- Agora: <!-- it goes on", "- Agora: # later",
             "- Agora: <base URL>, <project>, <main-session participant>, <owner>", example[0],
-            example[0] + " <!-- later -->")]
+            example[0] + " <!-- later -->", example[0] + " # later", example[0] + " <!-- a --> # later")]
         cases += [("- Agora:", full), (full, "- Agora:"), ("## Scope", "- Agora:"), ("```", "- Agora:", "```")]
         for lines in cases:
             with self.subTest(lines=lines):
@@ -190,6 +206,8 @@ class CheckTests(unittest.TestCase):
     def test_an_agora_line_with_a_value_and_none_at_all_are_judged_as_before(self):
         for line in ("- Agora: http://127.0.0.1:8080, demo, main, owner", "Agora:http://127.0.0.1:8080, demo, main, owner",
                      "- Agora: http://127.0.0.1:8080, demo, main, owner <!-- local -->",
+                     "- Agora: http://127.0.0.1:8080, demo, main, owner # local", "- Agora: http://127.0.0.1:8080/#a, demo, main, owner",
+                     "- Agora: <http://127.0.0.1:8080> # local",
                      "- Agora: <!-- local --> http://127.0.0.1:8080, demo, main, owner",
                      "- Agora: <http://127.0.0.1:8080>, demo, main, owner",
                      "- Agora: <base URL>, demo, main, owner",      # partly filled: not judged here
@@ -240,6 +258,33 @@ class CountTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("4 units are held or active, over units: 3", err)
         self.assertEqual(self.count_over(["blocked (orphaned)", "planned (dispatching)", "running", "review"], 4)[0], 0)
+
+    def units_text(self, text, units_limit):
+        w = World(self)
+        w.feature("a", units=None)
+        w.row("a")
+        (w.root / "focus" / "a" / "units.md").write_text(text, encoding="utf-8")
+        return w.check(units=units_limit)
+
+    def test_a_row_with_no_state_is_no_zero(self):
+        head = "| unit | base | state |\n|---|---|---|\n| U1 | x | merged |\n"
+        for row in ("| U2 | x |", "| U2 |", "| U2 | x | |"):
+            with self.subTest(row=row):
+                self.assertEqual(self.units_text(head + row + "\n", 4),
+                                 (2, "", "oversee_check: the row at line 4 of units.md is too short or has no state\n"))
+        self.assertEqual(self.units_text(head + "| U2 | x | running |\n", 1)[0], 0)
+        self.assertEqual(self.units_text(head + "| U2 | x | running |\n", 0)[0], 1)
+
+    def test_each_table_is_read_with_its_own_header(self):
+        one, two = "| unit | state |\n|---|---|\n| U1 | running |\n", "| unit | base | state |\n|---|---|---|\n| U2 | x | running |\n"
+        for text in (one + "\n" + two, two + "\nMore units:\n\n" + one):
+            with self.subTest(text=text):
+                self.assertEqual(self.units_text(text, 2)[0], 0)
+                code, _, err = self.units_text(text, 1)
+                self.assertEqual(code, 1)
+                self.assertIn("2 units are held or active, over units: 1", err)
+        self.assertEqual(self.units_text(one + "\n| unit | note |\n|---|---|\n| U2 | x |\n", 4),
+                         (2, "", "oversee_check: units.md has a table with no state column (line 5)\n"))
 
     def test_bare_blocked_row_does_not_count(self):
         self.assertEqual(self.count_over(["blocked", "blocked (stopped)", "planned", "merged", "done"], 0)[0], 0)
@@ -467,23 +512,25 @@ class StartTests(unittest.TestCase):
         self.assertEqual(subprocess.run(command, stdout=subprocess.DEVNULL, timeout=30).returncode, 0)
 
     def test_the_rows_and_the_folders_are_of_one_portfolio(self):
+        # Wrong versions: the rows are read through the link; the folder of the rows is looked for after the read.
         one, two = World(self), World(self)
-        for w, units in ((one, ()), (two, ("running",) * 5)):
-            w.feature("a", units=units)
-            w.row("a")
+        for w, name, units in ((one, "a", ()), (two, "b", ("running",) * 5)):
+            w.feature(name, units=units)
+            w.row(name)
         link = one.root / "link.md"
         link.symlink_to(one.write())
         other, real = two.write(), oversee_check.read
 
         def read(path, what):
-            text = real(path, what)
-            if what == "portfolio":            # the link leads to another portfolio after this look
+            if what == "portfolio":            # the link leads to another portfolio between its look-up and this read
                 link.unlink()
                 link.symlink_to(other)
-            return text
+            return real(path, what)
         with mock.patch.object(oversee_check, "read", read):
-            self.assertEqual(run_tool("--portfolio", str(link), "--load", "1")[0], 0)
-        self.assertEqual(run_tool("--portfolio", str(link), "--load", "1")[0], 1)
+            self.assertEqual(run_tool("--portfolio", str(link), "--load", "1")[::2], (0, ""))
+        code, _, err = run_tool("--portfolio", str(link), "--load", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("5 units are held or active", err)
         shown = subprocess.run([sys.executable, "-B", str(ROOT / "tools" / "oversee_check.py"), "--help"], stdout=subprocess.PIPE)
         self.assertEqual(shown.returncode, 0)
         self.assertIn("another program makes during the run is not seen", " ".join(shown.stdout.decode("utf-8").split()))

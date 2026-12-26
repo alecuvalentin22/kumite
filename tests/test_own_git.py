@@ -161,6 +161,7 @@ class DecoyTests(unittest.TestCase):
                               stdout=subprocess.PIPE)
         left = set(json.loads(done.stdout.decode("utf-8")))
         self.assertEqual((left & set(POINTERS), set(KEPT) - left), (set(), set()))
+        self.assertEqual([name for name in os.environ if name.startswith("GIT_")], [])       # and in this process
 
 
 if __name__ == "__main__":

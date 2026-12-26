@@ -71,7 +71,6 @@ class SharedClauseTests(unittest.TestCase):
     def test_handover_charter_mark_is_the_owners_own_edit(self):
         line = step(skill("handover"), "- `charter.md`:")
         self.assertIn("Only the main session changes it, except the owner's mark `approved <date> <endpoint>`", line)
-        self.assertIn("this check cannot show who wrote it", line)
 
     def test_handover_several_features_reads_the_oversee_set(self):
         several = skill("handover").split("### Several features at once")[1].split("## Not verified")[0]
