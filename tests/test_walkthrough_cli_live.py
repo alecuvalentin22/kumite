@@ -207,6 +207,35 @@ class LiveTests(Base):
                 self.pids.unlink()
                 self.said.unlink()
 
+    def test_demo_shows_the_example_and_leaves_nothing(self):
+        for flags in ([], ["--plain"], ["--plain", "--auto", "--auto-seconds", "1"]):
+            there, to_the_end = [], [("Stop 1 of 3", b"nnq")]  # the full screen draws only what is new
+            if flags:
+                to_the_end = [("Stop %d of 3" % n, b"" if "--auto" in flags else b"n\n") for n in (1, 2)] + [("Stop 3 of 3", b"q\n")]
+            for steps, want in ((to_the_end, 0), ([("Stop 1 of 3", signal.SIGTERM)], 2)):
+                with self.subTest(flags=flags, want=want):
+                    code, shown = self.run_it(["demo"] + flags, ("demo repo at ", lambda: there.extend(os.listdir(self.temp))), *steps)
+                    self.assertEqual((code, os.listdir(self.temp)), (want, []), shown)
+            self.assertEqual([name[:12] for name in there], ["kumite-demo-"] * 2)
+
+    def test_demo_speaks_or_refuses_before_a_folder_is_made(self):
+        code, shown = self.run_it(["demo", "--speak"], ("A default value. The timeout is now one of the defaults", b"q"))
+        self.assertEqual((code, os.listdir(self.temp)), (0, []), shown)
+        self.none_left(1)
+        self.assertEqual(self.run_it(["demo", "--speak"], env={"FAKE_PLATFORM": "linux"}), (2, REFUSED))
+
+    def test_demo_in_a_popup(self):
+        self.script("tmux", TMUX)
+        code, shown = self.run_it(["demo", "--popup", "--plain"], env={"TMUX": "x,1,0"})
+        self.assertEqual((code, shown.count("\n"), os.listdir(self.temp)), (0, 1, []), shown)
+
+    def test_demo_has_the_options_of_view_but_no_place(self):
+        flags = [set(re.findall(r"(?m)^  (--[a-z-]+)", tool(name, "--help")[1])) for name in ("view", "demo")]
+        self.assertEqual(flags[0] - flags[1], {"--repo"})
+        self.assertEqual(flags[1] - flags[0], set())
+        for words in (["tour.json"], ["--repo", "."], ["--status-dir", "."]):
+            self.assertEqual(tool("demo", *words), (2, "", "walkthrough: unrecognized arguments; see walkthrough --help\n"))
+
 
 if __name__ == "__main__":
     unittest.main()

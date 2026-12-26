@@ -130,7 +130,7 @@ def secrets():
     return sorted(found.items()), ran
 
 
-COMMANDS = "argument COMMAND: invalid choice (choose from format, hunks, check, render, approval, view); see walkthrough --help"
+COMMANDS = "argument COMMAND: invalid choice (choose from format, hunks, check, render, approval, view, demo); see walkthrough --help"
 UNKNOWN = "unrecognized arguments; see walkthrough --help"
 MISSING = "the following arguments are required: COMMAND; see walkthrough --help"
 
@@ -168,7 +168,7 @@ class CorpusTests(unittest.TestCase):
 
     def test_no_typed_word_is_in_a_usage_error(self):
         word = "short" + "-value"
-        for command in ("check", "render", "approval", "view"):
+        for command in ("check", "render", "approval", "view", "demo"):
             self.usage({UNKNOWN}, command, "password:", "hunter2")
         for text in ("--password " + word, "x\n--password " + word, "x\tBearer " + word, "chekc"):
             self.usage({COMMANDS}, text)

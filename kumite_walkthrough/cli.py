@@ -8,7 +8,7 @@ import os
 import re
 import sys
 
-from kumite_walkthrough import Problem, cover, describe, files, gaps, gitrun, popup, render_html, render_md, select, sources, speech, term, viewer_curses, viewer_plain
+from kumite_walkthrough import Problem, cover, demo, describe, files, gaps, gitrun, popup, render_html, render_md, select, sources, speech, term, viewer_curses, viewer_plain
 from kumite_walkthrough.model import shown, writable, writing_to
 
 EMPTY = "the diff is empty; there is nothing to walk through"
@@ -211,6 +211,11 @@ def _view(args):
     return _here(args)
 
 
+def _demo(args):
+    _may_speak(args)  # before a folder is made
+    return demo.run(args, _view)
+
+
 def _here(args):
     """The viewer in this terminal."""
     _may_speak(args)
@@ -290,6 +295,15 @@ def build_parser():
     def file(command):
         command.add_argument("file", metavar="FILE", nargs="?", help="the tour file; - is standard input (default: the one in the git folder)")
         repo(command)
+
+    def viewer(command):
+        command.add_argument("--plain", action="store_true", help="the viewer that prints lines; also used when the full screen cannot be shown")
+        command.add_argument("--auto", action="store_true", help="go to the next stop by itself; needs a terminal for the keys, and on Windows the full screen")
+        command.add_argument("--auto-seconds", metavar="N", type=_seconds, default=20, help="how long --auto shows a stop, in either viewer, 1 to 600 (default: 20)")
+        command.add_argument("--speak", action="store_true", help="read each stop aloud; macOS only, with its command say")
+        command.add_argument("--no-speak", action="store_true", help="no speech in this run, also with --speak; KUMITE_NO_SPEECH=1 does the same")
+        command.add_argument("--no-color", action="store_true", help="no colours")
+        command.add_argument("--popup", action="store_true", help="in a popup over the panes of tmux")
     p = commands.add_parser("format", help="print the fields of a tour file and the error codes")
     p.add_argument("--json", action="store_true", help="as one JSON object, with an example")
     p.set_defaults(run=_format)
@@ -319,15 +333,13 @@ def build_parser():
     p.set_defaults(run=_approval)
     p = commands.add_parser("view", help="check, then show the tour stop by stop")
     file(p)
-    p.add_argument("--plain", action="store_true", help="the viewer that prints lines; also used when the full screen cannot be shown")
-    p.add_argument("--auto", action="store_true", help="go to the next stop by itself; needs a terminal for the keys, and on Windows the full screen")
-    p.add_argument("--auto-seconds", metavar="N", type=_seconds, default=20, help="how long --auto shows a stop, in either viewer, 1 to 600 (default: 20)")
-    p.add_argument("--speak", action="store_true", help="read each stop aloud; macOS only, with its command say")
-    p.add_argument("--no-speak", action="store_true", help="no speech in this run, also with --speak; KUMITE_NO_SPEECH=1 does the same")
-    p.add_argument("--no-color", action="store_true", help="no colours")
-    p.add_argument("--popup", action="store_true", help="in a popup over the panes of tmux")
+    viewer(p)
     p.add_argument("--status-dir", help=argparse.SUPPRESS)  # for the run inside the popup
     p.set_defaults(run=_view)
+    p = commands.add_parser("demo", help="show a small example, in a temp folder that is removed at the end",
+                            epilog="exit code: as of view; 2 also when the folder, or a part of it, could not be removed")
+    viewer(p)
+    p.set_defaults(run=_demo, status_dir=None)
     return parser
 
 

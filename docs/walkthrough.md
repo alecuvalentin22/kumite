@@ -15,7 +15,7 @@ python3 <kit>/tools/walkthrough.py view tour.json
 
 ## Commands
 
-Each command has `--help`, and each but `format` has `--repo DIR`: a folder in the git work tree, the current one by
+Each command has `--help`, and each but `format` and `demo` has `--repo DIR`: a folder in the git work tree, the current one by
 default. A flag is written in full; a shortened one is refused.
 
 ### `format`
@@ -142,6 +142,21 @@ does not start, or is closed from outside, is exit 2.
 | `q` | leave |
 
 Ctrl-C leaves too. The terminal is put back on every way out, a signal that ends the program included.
+
+### `demo`
+
+Shows a small example with three stops, without a tour or a repository of your own. It makes a git repository with two
+commits, checks the tour of that change like any other and shows it. It takes the flags of `view` and nothing else:
+`--plain`, `--auto`, `--auto-seconds N`, `--speak`, `--no-speak`, `--no-color` and `--popup`. The exit code is that of
+`view`.
+
+```
+python3 <kit>/tools/walkthrough.py demo
+```
+
+It works only in a temporary folder that it made itself. At the end it removes that folder and no other one, also after
+Ctrl-C or a signal. With any doubt, for example when another folder has its name by then, it leaves what is there, says
+where that is and ends with 2. After SIGKILL the folder stays.
 
 ## Names
 
