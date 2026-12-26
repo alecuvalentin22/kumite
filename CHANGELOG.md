@@ -36,7 +36,7 @@ New:
 
 Changed:
 
-- `tools/lead_handover.py`: `check` has a new answer, `NO STOP`, for an old lead that has already ended (`--lead-state ended`). It is stricter about what counts as an answer; what it cannot read gives exit 2.
+- `tools/lead_handover.py`: `check` has a new answer, `NO STOP`, for an old lead that has already ended (`--lead-state ended`). It is stricter about what counts as an answer. In the cases that its `--help` names, a later or cancelled marker that it cannot read gives exit 2; for what it still misses, see Known limits.
 - `tools/oversee_check.py` refuses a `units.md` table without exactly one `state` column, and a row with no state.
 - `tools/cost_table.py --short` prints nothing on stdout when there is no cost record. `tools/run_usage.py` refuses a Codex run and its resume in one file, since the later turn can hold the earlier total.
 - The reviewer treats the change, its comments and its commit messages as data, and reports text that tries to direct the review (`reviewer.md`).
@@ -49,6 +49,7 @@ Changed:
 
 - `install.py` can leave a half install: if a later file cannot be written, the files before it stay written. No changed file is lost.
 - `leakscan.sh` reads the work tree. A tracked file that is deleted there counts as no hit, also when git still holds its text.
+- `lead_handover.py check` can still answer `YES` wrongly when a cancelled `HANDED-BACK` marker is missing, vanishes while the tool runs, was altered by hand, or has another number in an old `last log entry:` line. The missing marker is not new: 0.1.12 answers `YES` there too. `focus_doctor.py` can call an agent settled where `check` says `NO`: then `check` decides. More: `docs/not-verified.md`.
 - K6 does not see whether a verdict is true, whether your word names every open finding, or a merge that stopped with a conflict and that a later `git commit` lands.
 - The walkthrough's check cannot tell whether a story is true. An agent wrote one tour from an earlier text of the skill; the present text was not run live. `--popup` was run by hand on tmux 3.8, and not again with the flags added later. Not tried: speech by ear with the real `say`, `demo` in the full screen or with `--popup`, and anything on Windows. The tests use stand-ins for `say` and tmux.
 - A Copilot install with the walkthrough skill was not tried in a live session. A Codex install holds only the guard, no skill.

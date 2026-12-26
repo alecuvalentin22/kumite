@@ -28,6 +28,8 @@ only for the others: no line after it settles an agent of an earlier one that it
 cancelled HANDED-BACK shares its files. A later marker, cancelled or not, leaves the earlier ones
 open and gives exit 2 if it, its line count or its agents cannot be read, if it counts more lines than
 log.md has, if its name and its `Log:` line differ in the number, or if it is cancelled and not there.
+Row 1 takes the number of the marker it judges from the file name only, so it can call an agent settled
+where `lead_handover.py check` says NO for that marker: then check decides.
 --saved is a line count and sha256 of log.md that the caller kept. --harness (claude-code
 if not given) and --kit-root are those of kit_version_check.py, for row 9.
 

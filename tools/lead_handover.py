@@ -41,14 +41,14 @@ answer is not opened. A line after the next marker that lists the agent too is o
 one is cancelled, and one in an entry that began before it is of none; an earlier one that is still open then ends only
 with its `- Cancelled:` line. A marker later than the one of --marker, or a cancelled one later than any that is judged,
 gives exit 2 if it, its line count or its agents cannot be read, if it counts more lines than log.md has, if its name and
-`Log:` line differ in the number, or if it is cancelled and not there. A wrong smaller count is not seen in a cancelled
-marker, or in HANDED-BACK beside another --marker. Not supported: an answer path that is the `.exit` name of another.
+`Log:` line differ in the number, if that has over 18 digits, or if it is cancelled and seen to be gone. YES can still be
+false if a cancelled one is gone unseen, vanishes meanwhile, was altered by hand, has another number in an old
+`last log entry:` line or too small a count (HANDED-BACK beside another --marker too). No answer path may be another's `.exit`.
 A list that stopline cannot read ends in `stop failed`, outside this tool, and goes back to the owner.
 
-Exit 2: a usage error, or something could not be read, listed, run or written.
-mark: 0 printed, 1 refused. check: 0 when the answers are YES or DONE, then YES; else 1 (NO STOP too).
-stopline: 0 written, 1 no marker. brief: 0 normal, 1 recovery.
-A next.md over 4096 bytes, or one that cannot be read, is a note only (`mark`: on stderr, it is no part of the marker).
+Exit 2: a usage error, or something could not be read, listed, run or written. mark: 0 printed, 1 refused.
+check: 0 when the answers are YES or DONE, then YES; else 1 (NO STOP too). stopline: 0 written, 1 no marker.
+brief: 0 normal, 1 recovery. A next.md over 4096 bytes, or one that cannot be read, is a note only.
 """
 import argparse
 import copy
