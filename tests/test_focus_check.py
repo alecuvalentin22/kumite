@@ -6,12 +6,14 @@ import own_git  # noqa: E402,F401
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -1130,7 +1132,11 @@ class K6Evidence(Base):
         self.fails(one, confirm, one, says="A: ISSUES")
         self.passes(reviewed("arbiter confirm C: PASS, nothing"))
         self.fails(both, reviewed("C: PASS, nothing"))
-        self.fails(both, reviewed("arbiter confirm: PASS, nothing"))
+        for name in ("arbiter confirm", "arbiter confirm ", "arbiter confirm -", "Arbiter  confirm", "arbiter confirm arbiter confirm A"):
+            with self.subTest(name=name):       # no name, alone and after a review
+                self.fails(reviewed(name + ": PASS, nothing"), says="no reviewer")
+                self.fails(one, reviewed(name + ": PASS, nothing"), says="no reviewer")
+                self.fails(reviewed("C: PASS, nothing"), reviewed(name + ": ISSUES, P1"), says="no reviewer")
         self.fails(both, reviewed("arbiter confirm C: ISSUES, P1 not closed"))
         self.fails(reviewed("arbiter confirm C: PASS, nothing"), both)
         self.fails(reviewed("A: partial, no answer"), confirm, says="A: unclear")
@@ -1154,26 +1160,69 @@ class K6Evidence(Base):
                      "A: PASS, x\n\n  B: ISSUES, P1", "A: PASS, it could not run\n  the slow tests"):
             with self.subTest(text=text):
                 self.fails(reviewed(text))
+        for text in ("\n  A: PASS, nothing", "\n\n  A: PASS, nothing", "\nA: PASS, nothing", "A: PASS, x;\n  B: PASS, x"):
+            with self.subTest(text=text):       # each review stands on the line of the field
+                self.fails(reviewed(text), says="unclear")
+                self.passes(reviewed(text.replace("\n", " ")))
         self.passes(reviewed("A: PASS, it could not run the slow tests"))
         self.passes(reviewed("A: PASS, nothing;B: PASS,not run"))
         self.passes(reviewed("A: PASS, nothing\n\nAll is PASS here."))
 
-    def test_an_unclear_item_takes_a_pass_away_until_the_same_reviewer_passes(self):
+    def test_an_issues_on_a_line_of_its_own(self):
+        good = reviewed("A: PASS, nothing")
+        for line in ("- B: ISSUES, P1", "- gpt-6: ISSUES, P1; P2", "* B: ISSUES", "1. B: ISSUES, P1", "  - B: ISSUES, P1",
+                     "  B: ISSUES, P1", "- C: PASS, x\n- B: ISSUES, P1", "\n- B:ISSUES, P1"):
+            with self.subTest(line=line):
+                name = "gpt-6" if "gpt" in line else "B"
+                self.fails(good + "\n" + line, says=name + ": unclear")
+                self.fails(good + "\n" + line, good, says=name + ": unclear")
+                self.fails(good, "- Commit: %s\n%s" % (FULL, line), says=name + ": unclear")
+                self.passes(good + "\n" + line, reviewed("A: PASS, x; %s: PASS, x" % name))
+        for line in ("- Done: the ISSUES of B are closed", "- Check: make x - pass", "- Done: read B: ISSUES, P1", "- Handled: x"):
+            with self.subTest(line=line):
+                self.passes(good + "\n" + line)
+        self.passes(good, reviewed("none", OTHER) + "\n- B: ISSUES, P1")
+
+    def test_only_a_finished_review_opens_the_way_for_the_owner(self):
+        good, issues, word = reviewed("A: PASS, nothing"), reviewed("A: ISSUES, P1"), WORD % FULL
+        for text in ("A: PASS, nothing; B no result", "B no result", "A: ISSUES, P1; and more", ""):
+            with self.subTest(text=text):
+                self.fails(reviewed(text), word, says="no reviewer")
+                self.fails(issues, reviewed(text), word, says="no reviewer")        # the review is older than the item
+                self.fails(reviewed(text), word, issues, says="no reviewer")
+                self.fails(reviewed(text), issues + "\n" + word, says="no reviewer")
+                self.fails(reviewed(text), reviewed("A: ISSUES, P1", OTHER), word, says="no reviewer")
+                self.fails(reviewed(text), good, says="no reviewer")
+                self.passes(reviewed(text), issues, word)
+                self.passes(reviewed(text), good, word)
+        for text in ("B: no result", "A: PASS, nothing; B: no result"):
+            with self.subTest(text=text):       # a reviewer who can be read has to answer
+                self.fails(reviewed(text), good, word, says="B: unclear")
+                self.fails(reviewed(text), reviewed("B: ISSUES, P1; C no result"), says="B: unclear")
+                self.fails(reviewed(text), reviewed("B: ISSUES, P1"), says="B: ISSUES")
+                self.passes(reviewed(text), reviewed("B: ISSUES, P1"), word)
+        self.fails(reviewed("PASS: stopped"), word, says="no reviewer")         # no later review could have that name
+        self.passes(reviewed("PASS: stopped"), good, word)
+
+    def test_an_unclear_item_takes_a_pass_away_until_the_same_reviewer_reviews(self):
         good, unclear = reviewed("A: PASS, nothing"), reviewed("A: partial, stopped")
         self.fails(good, unclear, says="A: unclear")
         self.fails(good, unclear, reviewed("B: PASS, nothing"))
         self.passes(good, unclear, good)
         self.passes(unclear, good)
         self.fails(reviewed("A: partial, stopped; A: PASS, nothing"), says="A: unclear")
-        self.fails(unclear, reviewed("A: ISSUES, P1"), reviewed("arbiter confirm A: PASS, nothing"), says="A: unclear")
-        self.fails(unclear, reviewed("A: ISSUES, P1"), reviewed("arbiter confirm C: PASS, nothing"), says="A: unclear")
+        self.fails(unclear, reviewed("arbiter confirm A: PASS, nothing"), says="A: unclear")
+        self.fails(unclear, reviewed("A: ISSUES, P1"), says="A: ISSUES")
+        self.passes(unclear, reviewed("A: ISSUES, P1"), reviewed("arbiter confirm A: PASS, nothing"))
+        self.fails(unclear, reviewed("A: ISSUES, P1"), reviewed("arbiter confirm C: PASS, nothing"), says="A: ISSUES")
         self.passes(unclear, reviewed("A: ISSUES, P1"), reviewed("arbiter confirm C: PASS, nothing"), good)
         self.fails(reviewed("A: ISSUES, P1"), reviewed("A: PASS, x; B: partial"), reviewed("B: PASS, x"), says="A: ISSUES")
         self.passes(reviewed("A: PASS, x; B: partial"), reviewed("B: PASS, x"))
         for text in ("A: PASS, x; and more", "and more; A: PASS, x", "A: PASS, x; ISSUES of B", "A: ISSUES, P1; and more"):
-            with self.subTest(text=text):       # no reviewer can be read: only the owner's word ends it
+            with self.subTest(text=text):       # no reviewer can be read: a finished review and then the owner's word end it
                 self.fails(reviewed(text), good, says="no reviewer")
-                self.passes(reviewed(text), WORD % FULL)
+                self.fails(reviewed(text), WORD % FULL, says="no reviewer")
+                self.passes(reviewed(text), good, WORD % FULL)
 
     def test_a_commit_field_that_is_not_one_sha(self):
         good = reviewed("A: PASS, nothing")
@@ -1235,13 +1284,28 @@ class K6Evidence(Base):
         self.passes(reviewed("A: PASS, nothing", short), reviewed("none", FULL[:12]), run="git merge " + FULL[:9])
         for size in (40, 41, 63, 64):
             self.passes(reviewed("A: PASS, nothing", SHA64[:size]), run="git merge " + SHA64)
-        self.fails(reviewed("A: PASS, nothing", FULL[:6]), says="no PASS")
+        self.fails(reviewed("A: PASS, nothing", FULL[:6]), says="A: unclear")
+        for size in (4, 6):
+            self.fails(reviewed("A: PASS, nothing"), reviewed("B: ISSUES, P1", FULL[:size]), says="B: unclear")
+            self.passes(reviewed("A: PASS, nothing"), reviewed("B: ISSUES, P1", OTHER[:size]))
         seen = "- Done: read " + twin
         self.fails(reviewed("A: PASS, nothing"), seen, run="git merge " + short, says="two different shas")
         self.fails(reviewed("A: PASS, nothing", short), seen, says="unclear")
-        self.fails(WORD % short, seen)
+        self.fails(reviewed("A: ISSUES, P1"), WORD % short, seen, says="A: ISSUES")
+        self.passes(reviewed("A: ISSUES, P1"), WORD % short)
         self.fails(reviewed("A: PASS, nothing"), reviewed("B: ISSUES, P1", short), seen, says="B: unclear")
         self.passes(reviewed("A: PASS, nothing"), seen)
+
+    def test_a_merge_in_a_fence_counts_for_a_prefix_of_two_shas(self):
+        short = reviewed("A: PASS, nothing", FULL[:7])
+        for sha, fits in ((FULL[:7] + "f" * 33, False), (OTHER, True), (FULL[:12], True)):
+            merge = FENCED % intent("lead", "git merge " + sha, "../r@1a2b3c4", "none", "exit")
+            with self.subTest(sha=sha):
+                failures, _ = self.merged(short, reviewed("A: PASS, nothing", OTHER), after=[merge])
+                if fits:
+                    self.assertEqual(failures, [])
+                else:
+                    self.assertEqual([f.split(":")[0] for f in failures], ["K6 log.md entry 4", "K6 log.md entry 5"])
 
     def test_a_merge_that_did_not_happen_needs_no_evidence(self):
         end = "- Result: %s | new files: as listed (intent <n>)"
@@ -1325,14 +1389,35 @@ class K6Evidence(Base):
         env = {name: value for name, value in os.environ.items() if not name.startswith("PYTHON")}
         env["PYTHONPYCACHEPREFIX"] = str(Path(self.tmp) / "cache")        # some builds keep it far from the source
         # -I takes the folder of the script off the path, and with it the variables of Python
-        proc = subprocess.run([sys.executable, "-I", str(tools / "focus_check.py"), str(self.checker.folder)],
-                              capture_output=True, text=True, timeout=10, env=env)
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        (Path(self.tmp) / "link.py").symlink_to(tools / "focus_check.py")
+        for script in (tools / "focus_check.py", Path(self.tmp) / "link.py"):
+            proc = subprocess.run([sys.executable, "-I", str(script), str(self.checker.folder)],
+                                  capture_output=True, text=True, timeout=10, env=env)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         proc = subprocess.run([sys.executable, str(tools / "focus_check.py"), str(self.checker.folder)],
                               capture_output=True, text=True, timeout=10, env=env)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual(sorted(p.name for p in tools.iterdir()), ["focus_check.py", "kit_version_check.py"])
-        self.assertFalse(list((Path(self.tmp) / "cache").rglob("kit_version_check*")))
+
+        def files(folder):                           # what cannot be looked at is no proof: every error comes out
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    yield from files(entry.path) if stat.S_ISDIR(os.lstat(entry.path).st_mode) else [entry.name]
+        found = lambda: [name for name in files(self.tmp) if name.startswith("kit_version_check.c")]
+        self.assertEqual(found(), [])
+        cache = Path(self.tmp) / "cache"
+        (cache / "in").mkdir(parents=True, exist_ok=True)
+        (cache / "in" / "kit_version_check.c").write_bytes(b"")
+        self.assertEqual(found(), ["kit_version_check.c"])
+        for name in ("scandir", "lstat"):
+            real = getattr(os, name)
+
+            def refuse(path, *rest, **kw):
+                if str(path) == str(cache):
+                    raise PermissionError(path)
+                return real(path, *rest, **kw)
+            with mock.patch.object(os, name, refuse):
+                self.assertRaises(PermissionError, found)
 
     def test_a_fenced_block_is_no_evidence(self):
         good, issues = reviewed("A: PASS, nothing"), reviewed("A: ISSUES, P1")
@@ -1357,6 +1442,8 @@ class K6Evidence(Base):
         for name in (("README.md",), ("docs", "parts.md")):
             self.assertIn("for each merge Intent of `log.md`", " ".join(kit_text(*name).split()))
             self.assertNotIn("each merged sha", kit_text(*name))
+        self.assertIn("K6 does not check that the owner's word names every open finding, and does not see a merge that failed "
+                      "with a conflict and that a later `git commit` lands.", " ".join(kit_text("README.md").split()))
         for name in (("docs", "not-verified.md"), ("docs", "images", "focus-check.svg"), ("docs", "images", "intent-line.svg")):
             self.assertIn("K6", kit_text(*name))
 
@@ -1368,7 +1455,8 @@ class K6Evidence(Base):
             for form in ("- Commit: ", "- Reviews: ", '- Accepted residual: <', '| findings: <numbers> | owner, <date>: "<words>"',
                          "arbiter confirm <model>"):
                 self.assertIn(form, text)
-        for limit in ("K6 cannot see that a verdict is true", "that they name every open finding", "only a merger's own record names"):
+        for limit in ("K6 cannot see that a verdict is true", "that they name every open finding", "only a merger's own record names",
+                      "that a later `git commit` lands", "under fewer than 4 digits", "then, in an entry after it, the owner's word"):
             self.assertIn(limit, help_text)
         self.assertNotIn("K6", subprocess.run(tool, capture_output=True, text=True).stderr)
 
