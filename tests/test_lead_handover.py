@@ -2114,6 +2114,7 @@ class OnlyWhatIsProven(Base):
         log = LOG + entry(14, "- Intent: x")
         whole = self.mark_text(agents=wrapper, number=14, count=log.count("\n"), digest=sha(log))
         lost = {"text": "Kit: 1\n", "count": whole.replace("%d lines" % log.count("\n"), "x lines"),
+                "larger": whole.replace("%d lines" % log.count("\n"), "9999 lines"),
                 "agents": whole.replace("- agent a1: a1.txt", "- agent a1"), "no list": whole.replace("\n".join(wrapper) + "\n", ""),
                 "digits": whole.replace("%d lines" % log.count("\n"), "9" * 4301 + " lines"), "folder": None}
         if not hasattr(sys, "get_int_max_str_digits"):
@@ -2144,6 +2145,46 @@ class OnlyWhatIsProven(Base):
         self.assertEqual(self.check("--marker", "HANDED-BACK.12")[0], 1)
         self.put_marker("Kit: 1\n")             # a cancelled HANDED-BACK is later than each archived one
         self.assertEqual(self.check("--marker", "HANDED-BACK.12")[0], 2)
+
+    def test_a_later_marker_with_no_known_bound_is_never_a_yes(self):
+        # Wrong versions: a count that is lost, or larger than the log, bounds nothing, so the line of the later hand-back
+        # settles marker 12; only a cancelled marker counts, or only an open one; an older one stops the call too; the plain
+        # check, where the later open marker is judged itself, loses its answer.
+        wrapper = ["agents:", "- agent a1: a1.txt"]
+        log = LOG + entry(14, "- Intent: x")
+        lines = "%d lines" % log.count("\n")
+        whole = self.mark_text(agents=wrapper, number=14, count=log.count("\n"), digest=sha(log),
+                               result="Result: handed back | new files: as listed (intent 14)")
+        texts = {"good": whole, "lost": whole.replace(lines, "x lines"), "larger": whole.replace(lines, "9999 lines"),
+                 "agents": whole.replace("- agent a1: a1.txt", "- agent a1")}
+        self.stop_line("a1 interrupted")
+        self.put_marker(name="HANDED-BACK.12", agents=wrapper)
+        for name, cancelled in (("HANDED-BACK", False), ("HANDED-BACK", True), ("HANDED-BACK.14", False),
+                                ("HANDED-BACK.14", True), ("HANDED-BACK.3", False), ("HANDED-BACK.3", True)):
+            full = log + entry(15, self.NONE) + (entry(16, "- Cancelled: " + name) if cancelled else "")
+            self.write("log.md", full + fix(17, late(COUNT + 1, full.count("\n"))))
+            for kind, text in texts.items():
+                with self.subTest(name=name, cancelled=cancelled, kind=kind):
+                    self.put_marker(text, name=name)
+                    code, answers, out, err = self.check("--marker", "HANDED-BACK.12")
+                    if name == "HANDED-BACK" and not cancelled:
+                        plain = self.check()
+                        self.assertEqual((plain[0], plain[1][1]), (1, "NO"))
+                    (self.focus / name).unlink()
+                    if kind == "good":
+                        self.assertEqual((code, answers[1]), (1, "NO"))
+                        self.assertIn("HANDED-BACK.12: agent a1: `interrupted` in stop line 1, not settled", out)
+                    elif name != "HANDED-BACK.3":
+                        self.assertEqual((code, answers), (2, ()))
+                        self.assertIn("cannot read %s: its line count (log.md has " % (self.focus / name), err)
+                    else:       # an open one has reasons of its own, a cancelled one none
+                        self.assertEqual((code, answers[1]), (0, "YES") if cancelled else (1, "NO"))
+                        self.assertNotIn("HANDED-BACK.12: ", out)
+        self.put_marker(texts["larger"], name="HANDED-BACK.14")
+        self.put_marker(number=17)
+        code, _, out, _ = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("HANDED-BACK.14: log.md: the first 9999 lines", out)
 
     def test_the_state_of_an_agent_is_not_that_of_a_cancelled_hand_back(self):
         # Wrong version: --task counts for the cancelled later marker, so a reason of one's own settles an agent that runs.

@@ -286,6 +286,16 @@ class CountTests(unittest.TestCase):
         self.assertEqual(self.units_text(one + "\n| unit | note |\n|---|---|\n| U2 | x |\n", 4),
                          (2, "", "oversee_check: units.md has a table with no state column (line 5)\n"))
 
+    def test_a_table_with_two_state_columns_is_refused(self):
+        # Wrong version: the first one is read, and the doctor reads the last one.
+        rule = "|---|---|---|\n"
+        for head in ("| unit | state | state |\n", "| unit | State | STATE |\n"):
+            for row in ("| U1 | merged | running |\n", "| U1 | running | merged |\n"):
+                with self.subTest(head=head, row=row):
+                    self.assertEqual(self.units_text(head + rule + row, 4),
+                                     (2, "", "oversee_check: units.md has a table with more than one state column (line 1)\n"))
+        self.assertEqual(self.units_text("| unit | state | old state |\n" + rule + "| U1 | merged | running |\n", 0)[0], 0)
+
     def test_bare_blocked_row_does_not_count(self):
         self.assertEqual(self.count_over(["blocked", "blocked (stopped)", "planned", "merged", "done"], 0)[0], 0)
 

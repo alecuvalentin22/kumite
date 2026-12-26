@@ -25,7 +25,9 @@ path, a colon and the agent, pid or unit.
 
 A marker that the log cancels (`- Cancelled: HANDED-BACK.<n>`) counts for row 15, and in row 1
 only for the others: no line after it settles an agent of an earlier one that it lists too, a
-cancelled HANDED-BACK shares its files, and one that cannot be read leaves the earlier ones open.
+cancelled HANDED-BACK shares its files. A later marker, cancelled or not, leaves the earlier ones
+open and gives exit 2 if it, its line count or its agents cannot be read, or if it counts more lines
+than log.md has.
 --saved is a line count and sha256 of log.md that the caller kept. --harness (claude-code
 if not given) and --kit-root are those of kit_version_check.py, for row 9.
 

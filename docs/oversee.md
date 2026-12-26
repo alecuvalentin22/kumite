@@ -46,7 +46,7 @@ paths and the present step, never file content or secrets.
 
 `python3 <kit>/tools/oversee_check.py --portfolio .kumite/portfolio.md` (`<kit>` is the kit root, see `kit/skills/budget.md`) checks the rows, the caps and the count.
 Add `--start <feature> --offered-at <value>` before a lead starts; `--load <n>` sets the load average and
-`--agora down` refuses every start. Exit 0 is ok, 1 a bad row, 2 a file that cannot be read or a usage error, also an `Agora:` line that is empty or holds only a comment or the template's text, 3 a refused start, also
+`--agora down` refuses every start. Exit 0 is ok, 1 a bad row, 2 a file that cannot be read or a usage error, also a table of `units.md` with no state column or more than one, a row there with no state, or an `Agora:` line that is empty or holds only a comment or the template's text, 3 a refused start, also
 when the charter has an `Agora:` line and the `hand-over` cell is `none`: make the hand-over first. It
 reads files only and never writes the portfolio. For a feature whose charter has no `Agora:` line, pass `--offered-at none`; the state to write is then `starting (try <n>, offered_at none)`. Do not pass `none` for a feature that uses Agora. The template is `examples/portfolio.md`.
 

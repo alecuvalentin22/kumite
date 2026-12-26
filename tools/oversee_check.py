@@ -19,7 +19,7 @@ exit 0 it prints the state cell the main session writes.
 
 Exit codes: 0 ok, 1 a bad row or a count over its limit (one line per problem on
 stderr), 2 a usage error, a file or folder that cannot be read, a table of units.md with
-no state column or a row with no state, or a charter with an `Agora:` line that has no
+no state column or more than one, or a row with no state, or a charter with an `Agora:` line that has no
 value (also only a comment or the template's text), 3 --start refused (the reason is on
 stdout).
 """
@@ -174,8 +174,9 @@ def count_active(text):
         cells = split_row(s)
         if names is None:
             names = [c.lower() for c in cells]
-            if "state" not in names:
-                raise Usage("units.md has a table with no state column (line %d)" % number)
+            if names.count("state") != 1:
+                raise Usage("units.md has a table with %s state column (line %d)"
+                            % ("more than one" if "state" in names else "no", number))
             continue
         if all(set(c) <= set("-: ") for c in cells):
             continue

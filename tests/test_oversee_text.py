@@ -391,6 +391,13 @@ class WithoutAgoraTests(Base):
         self.has(SKILL, "2 (portfolio or charter not readable, or a usage error)",
                  "Agora stops its own fetch at 5,000 rows")
         self.has(USE_PAGE, "2 a file that cannot be read or a usage error")
+        # each cause stands on the page and in the help of the tool
+        self.has(USE_PAGE, "also a table of `units.md` with no state column or more than one, a row there with no state, or an "
+                 "`Agora:` line that is empty or holds only a comment or the template's text, 3 a refused start")
+        tool = " ".join((ROOT / "tools" / "oversee_check.py").read_text(encoding="utf-8").split('"""')[1].split())
+        self.has(tool, "2 a usage error, a file or folder that cannot be read, a table of units.md with no state column or more "
+                 "than one, or a row with no state, or a charter with an `Agora:` line that has no value (also only a comment or "
+                 "the template's text), 3 --start refused")
 
     def test_fallback_skips_agora_checks_in_the_tool_too(self):
         self.has(self.text, "`oversee_check.py` then skips the scope, hand-over, budget and report checks for that row")
