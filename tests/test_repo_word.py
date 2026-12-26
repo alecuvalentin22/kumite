@@ -572,7 +572,8 @@ class RepositoryTests(Base):
                 self.assertNotIn("hidden", answer[1] + answer[2])
 
     def test_no_option_shows_a_password(self):
-        for start in ("https://sam:hidden", "sam:hidden", "https://sam:hid hidden", "sam:hid hidden", "sam:hid\nhidden"):
+        # The "+" cannot stand in the random name of the folder, which the tool prints.
+        for start in ("https://sam:h+dden", "sam:h+dden", "https://sam:h+d h+dden", "sam:h+d h+dden", "sam:h+d\nh+dden"):
             secret = start + AT[-1] + REPO
             standing = ("ask", "--checkout", str(self.main), "--standing")
             for answer in (self.ask("read", at=secret), self.ask(branch=secret), self.ask(sha=secret), self.ask(secret),
@@ -584,7 +585,7 @@ class RepositoryTests(Base):
                            self.run_tool(*standing, "--act", secret)):
                 self.assertIn(answer[0], (1, 2), answer)
                 self.assertTrue(answer[2])
-                self.assertNotIn("hid", answer[1] + answer[2])
+                self.assertNotIn("h+d", answer[1] + answer[2])
         self.assertNotIn("hidden", "".join(self.ask("read", at="https://hidden/demo/app")[1:]))
         with mock.patch.dict(os.environ, {"GH_REPO": "hidden/x", "GH_HOST": "hidden", "GIT_DIR": "hidden"}):
             self.assertNotIn("hidden", "".join(self.ask()[1:]))
@@ -600,13 +601,13 @@ class RepositoryTests(Base):
             self.refused(answer, text, code=2)
 
     def test_a_password_is_refused_and_never_shown(self):
-        for url in ("https://sam:hidden@" + REPO, "https://:hidden@" + REPO, "ssh://sam:hidden@" + REPO,
-                    "https://sam:hid@den@" + REPO, "sam:hidden" + AT[-1] + "code.example:demo/app"):
+        for url in ("https://sam:h+dden@" + REPO, "https://:h+dden@" + REPO, "ssh://sam:h+dden@" + REPO,
+                    "https://sam:h+d@den@" + REPO, "sam:h+dden" + AT[-1] + "code.example:demo/app"):
             with self.subTest(url=url):
                 self.urls(url)
                 answer = self.ask()
                 self.refused(answer, *["holds a password"] * 2)
-                self.assertNotIn("hid", answer[1] + answer[2])
+                self.assertNotIn("h+d", answer[1] + answer[2])
         self.urls("https://hidden" + AT[-1] + "code.example/x")
         self.assertNotIn("hidden", "".join(self.ask()[1:]))
 

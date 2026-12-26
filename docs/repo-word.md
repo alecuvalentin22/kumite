@@ -42,8 +42,8 @@ Ask with `--task-log <log.md> --word-line <n>`. Only line `<n>` counts, because 
   `?`, `#`, a backslash, white space or a square bracket in it, or with a port that begins with 0, is no known form.
 - `--remote` is a name, never an address, and no group of remotes (`remotes.<name>`) has that name.
 - `GH_REPO` and `GH_HOST` name no other repository or host. With `GIT_DIR`, `GIT_COMMON_DIR`, `GIT_WORK_TREE`,
-  `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_NAMESPACE` or
-  `GIT_CONFIG` set the answer is exit 2, since git then looks elsewhere.
+  `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_NAMESPACE`,
+  `GIT_REFERENCE_BACKEND` or `GIT_CONFIG` set the answer is exit 2, since git then looks elsewhere.
 - The branch has the prefix of the standing word (a task word sets none) and is no default branch. For `push-branch`
   the sha is a commit that the checkout has.
 
