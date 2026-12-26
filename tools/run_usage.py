@@ -310,13 +310,13 @@ def read_codex(records, since):
             raise Untrusted("the run has a failed turn or an error", line)
         if kind == "thread.started":
             thread = item.get("thread_id")
-            if not isinstance(thread, str) or not thread.strip():
+            if not isinstance(thread, str) or not thread or " " in thread or not thread.isprintable():
                 raise Untrusted("a thread has no usable id", line)
             if started is not None:
                 raise Untrusted("a turn has no completed end", started)
             if empty is not None and thread != threads[-1]:
                 raise Untrusted("a thread has no completed turn", empty)
-            if rows and (not threads or thread in threads):
+            if rows and empty is None and (not threads or thread in threads):
                 raise Untrusted("a resumed session, or one that cannot be told from it: "
                                 "its turns may show a running total", line)
             threads.append(thread)

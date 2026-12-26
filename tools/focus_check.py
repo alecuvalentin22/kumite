@@ -101,14 +101,15 @@ Rules of the reading (every error a checker meets counts as unsafe):
     model or with a second `arbiter confirm`, is no name.
   - These also count as an item in another form: every item under a
     `- Commit:` that is not one sha alone, or is one of 4 to 6 digits; and a
-    bullet or an indented line `<model>: ISSUES` anywhere in the entry. Not
-    seen: a verdict under fewer than 4 digits, and an ISSUES in other prose.
+    bullet or an indented line `<model>: ISSUES` anywhere in the entry, also
+    with `Reviews:` before the name. Not seen: a verdict
+    under fewer than 4 digits, and an ISSUES in other prose.
   - The owner's word stands in for the PASS on its sha. It counts only if the
     last entry before it with a review of that sha holds a finished one (each
     item a PASS or an ISSUES in the form above), and no reviewer is unclear
     then. It does not cover a later ISSUES, nor one of its own entry. The line
     holds one quotation with a word in it and nothing after it. `<numbers>` are
-    such as `P1, P3`; `<date>` is a real day, YYYY-MM-DD, with or without a
+    such as `P1, D1-P3`; `<date>` is a real day, YYYY-MM-DD, with or without a
     time HH:MM.
   - Evidence in the entry of the merge Intent itself does not count. A short
     sha (7 digits or more) fits a longer one that begins with it; one that fits
@@ -410,11 +411,15 @@ SHORT_HEX = re.compile(r"(?<![0-9a-z])[0-9a-f]{4,64}(?![0-9a-z])")       # too s
 VERDICT = re.compile(r"\b(?:PASS|ISSUES)\b")
 ITEM = re.compile(r"((?:(?!: )[^,\n])+): (PASS|ISSUES),(.*\w.*)")        # one review
 NAMED = re.compile(r"((?:(?!: )[^,\n])+): |([^,:\n]+):")                # the reviewer of an item in another form
-NO_NAME = re.compile(r"(?i:arbiter\s+confirm\W*(?:$|arbiter\b))|.*\b(?:PASS|ISSUES)\b")      # never a reviewer
+NO_NAME = re.compile(r"(?i:arbiter\s+confirm\W*(?:$|arbiter\b|.*\barbiter\s+confirm\b))"
+                     r"|.*\b(?:PASS|ISSUES)\b")          # never a reviewer
 # an ISSUES outside the field, on a line of its own
 OWN_LINE = re.compile(r"(?:\s*(?:[-*+]|\d+[.)])\s|\s)\s*(?!Reviews:|\s)((?:(?!: )[^,\n])+):\s*ISSUES\b")
+# a `Reviews:` with an ISSUES that is no field of the entry: indented, or under another bullet
+LOST_FIELD = re.compile(r"(?!-\s+Reviews:)(?:\s*(?:[-*+]|\d+[.)])\s|\s)\s*(?i:reviews):(.*\bISSUES\b.*)")
 CONFIRM = "arbiter confirm "
-NUMBER = r"[A-Za-z]*\d+"
+ANY_CONFIRM = re.compile(r"arbiter\s+confirm\b", re.I)
+NUMBER = r"(?:[A-Za-z0-9]+-)*[A-Za-z]*\d+"              # with the prefix of its source: `D1-P3`
 OWNER_WORD = re.compile(r"(?P<sha>\S+)\s*\|\s*findings:\s*%s(?:(?:\s*,\s*|\s+)%s)*\s*\|\s*owner,\s*"
                         r"(?P<date>\d{4}-\d\d-\d\d)(?: (?:[01]\d|2[0-3]):[0-5]\d)?:\s*\"[^\"\n]*\w[^\"\n]*\""
                         % (NUMBER, NUMBER))
@@ -455,9 +460,9 @@ def full_fields(lines):
     blank = False
     for line in lines:
         field = FIELD.match(line)
-        own = OWN_LINE.match(line)
-        if own:         # with the line end in it, so never an item in form
-            fields.setdefault("Reviews", []).append("\n%s: ISSUES" % own.group(1))
+        own, lost = OWN_LINE.match(line), LOST_FIELD.match(line)
+        if own or lost:         # with the line end in it, so never an item in form
+            fields.setdefault("Reviews", []).append("\n" + (lost.group(1) if lost else own.group(1) + ": ISSUES"))
             values = None
         elif field:
             values = fields.setdefault(field.group(1).strip(), [])
@@ -506,12 +511,13 @@ def evidence_problem(sha, earlier, shas):
     if fits_two(sha, shas):
         return "fits two different shas of the log"
     states = {}             # reviewer -> the last verdict
-    unclear = set()         # reviewers of items in another form; None: no name can be read
+    unclear = set()         # reviewers of items in another form; None: no name can be read; "": the same, and a
+    #                         finished review that is not only a confirm came later, so the owner's word can end it
     finished = False        # the last reviews of the sha are all in form
     for fields in earlier:
         for value in fields.get("Accepted residual", []):
             named = owner_word(value)
-            if finished and not unclear - {None} and named and fits(sha, named) and not fits_two(named, shas):
+            if finished and not unclear - {""} and named and fits(sha, named) and not fits_two(named, shas):
                 states, unclear = {"the owner": "PASS"}, set()
         commits = [c.lower() for c in fields.get("Commit", [])]
         if not any(fits(sha, named) for c in commits for named in SHORT_HEX.findall(c)):
@@ -522,6 +528,8 @@ def evidence_problem(sha, earlier, shas):
         reviews = [review if reviewer(review) and len(VERDICT.findall(review.group())) == 1 else None for review in reviews]
         if items:
             finished = all(reviews)
+            if finished and None in unclear and not all(ANY_CONFIRM.search(review.group(1)) for review in reviews):
+                unclear = unclear - {None} | {""}
         for item, review in zip(items, reviews):
             if review is None:
                 unclear.add(reviewer(NAMED.match(item.strip())))
@@ -536,7 +544,7 @@ def evidence_problem(sha, earlier, shas):
                 if who.startswith(CONFIRM) and states.get(who[len(CONFIRM):]) == "ISSUES":
                     states[who[len(CONFIRM):]] = verdict
     bad = ["%s: ISSUES" % who for who in states if states[who] == "ISSUES"]
-    bad += sorted("%s: unclear" % (who or "an item with no reviewer") for who in unclear)
+    bad += sorted({"%s: unclear" % (who or "an item with no reviewer") for who in unclear})
     if bad:
         return "has a last verdict that is not PASS (%s)" % "; ".join(bad)
     if not states:

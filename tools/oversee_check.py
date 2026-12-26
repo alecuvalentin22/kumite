@@ -202,7 +202,14 @@ def check_row(row, base, problems):
         return False
     row.charter_cap, row.agora = charter_facts(read(path / "charter.md", "charter"))
     units = path / "units.md"
-    row.active = count_active(read(units, "units file")) if units.is_file() else 0
+    try:
+        os.lstat(units)
+    except FileNotFoundError:                  # only this is a zero; a link to nothing is there
+        row.active = 0
+    except OSError as err:
+        raise Usage("cannot read units file %s: %s" % (units, err.__class__.__name__))
+    else:
+        row.active = count_active(read(units, "units file"))
     if row.cap is not None and row.cap != row.charter_cap:
         bad("cap %d differs from the charter's %d" % (row.cap, row.charter_cap))
     if row.agora:
@@ -215,8 +222,11 @@ def check_row(row, base, problems):
 
 
 def evaluate(portfolio, load_now, agora_down, start, offered_at):
-    base = Path(portfolio).resolve().parent
     heads, rows, problems = parse_portfolio(read(portfolio, "portfolio"))
+    try:
+        base = Path(portfolio).resolve(strict=True).parent
+    except (OSError, RuntimeError) as err:     # RuntimeError: a link loop in an old Python
+        raise Usage("cannot read portfolio %s: %s" % (portfolio, err.__class__.__name__))
     seen = set()
     for row in rows:
         if row.feature in seen:

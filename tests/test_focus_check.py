@@ -1132,7 +1132,8 @@ class K6Evidence(Base):
         self.fails(one, confirm, one, says="A: ISSUES")
         self.passes(reviewed("arbiter confirm C: PASS, nothing"))
         self.fails(both, reviewed("C: PASS, nothing"))
-        for name in ("arbiter confirm", "arbiter confirm ", "arbiter confirm -", "Arbiter  confirm", "arbiter confirm arbiter confirm A"):
+        for name in ("arbiter confirm", "arbiter confirm ", "arbiter confirm -", "Arbiter  confirm", "arbiter confirm arbiter confirm A",
+                     "arbiter confirm A arbiter confirm B", "arbiter confirm A and Arbiter  confirm B"):
             with self.subTest(name=name):       # no name, alone and after a review
                 self.fails(reviewed(name + ": PASS, nothing"), says="no reviewer")
                 self.fails(one, reviewed(name + ": PASS, nothing"), says="no reviewer")
@@ -1181,6 +1182,14 @@ class K6Evidence(Base):
         for line in ("- Done: the ISSUES of B are closed", "- Check: make x - pass", "- Done: read B: ISSUES, P1", "- Handled: x"):
             with self.subTest(line=line):
                 self.passes(good + "\n" + line)
+        for start in ("  - ", "* ", "  ", "1. ", "\t"):       # a `Reviews:` that is no field of the entry
+            with self.subTest(start=start):
+                for text in ("B: ISSUES, P1", "A: PASS, x; B: ISSUES, P1"):
+                    line = start + "Reviews: " + text
+                    self.fails(good, "- Commit: %s\n%s" % (FULL, line), says="B: ")
+                    self.fails(good + "\n" + line, says="B: ")
+                    self.passes(good, "- Commit: %s\n%s" % (FULL, line), reviewed("A: PASS, x; B: PASS, x"))
+                self.passes(good, "- Commit: %s\n%sReviews: B: PASS, x" % (FULL, start))
         self.passes(good, reviewed("none", OTHER) + "\n- B: ISSUES, P1")
 
     def test_only_a_finished_review_opens_the_way_for_the_owner(self):
@@ -1195,6 +1204,12 @@ class K6Evidence(Base):
                 self.fails(reviewed(text), good, says="no reviewer")
                 self.passes(reviewed(text), issues, word)
                 self.passes(reviewed(text), good, word)
+                confirm = reviewed("arbiter confirm A: PASS, nothing")
+                self.fails(reviewed(text), confirm, word, says="no reviewer")       # a confirm is no review of its own
+                self.fails(reviewed(text), good, reviewed(text), confirm, word, says="no reviewer")
+                self.passes(reviewed(text), good, confirm, word)
+                self.passes(reviewed(text), reviewed("arbiter confirm A: PASS, x; A: PASS, x"), word)
+        self.passes(issues, reviewed("arbiter confirm A: ISSUES, P1"), word)        # every item had a name
         for text in ("B: no result", "A: PASS, nothing; B: no result"):
             with self.subTest(text=text):       # a reviewer who can be read has to answer
                 self.fails(reviewed(text), good, word, says="B: unclear")
@@ -1236,7 +1251,7 @@ class K6Evidence(Base):
     def test_the_words_of_the_owner(self):
         issues = reviewed("A: ISSUES, P1, P3")
         for word in (WORD % FULL, WORD % FULL[:7], (WORD % FULL).replace("12-24:", "12-24 10:30:"),
-                     (WORD % FULL).replace("P1, P3", "2")):
+                     (WORD % FULL).replace("P1, P3", "2"), (WORD % FULL).replace("P1", "D1-P3")):
             with self.subTest(word=word):
                 self.passes(issues, word)
                 self.fails(issues + "\n" + word, says="ISSUES")
@@ -1249,6 +1264,7 @@ class K6Evidence(Base):
                 self.passes(issues, reviewed("B: partial, stopped"), reviewed("B: PASS, nothing"), word)
         good = WORD % FULL
         for word in (WORD % OTHER, WORD % "", WORD % FULL[:6], good.replace("P1, P3 |", "|"), good.replace("P1, P3", "all"),
+                     good.replace("P1", "D1-"), good.replace("P1", "-P3"), good.replace("P1", "D1--P3"), good.replace("P1", "D1-P"),
                      good.replace("2026-12-24", ""), good.replace("2026-12-24", "2026-13-24"),
                      good.replace("2026-12-24", "today"), good.replace("owner, ", ""), good.replace("owner", "lead"),
                      good.split(': "')[0], good.split(' "')[0], good.split(' "')[0] + ' ""', good.split(' "')[0] + ' " "',
@@ -1444,8 +1460,14 @@ class K6Evidence(Base):
             self.assertNotIn("each merged sha", kit_text(*name))
         self.assertIn("K6 does not check that the owner's word names every open finding, and does not see a merge that failed "
                       "with a conflict and that a later `git commit` lands.", " ".join(kit_text("README.md").split()))
-        for name in (("docs", "not-verified.md"), ("docs", "images", "focus-check.svg"), ("docs", "images", "intent-line.svg")):
-            self.assertIn("K6", kit_text(*name))
+        for name, says, count in ((("docs", "not-verified.md"), "K6 of `tools/focus_check.py`, when run, looks only for a logged PASS or owner's "
+                            "word on a merge's sha; under `Kit:` 0.1.12 or older it only notes a miss.", 2),
+                           (("docs", "images", "focus-check.svg"), "K6, merge evidence, has no box: each merge Intent of log.md has a passing review or the owner's word in an earlier entry.", 2),
+                           (("docs", "images", "intent-line.svg"), "A sixth, K6, looks for the review behind each merge Intent. "
+                            "It proves form, not truth.", 1)):
+            text = " ".join(kit_text(*name).split())
+            self.assertIn(says, text)
+            self.assertEqual(text.count("K6"), count, name)       # and no other claim
 
     def test_help_and_the_example_state_the_forms(self):
         tool = [sys.executable, str(ROOT / "tools" / "focus_check.py")]

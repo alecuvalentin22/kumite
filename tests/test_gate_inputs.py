@@ -30,6 +30,24 @@ DOC = (ROOT / "docs" / "gate-inputs.md").read_text(encoding="utf-8")
 SECRET = "zebra-words"                     # in every input file here; no output may hold it
 
 
+def there(path):
+    """Whether `path` is there. Any other error comes out: it is no proof that nothing was written."""
+    try:
+        os.lstat(str(path))
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def files_below(folder):
+    """The names of all files below `folder`; every error comes out."""
+    names = []
+    for name in os.listdir(str(folder)):
+        path = os.path.join(str(folder), name)
+        names += files_below(path) if stat.S_ISDIR(os.lstat(path).st_mode) else [name]
+    return names
+
+
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -139,10 +157,10 @@ class PastCase(Case):
         done = gate()
         self.assertEqual((done.returncode, done.stderr.decode()),
                          (1, "refused: files spec.md: expected %s, found %s\n" % (old, new)))
-        self.assertFalse(started.exists())
+        self.assertFalse(there(started))
         self.pins["files"]["spec.md"] = new
         self.assertEqual(gate().returncode, 0)
-        self.assertTrue(started.exists())
+        self.assertTrue(there(started))
 
 
 class PinTests(Case):
@@ -168,20 +186,26 @@ class PinTests(Case):
         away.mkdir(parents=True)
         (self.gate / "below").mkdir()
         for name, target in (("link", self.gate), ("below", self.gate / "below"), ("link.json", path)):
-            (away / name).symlink_to(target, target_is_directory=target.is_dir())
+            (away / name).symlink_to(target, target_is_directory=target != path)
         (away / "pins.json").write_text("{}", encoding="utf-8")        # not the file that `below/../pins.json` names
         for given in (path, away / "link" / "pins.json", away / "link.json", str(away / "below") + "/../pins.json"):
             self.assertEqual(self.run_tool(given)[::2], (0, ""), given)
         self.unusable("FileNotFoundError", str(self.gate / "gone") + "/../pins.json")
         for real in ("pins.json", "link.json"):          # another file; a link that was not followed
-            with mock.patch.object(os.path, "realpath", return_value=str(away / real)):
+            with mock.patch.object(Path, "resolve", return_value=away / real):
                 self.unusable("its real path is another file", away / "link.json")
         (away / "pins.json").unlink()
         os.link(str(path), str(away / "pins.json"))      # now `below/../pins.json` is one file in both folders
         self.unusable("it has 2 names (hard links), not one", str(away / "below") + "/../pins.json")
         for change in (os.unlink, functools.partial(os.link, str(path))):      # between the first look and the last
-            with mock.patch.object(os.path, "realpath", lambda _: change(str(away / "pins.json")) or str(path)):
+            with mock.patch.object(Path, "resolve", lambda *_, **__: change(str(away / "pins.json")) or path):
                 self.unusable("it has 2 names (hard links), not one", path)
+        os.unlink(str(away / "pins.json"))
+        self.assertEqual(self.run_tool(away / "link" / "pins.json")[0], 0)
+        def broken(*_, **__):
+            raise PermissionError(13, "x")
+        with mock.patch.object(os, "readlink", broken):          # a link on the way that cannot be read
+            self.unusable("cannot find the file (PermissionError)", away / "link" / "pins.json")
 
     def test_inputs_that_are_no_readable_regular_file(self):
         self.repository_stays()
@@ -245,11 +269,13 @@ class PinTests(Case):
 
     def test_a_reason_is_printed_and_never_ok(self):
         self.pins["go"] = "no go is\nneeded"
-        self.assertIn("go: not checked: no go is\\nneeded\n", self.holds(6))
+        go, last = "go: not checked: no go is\\nneeded\n", "ok: %d pins hold for " + self.head + "; this is not a gate result\n"
+        self.assertEqual(self.holds(6), go + last % 6)         # the whole output: no `go: ok` beside the reason
         self.pins["environment_check"] = "same machine"
-        self.assertIn("environment_check: not checked: same machine\n", self.holds(5))
+        both = go + "environment_check: not checked: same machine\n"
+        self.assertEqual(self.holds(5), both + last % 5)
         self.file("spec.md", "other")
-        self.assertIn("go: not checked: ", self.run_tool()[1])
+        self.assertEqual(self.run_tool()[1], both)
 
     def test_control_characters_in_a_name_are_escaped(self):
         self.pins["files"]["a\x1b[2J\nok: \u2028"] = "0" * 64
@@ -293,6 +319,20 @@ class HeadTests(Case):
         with mock.patch.object(gate_inputs, "check_record", lambda path, *args: (        # only the last record
                 (self.repo / "new").touch() if path.endswith("env.txt") else None)):
             self.refused(("worktree", "?? new"))
+
+    def test_an_input_that_changes_for_good_during_the_check_is_refused(self):
+        real = gate_inputs.check_record
+        for name, pin in (("spec.md", "files spec.md"), ("add.md", "addenda add.md"), ("log.md", "go log.md")):
+            text = (self.gate / name).read_bytes()
+
+            def last(path, *args):             # the last record: every other input was read once
+                if path.endswith("env.txt"):
+                    self.file(name, "corrected\n")
+                return real(path, *args)
+            with self.subTest(name=name), mock.patch.object(gate_inputs, "check_record", last):
+                self.refused((pin, ""))
+            (self.gate / name).write_bytes(text)
+            self.holds()
 
     def test_a_setting_of_the_repository_hides_no_change_and_no_graft(self):
         code = self.repo / "code.txt"
@@ -379,7 +419,28 @@ class HeadTests(Case):
             part.chmod(0)
             self.refused(("worktree", ""))
             part.chmod(0o755)
+        link = (part / ".git").read_bytes()
+        (part / ".git").unlink()
+        self.assertEqual(self.git("status", "--porcelain"), "")        # git itself says nothing
+        self.refused(("worktree", "part: a submodule folder with files but no .git"))
+        (part / ".git").write_bytes(link)
+        self.holds(5)
         self.git("submodule", "deinit", "-q", "-f", "part")
+        self.holds(5)                          # an empty folder
+
+    def test_a_submodule_whose_work_tree_is_elsewhere_is_refused(self):
+        part, away = self.add_submodule(), self.root / "away"
+        self.holds(5)
+        kept = self.git("config", "core.worktree", at=part)
+        shutil.copytree(str(part), str(away))
+        (part / "new").write_text("", encoding="utf-8")
+        self.git("config", "core.worktree", str(away), at=part)
+        self.refused(("worktree", ""))
+        self.git("config", "core.worktree", str(self.root), at=part)       # a folder above it: git runs there
+        self.refused(("worktree", "part: not the top of a worktree"))
+        self.git("--git-dir=" + str(self.repo / ".git" / "modules" / "part"), "config", "core.worktree", kept, at=self.root)
+        self.refused(("worktree", "?? new"))
+        (part / "new").unlink()
         self.holds(5)
 
     @unittest.skipIf(os.name == "nt", "the programs are shell scripts")
@@ -393,10 +454,11 @@ class HeadTests(Case):
             os.utime(str(folder / "code.txt"), (1, 1))       # git must read the file again
         self.git("config", "filter.own.one.required", "true")
         self.holds(5)
-        self.assertEqual(list(self.root.glob("*.ran")), [])
+        def ran():
+            return sorted(name for name in os.listdir(str(self.root)) if name.endswith(".ran"))
+        self.assertEqual(ran(), [])
         self.git("status")                     # the twin: a plain git starts them
-        self.assertEqual(sorted(path.name for path in self.root.glob("*.ran")),
-                         ["own.one.clean.ran", "own.one.fsmonitor.ran", "sub.fsmonitor.ran", "sub.process.ran"])
+        self.assertEqual(ran(), ["own.one.clean.ran", "own.one.fsmonitor.ran", "sub.fsmonitor.ran", "sub.process.ran"])
         (part / "new").write_text("", encoding="utf-8")
         self.refused(("worktree", "?? new"))
         (part / "new").unlink()
@@ -480,9 +542,16 @@ class CommandTests(Case):
         del os.environ["PYTHONDONTWRITEBYTECODE"]
         os.environ["PYTHONPYCACHEPREFIX"] = str(self.root / "cache")
         subprocess.run([sys.executable, SOURCE, "--help"], check=True, capture_output=True, timeout=60)
-        names = {found.name.partition(".")[0] for found in (self.root / "cache").rglob("*.pyc")}
+        names = {name.partition(".")[0] for name in files_below(self.root / "cache") if name.endswith(".pyc")}
         self.assertIn("subprocess", names)     # the twin: Python itself keeps its library there
-        self.assertEqual(names & {found.stem for found in SOURCE.parent.glob("*.py")}, set())
+        tools = {name[:-3] for name in os.listdir(str(SOURCE.parent)) if name.endswith(".py")}
+        self.assertIn("gate_inputs", tools)
+        self.assertEqual(names & tools, set())
+        for name in ("listdir", "lstat"):      # what cannot be looked at is no proof
+            with mock.patch.object(os, name, side_effect=PermissionError):
+                self.assertRaises(PermissionError, files_below, self.root / "cache")
+        with mock.patch.object(os, "lstat", side_effect=PermissionError):
+            self.assertRaises(PermissionError, there, self.root)
 
     def test_a_line_that_cannot_be_written_or_an_unknown_error_is_2(self):
         path = self.save()

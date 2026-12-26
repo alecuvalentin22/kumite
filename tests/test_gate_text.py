@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SHA = "ab" * 20
 
 GATE = ("A project's gate script, if any, starts with `python3 <kit>/tools/gate_inputs.py <pins.json>` "
-        "(`<kit>`: `budget.md`; form: `<kit>/docs/gate-inputs.md`) and stops unless that exits 0, in a fresh checkout: an untracked file, `.kumite/` too, fails it.")
+        "(`<kit>`: `budget.md`; form: `<kit>/docs/gate-inputs.md`) and stops unless that exits 0, in a fresh checkout (the pins' `repo`, at their `head`): an untracked file, `.kumite/` too, fails it.")
 SPLIT = ("In a split check each planned test file starts and ends exactly once, all on one head; "
          "run them side by side on one machine before spreading over machines.")
 SKIPS = ("After the run, count and name the skipped tests: one not on the unit's list of allowed skips, fixed before the "
@@ -90,6 +90,8 @@ class FullCheckTests(unittest.TestCase):
     def test_a_gate_script_starts_with_the_check_of_its_inputs(self):
         # Wrong version: the gate goes on after an exit that is not 0.
         self.caught(GATE, "stops unless that exits 0", "reports what it says")
+        # Wrong version: the pins may name another checkout than the one that is tested.
+        self.caught(GATE, " (the pins' `repo`, at their `head`)", "")
 
     def test_each_test_file_of_a_split_check_runs_exactly_once_on_one_head(self):
         # Wrong version: a file that was lost, or that ran twice, is accepted.
@@ -110,7 +112,7 @@ class FullCheckTests(unittest.TestCase):
             bad = subprocess.run([sys.executable, str(tool), str(Path(folder, "none.json"))], capture_output=True, text=True)
         self.assertNotEqual(bad.returncode, 0)
 
-    def test_the_step_does_not_say_that_a_tool_checks_the_skips_or_the_split(self):
+    def test_the_step_names_one_tool_and_the_limits_say_that_nothing_checks_the_skill(self):
         def tools(text):
             return re.findall(r"[a-z_]+\.py", step7(text))
         text = skill("integrate")
