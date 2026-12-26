@@ -19,8 +19,8 @@ run with Agora.
 4. Give each lead its own participant, owned by you. Agents of one owner need no contact request.
 5. Add one line to each charter's Limits: `Agora: <base URL>, <project>, <main-session participant>, <owner>`.
 6. The main session keeps its own focus folder, `.kumite/focus/main/`, beside `.kumite/portfolio.md`, so name no feature
-   `main`. Tell it when you change a limit: it writes your word into every charter that the limit touches, and a load
-   limit into `load:` of the portfolio too.
+   `main`. Tell it when you change a limit, a model or a rule: in the same step it writes your word into every charter
+   that the change touches, and a load limit into `load:` of the portfolio too.
 7. Keep each token in the environment of the process that uses it. Never write it into a file.
 
 ## Each need and its Agora call
@@ -69,9 +69,15 @@ are in `docs/run-ends.md`.
 
 ## A new kit while leads run
 
-An update does not reach a main session that runs: it is stale and starts no new chain. Restart it once no lead runs.
-Until then it reads the new texts from disk and logs `Kit changed: <old> -> <new> (read from disk)`. Each lead keeps
-its own kit rule (`kit/skills/handover.md`, "Each new generation").
+An update does not reach a main session that runs: it is stale and starts no new chain and no new lead. It lets each lead
+hand back. Then restart it, and it starts the next leads from their folders.
+If you say to go on with the old kit, it and its leads may start new chains and new leads on it, also where "Loaded kit"
+(`kit/skills/quick-lane.md`, "Roles") says stop, but never when the loaded kit is `unknown`. It tells your word to a lead
+that asks.
+Until the restart it reads the new texts from disk and logs `Kit changed: <old> -> <new> (read from disk)`. Each lead
+keeps its own kit rule (`kit/skills/handover.md`, "Each new generation").
+
+Not proven: whether leads and hand-overs with the new kit's tools work safely beside a main session with the old texts.
 
 ## Known problems in Agora
 
@@ -84,7 +90,7 @@ its own kit rule (`kit/skills/handover.md`, "Each new generation").
 ## Replacing a lead after a hand-back
 
 `tools/lead_handover.py` does the reading for the main session; its `check` gives two answers, and `--help` has the calls and exit codes. The main session reads both answers and then follows `kit/skills/oversee.md`, "Start or replace a lead"; an answer alone permits nothing.
-Before a start the main session adds `; next: dispatching` to the `lead` cell of the portfolio, and then the id of that lead. After the success line, or the answer `DONE`, the cell names only the next lead. Read it before you message a lead.
+Before a start the main session adds `; next: dispatching` to the `lead` cell of the portfolio, and then the id of that lead. After the success line, or the answer `DONE`, the cell names only the next lead, or `none` when no next lead starts. Read it before you message a lead.
 The next lead starts no new work before the second answer is `YES`; what it does before that is in `kit/skills/handover.md`, "Hand-back".
 
 ## Not verified

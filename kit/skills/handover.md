@@ -72,8 +72,8 @@ The main session writes the log's line count and sha256 and the line `Kit: <valu
 
 ### Several features at once
 
-- Each orchestrator owns one folder. It reads that charter and log, and writes only log entries, `next.md`, `intents/`, `HANDED-BACK`, and working files that `split.md`, `conduct.md` and `integrate.md` name there.
-- If a charter looks wrong, it logs a question and stops; the main session decides.
+- Each orchestrator owns one folder. It reads that charter and log, and writes only log entries, `next.md`, `intents/`, `HANDED-BACK`, and working files that `split.md`, `conduct.md` and `integrate.md` name there. If a charter looks wrong, it logs a question and stops; the main session decides.
+- Before a lead messages another lead, it reads that lead's `lead` cell in `.kumite/portfolio.md` (no portfolio: the main session's `next.md`). It writes to no lead that is not there or that handed back.
 - The main session follows each feature as `oversee.md`, "What the main session reads", says.
 
 ## Not verified
