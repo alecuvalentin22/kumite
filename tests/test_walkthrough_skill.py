@@ -93,7 +93,7 @@ class SkillTests(unittest.TestCase):
         cli.build_parser().parse_args(["view", "--auto", "--speak", "x.json"])
 
     def test_an_output_name_is_new(self):
-        for phrase in ("Take names that do not exist yet", "`render` replaces a file that is there"):
+        for phrase in ("Take names that do not exist yet", "`render` can replace a file that is there"):
             self.assertIn(phrase, step(11))
 
     def test_a_file_at_the_tour_path_is_not_replaced_unasked(self):
@@ -102,7 +102,7 @@ class SkillTests(unittest.TestCase):
 
     def test_what_worktree_leaves_out_is_said(self):
         self.assertIn("| all uncommitted files as they are now against the last commit, new ones too, ignored ones not | `--worktree` |", step(2))
-        self.assertIn("A staged edit that the files no longer have is only in `--staged`.", step(2))
+        self.assertIn("A staged edit that the files no longer have is only in `--staged`; for a file named `not compared:` both show the staged text.", step(2))
 
     def test_a_branch_is_written_in_full(self):
         self.assertIn("Write a branch as `'refs/heads/<name>'`, in single quotes: a tag of the same name would win.", step(2))

@@ -36,7 +36,7 @@ The user wants a tour of a change, to read it step by step. For their own uncomm
    | all uncommitted files as they are now against the last commit, new ones too, ignored ones not | `--worktree` |
    | only what is staged | `--staged` |
 
-   A staged edit that the files no longer have is only in `--staged`. Write a branch as `'refs/heads/<name>'`, in single quotes: a tag of the same name would win.
+   A staged edit that the files no longer have is only in `--staged`; for a file named `not compared:` both show the staged text. Write a branch as `'refs/heads/<name>'`, in single quotes: a tag of the same name would win.
 
    A hunk's line holds old lines, new lines, added, removed, kind, and as the rest of the line the id. A path or an id in double quotes is a JSON string: write an id into the tour as it stands; steps 9 to 11 use the decoded path. With `hunks: 0`, tell the user and stop. A `not compared:` line names a file that git was told to skip: tell the user.
 3. **Read the change**, by what step 2 printed, never the user's words again. `<printed>` is `--base '<base>' --head '<head>'` for a range, else `--worktree` or `--staged`:
@@ -61,7 +61,7 @@ The user wants a tour of a change, to read it step by step. For their own uncomm
 9. **Save the file.** `<tour path>` is the `tour:` line of step 2, decoded. First run `mkdir -p '<folder of the tour path>'`. Copy `source`, `base`, `head` and `diff_sha256` as printed. Write the JSON with a file tool. If a file that you did not write for this request is already there, ask the user before you replace it.
 10. **Check until it exits 0.** `python3 '<kit>'/tools/walkthrough.py check --repo '<folder>' '<tour path>'`. Always give the path. Exit 1: mend what each line names, never by dropping a finding or a command. `E-STALE`: as in step 3; never only swap the hash. Exit 2: no answer, or not in full; read the message. Never cut the output short with a pipe.
 11. **Show it.**
-    - As a document: `python3 '<kit>'/tools/walkthrough.py render --repo '<folder>' '<tour path>' --md '<out.md>' --html '<out.html>'`, one or both. Take names that do not exist yet: `render` replaces a file that is there.
+    - As a document: `python3 '<kit>'/tools/walkthrough.py render --repo '<folder>' '<tour path>' --md '<out.md>' --html '<out.html>'`, one or both. Take names that do not exist yet: `render` can replace a file that is there.
     - Only what to look at before approving, as markdown: `python3 '<kit>'/tools/walkthrough.py approval --repo '<folder>' '<tour path>'`. Exit 0 also comes with `NOT READY`.
     - Stop by stop: give the user `python3 '<kit>'/tools/walkthrough.py view --repo '<folder>' '<tour path>'` to run in their terminal. If they ask: `--auto` goes on by itself, `--speak` reads aloud (macOS only). `python3 '<kit>'/tools/walkthrough.py demo` shows an example without a tour.
 
