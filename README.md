@@ -52,7 +52,7 @@ python3 install.py --harness copilot
 
 This is a dry run; add `--apply` to write. Run it from a kit checkout and set `--target <your project>`; the
 install does not copy `kumite_models/`, so the models command also runs from the kit checkout. With `--force` an
-existing file is saved as `<name>.kumite-bak` before it is replaced. It looks for links
+existing file is saved as `<name>.kumite-bak` before it is replaced; if it cannot be saved there, nothing is written. It looks for links
 on the paths it is about to write, and stops before any write when it finds one, with `--force` too.
 
 <p align="center">
@@ -69,7 +69,7 @@ on the paths it is about to write, and stops before any write when it finds one,
 5. To choose models or guard limits, see `docs/models.md` and `docs/context-guard.md`. The user file for the models
    reader is named by `KUMITE_MODELS_CONFIG`; the guard's is named by `KUMITE_USER_CONFIG`; they are different files.
 6. The guard keeps its state per user, in `~/.local/state/kumite/guard` (see `docs/context-guard.md` for `KUMITE_STATE_DIR` and `XDG_STATE_HOME`). A project's `fillguard.json` stays in `<project>/.kumite/` and can only lower the warning limit; every other setting goes in the file that `KUMITE_USER_CONFIG` names (an absolute path), or in the environment: `FILLGUARD_OFF`, `FILLGUARD_WARN_TOKENS`, `FILLGUARD_BLOCK_TOKENS`. Add `.kumite/` to your project's `.gitignore`.
-7. To remove an install, delete the paths that `install.py` listed in its dry run (restore any `.kumite-bak`), or run
+7. To remove an install, delete the paths that its dry run lists without a mark (a marked one may be your own file: `docs/harnesses.md`; restore any `.kumite-bak`), or run
    `claude plugin uninstall kumite@kumite`.
 
 ## What a lead can do
