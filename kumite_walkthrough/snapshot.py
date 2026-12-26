@@ -74,5 +74,5 @@ def private_index(top):
             if not isinstance(err, FileNotFoundError):
                 raise Problem("cannot remove the temp folder: %s" % gitrun.why(err))
             first = err.__context__  # the folder is gone, as it should be; what stopped the first try goes on when it was a signal
-            if not isinstance(first, OSError):
+            if first is not None and not isinstance(first, OSError):
                 raise first

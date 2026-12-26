@@ -177,6 +177,21 @@ class SnapshotTests(unittest.TestCase):
             os.chmod(temp, 0o700)
         self.assertEqual(os.listdir(temp), [])
 
+    def test_a_lock_that_git_removes_in_the_same_moment_is_no_error(self):
+        repo, _ = self.repo()
+        temp, unlink, gone = os.path.join(repo.dir, "temp"), os.unlink, []
+        os.mkdir(temp)
+
+        def late(path, **more):
+            unlink(path, **more)
+            if path.endswith("index.lock") and not gone:
+                gone.append(path)
+                raise FileNotFoundError(2, "gone", path)
+        with mock.patch.object(tempfile, "tempdir", temp), mock.patch.object(os, "unlink", late):
+            with snapshot.private_index(repo.top) as env:
+                Path(env["GIT_INDEX_FILE"] + ".lock").write_text("", encoding="utf-8")
+        self.assertEqual((len(gone), os.listdir(temp)), (1, []))
+
     def test_only_what_we_and_git_put_there_is_removed(self):
         repo, _ = self.repo()
         temp = os.path.join(repo.dir, "temp")
