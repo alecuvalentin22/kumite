@@ -18,13 +18,13 @@ ROOT = Path(__file__).resolve().parent.parent
 SHA = "ab" * 20
 
 GATE = ("A project's gate script, if any, starts with `python3 <kit>/tools/gate_inputs.py <pins.json>` "
-        "(`<kit>`: `budget.md`; form: `<kit>/docs/gate-inputs.md`) and stops unless that exits 0.")
+        "(`<kit>`: `budget.md`; form: `<kit>/docs/gate-inputs.md`) and stops unless that exits 0, in a fresh checkout: an untracked file, `.kumite/` too, fails it.")
 SPLIT = ("In a split check each planned test file starts and ends exactly once, all on one head; "
          "run them side by side on one machine before spreading over machines.")
 SKIPS = ("After the run, count and name the skipped tests: one not on the unit's list of allowed skips, fixed before the "
          "review, holds the merge; with no list, one that the base run does not skip does.")
 NO_PROOF = "It does not check that the word names every open finding."
-K6_LIMIT = ("K6 (\"Accepted residual\"), when run, looks only for a logged PASS or owner's word on a merge's sha. "
+K6_LIMIT = ("K6 (\"Accepted residual\"), when run, looks only for a logged PASS or owner's word on a merge's sha; under `Kit:` 0.1.12 or older it only notes a miss. "
             "Nothing enforces the round rule, the recurring class rule, the rest of the merge gate or "
             "the reviewer's read-only rule.")
 
