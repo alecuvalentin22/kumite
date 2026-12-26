@@ -3,9 +3,18 @@
 This page says what was run live and when, and what nobody checks, for each skill.
 Each part holds the whole "Not verified" text of that skill at v0.1.10.
 The skills keep only the limits a lead needs while working, and point here.
-The part `walkthrough` is new in 0.1.13.
+The part `walkthrough` is new in 0.1.13; the part "New in 0.1.13" says what was not run of the other changes.
 Version 0.1.11 changed most skill texts after that; the part "New in 0.1.11" says what was not run since.
 Version 0.1.12 added two settings for command-line sides; the part "spar" says what was measured of them.
+
+### New in 0.1.13
+
+- No live run of a skill text as 0.1.13 changed it is recorded, except one tour with an earlier text of `walkthrough` (see that part). The rules on who decides, on review rounds, on messages between leads, on a changed limit and on a new kit while leads run hold by instruction.
+- Whether the tools of a new kit are safe beside a main session that still has the old texts is not proven.
+- The start values of 3 leads and 4 units for `oversee` (`examples/portfolio.md`) are a guess, not measured.
+- `view --popup` was run by hand on tmux 3.8, and not again with the flags added later. `demo` was not tried in the full screen or with `--popup`. The rest is in `docs/walkthrough.md`, "Not verified".
+- A Copilot install with the skill `walkthrough` was not tried in a live session.
+- No comparison of kumite with a plain session was made for this version.
 
 ### New in 0.1.11
 

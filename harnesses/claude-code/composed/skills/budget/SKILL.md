@@ -3,7 +3,7 @@ name: budget
 description: Record what each agent run cost, check the room left before each start, and print a cost table at each checkpoint.
 ---
 
-Loaded kit: 0.1.12
+Loaded kit: 0.1.13
 
 # Budget
 

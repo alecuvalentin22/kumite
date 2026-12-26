@@ -6,7 +6,7 @@
 
 [![ci](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml/badge.svg)](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
-![version 0.1.12](https://img.shields.io/badge/version-0.1.12-informational.svg)
+![version 0.1.13](https://img.shields.io/badge/version-0.1.13-informational.svg)
 
 kumite is a small kit for bounded agent-coding work. It is for work where an agent changes files in a git repo and someone reviews or merges the result. A lead model plans, implementer models do the
 work, a final reviewer checks it, and a researcher reads the public web for a documented fact. A context-fill guard warns early, before a session runs out of room.
@@ -295,6 +295,7 @@ kumite was written from scratch from the author's earlier private tooling.
 - That the model aliases resolve for every user.
 - No live run of the skill texts as 0.1.11 changed them, or of its four new tools, is recorded; `docs/not-verified.md`, "New in 0.1.11", has the list. The runs named below used earlier texts.
 - The two settings that 0.1.12 adds to each command-line reviewer, spar side and arbiter were measured with a stub in place of the model; no tool checks that a lead sets them. `docs/not-verified.md`, "spar", has the versions and the limits.
+- No live run of the skill texts as 0.1.13 changed them is recorded; `docs/not-verified.md`, "New in 0.1.13", has the list.
 - The lead skills hold by instruction only. `kumite` ran live once, with one unit. `split`, `spar` and `handover` ran
   live once on a scratch clone, before later fixes. The live run of 2026-12-23 (next item) used the texts of `oversee`, `handover`,
   `conduct`, `quick-lane` and `budget`: implementers, reviews, a fix pass, merges into the lead's branch and cost files. It did not exercise a spar,

@@ -3,7 +3,7 @@ name: walkthrough
 description: Write a tour of a change that leads a person through every hunk, stop by stop, and check it against the real diff.
 ---
 
-Loaded kit: 0.1.12
+Loaded kit: 0.1.13
 
 # Walkthrough
 

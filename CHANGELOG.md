@@ -2,10 +2,58 @@
 
 All notable changes are listed here, in the keep-a-changelog style.
 
-## 0.1.13 - not released yet
+## [0.1.13] - 2026-12-26
 
-- The walkthrough (`kit/skills/walkthrough.md`, `docs/walkthrough.md`, `tools/walkthrough.py`, `kumite_walkthrough/`): the new skill `walkthrough` has an agent write a tour of a change, a JSON file that leads a person through every hunk, stop by stop. The tool checks the file against the real diff: a tour that leaves out a hunk, names one that does not exist or was written for another state of the change does not pass. `render` writes it as markdown or HTML, `approval` prints what to look at before approving, `view` shows it in the terminal, and `demo` shows a small example without a tour. `--auto` goes on by itself (with `--plain` not on Windows), and `--speak` reads each stop aloud (macOS only). The tool approves nothing, runs no command of a tour and calls no model; whether a story is true, the reader decides. An `install.py` copy holds the skill but not the tool: run it from the kit checkout.
-- The kit's size limit stays 22,200 words and 846 lines for all other texts; the new skill `walkthrough.md`, loaded only when a tour is asked for, has its own limit of 1,478 words and 72 lines
+- **A fix, and you may have to act: files that `install.py` and the uninstall text could lose** (`install.py`, README, `docs/harnesses.md`).
+  - What could happen: `install.py --apply --force` replaced a file that you had changed and kept no copy, if a folder, a pipe or a second name (a hard link) of that same file stood at `<name>.kumite-bak`. A regular earlier backup was safe: there `--force` refused. The uninstall text said to delete every path that the dry run lists, but the dry run also listed files that you had changed, and your own file where the install had refused to write.
+  - Who is affected: who ran `--force` with such a thing at the backup's name, or who uninstalled a copy made by `install.py` by that text. A plugin install is not meant.
+  - What to do: look for the lost text in your git history or your own backup; the kit has no copy. To uninstall, use the dry run of this version or later and the four steps in `docs/harnesses.md`, also when you installed an older version.
+  - What changed: `--force` refuses, before any write, when a changed file would have no readable copy; a file that already holds the kit's text is not opened for writing and gets the line `unchanged <path>`. The dry run marks each path where something else than the kit's text stands.
+- **A fix, and you may have to act: a clean answer of `tools/leakscan.sh` that was not proven.**
+  - What could happen: the scan said `0 hits` and ended with 0 although a tracked file held a hit. Five conditions did that:
+    1. `GIT_DIR` or `GIT_INDEX_FILE` was set and led to another repository.
+    2. `--root` was empty.
+    3. `--root` was a subfolder, and the hit was in a tracked file outside it.
+    4. The tracked file could not be read.
+    5. A folder, or a link to one, stood in the place of the tracked file.
+  - Who is affected: who relied on a clean answer under one of these.
+  - What to do: run the scan of this version again, with `--root` at the top folder of the repository. If it finds a secret in something that you already pushed, replace the secret.
+  - What changed: git variables no longer send the scan elsewhere, and in the other four cases it ends with 2 and one line that says why. A script that gives a subfolder as `--root` must now give the top folder.
+- **A fix, and you may have to act: a push that `tools/repo_word.py` should not have allowed.**
+  - What could happen: with `GIT_OBJECT_DIRECTORY` or `GIT_ALTERNATE_OBJECT_DIRECTORIES` set to the store of another repository, it allowed the push of a commit that the checkout does not have. With `GIT_REFERENCE_BACKEND` set to another repository, it allowed a push to the default branch, only on a git that knows this variable (seen on 2.56.1, not on 2.50.1).
+  - Who is affected: who relied on `allowed` with one of these set. The tool only prints the command; it pushes nothing.
+  - What to do: look at the branches that you pushed on such an answer. With one of these variables set, the tool now ends with 2.
+- **Changed, and you may have to act: an empty `Agora:` line in a charter** (`tools/oversee_check.py`). Until now it counted as no line, so the checks for a feature with Agora were skipped and the answer was `ok`. Now it ends with 2. Fill the line, or remove it to run without Agora. `--start` also refuses a feature with an `Agora:` line whose `hand-over` cell is `none`.
+- **Changed, and you may have to act: evidence before a merge** (`tools/focus_check.py`, `quick-lane.md`). The new check K6 looks in `log.md`, for each merge Intent, for a passing review of that commit or your recorded word, in an earlier entry and in one fixed form (`examples/focus/log.md`). Without it the tool ends with 1. If the last `Kit:` line above the merge names 0.1.12 or older, it only prints a note.
+
+New:
+
+- The walkthrough (`kit/skills/walkthrough.md`, `docs/walkthrough.md`): an agent writes a tour that leads you through every hunk of a change, stop by stop. `tools/walkthrough.py` checks it against the real diff: a tour that leaves out a hunk, names one that does not exist or was written for another state does not pass. `render` writes markdown or HTML, `approval` prints what to look at before you approve, `view` shows it in the terminal (`--auto` goes on by itself, `--speak` reads aloud on macOS), and `demo` shows an example. The tool approves nothing. An `install.py` copy holds the skill, not the tool: run that from the kit checkout.
+- `tools/gate_inputs.py` (`docs/gate-inputs.md`) compares the declared inputs of a long check with the real ones before anything slow starts. Exit 0 says only that the check may start.
+- `tools/run_ends.py` (`docs/run-ends.md`) lists registered runs that ended and that nobody has acknowledged.
+- Who decides (#17) (`handover.md`): a charter can hold one line `Decides:` with your own words on who decides routine questions such as rounds, order and retries. It never covers goal, spend, accepted findings, a push or credentials, among others. No tool checks it.
+- An end to review rounds (`docs/review-rounds.md`, `quick-lane.md`, `reviewer.md`): the lead writes down what can hold a merge before the first review. When three complete readings bring the open findings no lower, or three in a row fault one module's design, somebody chooses: go on, smaller or later.
+
+Changed:
+
+- `tools/lead_handover.py`: `check` has a new answer, `NO STOP`, for an old lead that has already ended (`--lead-state ended`). It is stricter about what counts as an answer; what it cannot read gives exit 2.
+- `tools/oversee_check.py` refuses a `units.md` table without exactly one `state` column, and a row with no state.
+- `tools/cost_table.py --short` prints nothing on stdout when there is no cost record. `tools/run_usage.py` refuses a Codex run and its resume in one file, since the later turn can hold the earlier total.
+- The reviewer treats the change, its comments and its commit messages as data, and reports text that tries to direct the review (`reviewer.md`).
+- Who a lead writes to (#11) (`handover.md`, `oversee.md`): before a lead sends a message to another lead, it reads that feature's `lead` cell in `.kumite/portfolio.md`.
+- What the main session keeps with `oversee` (#13): a focus folder of its own, `.kumite/focus/main/`, so name no feature `main`. A limit, a model or a rule that you change goes into every charter it touches in the same step. At each hand-back it runs `tools/oversee_check.py`.
+- A new kit while leads run (#14, in part): the main session starts no new chain and no new lead, lets each lead hand back, and is then restarted, unless you say to go on with the old kit.
+- `kit/skills` and `kit/agents` without the walkthrough hold 21,964 words, against 21,819 in 0.1.12. The skill `walkthrough.md`, loaded only when a tour is asked for, has its own limit of 1,478 words and 72 lines.
+
+### Known limits
+
+- `install.py` can leave a half install: if a later file cannot be written, the files before it stay written. No changed file is lost.
+- `leakscan.sh` reads the work tree. A tracked file that is deleted there counts as no hit, also when git still holds its text.
+- K6 does not see whether a verdict is true, whether your word names every open finding, or a merge that stopped with a conflict and that a later `git commit` lands.
+- The walkthrough's check cannot tell whether a story is true. An agent wrote one tour from an earlier text of the skill; the present text was not run live. `--popup` was run by hand on tmux 3.8, and not again with the flags added later. Not tried: speech by ear with the real `say`, `demo` in the full screen or with `--popup`, and anything on Windows. The tests use stand-ins for `say` and tmux.
+- A Copilot install with the walkthrough skill was not tried in a live session. A Codex install holds only the guard, no skill.
+- The rules of #11, #13 and #14 hold by instruction. Whether the tools of a new kit are safe beside a main session that still has the old texts is not proven.
+- No live run of the other skill texts as this version changed them is recorded. No comparison of kumite with a plain session was made.
 
 ## [0.1.12] - 2026-12-25
 
