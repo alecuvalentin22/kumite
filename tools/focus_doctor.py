@@ -23,7 +23,9 @@ path, a colon and the agent, pid or unit.
    7 a planned or ready unit that is merged          15 the log does not match its hash
    8 a marker without its fields                     16 scratch folders left behind
 
-A marker that the log cancels (`- Cancelled: HANDED-BACK.<n>`) counts for row 15 only.
+A marker that the log cancels (`- Cancelled: HANDED-BACK.<n>`) counts for row 15, and in row 1
+only for the others: no line after it settles an agent of an earlier one that it lists too, a
+cancelled HANDED-BACK shares its files, and one that cannot be read leaves the earlier ones open.
 --saved is a line count and sha256 of log.md that the caller kept. --harness (claude-code
 if not given) and --kit-root are those of kit_version_check.py, for row 9.
 
@@ -423,7 +425,7 @@ class Doctor:
                 continue
 
     def cancelled_markers(self):
-        return self.once("the cancelled markers", lambda: lead_handover.readable_markers(self.focus, [
+        return self.once("the cancelled markers", lambda: lead_handover.cancelled_markers(self.focus, [
             name for name in list_folder(self.focus) if MARKER_FILE.fullmatch(name) and self.is_cancelled(name)]))
 
     def is_cancelled(self, name):
@@ -474,11 +476,17 @@ class Doctor:
             for agent in marker.agents:
                 view = self.seen(marker)
                 view.others = [other for other in markers if other is not marker]
-                view.dropped = self.cancelled_markers()
+                view.dropped, view.unsure = self.cancelled_markers()
                 view.newest = [other for other in view.dropped if other.name == "HANDED-BACK"]     # as `check` reads it
+                sure = True
+                try:
+                    view.bounded(marker)
+                except Unreadable as exc:
+                    self.unreadable(exc)
+                    sure = False        # a line that seems to settle it can be of the later hand-back
                 try:
                     why = view.cut_off(agent)
-                    if why is None or view.is_settled(agent.id):
+                    if why is None or sure and view.is_settled(agent.id):
                         continue
                 except Unreadable as exc:
                     self.unreadable(exc)

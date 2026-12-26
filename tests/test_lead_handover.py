@@ -2106,11 +2106,44 @@ class OnlyWhatIsProven(Base):
                 self.assertEqual("  - Cancelled: HANDED-BACK.12" in out.splitlines(), open_one)
                 if open_one:        # a line that can settle nothing is not printed for the marker of the call either
                     self.assertFalse([w for w in self.to_write(self.check("--marker", "HANDED-BACK.12")[2]) if "Settled" in w])
-        self.put_marker("Kit: 1\n", name="HANDED-BACK.14")       # the limit of the help: no count can be read
-        self.assertEqual([r for r in self.next()[1] if "not settled" in r], [])
-        (self.focus / "HANDED-BACK.14").unlink()
-        (self.focus / "HANDED-BACK.14").mkdir()                 # nor does it stop the run
-        self.assertEqual([r for r in self.next()[1] if "not settled" in r], [])
+
+    def test_a_cancelled_marker_that_cannot_be_read_is_exit_2_for_an_earlier_one(self):
+        # Wrong versions: it bounds nothing, so the line after it settles marker 12; an older one stops the run too; only a
+        # file that cannot be opened counts, not a missing count or list.
+        wrapper = ["agents:", "- agent a1: a1.txt"]
+        log = LOG + entry(14, "- Intent: x")
+        whole = self.mark_text(agents=wrapper, number=14, count=log.count("\n"), digest=sha(log))
+        lost = {"text": "Kit: 1\n", "count": whole.replace("%d lines" % log.count("\n"), "x lines"),
+                "agents": whole.replace("- agent a1: a1.txt", "- agent a1"), "no list": whole.replace("\n".join(wrapper) + "\n", ""),
+                "digits": whole.replace("%d lines" % log.count("\n"), "9" * 4301 + " lines"), "folder": None}
+        if not hasattr(sys, "get_int_max_str_digits"):
+            del lost["digits"]          # such a Python reads the number
+        self.stop_line("a1 interrupted")
+        self.stop_line(number=16)
+        for number in (14, 3):
+            name = "HANDED-BACK.%d" % number
+            full = log + entry(15, self.NONE) + entry(16, "- Cancelled: " + name)
+            self.write("log.md", full)
+            self.put_marker(name="HANDED-BACK.12", agents=wrapper)
+            self.put_marker(number=16, count=full.count("\n"), digest=sha(full))
+            for kind, text in dict(lost, twin=whole).items():
+                with self.subTest(number=number, kind=kind):
+                    self.put_marker(text, name=name) if text else (self.focus / name).mkdir()
+                    code, answers, out, err = self.check()
+                    if number == 14 and kind != "twin":
+                        self.assertEqual((code, answers), (2, ()))
+                        self.assertIn("cannot read %s: " % (self.focus / name), err)
+                    else:       # marker 12 has late lines and no correction entry, so the answer is no in any case
+                        self.assertEqual((code, "HANDED-BACK.12: agent a1: `interrupted`" in out), (1, kind == "twin"))
+                    if number == 14 and kind == "text":
+                        (self.focus / "HANDED-BACK.12").rename(self.focus / "kept")
+                        self.assertNotEqual(self.check()[0], 2)        # no earlier marker is open: it holds nothing up
+                        (self.focus / "kept").rename(self.focus / "HANDED-BACK.12")
+                    shutil.rmtree(str(self.focus / name)) if text is None else (self.focus / name).unlink()
+        self.write("log.md", full + entry(17, "- Cancelled: HANDED-BACK"))
+        self.assertEqual(self.check("--marker", "HANDED-BACK.12")[0], 1)
+        self.put_marker("Kit: 1\n")             # a cancelled HANDED-BACK is later than each archived one
+        self.assertEqual(self.check("--marker", "HANDED-BACK.12")[0], 2)
 
     def test_the_state_of_an_agent_is_not_that_of_a_cancelled_hand_back(self):
         # Wrong version: --task counts for the cancelled later marker, so a reason of one's own settles an agent that runs.
