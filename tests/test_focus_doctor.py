@@ -401,6 +401,64 @@ class Agents(Base):
             (self.focus / "r" / name).mkdir(parents=True)
         self.assertEqual(self.doctor()[1][-1][-len("unreadable 2"):], "unreadable 2")
 
+    def two(self, agent, path):
+        """The keys of row 1 with `a1: r/a1.txt` in HANDED-BACK.11 and this agent in HANDED-BACK."""
+        self.marker("- agent a1: r/a1.txt", name="HANDED-BACK.11", number=11)
+        self.marker("- agent %s: %s" % (agent, path))
+        return [self.key(line)[len("doctor:1:"):] for line in self.row(1)]
+
+    def test_agents_of_two_hand_backs_never_share_a_file(self):
+        # Wrong versions: each marker is judged alone; only a shared `.exit` counts; the same agent in both is refused too.
+        for name in ("a1", "own", "same", "mix"):
+            self.put("r/%s.txt" % name, "x")
+            self.put("r/%s.txt.exit" % name, "0")
+        for name in ("same.txt", "mix.txt.exit"):
+            (self.focus / "r" / name).unlink()
+            os.link(str(self.focus / "r" / name.replace("same", "a1").replace("mix", "a1")), str(self.focus / "r" / name))
+        for agent, name, shared in (("a2", "own", False), ("a2", "same", True), ("a2", "mix", True), ("a2", "a1", True),
+                                    ("a1", "a1", False)):
+            with self.subTest(agent=agent, name=name):
+                self.assertEqual(self.two(agent, "r/%s.txt" % name), ["HANDED-BACK:a2", "HANDED-BACK.11:a1"] if shared else [])
+        self.two("a2", "r/same.txt")
+        self.append(entry(13, "- Cancelled: HANDED-BACK.11"))
+        self.assertEqual(self.row(1), [])       # as in `check`, a cancelled marker shares nothing,
+        self.put("log.md", LOG + entry(13, "- Cancelled: HANDED-BACK"))
+        self.assertEqual([self.key(line) for line in self.row(1)], ["doctor:1:HANDED-BACK.11:a1"])     # but HANDED-BACK does
+
+    def test_a_line_that_belongs_to_a_later_hand_back_settles_no_earlier_one(self):
+        # Wrong versions: each marker is judged alone; a cancelled later marker bounds nothing; one that does not list the agent
+        # bounds too. The answer is that of `lead_handover.py check`.
+        line = "- Settled: resumed a1: running (stop line 1)"
+        for agent, before, after, cancel, still in (
+                ("a1", None, line, False, True), ("a1", line, line, False, False), ("a9", None, line, False, False),
+                ("a1", None, line, True, True), ("a1", line, None, True, False), ("a9", None, line, True, False)):
+            with self.subTest(agent=agent, before=before, cancel=cancel):
+                log = LOG + (entry(13, before) if before else "") + entry(14, "- Done: x")
+                self.marker("- agent a1: no file", name="HANDED-BACK.12")
+                self.marker("- agent %s: no file" % agent, name="HANDED-BACK.14", number=14, count=log.count("\n"), digest=sha(log))
+                log += (entry(15, after) if after else "") + (entry(16, "- Cancelled: HANDED-BACK.14") if cancel else "")
+                self.put("log.md", log)
+                self.marker(number=16, count=log.count("\n"), digest=sha(log))
+                self.put("inbox.md", "")
+                self.stop("a1 interrupted")
+                self.stop(agent + " interrupted", number=14)
+                self.stop(number=16)
+                early = [self.key(row) for row in self.row(1) if "HANDED-BACK.12:" in row]
+                self.assertEqual(early, ["doctor:1:HANDED-BACK.12:a1"] if still else [])
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    focus_doctor.lead_handover.main(["check", "--focus", str(self.focus), "--saved", "%d:%s" % (COUNT, sha(LOG))])
+                self.assertEqual("  HANDED-BACK.12: agent a1: `interrupted`" in out.getvalue(), still)
+
+    def test_one_unreadable_marker_hides_no_other(self):
+        # Wrong version: the other markers are read for each one, and one that cannot be read ends the row.
+        self.marker("- agent a1: no file", name="HANDED-BACK.11", number=11)
+        self.marker("- agent a2: no file")
+        (self.focus / "HANDED-BACK.3").mkdir()
+        code, lines = self.doctor()
+        self.assertEqual((code, [self.key(l) for l in lines if l.startswith("row 1:")]),
+                         (2, ["doctor:1:HANDED-BACK:a2", "doctor:1:HANDED-BACK.11:a1"]))
+
     def test_no_marker_that_the_log_cancels_is_judged(self):
         self.marker("- agent a1: no file")
         self.append(entry(13, "- Cancelled: HANDED-BACK"))
@@ -1107,7 +1165,12 @@ class Left(Base):
         self.git("branch", "master", "trunk")
         self.only(path, "not merged")
         self.git("branch", "-D", "main")
-        self.only(path, "merged and clean")
+        # Wrong version: without `main` the checked-out branch counts, once there is a `master`.
+        self.git("reset", "-q", "--hard", self.base)
+        self.only(path, "merged and clean")     # only `master` holds it
+        self.git("branch", "-f", "master", self.base)
+        self.git("merge", "-q", "--no-edit", "b-w")
+        self.only(path, "not merged")           # only `trunk` holds it
 
     def test_in_use_comes_before_dirty(self):
         self.real_lsof()

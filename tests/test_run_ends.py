@@ -302,7 +302,10 @@ class EvidenceTests(Case):
                 (None, "end not proven: a file with more than one name | r | %s" % self.exit),
                 (lambda _: (self.exit.unlink(), self.exit.write_text("5")), self.ended("r", 5))):
             two.exists() or os.link(self.exit, two)
+            self.nap.reset_mock()
             self.assertEqual((self.call()[1][0], self.nap.call_args), (told, mock.call(0.2)))
+            if self.nap.side_effect is None:
+                self.assertEqual(self.nap.call_count, 2)        # one file, two paths: each path adds its wait
 
     def test_a_late_error_does_not_hide_a_shared_file(self):
         [self.run_of(name, 0) for name in ("r2", "r")]           # r a second time, with the same path
@@ -505,7 +508,7 @@ Exit codes:
                          "a path or a file with two ids;", "An exit code is 0 to 255 without a leading zero.",
                          "an id with two paths, also when both name one file (the text is compared, and the path it",
                          "with no space at its ends;", "with no white space at its ends,", "white space behind it is a",
-                         "each file with more than one name adds its 0.2 seconds.", "or with no name left",
+                         "each path to a file with more than one name adds 0.2 seconds.", "or with no name left",
                          "of 64 bytes or more holds none.", "cannot tell for certain it prints as `end not proven` or "
                          "as a fault, never as `ended`. Two exceptions: two paths lead to one file through a link, and "
                          "one of them cannot be opened: the other run is listed; and a change that another program makes to "
@@ -518,7 +521,7 @@ Exit codes:
                      "- 0: something ended and is listed, and nothing is wrong. - 1: nothing to tell: ",
                      "White space at the ends of an id or a path, or behind the line, is a fault.",
                      "An exit code is 0 to 255 without a leading zero.", "under 64 bytes and with one name.",
-                     "plus 0.2 seconds for each file with more than one name.",
+                     "plus 0.2 seconds for each path to a file with more than one name.",
                      "through a link, and one of them cannot be opened: the other run is listed."):
             self.assertIn(rule, " ".join(doc.split()))
 

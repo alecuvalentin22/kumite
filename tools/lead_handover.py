@@ -37,8 +37,9 @@ If the spellings of a path lead to more than one file, the `.exit` is not beside
 agents share a file, also as agents of two hand-backs, no answer counts and check says so; nor does one whose `.exit` is
 older than the time of a stop line, of this or an older hand-back, that shows the wrapper running. What cannot be read
 or looked up, or an answer replaced meanwhile, gives exit 2, but the exit code of a run with no result comes first: its
-answer is not opened. A line after the next marker that lists the agent too is of that hand-back only, and one in an
-entry that began before it is of none; an earlier one that is still open then ends only with its `- Cancelled:` line.
+answer is not opened. A line after the next marker that lists the agent too is of that hand-back only, also when that
+one is cancelled, if it can be read, and one in an entry that began before it is of none; an earlier one that is still
+open then ends only with its `- Cancelled:` line.
 Not supported: an answer path that is the `.exit` name of another.
 A list that stopline cannot read ends in `stop failed`, outside this tool, and goes back to the owner.
 
@@ -685,6 +686,16 @@ def opened(path, size=-1):
         raise Unreadable(path, exc)
 
 
+def follow(path):
+    """Raises for a lookup that fails, also when a link leads below a plain file, which `opened` hides."""
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError) as exc:
+        raise Unreadable(path, exc)
+
+
 def near_name(answer):
     """The wrong name that an `.exit` file is given: the answer file's name without its ending."""
     return os.path.splitext(answer)[0] + ".exit"
@@ -741,11 +752,22 @@ def open_marker(folder, name):
     return marker
 
 
+def readable_markers(folder, names):
+    """The markers of these names that can be read: for cancelled ones, which hold nothing up."""
+    found = []
+    for name in names:
+        try:
+            found.append(open_marker(folder, name))
+        except Unreadable:
+            pass
+    return found
+
+
 # -- the two answers ---------------------------------------------------------------
 
 class View:
     """What `check` and `brief` read: the log, the inbox, the markers and the files."""
-    others = newest = ()
+    others = newest = dropped = ()     # the other open markers; HANDED-BACK, if another one is judged; the cancelled ones
 
     def __init__(self, args):
         self.folder = args.focus
@@ -768,9 +790,10 @@ class View:
         self.newer = newer_files(self.folder, self.first, scanned)
         self.newest = ([open_marker(self.folder, "HANDED-BACK")] if self.marker.name != "HANDED-BACK"
                        and present(os.path.join(self.folder, "HANDED-BACK")) else [])
-        self.others = [open_marker(self.folder, name) for name in list_folder(self.folder)
-                       if MARKER_FILE.fullmatch(name) and name not in ("HANDED-BACK", self.marker.name)
-                       and not self.cancelled(name)]
+        names = [name for name in list_folder(self.folder)
+                 if MARKER_FILE.fullmatch(name) and name not in ("HANDED-BACK", self.marker.name)]
+        self.others = [open_marker(self.folder, name) for name in names if not self.cancelled(name)]
+        self.dropped = readable_markers(self.folder, filter(self.cancelled, names))
 
     def look(self, path):
         """What `stat` says of each spelling of a listed path."""
@@ -788,7 +811,8 @@ class View:
                 return self.record(agent)[0] if self.record(agent)[1] else None
         found = [opened(p, 1) for p in spellings(self.folder, path)]
         seen = vars(self).get("records", {}).get((path,))       # the answer that `record` paired with its `.exit`
-        if seen and seen != [one and (one[0].st_dev, one[0].st_ino) for one in found]:
+        now = [one and (one[0].st_dev, one[0].st_ino) for one in found]
+        if now != self.files(path) or seen and seen != now:     # the path is looked at again after the read
             raise Unreadable(path, "it was replaced while it was read")
         return next((one[0].st_mtime_ns for one in found if one and one[1]), None)
 
@@ -800,7 +824,9 @@ class View:
         if path not in known:
             paths, first = spellings(self.folder, path), self.files(agent.answer)
             found = list(map(opened, paths))
-            links = any([present(p) for p, one in zip(paths, found) if not one])     # raises for a failed lookup
+            lost = [p for p, one in zip(paths, found) if not one]
+            links = any([present(p) for p in lost])     # raises for a failed lookup, as `follow` does
+            [follow(p) for p in lost]
             exits, answers = [one and (one[0].st_dev, one[0].st_ino) for one in found], self.files(agent.answer)
             mates = {a.answer for m in (self.marker, *self.others, *self.newest) for a in m.agents if a.id != agent.id}
             theirs = {file for answer in mates if answer for end in ("", ".exit") for file in self.files(answer + end)}
@@ -811,7 +837,7 @@ class View:
             texts = {one[1].strip() for one in found if one}
             good = not split and len(texts) == 1 and re.fullmatch("[0-9]+", min(texts))
             if not (good and NO_RESULT_EXIT.fullmatch(min(texts))):     # a link can lead below a plain file: that raises
-                [present(os.path.realpath(p)) for p in spellings(self.folder, agent.answer)]
+                [follow(p) for p in spellings(self.folder, agent.answer)]
             if good and first != answers and not NO_RESULT_EXIT.fullmatch(min(texts)):
                 raise Unreadable(agent.answer, "it was replaced while its .exit file was read")
             when = max((one[0].st_mtime_ns for one in found if one), default=None)
@@ -867,15 +893,15 @@ class View:
             return ()
         return ((IN_CORRECTION, CORRECTION % marker.number), (IN_CORRECTION, line))
 
-    def next_count(self, marker, agent):
+    def next_count(self, marker, agent, dropped=()):
         """The line count of the next marker that lists this agent too, None if there is none: from there on a line on the
-        agent is of that hand-back, and so is its state."""
-        return min((m.count for m in (self.marker, *self.others, *self.newest) if None not in (m.count, marker.count)
+        agent is of that hand-back, and so is its state. With `dropped` a cancelled one bounds the lines too."""
+        return min((m.count for m in (self.marker, *self.others, *self.newest, *dropped) if None not in (m.count, marker.count)
                     and m.count > marker.count and agent in m.ids()), default=None)
 
     def own(self, marker, agent):
         """The entries that can settle this agent for this marker: none with a line after the next marker's count."""
-        end = self.next_count(marker, agent)
+        end = self.next_count(marker, agent, self.dropped)
         return [e for e in self.log.after(marker.count)
                 if end is None or all(map(self.log.blank, range(end + 1, e.last + 1)))] if marker.count is not None else []
 
@@ -934,7 +960,7 @@ class View:
         """What to write for an agent with no valid answer: () before a stop line shows it ended, or once it is logged."""
         shows = [k for k, line in enumerate(self.stops(marker), 1)
                  if any(i == agent and state in ENDED for i, state in line.agents)]
-        if (not shows or not marker.names(agent) or self.next_count(marker, agent) is not None
+        if (not shows or not marker.names(agent) or self.next_count(marker, agent, self.dropped) is not None
                 or any(self.settled(marker, agent, k) for k in shows)):
             return ()
         return self.settle_lines(marker, kind, agent, shows[0])
@@ -1065,7 +1091,7 @@ class View:
         first = ((IF_CANCELLED, CORRECTION % self.marker.number),) if first else ()
         for marker in [self.marker] + self.others:
             for r in self.judge(marker):
-                taken = r.agent and self.next_count(marker, r.agent) is not None     # no new line can settle it
+                taken = r.agent and self.next_count(marker, r.agent, self.dropped) is not None     # no new line can settle it
                 if marker is self.marker:
                     r = r._replace(write=()) if taken else r
                 elif taken or r.kind in ("marker", "no stop line", "stop failed"):
@@ -1215,7 +1241,8 @@ def last_hand_back(view, inbox):
     stops = stop_lines(inbox, max(known))
     if view.placed(marker) or not stops or stops[-1].problem(marker):
         return None
-    return None if closing([e for e in view.log.entries if e.first <= marker.count][-1]) else marker.number
+    marked = Log(b"".join(view.log.raw[:marker.count]).decode("utf-8"))      # what stands below the count shows nothing
+    return None if closing(marked.entries[-1]) else marker.number
 
 
 def start_list(view):

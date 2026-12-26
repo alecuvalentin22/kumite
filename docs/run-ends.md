@@ -29,7 +29,7 @@ name. A second path for one id is a fault, also another spelling of the same fil
 4. Read `gate-1.out`, then write that last part in the log. The end is not listed again.
 
 `--file <path>` reads another text file; both options can be repeated. `--wait <minutes>`, at most 60, looks until there
-is something to tell, no run is left or the limit is reached, plus 0.2 seconds for each file with more than one name.
+is something to tell, no run is left or the limit, plus 0.2 seconds for each path to a file with more than one name.
 
 ## Exit codes
 

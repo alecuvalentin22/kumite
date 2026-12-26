@@ -3,12 +3,14 @@
 # Usage: tools/leakscan.sh [--root DIR] [--denylist FILE | --generic-only]
 # Output: one line per hit, "<path>:<line>: <category>" (line 0 for a file name),
 # then "leakscan: N hits". Matched text and denylist terms are not printed, with one
-# exception: a file name is printed whole, on stdout and on stderr, also when it holds a term or is the hit itself.
+# exception: a file name is printed whole, on stdout and on stderr, also when it holds a term or is the hit itself;
+# a newline in it is printed as the byte \001.
 # Exit: 0 no hits, 1 hits, 2 usage error or a scan that could not be done in full: then one line on stderr says why and
 # there is no "hits" line. So it is when --root is empty or not the top level of its own work tree, when a tracked name
 # holds the byte \001, when a tracked file or the target of a tracked link cannot be read, when a tracked name is no
 # regular file (a pipe, a socket, a folder where no submodule is tracked, a link to one of these where no link is
-# tracked), when a file cannot be searched (grep fails on it), and when a temporary file or a step fails.
+# tracked), when a file cannot be searched (grep fails on it), when the denylist holds a NUL byte, and when a
+# temporary file or a step fails.
 # GIT_DIR and the other variables that send git to another repository have no effect here: --root alone decides.
 # GIT_TRACE and each variable that starts so have no effect either; a trace that git's configuration asks for is written.
 # Not scanned: a tracked name that is absent from the work tree, a tracked symbolic link that leads to no regular file, any
@@ -109,6 +111,9 @@ f="the denylist"
 terms=0
 if [ -n "$denylist" ]; then
     cat < "$denylist" > "$tmp/deny.raw" || die "denylist file not readable"
+    LC_ALL=C tr -dc '\000' < "$tmp/deny.raw" > "$tmp/nuls" || die "$step"
+    nuls=$(wc -c < "$tmp/nuls") || die "$step"
+    [ "$((nuls))" -eq 0 ] || die "the denylist holds a NUL byte, so its terms cannot be read"    # grep would hide them
     tr -d '\r' < "$tmp/deny.raw" > "$tmp/deny.lf" || die "$step"
     tr '\t' ' ' < "$tmp/deny.lf" > "$tmp/deny.sp" || die "$step"
     sed -e 's/#.*//' -e 's/^ *//' -e 's/ *$//' < "$tmp/deny.sp" > "$tmp/deny.cut" || die "$step"
