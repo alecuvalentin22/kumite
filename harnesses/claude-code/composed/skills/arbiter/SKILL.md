@@ -3,7 +3,7 @@ name: arbiter
 description: Sort every open finding after a spar that ends without a merge into four kinds, and give each kind its own next step.
 ---
 
-Loaded kit: 0.1.12
+Loaded kit: 0.1.13
 
 # Arbiter
 

@@ -266,7 +266,7 @@ spaces, or back, looks the same on both sides. `git diff` shows it.
 
 - Nothing was run on Windows. What git started there can go on after git was ended; elsewhere, a process that left
   git's group can.
-- `--popup` was run by hand on tmux 3.8. tmux 3.2 itself was not run; the tests use stand-ins for tmux.
+- `--popup` was run by hand on tmux 3.8, and not again with the flags added later. tmux 3.2 itself was not run; the tests use stand-ins for tmux.
 - Nobody has tried speech by ear. The tests use a stand-in for `say`, so none of them makes a sound.
 - Masking hides what the fixed corpus of the tests holds (`tests/test_walkthrough_mask.py`). Beyond that it is best
   effort: a secret of another form is shown. The sure way to hide a file is `masked_paths`.

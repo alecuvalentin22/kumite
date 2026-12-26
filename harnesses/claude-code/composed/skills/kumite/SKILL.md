@@ -3,7 +3,7 @@ name: kumite
 description: Entry point for any request that starts with 'use kumite' or 'kumite'. It picks the route (quick lane, split, conduct, integrate, focus folder, spar, arbiter, budget), works in a new worktree, reviews, and stops before any push or deploy. It steps aside when the work does not fit.
 ---
 
-Loaded kit: 0.1.12
+Loaded kit: 0.1.13
 
 # Kumite
 

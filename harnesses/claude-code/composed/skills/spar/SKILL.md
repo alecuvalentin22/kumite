@@ -3,7 +3,7 @@ name: spar
 description: Have two reviewers from different model families review one change, answer each other's findings, and stop by a fixed rule.
 ---
 
-Loaded kit: 0.1.12
+Loaded kit: 0.1.13
 
 # Spar
 
