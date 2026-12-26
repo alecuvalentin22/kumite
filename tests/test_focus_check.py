@@ -1476,9 +1476,10 @@ class K6Evidence(Base):
             self.assertIn(says, text)
             self.assertEqual(text.count("K6"), count, name)       # and no other claim
         # Not every merge Intent has evidence: see the tests of a failed merge and of an old kit.
-        self.assertIn("each merge Intent of log.md has a passing review or the owner's word in an earlier entry; a single merge whose "
-                      "Result says that it failed needs none, and under kit 0.1.12 or older a miss is only noted.",
-                      " ".join(kit_text("README.md").split()))
+        for name in (("README.md",), ("docs", "images", "focus-check.svg")):
+            self.assertIn("each merge Intent of log.md has a passing review or the owner's word in an earlier entry; a single merge "
+                          "whose Result says that it failed needs none, and under kit 0.1.12 or older a miss is only noted.",
+                          " ".join(kit_text(*name).split()))
         self.assertIn("looks in `log.md` for a passing review or the owner's word before each merge Intent (K6)",
                       " ".join(kit_text("docs", "not-verified.md").split()))
 
