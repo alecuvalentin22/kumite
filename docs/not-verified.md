@@ -47,7 +47,7 @@ Run live once, without Agora, before the last changes of this text: two small fe
 
 ## quick-lane
 
-Nothing enforces the round rule, the recurring class rule, the merge gate or the reviewer's read-only rule. The revised steps, fix rounds, verdict rule, fix-pass baseline and implementer-start rule have not been run live.
+K6 of `tools/focus_check.py`, when run, looks only for a logged PASS or owner's word on a merge's sha. Nothing enforces the round rule, the recurring class rule, the rest of the merge gate or the reviewer's read-only rule. The revised steps, fix rounds, verdict rule, fix-pass baseline and implementer-start rule have not been run live.
 
 ## spar
 
