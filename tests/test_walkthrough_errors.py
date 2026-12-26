@@ -86,7 +86,7 @@ HANDLERS = {
     ("viewer_curses.py", "refusal", "lib.error"): (1, "the terminal type is not known: the plain viewer, and a line that says so"),
     ("viewer_curses.py", "Viewer._put", "self.lib.error"): (1, "display: the row ends with a mark, and the status line says so"),
     ("viewer_curses.py", "_styles", "lib.error"): (1, "display: colours on black"),
-    ("viewer_plain.py", "run", "(OSError, ValueError)"): (1, RAISES),
+    ("viewer_plain.py", "_run", "(OSError, ValueError)"): (1, RAISES),
 }
 # Names of calls that turn an error into "no", into an empty list or into another path; and the three tests
 # for digits that take characters int() refuses.

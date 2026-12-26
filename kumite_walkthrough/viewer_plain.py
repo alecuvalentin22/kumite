@@ -1,12 +1,17 @@
-"""The plain viewer (spec 4.14): prints one stop at a time and waits for a line of input. It is silent, has no
-timer, writes no escape code, and runs and opens nothing. Text of the tour that can have more lines is indented,
+"""The plain viewer (spec 4.14): prints one stop at a time and waits for a line of input. On a terminal it
+can go on by itself, and it speaks only through the speaker it is given. It writes no escape code, and runs and
+opens nothing itself. Text of the tour that can have more lines is indented,
 so that no line of it can pass for a label of ours, such as READY."""
+import os
+import select
+
 from kumite_walkthrough import Problem, approval, diagram, gaps, term
 from kumite_walkthrough.model import writable, writing_to
 from kumite_walkthrough.player import Player
 
 HELP = "Enter or n: next, p: back, a number: go to that stop, a: approval, u: problems and not covered, q: quit"
 ABSENT = {"t": "no timer in this viewer; Enter goes on", "s": "no voice in this viewer", "r": "no voice in this viewer"}
+STEP = 0.1  # seconds: the longest wait for a line before the timer is asked
 
 
 class Silent:
@@ -112,27 +117,69 @@ def _write(out, rows):
     out.flush()
 
 
-def run(result, keys, out, width=80):
+def timed(keys):
+    """True where a line of `keys` can be waited for with a time limit: a terminal, and not on Windows."""
+    return os.name != "nt" and not keys.closed and keys.isatty()
+
+
+class Lines:
+    """The lines of a terminal, waited for with a time limit. It reads the file descriptor itself: what a stream of
+    Python holds back cannot be seen by select. So nothing else may read from the stream before or meanwhile."""
+
+    def __init__(self, keys):
+        self.keys, self.held = keys, b""
+
+    def next(self, limit):
+        """The next line, "" at the end of the input, None when no whole line came in time; its start is kept."""
+        if b"\n" not in self.held:
+            if not select.select([self.keys], [], [], limit)[0]:
+                return None
+            got = os.read(self.keys.fileno(), 4096)
+            self.held += got
+            if got and b"\n" not in got:
+                return None
+        line, end, self.held = self.held.partition(b"\n")
+        return (line + end).decode(self.keys.encoding, self.keys.errors)
+
+
+def run(result, keys, out, width=80, speaker=None, speak=False, auto=False, auto_seconds=20):
     """Show the tour of a cover.Result on `out`, led by the lines of `keys`, until q or the end of the input.
     With any error in the check the problems and the uncovered hunks come first. The exit code is the caller's.
-    The result comes from cover.again, called inside writing_to(out): the names in its errors are text already."""
+    The result comes from cover.again, called inside writing_to(out): the names in its errors are text already.
+    With a speaker (Silent() where there is no voice) or with auto, the timer and `t` work where timed(keys) is
+    true; with neither there is no timer. The speaker is stopped on every way out."""
+    timer = (speaker is not None or auto) and timed(keys)
+    speaker = Silent() if speaker is None else speaker
+    try:
+        _run(result, keys, out, width, speaker, speak, timer, auto, auto_seconds)
+    finally:
+        speaker.stop()
+
+
+def _run(result, keys, out, width, speaker, speak, timer, auto, auto_seconds):
     with writing_to(out):
         pages = Pages(result, width, diagram.can_encode(out))
-    player = Player(result.tour, Silent(), gaps=bool(result.errors))
+    player = Player(result.tour, speaker, speak=speak, auto=auto, auto_seconds=auto_seconds, gaps=bool(result.errors))
+    absent = ("" if timer else "t") + ("sr" if isinstance(speaker, Silent) else "")
+    lines = Lines(keys) if timer else None
 
     def screen():
         return {"gaps": pages.gaps, "approval": pages.approval, "stop": pages.stops[player.i]}[player.screen]
     _write(out, pages.top + [""] + screen() + ["", HELP])
     while True:
         try:
-            line = keys.readline()
+            line = lines.next(STEP) if lines else keys.readline()
         except (OSError, ValueError) as err:  # ValueError: bytes that are no text, or a closed stream
             raise Problem("cannot read the keys: %s" % term.said(err))
-        word, player.status = line.strip(), ""
-        if word in ABSENT:
-            player.status = ABSENT[word]
+        if line is None:
+            if not player.tick():
+                continue
         else:
-            player.line(line if line else "q")
+            word, player.status = line.strip(), ""
+            if word in ABSENT and word in absent:
+                player.status = ABSENT[word]
+            else:
+                player.line(line if line else "q")
         if player.finished:
             return
         if not player.status:

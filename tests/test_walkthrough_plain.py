@@ -1,12 +1,19 @@
 import io
 import os
 import re
+import signal
 import subprocess
 import sys
 import unittest
 import webbrowser
 from pathlib import Path
 from unittest import mock
+
+try:
+    import pty
+    import termios
+except ImportError:  # Windows
+    pty = None
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -234,6 +241,165 @@ class PlainTests(unittest.TestCase):
         with mock.patch.object(subprocess, "Popen", side_effect=stop), mock.patch.object(os, "system", side_effect=stop), \
                 mock.patch.object(webbrowser, "open", side_effect=stop):
             self.assertEqual(len(show(result, "n", "n", "a", "s", "r", "o 1", "u")), 8)
+
+
+class Voice:
+    """A speaker that notes what it is asked. over: what done() says."""
+    child = None
+
+    def __init__(self, over=False):
+        self.said, self.over = [], over
+
+    def speak(self, text):
+        self.child = self
+        self.said.append(text.split(".")[0])
+
+    def stop(self):
+        self.child = None
+        self.said.append("stop")
+
+    def done(self):
+        return self.over
+
+
+@unittest.skipUnless(pty, "no pseudo-terminal here")
+class TimedTests(unittest.TestCase):
+    full = PlainTests.full
+
+    def setUp(self):
+        def late(*_):
+            raise AssertionError("the viewer waits for ever")
+        self.addCleanup(signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, late))
+        self.addCleanup(signal.setitimer, signal.ITIMER_REAL, 0)
+
+    def walk(self, result, *script, **kw):
+        """What the viewer printed on a terminal. script: (text, keys) in turn: the keys are typed, or called, once
+        the text is printed after the text before it. whole=False: a terminal that does not wait for whole lines."""
+        whole, script = kw.pop("whole", True), list(script)
+        master, slave = pty.openpty()
+        self.type = lambda keys: os.write(master, keys)
+        self.addCleanup(os.close, master)
+        if not whole:
+            mode = termios.tcgetattr(slave)
+            mode[3] &= ~termios.ICANON
+            termios.tcsetattr(slave, termios.TCSANOW, mode)
+
+        class Out(io.StringIO):
+            seen = 0
+
+            def flush(out):
+                while script and script[0][0] in out.getvalue()[out.seen:]:
+                    text, typed = script.pop(0)
+                    out.seen = out.getvalue().index(text, out.seen) + len(text)
+                    typed() if callable(typed) else self.type(typed)
+        out = Out()
+        signal.setitimer(signal.ITIMER_REAL, 10)
+        with open(slave, encoding="utf-8") as keys:
+            self.assertTrue(viewer_plain.timed(keys))
+            viewer_plain.run(result, keys, out, **kw)
+        self.assertEqual(script, [])
+        return out.getvalue()
+
+    def result(self, **more):
+        repo, _, tour = self.full()
+        return check(repo, dict(tour, **more))
+
+    def test_it_goes_on_by_itself_to_the_end_and_then_waits(self):
+        result = self.result()
+        first, second, third, again = show(result, "n", "n", "2")
+        got = self.walk(result, ("end of tour\n", b"2\n"), ("Stop 2 of 3", b"q\n"), auto=True, auto_seconds=0.02)
+        self.assertEqual(got, first + second + third + "end of tour\n" + again)
+
+    def test_typed_lines_count_before_the_timer_and_in_order(self):
+        result = self.result()
+        for whole in (True, False):  # False: one read gives both lines
+            with self.subTest(whole=whole):
+                got = self.walk(result, ("Stop 1 of 3", b"3\np\nq\n"), auto=True, auto_seconds=0, whole=whole)
+                self.assertEqual(got, "".join(show(result, "3", "p")))
+
+    def test_half_a_line_is_kept_while_the_timer_goes_on(self):
+        result = self.result()
+        for whole in (True, False):
+            with self.subTest(whole=whole):
+                got = self.walk(result, ("Stop 1 of 3", b"3"), ("Stop 2 of 3", b"1\nq\n"), auto=True, auto_seconds=0.02, whole=whole)
+                self.assertEqual(got, "".join(show(result, "n", "31")))  # the line is 31
+
+    def test_t_works_on_a_terminal_only_and_only_when_asked_for(self):
+        result, absent = self.result(), viewer_plain.ABSENT
+        first, second = show(result, "n")
+        self.assertEqual(self.walk(result, ("Stop 1", b"t\ns\nr\nq\n")), first + "".join(absent[k] + "\n" for k in "tsr"))
+        got = self.walk(result, ("Stop 1", b"t\n"), ("Stop 2", b"t\ns\nr\nq\n"), speaker=viewer_plain.Silent(), auto_seconds=0.02)
+        self.assertEqual(got, first + "auto on\n" + second + "auto off\n" + absent["s"] + "\n" + absent["r"] + "\n")
+        for keys in (io.StringIO("t\n"), io.StringIO("t\n")):
+            out = io.StringIO()
+            with mock.patch.object(viewer_plain.Player, "tick", side_effect=AssertionError("a timer")):
+                viewer_plain.run(result, keys, out, speaker=Voice(), auto=True, auto_seconds=0)
+            self.assertEqual(out.getvalue(), first + absent["t"] + "\n")
+
+    def test_timed_says_no_without_a_terminal_and_on_windows(self):
+        closed, terminal = io.StringIO(), mock.Mock(closed=False, isatty=lambda: True)
+        closed.close()
+        self.assertEqual([viewer_plain.timed(k) for k in (io.StringIO(), closed, terminal)], [False, False, True])
+        with mock.patch.object(viewer_plain, "os", mock.Mock(name="os")) as system:
+            system.name = "nt"
+            self.assertFalse(viewer_plain.timed(terminal))
+        with self.assertRaisesRegex(Problem, "^cannot read the keys: "):
+            viewer_plain.run(self.result(), closed, io.StringIO(), auto=True)
+
+    def test_the_problems_hold_the_timer(self):
+        stops = self.full()[2]["stops"]
+        result = self.result(stops=[stops[0], dict(stops[1], hunks=["b.py#1"]), stops[2]])
+        self.assertTrue(result.errors)
+        real, passes = viewer_plain.Player.tick, []
+
+        def tick(player):
+            passes.append(real(player))
+            if len(passes) == 3:
+                self.type(b"\nq\n")
+            return passes[-1]
+        with mock.patch.object(viewer_plain.Player, "tick", tick), mock.patch.object(viewer_plain, "STEP", 0.01):
+            got = self.walk(result, auto=True, auto_seconds=0)
+        self.assertEqual(passes, [False] * 3)
+        self.assertEqual(got, "".join(show(result, "n")))
+
+    def test_the_end_of_input_while_it_waits_ends_it(self):
+        result = self.result()
+        self.assertEqual(self.walk(result, ("Stop 1", b"\x04"), auto=True), show(result)[0])
+        self.assertEqual(self.walk(result, ("Stop 1", b"n\x04\x04"), ("Stop 2", b"\x04"), auto=True), "".join(show(result, "n")))
+
+    def test_the_speaker_speaks_replays_and_leads_the_timer(self):
+        result, voice, quiet = self.result(), Voice(), Voice()
+        pages = self.walk(result, ("Stop 1", b"r\n"), ("Stop 1", b"s\n"), ("speech off", b"q\n"), speaker=voice, speak=True, auto=True, auto_seconds=0)
+        self.assertEqual(voice.said[:6], ["stop", "First", "stop", "First", "stop", "stop"])  # not over: the timer waits
+        self.assertNotIn("Stop 2 of 3", pages)
+        self.walk(result, ("end of tour", b"q\n"), speaker=Voice(over=True), speak=True, auto=True)  # over: no 20 seconds
+        out = io.StringIO()
+        viewer_plain.run(result, io.StringIO("s\nn\n"), out, speaker=quiet)  # no terminal
+        self.assertEqual([x for x in quiet.said if x != "stop"], ["First", "Second"])
+        self.assertIn("\nspeech on\n", out.getvalue())
+
+    def test_the_speaker_is_stopped_on_every_way_out(self):
+        result = self.result()
+
+        def leave(error, *script, **patch):
+            voice = Voice()
+            with mock.patch.multiple(viewer_plain, STEP=0.01, **patch):
+                if error:
+                    with self.assertRaises(error) as got:
+                        self.walk(result, *script, speaker=voice, speak=True)
+                else:
+                    self.walk(result, *script, speaker=voice, speak=True)
+            self.assertEqual((voice.said[-1], voice.child), ("stop", None))
+            return str(got.exception) if error else ""
+
+        def fail(*_):
+            raise BrokenPipeError("gone")
+        leave(None, ("Stop 1", b"q\n"))
+        leave(None, ("Stop 1", b"\x04"))
+        self.assertEqual(leave(BrokenPipeError, ("Stop 1", b"n\n"), ("Stop 2", fail)), "gone")  # not a fault of the keys
+        leave(KeyboardInterrupt, ("Stop 1", lambda: signal.raise_signal(signal.SIGINT)))
+        self.assertIn("cannot read the keys: ", leave(Problem, select=mock.Mock(select=mock.Mock(side_effect=OSError("gone")))))
+        leave(ZeroDivisionError, Pages=mock.Mock(side_effect=ZeroDivisionError))
 
 
 if __name__ == "__main__":
