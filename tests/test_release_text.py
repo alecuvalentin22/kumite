@@ -210,10 +210,13 @@ class FocusDoctorTests(unittest.TestCase):
                 for text in (described("docs/images/" + name), alt_of(name)):
                     self.assertIn("with --kit-root unless the kit was loaded from the Claude Code plugin folder", text)
 
-    def test_the_changelog_names_what_nothing_checks_as_the_skill_does(self):
-        # Wrong version: the log times or the `Scratch:` line, which the doctor reads.
-        self.assertIn("Checked by nothing: `next.md`'s size, and whether every running agent and process was passed to `mark`.", flat("docs/not-verified.md"))      # moved: the long text stands on the page
-        self.assertIn("Nothing checks whether an entry or an answer is true, `next.md`'s size, or whether every running agent and process was passed to `mark`", flat("kit/skills/handover.md"))
+    def test_each_text_names_what_nothing_checks(self):
+        # Wrong version: the log times or the `Scratch:` line, which the doctor reads; or the size of `next.md`, which the
+        # tool notes now. The released entry keeps the words that were true for its version.
+        for text in (flat("docs/not-verified.md"), flat("kit/skills/handover.md")):
+            self.assertNotIn("`next.md`'s size", text)
+        self.assertIn("Checked by nothing: whether every running agent, process and wait was passed to `mark`. `mark` and `check` note a `next.md` over 4,096 bytes or one that cannot be read; the note is advice and stops nothing.", flat("docs/not-verified.md"))      # moved: the long text stands on the page
+        self.assertIn("Nothing checks whether an entry or an answer is true, or whether every running agent, process and wait was passed to `mark`", flat("kit/skills/handover.md"))
         self.assertIn("Nothing checks the size of `next.md`, or whether every running agent and process was passed to `mark`.", unreleased())
 
     def test_every_text_says_that_the_doctor_changes_nothing(self):

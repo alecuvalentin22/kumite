@@ -45,6 +45,7 @@ A list that stopline cannot read ends in `stop failed`, outside this tool, and g
 Exit 2: a usage error, or something could not be read, listed, run or written.
 mark: 0 printed, 1 refused. check: 0 when the answers are YES or DONE, then YES; else 1 (NO STOP too).
 stopline: 0 written, 1 no marker. brief: 0 normal, 1 recovery.
+A next.md over 4096 bytes, or one that cannot be read, is a note only (`mark`: on stderr, it is no part of the marker).
 """
 import argparse
 import copy
@@ -74,6 +75,7 @@ from kumite_models import reader  # noqa: E402
 from oversee_check import AGORA_LINE  # noqa: E402
 sys.dont_write_bytecode = _KEEP
 
+NEXT_LIMIT = 4096        # bytes of next.md; over it `mark` and `check` give advice
 MARKER_FILE = re.compile(r"HANDED-BACK(?:\.([0-9]+))?")
 FIELDS = ("Kit", "Time", "entry number", "line count", "sha256", "agents", "processes", "Result")
 TASK_STATES = ("ended", "running", "unreadable")
@@ -758,7 +760,8 @@ class View:
         self.whole = self.marker.check_form()
         self.first = self.whole or self.marker      # what the first answer reads
         inbox = os.path.join(self.folder, "inbox.md")
-        self.inbox = read_text(inbox) if present(inbox) else ""
+        self.inbox_data = read_text(inbox).encode("utf-8") if present(inbox) else None
+        self.inbox = (self.inbox_data or b"").decode("utf-8")
         for path in named_files(self.first):
             self.look(path)
         scanned = scan_folder(self.folder)
@@ -1070,7 +1073,8 @@ class View:
                 found.append((marker, r))
         return found
 
-    def judge(self, marker):
+    def placed(self, marker):
+        """The reasons against the fields of a marker and against the lines of the log that it marks."""
         reasons = marker.field_reasons()
         number, count, log = marker.number, marker.count, self.log
         # 1: one number at every place
@@ -1086,6 +1090,11 @@ class View:
         # 2: the marked lines are unchanged
         if count is not None and marker.sha is not None and log.sha(count) != marker.sha:
             reasons.append(Reason("hash", "log.md: the first %d lines do not have the marker's sha256" % count))
+        return reasons
+
+    def judge(self, marker):
+        reasons = self.placed(marker)
+        number, count, log = marker.number, marker.count, self.log
         # 3: the old lead is stopped
         stops = self.stops(marker)
         if not stops:
@@ -1166,6 +1175,71 @@ def pick_marker(args):
     return marker, args.tasks
 
 
+# -- the files a new lead reads ------------------------------------------------------------
+
+def content(folder, name):
+    """The bytes of a file of the folder, None if it is not there or cannot be read."""
+    try:
+        return read_text(os.path.join(folder, name)).encode("utf-8")
+    except Unreadable:
+        return None
+
+
+class Note(str):
+    """A line that is advice only: if it cannot be printed, the exit code stays."""
+
+
+def next_note(folder):
+    """The advice on the size of next.md; it changes no answer and no exit code."""
+    data = content(folder, "next.md")
+    if data is None:
+        return [Note("note: next.md: not readable, its size is not known")]
+    return [Note("note: next.md: %d bytes, over %d: shorten it" % (len(data), NEXT_LIMIT))] if len(data) > NEXT_LIMIT else []
+
+
+def last_hand_back(view, inbox):
+    """The number of the last hand-back before the one judged; None if there is none, if its marker
+    does not hold against the log, or if its newest stop line is no success for all that the marker lists."""
+    judged = view.marker and view.marker.number
+    lines = [STOP_LINE.fullmatch(row.rstrip("\r")) for row in inbox.split("\n")]
+    names = [MARKER_FILE.fullmatch(name) for name in list_folder(view.folder)]
+    known = {int(found.group(2)) for found in lines if found} | {int(n.group(1)) for n in names if n and n.group(1)}
+    known = [n for n in known if (view.marker is None or judged is not None and n < judged)
+             and not view.cancelled("HANDED-BACK.%d" % n)]
+    if not known:
+        return None
+    try:
+        marker = open_marker(view.folder, "HANDED-BACK.%d" % max(known))
+    except Unreadable:
+        return None
+    stops = stop_lines(inbox, max(known))
+    if view.placed(marker) or not stops or stops[-1].problem(marker):
+        return None
+    return None if closing([e for e in view.log.entries if e.first <= marker.count][-1]) else marker.number
+
+
+def start_list(view):
+    """What the next lead reads at its start, with the sizes. The log and the inbox start at the last hand-back before the
+    one judged, since the old lead began there; what does not show such a hand-back is listed whole."""
+    folder, log = view.folder, view.log
+    inbox = content(folder, "inbox.md") if view.marker is None else view.inbox_data     # one reading for the whole brief
+    text = (inbox or b"").decode("utf-8")
+    number, entries = last_hand_back(view, text), {e.number: e.first for e in reversed(log.entries)}
+    line, at, log_name = 1, 1, "log.md from line 1 on (no earlier hand-back is shown)"
+    if number in entries:
+        line, at = entries[number], next(k for k, row in enumerate(text.split("\n"), 1) if stop_lines(row, number))
+        log_name = "log.md from entry %d (line %d) on" % (number, line)
+    parts = [("charter.md", content(folder, "charter.md")), ("next.md", content(folder, "next.md")),
+             (log_name, b"".join(log.raw[line - 1:])),
+             ("inbox.md from line %d on" % at, None if inbox is None else b"\n".join(inbox.split(b"\n")[at - 1:]))]
+    total = sum(len(data) for _, data in parts if data is not None)
+    unread = [name.split(" ")[0] for name, data in parts if data is None]
+    return (["Read at the start, and nothing else:"]
+            + ["- %s: %s" % (name, "not readable" if data is None else "%d bytes" % len(data)) for name, data in parts]
+            + ["Total: " + ("not known: %s not readable; the others: " % ", ".join(unread) if unread else "") + "%d bytes" % total,
+               "Open everything else only at the step that needs it, by range or search"])
+
+
 # -- the four commands ----------------------------------------------------------------
 
 BAD_PATH = ("holds a control character, white space other than a space, ` | ` or a `..` part, "
@@ -1177,10 +1251,9 @@ def bad_path(path):
     return not path or ODD.search(path) is not None or " | " in path or climbs(path) or path != path.strip()
 
 
-def mark(args, out, err):
-    log = Log(read_text(os.path.join(args.focus, "log.md")))
+def closing(entry):
+    """Why an entry does not close a hand-back: its one Intent is to write HANDED-BACK."""
     why = []
-    entry = log.entries[-1] if log.entries else None
     intents = entry.fields.get("Intent") if entry else []
     if len(intents) != 1:
         why.append("the last entry of the log does not hold exactly one Intent")
@@ -1190,6 +1263,14 @@ def mark(args, out, err):
             why.append("the last Intent cannot be read: " + "; ".join(problems))
         elif values["run"] != "write HANDED-BACK":
             why.append("the `run:` of the last Intent is not `write HANDED-BACK`")
+    return why
+
+
+def mark(args, out, err):
+    log = Log(read_text(os.path.join(args.focus, "log.md")))
+    why = []
+    entry = log.entries[-1] if log.entries else None
+    why += closing(entry)
     if log.total != log.feeds:
         why.append("the log does not end with a line feed")
     for agent, answer in args.agent:
@@ -1235,8 +1316,8 @@ def mark(args, out, err):
                 and back.processes == processes)
         if not same or focus_check.SAYS_LAST.search(text):
             why.append("a value given, or a command, cannot be read back from a marker")
+    err += ["refused: " + reason for reason in why] + next_note(args.focus)
     if why:
-        err += ["refused: " + reason for reason in why]
         return 1
     out += lines
     return 0
@@ -1246,6 +1327,7 @@ def check(args, out, err):
     view = View(args)
     if view.marker is None:
         out += ["stop the old lead: STOP NOW", "  no marker", "next lead can work: NO", "  no marker"]
+        out += next_note(args.focus)
         return 1
     answer, reasons, recover, notes = view.stop_old()
     against = view.next_works()
@@ -1260,6 +1342,7 @@ def check(args, out, err):
               for a in view.marker.agents if a.answer and view.record(a)[2]]
     out += notes + view.marker.older_notes()
     out += ["%s (%s)" % (note, other.name) for other in view.others for note in other.older_notes()]
+    out += next_note(args.focus)
     if view.unread:
         raise Failed("pid %s: %s" % (", ".join(view.unread), READ_PS))
     return 0 if answer in ("YES", "DONE") and not against else 1
@@ -1303,6 +1386,18 @@ def advice(marker, reason):
     return ["%s -> %s" % (reason.text.partition(" in stop line ")[0], ACTIONS["unlisted"])]
 
 
+def once(lines):
+    """The lines of `advice`, each action in full only once: one that comes again gets a number, later lines name that."""
+    said = [line.replace(READ_MARKER, "as above") if any(READ_MARKER in other for other in lines[:at]) else line
+            for at, line in enumerate(lines)]
+    split = [line.rpartition(" -> ") for line in said]
+    given = [action for _, _, action in split]
+    again = [action for action in dict.fromkeys(given) if given.count(action) > 1]
+    return ["%s -> %s" % (text, action if action not in again else "as [%d]" % (again.index(action) + 1)
+                          if action in given[:at] else "[%d] %s" % (again.index(action) + 1, action))
+            for at, (text, _, action) in enumerate(split)]
+
+
 def brief(args, out, err):
     view = View(args)
     marker, log = view.marker, view.log
@@ -1319,8 +1414,8 @@ def brief(args, out, err):
               "model: " + (model if model is not None else "not set for lead")]
     if args.lead_session:
         lines.append("Old lead session: " + args.lead_session)
-    lines += ["Read first: charter.md, log.md, next.md",
-              "Only read until the latest stop line of the marker in inbox.md is `old lead stopped%s:`; "
+    lines += start_list(view)
+    lines += ["Only read until the latest stop line of the marker in inbox.md is `old lead stopped%s:`; "
               "write nothing, rename nothing and start no agent before it" % number]
     if marker is None:
         reasons = [("", None, r) for r in view.saved_reasons()]
@@ -1335,13 +1430,13 @@ def brief(args, out, err):
         reasons = [("", marker, r) for r in stop + recover if r.kind != "done"]
         reasons += [(m.name + ": ", m, r) for m, r in against]
         if all(m is marker and r.kind == "no stop line" for m, r in against):
-            out += lines + [line for r in recover for line in advice(marker, r)]
+            out += lines + once([line for r in recover for line in advice(marker, r)])
             out += to_write([(m, r) for _, m, r in reasons])
             return 0
     if any(r.kind == "hash" for _, _, r in reasons):
         reasons = [found for found in reasons if found[2].kind == "hash"]
     out += ["RECOVERY: start nothing else"] + lines
-    out += [name + line for name, m, r in reasons for line in advice(m, r)]
+    out += once([name + line for name, m, r in reasons for line in advice(m, r)])
     out += to_write([(m, r) for _, m, r in reasons])
     return 1
 
@@ -1576,7 +1671,8 @@ def main(argv=None):
     written = True
     for stream, lines in ((sys.stderr, err), (sys.stdout, out)):
         for line in lines:
-            written = put(stream, one_line(line)) and written
+            if not put(stream, one_line(line)) and not isinstance(line, Note):
+                written = False
     return code if written else 2
 
 

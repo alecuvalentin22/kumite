@@ -2214,7 +2214,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             "`tools/lead_handover.py` checks forms, hashes, task states it is told and pids, not whether an entry or an answer is true",
             "`ps -p` cannot tell a pid that another process took",
             "Not run live: `WAIT` and a hand-back with agents or processes running (resume, wrapper restart, `no-file`, late files)",
-            "Checked by nothing: `next.md`'s size, and whether every running agent and process was passed to `mark`.",
+            "Checked by nothing: whether every running agent, process and wait was passed to `mark`. `mark` and `check` note a `next.md` over 4,096 bytes or one that cannot be read; the note is advice and stops nothing.",
             "Neither judges truth; the main session decides."]), [])
         # Wrong version: the list of what no harness has shown is taken out.
         untested = body.split("Not tested on any harness: ")[1].split(". ")[0]
@@ -2297,6 +2297,26 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         self.assertEqual(places, sorted(places))
         for n, line_at in zip(steps, at):
             self.assertIn(wanted[n][0], lines[line_at], n)
+
+    def test_a_cheaper_take_over_is_held_in_its_step(self):
+        # Wrong versions: the wait is ended after the last entry; the whole log is read; the size of next.md is checked by nothing.
+        text = read_kit("kit/skills/handover.md")
+        mark = self.hand_step("The old lead:", 3)
+        self.assertTrue(mark.startswith("3. `<tool> mark` prints the marker"))
+        last = self.hand_step("The old lead:", 2)       # before the last entry: ending a wait has an Intent of its own
+        self.assertTrue(last.startswith("2. It ends every background wait it started; what it leaves running goes to `mark` with "
+                                        "`--process`: no tool sees an unnamed wait. It writes `next.md`, then its last entry"))
+        self.assertIn("A `note:` on stderr is not part.", mark)
+        read = self.one_line(section(text, "### Each new generation"), "2. ")
+        self.assertIn("Read `log.md` from the entry in the brief's list (no list: all). Never rewrite, shorten or summarise it. "
+                      "Open the rest only at the step that needs it.", read)
+        focus = section(text, "## Focus folder")
+        self.assertIn('After a take-over also the plain line `Context after take-over: <size the harness shows, else '
+                      '"not shown">`.', self.one_line(focus, "- `log.md`"))
+        self.assertIn("the exit condition (stop even if the goal is unmet)", self.one_line(focus, "- `charter.md`"))
+        self.assertIn("`mark` and `check` note a longer `next.md`", self.one_line(focus, "- Size:"))
+        self.assertNotIn("size", section(text, "## Not verified"))
+        self.assertIn("or whether every running agent, process and wait was passed to `mark`", section(text, "## Not verified"))
 
     def test_every_rule_that_must_stand_is_held_in_its_step(self):
         # Wrong version for each line: the phrase is deleted, or moved to another step.
