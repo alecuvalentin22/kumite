@@ -90,19 +90,26 @@ Rules of the reading (every error a checker meets counts as unsafe):
     written) the last one decides, and every one must be PASS. A PASS of
     `arbiter confirm <model>` also replaces an ISSUES of that model.
   - Each item of `- Reviews:`, between two `;`, is `<model>: PASS, <text>` or
-    `<model>: ISSUES, <text>` on one line, with the word PASS or ISSUES once
-    and no comma in the name. `none` alone is no review. If one item has
-    another form, no PASS of that entry counts, and the sha is blocked until
-    the reviewer named in that item has a PASS in a later entry; where no name
-    can be read, until the owner's word. An ISSUES or an `arbiter confirm` does
-    not end that. Under a `- Commit:` that is not one sha alone every item
-    counts as one in another form.
-  - The owner's word stands in for the PASS on its sha. It counts only if an
-    entry before it has a PASS or an ISSUES in the form above for that sha, and
-    no named reviewer is unclear then. It does not cover a later ISSUES, nor
-    one of its own entry. The line holds one quotation with a word in it and
-    nothing after it. `<numbers>` are such as `P1, P3`; `<date>` is a real day,
-    YYYY-MM-DD, with or without a time HH:MM.
+    `<model>: ISSUES, <text>` on the line of the field, with the word PASS or
+    ISSUES once and no comma in the name. `none` alone is no review. If one
+    item has another form, the entry holds no finished review: no PASS of it
+    counts, and the sha is blocked until the reviewer named in that item has a
+    PASS or an ISSUES in a later entry whose items all have the form. Where no
+    name can be read, the way out is such a later entry of any reviewer and
+    then, in an entry after it, the owner's word. An `arbiter confirm` ends
+    neither. A name that holds PASS or ISSUES, or an `arbiter confirm` with no
+    model or with a second `arbiter confirm`, is no name.
+  - These also count as an item in another form: every item under a
+    `- Commit:` that is not one sha alone, or is one of 4 to 6 digits; and a
+    bullet or an indented line `<model>: ISSUES` anywhere in the entry. Not
+    seen: a verdict under fewer than 4 digits, and an ISSUES in other prose.
+  - The owner's word stands in for the PASS on its sha. It counts only if the
+    last entry before it with a review of that sha holds a finished one (each
+    item a PASS or an ISSUES in the form above), and no reviewer is unclear
+    then. It does not cover a later ISSUES, nor one of its own entry. The line
+    holds one quotation with a word in it and nothing after it. `<numbers>` are
+    such as `P1, P3`; `<date>` is a real day, YYYY-MM-DD, with or without a
+    time HH:MM.
   - Evidence in the entry of the merge Intent itself does not count. A short
     sha (7 digits or more) fits a longer one that begins with it; one that fits
     two different shas of the log is no evidence and has none.
@@ -110,7 +117,8 @@ Rules of the reading (every error a checker meets counts as unsafe):
     closed, as K2 and K3 read it, by a Result that begins `fail`, `failed` or
     `blocked`. In a chain one merge may have landed, so it needs evidence
     whatever the Result says. `--abort` and `--quit` need none. A run that
-    cannot be analysed (K1) is not read.
+    cannot be analysed (K1) is not read. Not seen: a merge that failed with a
+    conflict and that a later `git commit` lands.
   - The kit is the last `Kit:` or `Kit changed: <old> -> <new>` line above the
     merge, read as `kit_version_check.py` reads `Kit:`. 0.1.12 or older gives a
     note; no such line, or one that cannot be read, fails as usual.
@@ -118,7 +126,8 @@ Rules of the reading (every error a checker meets counts as unsafe):
     that is never closed, or that holds the head of an entry, fails each later
     merge that needs evidence. The merge Intent itself and its Result count in
     a fence too, as in K1 to K3. Verdicts with no `- Commit:` in their entry,
-    or in a state cell of `units.md`, are not seen.
+    or in a state cell of `units.md`, are not seen. An HTML comment is read
+    as text.
 """
 import datetime
 import os
@@ -397,9 +406,13 @@ FENCE = re.compile(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})")
 BLOCK = re.compile(r"(?:[-*+]|\d+[.)])\s|#")               # a line that ends the value of the field above it
 SHA = re.compile(r"[0-9a-f]{7,64}")
 HEX = re.compile(r"(?<![0-9a-z])[0-9a-f]{7,64}(?![0-9a-z])")
+SHORT_HEX = re.compile(r"(?<![0-9a-z])[0-9a-f]{4,64}(?![0-9a-z])")       # too short for evidence, not for a doubt
 VERDICT = re.compile(r"\b(?:PASS|ISSUES)\b")
 ITEM = re.compile(r"((?:(?!: )[^,\n])+): (PASS|ISSUES),(.*\w.*)")        # one review
 NAMED = re.compile(r"((?:(?!: )[^,\n])+): |([^,:\n]+):")                # the reviewer of an item in another form
+NO_NAME = re.compile(r"(?i:arbiter\s+confirm\W*(?:$|arbiter\b))|.*\b(?:PASS|ISSUES)\b")      # never a reviewer
+# an ISSUES outside the field, on a line of its own
+OWN_LINE = re.compile(r"(?:\s*(?:[-*+]|\d+[.)])\s|\s)\s*(?!Reviews:|\s)((?:(?!: )[^,\n])+):\s*ISSUES\b")
 CONFIRM = "arbiter confirm "
 NUMBER = r"[A-Za-z]*\d+"
 OWNER_WORD = re.compile(r"(?P<sha>\S+)\s*\|\s*findings:\s*%s(?:(?:\s*,\s*|\s+)%s)*\s*\|\s*owner,\s*"
@@ -442,7 +455,11 @@ def full_fields(lines):
     blank = False
     for line in lines:
         field = FIELD.match(line)
-        if field:
+        own = OWN_LINE.match(line)
+        if own:         # with the line end in it, so never an item in form
+            fields.setdefault("Reviews", []).append("\n%s: ISSUES" % own.group(1))
+            values = None
+        elif field:
             values = fields.setdefault(field.group(1).strip(), [])
             values.append(field.group(2).strip())
         elif not line.strip():
@@ -478,36 +495,44 @@ def owner_word(value):
     return sha if SHA.fullmatch(sha) else None
 
 
+def reviewer(found):
+    """The name in a match of ITEM or NAMED, None if there is none that can be one."""
+    name = found and (found.group(1) or found.group(2))
+    return None if not name or NO_NAME.match(name) else name
+
+
 def evidence_problem(sha, earlier, shas):
     """None if the fields of the earlier entries hold a passing review of `sha` or the owner's word, else why not."""
     if fits_two(sha, shas):
         return "fits two different shas of the log"
     states = {}             # reviewer -> the last verdict
     unclear = set()         # reviewers of items in another form; None: no name can be read
-    finished = False        # a verdict in form was seen
+    finished = False        # the last reviews of the sha are all in form
     for fields in earlier:
         for value in fields.get("Accepted residual", []):
             named = owner_word(value)
             if finished and not unclear - {None} and named and fits(sha, named) and not fits_two(named, shas):
                 states, unclear = {"the owner": "PASS"}, set()
         commits = [c.lower() for c in fields.get("Commit", [])]
-        if not any(fits(sha, named) for c in commits for named in HEX.findall(c)):
+        if not any(fits(sha, named) for c in commits for named in SHORT_HEX.findall(c)):
             continue
         clear = len(commits) == 1 and SHA.fullmatch(commits[0]) and not fits_two(commits[0], shas)
-        items = [item.strip() for value in fields.get("Reviews", []) if value != "none" for item in value.split(";")]
-        reviews = [ITEM.fullmatch(item) if clear and len(VERDICT.findall(item)) == 1 else None for item in items]
-        finished = finished or any(reviews)
+        items = [item for value in fields.get("Reviews", []) if value != "none" for item in value.split(";")]
+        reviews = [ITEM.fullmatch(item.strip()) if clear and "\n" not in item else None for item in items]
+        reviews = [review if reviewer(review) and len(VERDICT.findall(review.group())) == 1 else None for review in reviews]
+        if items:
+            finished = all(reviews)
         for item, review in zip(items, reviews):
             if review is None:
-                name = NAMED.match(item)
-                unclear.add(name and (name.group(1) or name.group(2)))
+                unclear.add(reviewer(NAMED.match(item.strip())))
                 continue
             who, verdict = review.group(1, 2)
+            if finished:
+                unclear.discard(who)
             if verdict == "ISSUES":
                 states[who] = verdict
-            elif all(reviews):
+            elif finished:
                 states[who] = verdict
-                unclear.discard(who)
                 if who.startswith(CONFIRM) and states.get(who[len(CONFIRM):]) == "ISSUES":
                     states[who[len(CONFIRM):]] = verdict
     bad = ["%s: ISSUES" % who for who in states if states[who] == "ISSUES"]
@@ -522,7 +547,7 @@ def evidence_problem(sha, earlier, shas):
 def old_kit(lines):
     """The version of the last Kit line of `lines` if K6 did not exist in it, else None."""
     keep, sys.dont_write_bytecode = sys.dont_write_bytecode, True       # the tool writes nothing
-    folder = str(Path(__file__).parent)
+    folder = str(Path(__file__).resolve(strict=True).parent)
     if folder not in sys.path:
         sys.path.insert(0, folder)
     # here and not at the top: a tool that takes only the readers of this file does not need it
@@ -825,7 +850,7 @@ class Checker:
     # -- K6 -------------------------------------------------------------
     def k6(self, text):
         entries = parse_log(text)       # all of them: evidence may stand before the first Intent
-        merges = []
+        merges, shas = [], set()
         still_open = self.open_intents()
         for i, e in enumerate(entries):
             closing = [v for later in self.closing.get(e.number, []) for v in later.get("Result")
@@ -833,6 +858,7 @@ class Checker:
             failed = e.number not in still_open and all(NO_MERGE.match(v) for v in closing)
             for value in e.get("Intent"):
                 run = split_intent(value)[1].get("run", "")
+                shas.update(read_merges(run)[1])        # in a fence too
                 if not (failed and FORM.fullmatch(run)):
                     merges += [(i, sha) for sha in read_merges(run)[1]]
         if not merges:
@@ -840,7 +866,7 @@ class Checker:
         lines, faults = mask_fences(text.splitlines(), {e.line for e in entries})
         ends = [e.line - 1 for e in entries[1:]] + [len(lines)]
         fields = [full_fields(lines[e.line:end]) for e, end in zip(entries, ends)]
-        shas = set(HEX.findall("\n".join(lines).lower()))
+        shas.update(HEX.findall("\n".join(lines).lower()))
         for i, sha in dict.fromkeys(merges):
             e = entries[i]
             # the first Intent line of the entry; a second one fails K1
