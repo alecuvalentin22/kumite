@@ -36,8 +36,8 @@ LANE_TEXT_CLAIMS = ("For a text for people the lead adds the author's list of cl
                     "the lead's own texts follow the same rule (`implementer.md`, \"Rules\").")
 LANE_ZONE = "A time in a brief has its zone. Name each other repo, account or tool that may own what the work touches."
 FIX_TESTS = ("- Each fixed blocker or important finding in code leaves a test, named in its numbered record. Every later fix brief "
-             "and review brief lists these tests, and each later fix runs all of them. Removing or weakening one is `important` "
-             "unless the reviewer agrees in its answer. Where no test can show it, say why; the reviewer decides.")
+             "and review brief lists these tests, and each later fix runs all of them. Removing or weakening existing test "
+             "coverage, or the check itself, is `important` unless the brief orders it. Where no test can show it, say why; the reviewer decides.")
 COMPACTION = ("After a compaction, read the charter and `next.md` where they exist, the last log entries, and older ones the next "
               "action needs; write a fact you will need later (an id, an address, a decision) in the log when you learn it.")
 MERGE_SENTENCES = ("Merging into the lead's own branch needs no approval, except with an accepted residual (`quick-lane.md`, \"Rounds\").",
@@ -135,7 +135,8 @@ class QuickLaneTests(unittest.TestCase):
         self.assertIn(FIX_TESTS, section(QUICK_LANE, "## Fix rounds").splitlines())
         self.assertNotIn("leaves a test", section(QUICK_LANE, "## Rounds"))
         self.assertNotIn("leaves a test", section(QUICK_LANE, "## Review labels"))
-        self.assertIn("Removing or weakening one is `important` unless the reviewer agrees in its answer.", FIX_TESTS)
+        self.assertIn("Removing or weakening existing test coverage, or the check itself, is `important` unless the brief orders it.", FIX_TESTS)
+        self.assertNotIn("unless the reviewer agrees", QUICK_LANE)
 
     def test_the_merge_step_points_to_conduct_and_no_longer_repeats_its_rule(self):
         # Wrong versions: one of the three sentences is still in step 8 (two places to keep equal), or the pointer is gone.

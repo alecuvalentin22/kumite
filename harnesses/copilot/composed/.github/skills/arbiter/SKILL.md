@@ -13,18 +13,18 @@ When a spar ends `merge: no`, one fresh agent sorts every open finding into four
 
 - A spar (`spar.md`) ended `merge: no` because a blocker or important finding is open.
 
-The owner is asked only for `accepted-residual`, for a design choice (kind c) or when a cap of the charter is reached.
+The owner is asked only for `accepted-residual`, for a design choice (kind c), for a choice that `<kit>/docs/review-rounds.md` calls due (asked of whoever it names) or when a cap of the charter is reached.
 
 ## Roles
 
 - **Lead**: starts the arbiter, hands it the input, applies the sort, keeps `units.md` and the budget line.
 - **Arbiter**: a fresh agent run. It is not the author and not a side of the spar. It is read-only and edits nothing: it runs no command that is not a read, a test run included, and uses `could not check` as the reviewer does; its brief says "write no files", and the lead runs the after-run compare of `conduct.md` against its dispatch Intent's `files:`. Prefer a model family that is not the author's, where one is available.
-- **Author**: applies the replacement text. It is the same author as before, or a fresh run.
+- **Author**: applies the replacement text. The same author as before, or a fresh run.
 - **Confirmer**: one fresh reviewer, one side of the spar, not both.
 
 ## Input
 
-Give the arbiter all four:
+Give all four:
 
 1. The pinned change: base sha and head sha.
 2. The spar table.
@@ -46,14 +46,14 @@ The arbiter writes replacement text for kind (a) only; the lead ignores any othe
 
 One line per finding, in number order, starting `Pn (a)`, `Pn (b)`, `Pn (c)` or `Pn (d)`, then the reason or the quote. A finding that is part (a) and part (d) is split into two numbers first.
 
-One exception: under a `Pn (a)` line, the replacement text may follow as a fenced block. Every other answer is those lines and nothing more.
+One exception: under a `Pn (a)` line, the replacement text may follow as a fenced block. Nothing else is added.
 
 ## Steps
 
 1. **Pin and brief.** Start the arbiter with the input above and this answer form. Save its answer to a file and note its cost (`budget.md`).
-2. **Check the answer.** One line per open number, every number answered once. A missing number means the arbiter runs again with the missing ones.
-3. **Apply.** If there is any (a), the author (its brief, a fresh author's too, carries the "Intent lines" section of `kit/agents/implementer.md` and names its record) applies every (a) text unchanged, as a new commit; for a spec draft, as a new pinned copy (`spar.md` step 1). It changes nothing else.
-4. **Confirm.** One fresh reviewer, one side only, reads the new diff only, plus the line each (d) quote names, and answers: each applied `Pn` closed or not closed, each (d) quote `holds` or `disputed`, plus new findings limited to the delta's lines. For the pattern question alone the confirmer may read examples beyond the delta; its findings stay on the delta's lines. A new contradiction with base text counts as a finding. With no (a), it answers the (d) quotes only, not the four questions; with no (a) and no (d), skip this step.
+2. **Check the answer.** Every open number is answered once, on one line; the arbiter runs again with any missing ones.
+3. **Apply.** A due choice is made first. If there is any (a), the author (its brief, a fresh author's too, carries the "Intent lines" section of `kit/agents/implementer.md` and names its record) applies every (a) text unchanged, as a new commit; for a spec draft, as a new pinned copy (`spar.md` step 1). It changes nothing else.
+4. **Confirm.** A due choice is made first. The confirmer reads the new diff only, plus the readers of what it changed and the line each (d) quote names, and answers: each applied `Pn` closed or not closed, each (d) quote `holds` or `disputed`, plus new findings limited to the delta's lines and those readers. For the pattern question alone the confirmer may read examples beyond the delta; its findings stay on the delta's lines. A new contradiction with base text counts as a finding. With no (a), it answers the (d) quotes only, not the four questions; with no (a) and no (d), skip this step.
 5. **Route the rest.** Put every (b) into `units.md` as a new `planned` unit. Ask every (c) as `conduct.md` "Questions for the owner" says. A (d) closes when the raiser's own later answer does not dispute the quote, or the confirm answers `holds` for it. Silence closes nothing.
 6. **Merge rule.** After a passing or skipped confirm the unit may merge only if every open (c) has the owner's decision or the owner marked it not blocking; a decision that leaves a blocker or important finding unfixed is an accepted residual, which stays open (`quick-lane.md`, "Rounds"). The owner merges on their own word, as `spar.md` says. A passing or skipped confirm and an owner decision never waive the replacement spar of `spar.md` step 8.
 
@@ -66,11 +66,9 @@ One arbiter may cover several sibling units of one chain at once. It then says w
 - **Confirms.** What follows a failed confirm is in `quick-lane.md`, "Rounds"; a further arbiter pass takes the new open findings. A confirm answer must end with one `VERDICT:` line. A confirm that ends `VERDICT: PASS` on the new head is that head's review for the merge rule in `quick-lane.md`. Each confirm, a quote-only one too, counts in the chain's count of reviews (`split.md`, "Chain count").
 - A finding that comes back each round with moving numbers, such as a hand-counted sum, is not fixed with new arithmetic. Replace it with a computed check or a test.
 - The arbiter never overrules the owner and never starts a spar.
-- Silence on a number is "no answer", never agreement.
 
 ## Not for
 
-- A spar that ended `merge: yes`.
 - A change that cannot be pinned.
 - A finding the owner has already decided, an accepted residual excepted (`quick-lane.md`, "Rounds").
 

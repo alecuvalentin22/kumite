@@ -1626,7 +1626,8 @@ class AcceptedResidualTests(unittest.TestCase):
         # The route line stands in spar.md, step 8; arbiter.md keeps only whom the owner is asked.
         unless = "at once, unless it asks for `accepted-residual` (`quick-lane.md`, \"Rounds\")."
         route = self.with_start("kit/skills/arbiter.md", "The owner is asked only for")
-        self.assertEqual(missing_phrases(route, ["The owner is asked only for `accepted-residual`, for a design choice (kind c) "
+        self.assertEqual(missing_phrases(route, ["The owner is asked only for `accepted-residual`, for a design choice (kind c), "
+                                                 "for a choice that `<kit>/docs/review-rounds.md` calls due (asked of whoever it names) "
                                                  "or when a cap of the charter is reached."]), [])
         self.assertNotIn("The lead takes this route", read_kit("kit/skills/arbiter.md"))
         self.assertIn(unless, self.with_start("kit/skills/spar.md", "8. **After the spar.**"))

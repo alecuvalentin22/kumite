@@ -1,6 +1,6 @@
 # Using the quick lane
 
-The quick lane is for bounded work: a lead briefs, an implementer works in its own worktree, one check
+The quick lane is for bounded work: a lead briefs, an implementer works, one check
 runs, one review follows. The skill text is `kit/skills/quick-lane.md`.
 
 ## Roles
@@ -17,10 +17,10 @@ the exact command with `PYTHONPATH`):
 python3 -m kumite_models show --harness <name> --role <role>
 ```
 
-Add `--project-dir <project folder>` so the project's `kumite.json` is read; without it the reader looks
-in the current directory and the project's overrides are skipped.
+Add `--project-dir <project folder>` so the project's `kumite.json` is read; without it the project's
+overrides are skipped.
 
-Pass the printed value when you start that role. See `docs/models.md` for how the value is chosen.
+Pass the printed value when you start that role (`docs/models.md`).
 
 ## Worked example
 
@@ -42,18 +42,21 @@ Every finding is labelled:
 - `important`: should be fixed before merge.
 - `nit`: listed, never starts a round.
 
-`PASS` is allowed only with no blocker and no important finding. The recheck covers only the blocker and
-important fixes.
+`PASS` only with no blocker or important finding. The recheck covers only the blocker and important fixes
+and the readers of what they changed.
 
 ## Rounds
 
 While a real blocker or important finding is open and can be fixed, the lead adds a round with one log line
-and no owner question. A nit never adds one. In the review rounds a piece is blocked, with the reason, only for no
+and no owner question. First, when three complete readings bring the open findings no lower, or three in a row fault one
+module's design, whoever the charter names, else the owner, chooses: go on, smaller or later
+(`docs/review-rounds.md`). In the review rounds a piece is blocked, with the reason, only for no
 progress, a finding that cannot be fixed inside the brief, a check that fails for a reason outside the unit, or
 a review that nobody gave: a reviewer declined or was stopped by a safeguard, and the other permitted model gave no answer;
-`kit/skills/conduct.md` and `kit/skills/oversee.md` name other reasons to block. When a token, dollar or
-time cap of the charter is reached, it stops with its findings open and the owner is asked. A class of finding that
-comes back a second time gets a design question, not another case fix. One spar still has at most 2 rounds. Only the owner's recorded word can accept a blocker or important finding as an `accepted-residual`; the verdict stays `ISSUES`, the finding stays open, and the merge is the owner's.
+`kit/skills/conduct.md` and `kit/skills/oversee.md` name other reasons to block. At a token, dollar or
+time cap of the charter it stops with its findings open and the owner is asked. A class of finding that
+comes back a second time gets a design question, not another case fix. One spar has at most 2 rounds.
+An `accepted-residual` needs the owner's recorded word; the verdict stays `ISSUES`, the finding open, the merge the owner's.
 
 ## Not verified
 

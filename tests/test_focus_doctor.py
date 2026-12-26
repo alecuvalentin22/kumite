@@ -1098,6 +1098,17 @@ class Left(Base):
         self.name_repo()
         self.only(self.tree("w"), "not merged")
 
+    def test_the_default_branch_is_local_main_and_master_only_without_it(self):
+        # Real git and the real tool; `lsof` (setUp of Left) and the tool's `clock` (setUp of Base) are replaced.
+        self.name_repo()
+        self.git("checkout", "-q", "-b", "trunk")
+        path = self.tree("w", merge=self.repo)
+        self.only(path, "not merged")           # only the checked-out branch `trunk` holds it
+        self.git("branch", "master", "trunk")
+        self.only(path, "not merged")
+        self.git("branch", "-D", "main")
+        self.only(path, "merged and clean")
+
     def test_in_use_comes_before_dirty(self):
         self.real_lsof()
         self.name_repo()
