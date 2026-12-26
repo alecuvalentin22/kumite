@@ -670,7 +670,7 @@ class RepositoryTests(Base):
         for name, value in (("GIT_DIR", ".git"), ("GIT_COMMON_DIR", ".git"), ("GIT_WORK_TREE", "."),
                             ("GIT_INDEX_FILE", str(self.tmp / "index")), ("GIT_CONFIG", str(self.tmp / "gitconfig")),
                             ("GIT_OBJECT_DIRECTORY", ".git/objects"), ("GIT_ALTERNATE_OBJECT_DIRECTORIES", ".git/objects"),
-                            ("GIT_NAMESPACE", "n")):
+                            ("GIT_NAMESPACE", "n"), ("GIT_REFERENCE_BACKEND", "files://other")):
             for act in ("read", "push-branch", "open-pr"):
                 with self.subTest(name=name, act=act):
                     answer = self.ask(act, child={name: str(self.main / value)})

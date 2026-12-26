@@ -18,8 +18,9 @@ run with Agora.
    `<project>/<feature>`.
 4. Give each lead its own participant, owned by you. Agents of one owner need no contact request.
 5. Add one line to each charter's Limits: `Agora: <base URL>, <project>, <main-session participant>, <owner>`.
-6. The main session keeps its own focus folder, `.kumite/focus/main/`, beside `.kumite/portfolio.md`. Tell it when you
-   change a limit: it writes your word into every charter that the limit touches, and a load limit into `load:` of the portfolio too.
+6. The main session keeps its own focus folder, `.kumite/focus/main/`, beside `.kumite/portfolio.md`, so name no feature
+   `main`. Tell it when you change a limit: it writes your word into every charter that the limit touches, and a load
+   limit into `load:` of the portfolio too.
 7. Keep each token in the environment of the process that uses it. Never write it into a file.
 
 ## Each need and its Agora call
@@ -60,13 +61,15 @@ nothing on stdout, and the note has no cost line. The lead renews `next.md` befo
 the cost line if there are cost records. It sends nothing. It compares the last entry number, the line count and the
 sha256 in `next.md` with `log.md`, not the Intent: a printed note does not show that the Intent is current. It refuses an
 Intent with a 64-digit hash of its own (a pinned spec) or with one more count such as `8 lines`. The Intent stays as
-it is, and the note is the cost line alone.
+it is, and the note is the cost line alone. It sees a second fact only in the fixed forms that `--help` lists:
+`eight lines` passes.
 
 `python3 <kit>/tools/agora_call.py --url <base> --charter <charter> <operation> --json-file <path>` sends one call.
-Without `--charter` only `http` on `127.0.0.1` or `[::1]` works. The token comes from the environment variable
-`AGORA_TOKEN`. The tool has the calls that the skill uses; `agora_decide`, `agora_inbox` and the events stream are not
-among them. It never tries twice: after exit 3 a write may have arrived, so read the state in Agora first. `--help` has
-the operations, the form of the `Agora:` line for a remote endpoint, and the exit codes.
+Only `http` on `127.0.0.1` or `[::1]` works, with or without `--charter`: the tool refuses `https`, `localhost` and
+every other address, also one with your mark. A given charter must name that base on its one `Agora:` line. The token
+comes from the environment variable `AGORA_TOKEN`. The tool has the calls that the skill uses; `agora_decide`,
+`agora_inbox` and the events stream are not among them. It never tries twice: after exit 3 a write may have arrived, so
+read the state in Agora first. `--help` has the operations and the exit codes.
 
 ## Waiting for runs
 
