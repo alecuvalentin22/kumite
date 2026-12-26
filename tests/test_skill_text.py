@@ -1940,11 +1940,16 @@ class ResearcherTextTests(unittest.TestCase):
             self.assertLessEqual(len(p.read_text(encoding="utf-8").splitlines()), 90, p.name)
 
 
+def named_texts(paths):
+    """(file name, text) of each path: a list, for a skill and an agent can have the same file name."""
+    return [(p.name, p.read_text(encoding="utf-8")) for p in paths]
+
+
 def kit_size_faults(texts):
-    """The limits that TEXTS, {file name: text} of kit/skills and kit/agents, break. walkthrough.md must have exactly its own size, so that
-    room which it gives up is taken out of its limit; it never counts for the others."""
-    others = [text for name, text in texts.items() if name != "walkthrough.md"]
-    own = texts["walkthrough.md"]
+    """The limits that TEXTS, (file name, text) of each file in kit/skills and kit/agents, break. walkthrough.md must have exactly its own
+    size, so that room which it gives up is taken out of its limit; it never counts for the others. Not one walkthrough.md: ValueError."""
+    others = [text for name, text in texts if name != "walkthrough.md"]
+    (own,) = [text for name, text in texts if name == "walkthrough.md"]
     return [label for label, bad in (
         ("kit words", sum(len(t.split()) for t in others) > KIT_WORD_LIMIT), ("kit lines", sum(len(t.splitlines()) for t in others) > KIT_LINE_LIMIT),
         ("walkthrough words", len(own.split()) != WALKTHROUGH_WORD_LIMIT), ("walkthrough lines", len(own.splitlines()) != WALKTHROUGH_LINE_LIMIT)) if bad]
@@ -1956,7 +1961,7 @@ class SizeGateTests(unittest.TestCase):
     def test_the_kit_text_and_the_kit_locations_stay_within_the_size_of_the_tag_each_limit_alone(self):
         # Wrong version: one more word in a kit file, or one more line in a kit location, passes a test that adds the limits.
         kit = kit_listing(ROOT / "kit" / "skills", KIT_SKILL_COUNT) + kit_listing(ROOT / "kit" / "agents", KIT_AGENT_COUNT)
-        self.assertEqual(kit_size_faults({p.name: p.read_text(encoding="utf-8") for p in kit}), [])
+        self.assertEqual(kit_size_faults(named_texts(kit)), [])
         places = [p.read_text(encoding="utf-8") for p in kit_location_files(ROOT / "harnesses", KIT_LOCATION_COUNT)]
         self.assertLessEqual(sum(len(t.split()) for t in places), KIT_LOCATION_WORD_LIMIT)
         self.assertLessEqual(sum(len(t.splitlines()) for t in places), KIT_LOCATION_LINE_LIMIT)
@@ -1964,7 +1969,7 @@ class SizeGateTests(unittest.TestCase):
     def test_a_text_that_moves_between_walkthrough_and_the_other_texts_gets_no_room(self):
         # Wrong version: one sum of both limits, which stays the same when a text moves; or a limit of walkthrough.md that a shorter text passes.
         def texts(words, lines, own_words, own_lines):
-            return {name: "w " * (w - n) + "w\n" * n for name, w, n in (("spar.md", words, lines), ("walkthrough.md", own_words, own_lines))}
+            return [(name, "w " * (w - n) + "w\n" * n) for name, w, n in (("spar.md", words, lines), ("walkthrough.md", own_words, own_lines))]
         full = (KIT_WORD_LIMIT, KIT_LINE_LIMIT, WALKTHROUGH_WORD_LIMIT, WALKTHROUGH_LINE_LIMIT)
         self.assertEqual(kit_size_faults(texts(*full)), [])
         self.assertEqual(kit_size_faults(texts(full[0] - 9, full[1] - 9, *full[2:])), [])
@@ -1973,8 +1978,20 @@ class SizeGateTests(unittest.TestCase):
                                ((1, 0, 0, 0), ["kit words"]), ((0, 1, 0, 0), ["kit lines"])):
             with self.subTest(change=change):
                 self.assertEqual(kit_size_faults(texts(*[n + c for n, c in zip(full, change)])), faults)
-        with self.assertRaises(KeyError):
-            kit_size_faults({"spar.md": "w\n"})
+        for names in (["spar.md"], ["walkthrough.md", "spar.md", "walkthrough.md"]):
+            with self.subTest(names=names), self.assertRaises(ValueError):
+                kit_size_faults([(name, "w\n") for name in names])
+
+    def test_a_skill_and_an_agent_with_the_same_file_name_both_count(self):
+        # Wrong version: a dictionary by file name, which keeps the last of the two texts only.
+        with tempfile.TemporaryDirectory() as base:
+            paths = [Path(base) / folder / name for folder, name in (("skills", "spar.md"), ("skills", "walkthrough.md"), ("agents", "spar.md"))]
+            for path, words in zip(paths, (KIT_WORD_LIMIT, WALKTHROUGH_WORD_LIMIT, 1)):
+                path.parent.mkdir(exist_ok=True)
+                lines = WALKTHROUGH_LINE_LIMIT if path.name == "walkthrough.md" else 1
+                path.write_text("w " * (words - lines) + "w\n" * lines, encoding="utf-8")
+            self.assertEqual(kit_size_faults(named_texts(paths[:2])), [])
+            self.assertEqual(kit_size_faults(named_texts(paths)), ["kit words"])
 
     def test_a_folder_that_cannot_be_read_raises_and_a_wrong_count_fails(self):
         # Wrong version: Path.glob, which on Python 3.9 shows a folder it cannot read as empty, so the size gate counts less and passes.

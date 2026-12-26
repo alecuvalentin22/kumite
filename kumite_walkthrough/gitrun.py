@@ -9,17 +9,19 @@ from kumite_walkthrough import Problem, diff
 from kumite_walkthrough.model import shown
 from kumite_walkthrough.term import said
 
-# The variables of git that are passed on: where the user's own settings and git's own programs are.
-# Every other GIT_ variable goes: those that name a repository, an index or an object store (3.4), and
-# those that give settings, stop the search for the top folder, or write a trace.
+# The variables of git that are passed on: which files of settings and attributes git reads, and where its own
+# programs are. Every other GIT_ variable goes: those that name a repository, an index or an object store (3.4), and
+# those that give settings, change the search for the top folder, or write a trace.
 KEPT = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_ATTR_NOSYSTEM",
-        "GIT_EXEC_PATH", "GIT_DISCOVERY_ACROSS_FILESYSTEM")
+        "GIT_EXEC_PATH")
 # Set for every call: no lock on the index; objects as they are stored, with no stand-in and no other
 # parents; no fetch of a missing object. The empty protocol list stops every transport, also in a git
-# that is too old to know GIT_NO_LAZY_FETCH.
+# that is too old to know GIT_NO_LAZY_FETCH. No trace file that the user's settings ask for (trace2.*Target).
 FIXED = {"GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C", "GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull,
-         "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "", "GIT_TERMINAL_PROMPT": "0"}
-# For every call: no pager, and no program of the repository's own settings started by a read.
+         "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "", "GIT_TERMINAL_PROMPT": "0",
+         "GIT_TRACE2": "0", "GIT_TRACE2_EVENT": "0", "GIT_TRACE2_PERF": "0"}
+# For every call: no pager, no fsmonitor and no hook. A clean filter that the settings define does run when git reads
+# the work tree, as in `git diff`: without it each file under such a filter would show a false change.
 PINS = ["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull]
 WINDOWS = os.name == "nt"
 TIMEOUT = 600  # seconds for one call

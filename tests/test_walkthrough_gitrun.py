@@ -85,6 +85,28 @@ class GitRunTests(unittest.TestCase):
                                           "GIT_WORK_TREE": other.top, "GIT_INDEX_FILE": empty}):
             self.assertEqual(summary(repo, base, head), want)
 
+    def test_only_the_variables_for_settings_and_programs_are_passed_on(self):
+        # Wrong version: GIT_DISCOVERY_ACROSS_FILESYSTEM is kept, and a folder on another disk gets the repository above it.
+        kept = {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_ATTR_NOSYSTEM", "GIT_EXEC_PATH"}
+        gone = {"GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_CEILING_DIRECTORIES", "GIT_DIR", "GIT_CONFIG_COUNT", "GIT_TRACE"}
+        env = gitrun.git_env(dict.fromkeys(kept | gone | {"HOME"}, "x"))
+        self.assertEqual({name for name, value in env.items() if value == "x"}, kept | {"HOME"})
+        self.assertEqual(gone & set(env), set())
+
+    def test_no_trace_is_written_that_the_settings_of_the_user_ask_for(self):
+        repo, base, head = two_commits(self)
+        want = summary(repo, base, head)
+        settings = os.path.join(repo.dir, "settings")
+        traces = [os.path.join(repo.dir, kind) for kind in ("normal", "event", "perf")]
+        for path in traces:
+            repo.git("config", "--file", settings, "trace2.%sTarget" % os.path.basename(path), path)
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": settings}):
+            subprocess.run(["git", "status"], cwd=repo.top, stdout=subprocess.DEVNULL, check=True)
+            for path in traces:                 # the twin: a plain git writes them
+                os.unlink(path)
+            self.assertEqual(summary(repo, base, head), want)
+        self.assertEqual([path for path in traces if os.path.exists(path)], [])
+
     def test_hostile_repo_config_gives_same_hash(self):
         repo, base, head = two_commits(self)
         want = summary(repo, base, head)

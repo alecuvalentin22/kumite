@@ -273,6 +273,20 @@ class SourcesTests(unittest.TestCase):
                 sources.read(repo.top, "worktree")
             self.assertIn("error: external filter ", str(ctx.exception))
 
+    def test_a_clean_filter_runs_for_the_work_tree_only_and_hides_no_false_change(self):
+        # Wrong version: filters switched off, so a file that is the same behind its filter shows as changed.
+        repo = self.repo(**{".gitattributes": "a.txt filter=f\n", "b": "b\n"})
+        with open(os.path.join(repo.top, "a.txt"), "rb") as fh:
+            stored = fh.read()
+        repo.git("config", "filter.f.clean", "echo ran >>.git/ran; tr A-Z a-z")
+        repo.write("a.txt", stored.upper())
+        repo.write("b", "c\n")
+        ran = os.path.join(repo.top, ".git", "ran")
+        self.assertEqual(sources.read(repo.top, "staged").ids, ())
+        self.assertFalse(os.path.exists(ran))
+        self.assertEqual(sources.read(repo.top, "worktree").ids, ("b#1",))
+        self.assertTrue(os.path.exists(ran))
+
     def test_a_pattern_that_git_ignores_in_an_attributes_file_refuses_nothing(self):
         repo = self.repo(**{".gitattributes": "!a.txt text\n"})
         repo.write("a.txt", "two\n")
