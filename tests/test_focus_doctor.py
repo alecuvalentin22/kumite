@@ -479,38 +479,59 @@ class Agents(Base):
         self.marker("- agent a2: no file", number=16)
         self.stop("a1 interrupted")
         for name, still in (("HANDED-BACK.14", True), ("HANDED-BACK.3", False)):
-            self.put("log.md", LOG + entry(13, "- Settled: resumed a1: running (stop line 1)") + entry(15, "- Cancelled: " + name))
-            for folder in (False, True):
-                with self.subTest(name=name, folder=folder):
+            self.put("log.md", LOG + entry(13, "- Settled: resumed a1: running (stop line 1)") + entry(14, "- Done: x")
+                     + entry(15, "- Cancelled: " + name))
+            for kind in ("text", "folder", "gone"):
+                with self.subTest(name=name, kind=kind):
                     path = self.focus / name
-                    path.mkdir() if folder else self.put(name, "Kit: 1\n")
+                    path.mkdir() if kind == "folder" else self.put(name, "Kit: 1\n") if kind == "text" else None
                     lines = self.doctor()[1]
                     self.assertEqual([self.key(l) for l in lines if l.startswith("row 1:")],
                                      ["doctor:1:HANDED-BACK:a2"] + ["doctor:1:HANDED-BACK.12:a1"] * still)
                     self.assertEqual(any(l.startswith("unreadable: cannot read %s: " % path) for l in lines), still)
-                    path.rmdir() if folder else path.unlink()
+                    path.rmdir() if kind == "folder" else path.unlink() if kind == "text" else None
+
+    def test_an_open_marker_that_cannot_be_read_leaves_an_earlier_one_open(self):
+        # Wrong versions: it bounds nothing, so row 1 is clean; an older one leaves it open too.
+        self.marker("- agent a1: no file", name="HANDED-BACK.12")
+        self.stop("a1 interrupted")
+        self.append(entry(13, "- Settled: resumed a1: running (stop line 1)"))
+        self.assertEqual(self.row(1), [])
+        for name, still in (("HANDED-BACK", True), ("HANDED-BACK.14", True), ("HANDED-BACK.3", False)):
+            for kind in ("folder", "bad byte"):
+                with self.subTest(name=name, kind=kind):
+                    path = self.focus / name
+                    path.mkdir() if kind == "folder" else path.write_bytes(b"\xff")
+                    code, lines = self.doctor()
+                    path.rmdir() if kind == "folder" else path.unlink()
+                    self.assertEqual([self.key(l) for l in lines if l.startswith("row 1:")], ["doctor:1:HANDED-BACK.12:a1"] * still)
+                    self.assertEqual(code, 2)
+                    self.assertTrue(any(l.startswith("unreadable: cannot read %s: " % path) for l in lines))
 
     def test_a_later_marker_with_no_known_bound_leaves_an_earlier_one_open(self):
         # Wrong versions: a count that is lost, or larger than the log, bounds nothing, so row 1 does not name marker 12; only a
-        # cancelled marker counts, or only an open one; an older one leaves it open too.
+        # cancelled marker counts, or only an open one; an older one leaves it open too; the smaller number of a file name is
+        # believed against the marker's own entry number.
         log = LOG + entry(14, "- Done: x")
         lines = "%d lines" % log.count("\n")
         self.marker("- agent a1: no file", name="HANDED-BACK.12")
         self.stop("a1 interrupted")
-        for name, cancel in (("HANDED-BACK", False), ("HANDED-BACK.14", True), ("HANDED-BACK.3", False), ("HANDED-BACK.3", True)):
+        for name, cancel, own in (("HANDED-BACK", False, 14), ("HANDED-BACK.14", True, 14), ("HANDED-BACK.3", False, 3),
+                                  ("HANDED-BACK.3", True, 3), ("HANDED-BACK.3", False, 14), ("HANDED-BACK.3", True, 14)):
+            two = name == "HANDED-BACK.3" and own == 14
             self.put("log.md", log + entry(15, "- Settled: resumed a1: running (stop line 1)")
                      + (entry(16, "- Cancelled: " + name) if cancel else ""))
             for count in (lines, "x lines", "9999 lines"):
-                with self.subTest(name=name, cancel=cancel, count=count):
-                    path = self.marker("- agent a1: no file", name=name, number=14, count=log.count("\n"), digest=sha(log))
+                with self.subTest(name=name, cancel=cancel, own=own, count=count):
+                    path = self.marker("- agent a1: no file", name=name, number=own, count=log.count("\n"), digest=sha(log))
                     self.put(name, path.read_text(encoding="utf-8").replace(lines, count), -50)
                     out = self.doctor()[1]
                     path.unlink()
-                    later = name != "HANDED-BACK.3"
+                    later = name != "HANDED-BACK.3" or two
                     self.assertEqual("doctor:1:HANDED-BACK.12:a1" in [self.key(l) for l in out if l.startswith("row 1:")],
                                      later or count == lines)
-                    self.assertEqual(any(l.startswith("unreadable: cannot read %s: its line count" % path) for l in out),
-                                     later and count != lines)
+                    self.assertEqual(any(l.startswith("unreadable: cannot read %s: its %s" % (
+                        path, "file name is not of entry 14" if two else "line count")) for l in out), two or later and count != lines)
 
     def test_no_marker_that_the_log_cancels_is_judged(self):
         self.marker("- agent a1: no file")

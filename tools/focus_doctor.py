@@ -26,8 +26,8 @@ path, a colon and the agent, pid or unit.
 A marker that the log cancels (`- Cancelled: HANDED-BACK.<n>`) counts for row 15, and in row 1
 only for the others: no line after it settles an agent of an earlier one that it lists too, a
 cancelled HANDED-BACK shares its files. A later marker, cancelled or not, leaves the earlier ones
-open and gives exit 2 if it, its line count or its agents cannot be read, or if it counts more lines
-than log.md has.
+open and gives exit 2 if it, its line count or its agents cannot be read, if it counts more lines than
+log.md has, if its name and its `Log:` line differ in the number, or if it is cancelled and not there.
 --saved is a line count and sha256 of log.md that the caller kept. --harness (claude-code
 if not given) and --kit-root are those of kit_version_check.py, for row 9.
 
@@ -352,7 +352,7 @@ class Doctor:
         self.unread = {}        # text -> None, in order
         self.unjudged = set()   # rows with something unreadable
         self.row = None
-        self.kept = {}          # what was read: name -> value, None if it could not be read
+        self.kept = {}          # what was read: name -> (True, value), or (False, why) if it could not be read
 
     # what a row reports
 
@@ -381,7 +381,7 @@ class Doctor:
                 self.kept[name] = (True, read())
             except Unreadable as exc:
                 self.unreadable(exc)
-                self.kept[name] = (False, None)
+                self.kept[name] = (False, exc)
         good, value = self.kept[name]
         if not good:
             self.unjudged.add(self.row)
@@ -428,7 +428,7 @@ class Doctor:
 
     def cancelled_markers(self):
         return self.once("the cancelled markers", lambda: lead_handover.cancelled_markers(self.focus, [
-            name for name in list_folder(self.focus) if MARKER_FILE.fullmatch(name) and self.is_cancelled(name)]))
+            name for name in list_folder(self.focus) if MARKER_FILE.fullmatch(name) and self.is_cancelled(name)], self.log()))
 
     def is_cancelled(self, name):
         """False too for a log that cannot be read: the marker is then judged."""
@@ -474,11 +474,13 @@ class Doctor:
 
     def row1(self):
         markers = list(self.markers())
+        lost = {name: why for name, (good, why) in self.kept.items() if MARKER_FILE.fullmatch(name) and not good}
         for marker in markers:
             for agent in marker.agents:
                 view = self.seen(marker)
                 view.others = [other for other in markers if other is not marker]
-                view.dropped, view.unsure = self.cancelled_markers()
+                view.dropped, unsure, view.gone = self.cancelled_markers()
+                view.unsure = dict(unsure, **lost)
                 view.newest = [other for other in view.dropped if other.name == "HANDED-BACK"]     # as `check` reads it
                 sure = True
                 try:

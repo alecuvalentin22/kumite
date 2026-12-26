@@ -40,9 +40,9 @@ or looked up, or an answer replaced meanwhile, gives exit 2, but the exit code o
 answer is not opened. A line after the next marker that lists the agent too is of that hand-back only, also when that
 one is cancelled, and one in an entry that began before it is of none; an earlier one that is still open then ends only
 with its `- Cancelled:` line. A marker later than the one of --marker, or a cancelled one later than any that is judged,
-gives exit 2 if it, its line count or its agents cannot be read, or if it counts more lines than log.md has.
-A smaller count that is wrong is not seen: the count of such a marker is not compared with its sha256.
-Not supported: an answer path that is the `.exit` name of another.
+gives exit 2 if it, its line count or its agents cannot be read, if it counts more lines than log.md has, if its name and
+`Log:` line differ in the number, or if it is cancelled and not there. A wrong smaller count is not seen in a cancelled
+marker, or in HANDED-BACK beside another --marker. Not supported: an answer path that is the `.exit` name of another.
 A list that stopline cannot read ends in `stop failed`, outside this tool, and goes back to the owner.
 
 Exit 2: a usage error, or something could not be read, listed, run or written.
@@ -110,6 +110,7 @@ LOG_FORM = "Log: entry %d, %d lines, sha256 %s"
 RESULT_FORM = "Result: handed back | new files: %s (intent %d)"
 LOG_NOW = re.compile(r"Log: entry ([0-9]+), ([0-9]+) lines, sha256 ([0-9a-f]{64})")
 LOG_ENTRY = re.compile(r"^(?:- )?log:?\s+entry:?\s+([0-9]+)(?=[;,.]?(?:\s|$))", re.I)
+LOG_SAYS = re.compile(r"\s*(?:- )?log:?\s+entry:?\s+0*([0-9]{1,18})", re.I)       # also in a line that is damaged behind it
 LINE_COUNTS = (re.compile(r"(?<![\w.,-])([0-9]+)\s+lines?\b", re.I),
                re.compile(r"\blines:?\s+([0-9]+)(?=[;,.]?(?:\s|$))", re.I))
 SHA_WORD = re.compile(r"sha256", re.I)
@@ -149,6 +150,7 @@ RESUMED = "- Settled: resumed %s: %s (stop line %d)"
 NOT_RESUMED = "- Settled: not resumed %s: %s (stop line %d)"
 NO_RESULT = "- Settled: run stopped at hand-back, no result: %s (stop line %d)"
 CANCELLED = "- Cancelled: %s"
+CANCELS = re.compile(r"- Cancelled: (HANDED-BACK(?:\.([0-9]{1,200}))?)")      # no file has a longer name
 LATE_RANGE = re.compile(r"- Late lines: ([0-9]{1,18})-([0-9]{1,18})")
 SETTLE = re.compile(r"- (?:Settling: resume (?P<resume>%s)|Settled: (?:(?:not )?resumed (?P<state>%s): \S(?:.*\S)?"
                     r"|run stopped at hand-back, no result: (?P<none>%s))) \(stop line (?P<k>[1-9][0-9]*)\)"
@@ -358,6 +360,13 @@ class Marker:
                 whole.number, whole.count = int(log.group(1)), int(log.group(2))
             below = line[:-1] if line in ("agents:", "processes:") else None
         return whole if at == len(FORMS) - 1 else None
+
+    def other_number(self):
+        """The largest entry number that the marker gives and its file name does not, None if the two agree or one is not
+        there."""
+        named = MARKER_FILE.fullmatch(self.name).group(1)
+        said = {self.number} | {int(found.group(1)) for found in map(LOG_SAYS.match, self.lines) if found}
+        return max(said - {None, int(named)}, default=None) if named else None
 
     def shown_lines(self):
         """The lines that are not blank: the notes show all of them for a marker that is not whole."""
@@ -758,15 +767,21 @@ def open_marker(folder, name):
     return marker
 
 
-def cancelled_markers(folder, names):
-    """(the markers of these names, {name: why} for each that cannot be read)."""
-    found, unsure = [], {}
+def cancelled_markers(folder, names, log):
+    """(the markers of these names, {name: why} for each that cannot be read, {name: line of the log} for each that the
+    log cancels from that line on and that is not there). A number with no entry before that line was never a marker."""
+    found, unsure, gone = [], {}, {}
     for name in names:
         try:
             found.append(open_marker(folder, name))
         except Unreadable as exc:
             unsure[name] = exc
-    return found, unsure
+    for e in log.entries:
+        for name, number in (m.groups() for m in map(CANCELS.fullmatch, e.lines) if m):
+            known = number is None or any(o.number == int(number) for o in log.entries if o.first < e.first)
+            if known and not present(os.path.join(folder, name)):
+                gone[name] = e.first
+    return found, unsure, gone
 
 
 # -- the two answers ---------------------------------------------------------------
@@ -774,7 +789,7 @@ def cancelled_markers(folder, names):
 class View:
     """What `check` and `brief` read: the log, the inbox, the markers and the files."""
     others = newest = dropped = ()     # the other open markers; HANDED-BACK, if another one is judged; the cancelled ones
-    unsure = {}      # the cancelled ones that cannot be read
+    unsure = gone = {}      # the cancelled ones that cannot be read, and those that are not there
 
     def __init__(self, args):
         self.folder = args.focus
@@ -799,7 +814,7 @@ class View:
                        and present(os.path.join(self.folder, "HANDED-BACK")) else [])
         names = [name for name in list_folder(self.folder) if MARKER_FILE.fullmatch(name) and name != self.marker.name]
         self.others = [open_marker(self.folder, name) for name in names if name != "HANDED-BACK" and not self.cancelled(name)]
-        self.dropped, self.unsure = cancelled_markers(self.folder, filter(self.cancelled, names))
+        self.dropped, self.unsure, self.gone = cancelled_markers(self.folder, filter(self.cancelled, names), self.log)
 
     def look(self, path):
         """What `stat` says of each spelling of a listed path."""
@@ -907,15 +922,22 @@ class View:
 
     def bounded(self, marker):
         """Raises if a marker later than this one, cancelled or not, does not show from which line on it bounds which agents:
-        which lines are of this one is then not known. Beside another marker of the call an open one has its own reason."""
+        which lines are of this one is then not known. Beside another marker of the call an open one has its own reason.
+        A marker with two numbers is later if one of them is. A HANDED-BACK that is gone is older than its cancel line."""
         number = MARKER_FILE.fullmatch(marker.name).group(1) or marker.number
         why = "its line count (log.md has %d lines) or its agents" % self.log.total
-        unsure = {m.name: Unreadable(os.path.join(self.folder, m.name), why)
-                  for m in (*self.dropped, *self.newest, *(self.others if marker is self.marker else ()))
-                  if m.count is None or m.count > self.log.total or m.state["agents"] not in ("ok", "older")}
-        for name, exc in dict(self.unsure, **unsure).items():
+        doubts = [(name, 0, exc) for name, exc in self.unsure.items()]
+        doubts += [(name, 0, Unreadable(os.path.join(self.folder, name), "the log cancels it and it is not there"))
+                   for name, line in self.gone.items()
+                   if name != "HANDED-BACK" or marker.count is None or marker.count < line]
+        for m in (*self.dropped, *self.newest, *(self.others if marker is self.marker else ())):
+            own = m.other_number()
+            if own is not None or m.count is None or m.count > self.log.total or m.state["agents"] not in ("ok", "older"):
+                doubts.append((m.name, own or 0, Unreadable(
+                    os.path.join(self.folder, m.name), why if own is None else "its file name is not of entry %d" % own)))
+        for name, own, exc in doubts:
             later = MARKER_FILE.fullmatch(name).group(1)
-            if number is not None and (later is None or int(later) > int(number)):      # HANDED-BACK is the newest
+            if number is not None and (later is None or max(int(later), own) > int(number)):    # HANDED-BACK is the newest
                 raise exc
 
     def own(self, marker, agent):

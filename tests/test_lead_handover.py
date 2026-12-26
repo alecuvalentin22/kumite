@@ -2112,7 +2112,7 @@ class OnlyWhatIsProven(Base):
         # file that cannot be opened counts, not a missing count or list.
         wrapper = ["agents:", "- agent a1: a1.txt"]
         log = LOG + entry(14, "- Intent: x")
-        whole = self.mark_text(agents=wrapper, number=14, count=log.count("\n"), digest=sha(log))
+        whole = self.mark_text(agents=wrapper, number=99, count=log.count("\n"), digest=sha(log))
         lost = {"text": "Kit: 1\n", "count": whole.replace("%d lines" % log.count("\n"), "x lines"),
                 "larger": whole.replace("%d lines" % log.count("\n"), "9999 lines"),
                 "agents": whole.replace("- agent a1: a1.txt", "- agent a1"), "no list": whole.replace("\n".join(wrapper) + "\n", ""),
@@ -2128,6 +2128,7 @@ class OnlyWhatIsProven(Base):
             self.put_marker(name="HANDED-BACK.12", agents=wrapper)
             self.put_marker(number=16, count=full.count("\n"), digest=sha(full))
             for kind, text in dict(lost, twin=whole).items():
+                text = text and text.replace("entry 99,", "entry %d," % number).replace("(intent 99)", "(intent %d)" % number)
                 with self.subTest(number=number, kind=kind):
                     self.put_marker(text, name=name) if text else (self.focus / name).mkdir()
                     code, answers, out, err = self.check()
@@ -2149,7 +2150,8 @@ class OnlyWhatIsProven(Base):
     def test_a_later_marker_with_no_known_bound_is_never_a_yes(self):
         # Wrong versions: a count that is lost, or larger than the log, bounds nothing, so the line of the later hand-back
         # settles marker 12; only a cancelled marker counts, or only an open one; an older one stops the call too; the plain
-        # check, where the later open marker is judged itself, loses its answer.
+        # check, where the later open marker is judged itself, loses its answer; a file name with a smaller number than the
+        # marker's own `Log:` line is believed, or only if that line is damaged behind the number.
         wrapper = ["agents:", "- agent a1: a1.txt"]
         log = LOG + entry(14, "- Intent: x")
         lines = "%d lines" % log.count("\n")
@@ -2159,19 +2161,24 @@ class OnlyWhatIsProven(Base):
                  "agents": whole.replace("- agent a1: a1.txt", "- agent a1")}
         self.stop_line("a1 interrupted")
         self.put_marker(name="HANDED-BACK.12", agents=wrapper)
-        for name, cancelled in (("HANDED-BACK", False), ("HANDED-BACK", True), ("HANDED-BACK.14", False),
-                                ("HANDED-BACK.14", True), ("HANDED-BACK.3", False), ("HANDED-BACK.3", True)):
+        for name, cancelled, own in (("HANDED-BACK", False, 14), ("HANDED-BACK", True, 14), ("HANDED-BACK.14", False, 14),
+                                     ("HANDED-BACK.14", True, 14), ("HANDED-BACK.14", True, 3), ("HANDED-BACK.3", False, 3),
+                                     ("HANDED-BACK.3", True, 3), ("HANDED-BACK.3", False, 14), ("HANDED-BACK.3", True, 14)):
+            two = name[12:] not in ("", str(own))
             full = log + entry(15, self.NONE) + (entry(16, "- Cancelled: " + name) if cancelled else "")
             self.write("log.md", full + fix(17, late(COUNT + 1, full.count("\n"))))
             for kind, text in texts.items():
-                with self.subTest(name=name, cancelled=cancelled, kind=kind):
-                    self.put_marker(text, name=name)
+                with self.subTest(name=name, cancelled=cancelled, own=own, kind=kind):
+                    self.put_marker(text.replace("entry 14,", "entry %d," % own).replace("(intent 14)", "(intent %d)" % own), name=name)
                     code, answers, out, err = self.check("--marker", "HANDED-BACK.12")
                     if name == "HANDED-BACK" and not cancelled:
                         plain = self.check()
                         self.assertEqual((plain[0], plain[1][1]), (1, "NO"))
                     (self.focus / name).unlink()
-                    if kind == "good":
+                    if two:
+                        self.assertEqual((code, answers), (2, ()))
+                        self.assertIn("cannot read %s: its file name is not of entry %d" % (self.focus / name, own), err)
+                    elif kind == "good":
                         self.assertEqual((code, answers[1]), (1, "NO"))
                         self.assertIn("HANDED-BACK.12: agent a1: `interrupted` in stop line 1, not settled", out)
                     elif name != "HANDED-BACK.3":
@@ -2185,6 +2192,43 @@ class OnlyWhatIsProven(Base):
         code, _, out, _ = self.check()
         self.assertEqual(code, 1)
         self.assertIn("HANDED-BACK.14: log.md: the first 9999 lines", out)
+
+    def test_a_cancelled_marker_that_is_not_there_is_never_a_yes_for_an_earlier_one(self):
+        # Wrong versions: only the files of the folder are looked at; an older one, or a number that no entry before the line
+        # has, holds up marker 12; a HANDED-BACK that is gone holds up also the hand-backs that came after its line.
+        wrapper = ["agents:", "- agent a1: a1.txt"]
+        log = LOG + entry(14, "- Intent: x") + entry(15, self.NONE)
+        self.stop_line("a1 interrupted")
+        self.stop_line(number=17)
+        self.put_marker(name="HANDED-BACK.12", agents=wrapper)
+        for name, held in ((None, False), ("HANDED-BACK.14", True), ("HANDED-BACK", True), ("HANDED-BACK.2", False),
+                           ("HANDED-BACK.25", False), ("HANDED-BACK." + "9" * 5000, False)):
+            with self.subTest(name=name and name[:20]):
+                full = log + entry(16, "- Cancelled: %s" % name if name else "- Done: x")
+                self.write("log.md", full + fix(17, late(COUNT + 1, full.count("\n"))))
+                code, answers, _, err = self.check("--marker", "HANDED-BACK.12")
+                self.assertEqual((code, answers), (2, ()) if held else (0, ("DONE", "YES")), err)
+                if held:
+                    self.assertIn("cannot read %s: the log cancels it and it is not there" % (self.focus / name), err)
+        full = log + entry(16, "- Cancelled: HANDED-BACK") + entry(17, HAND_BACK)
+        self.write("log.md", full)
+        (self.focus / "HANDED-BACK.12").unlink()
+        self.put_marker(name="HANDED-BACK.17", number=17, count=full.count("\n"), digest=sha(full))
+        self.assertEqual(self.check("--marker", "HANDED-BACK.17")[:2], (0, ("DONE", "YES")))
+
+    def test_only_the_count_of_a_judged_marker_is_compared_with_its_sha256(self):
+        # The limit that the help names; wrong version of that text: it holds for each later marker.
+        log = LOG + entry(14, "- Intent: x")
+        self.put_marker(name="HANDED-BACK.12")
+        self.stop_line()
+        for name, cancelled, seen in (("HANDED-BACK.14", False, True), ("HANDED-BACK.14", True, False), ("HANDED-BACK", False, False)):
+            with self.subTest(name=name, cancelled=cancelled):
+                full = log + (entry(16, "- Cancelled: " + name) if cancelled else "")
+                self.write("log.md", full + fix(17, late(COUNT + 1, full.count("\n"))))
+                self.put_marker(name=name, number=14, count=3, digest=sha(log))
+                code, _, out, _ = self.check("--marker", "HANDED-BACK.12")
+                (self.focus / name).unlink()
+                self.assertEqual((code, "HANDED-BACK.14: log.md: the first 3 lines do not have" in out), (int(seen), seen))
 
     def test_the_state_of_an_agent_is_not_that_of_a_cancelled_hand_back(self):
         # Wrong version: --task counts for the cancelled later marker, so a reason of one's own settles an agent that runs.
@@ -2482,6 +2526,7 @@ class NextLead(Base):
             with self.subTest(text=text):
                 self.write("log.md", LOG + text)
                 self.assertEqual(failing(), want)
+                self.assertEqual(self.next()[0], "NO" if want else "YES")
         early = LOG.replace("- Done: ", "- Settled: resumed a1: x (stop line 1)\n"
                                         "- Settled: resumed a1: x (stop line 2)\n- Done: ")
         self.write("log.md", early)
