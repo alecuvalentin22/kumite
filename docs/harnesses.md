@@ -28,9 +28,17 @@
   Without `--apply` this is a dry run and writes nothing. With `--apply` it copies the three agents and
   11 skills (`quick-lane`, `correct`, `handover`, `spar`, `split`, `conduct`, `integrate`, `arbiter`, `budget`, `oversee`, `kumite`) under `.claude/`; it refuses to overwrite an existing file unless `--force` is given. With
   `--force` it first saves each file it replaces as `<name>.kumite-bak` beside it (an earlier backup is kept; if a file
-  differs from both that backup and the new file, `--force` refuses until the backup is moved).
-- Uninstall (project install): delete the paths that the dry run lists, then rename each `<name>.kumite-bak` back
-  to `<name>`. A plugin install is removed with `claude plugin uninstall kumite@kumite`.
+  differs from both that backup and the new file, `--force` refuses until the backup is moved). It also refuses, before
+  any write, when a changed file cannot be read, or when what stands at `<name>.kumite-bak` is not a readable copy (a
+  folder, for example).
+- Uninstall (project install): run the dry run from the kit version that you installed and delete the paths that it
+  lists without a mark, then rename each `<name>.kumite-bak` back to `<name>`. A plugin install is removed with
+  `claude plugin uninstall kumite@kumite`.
+  - Warning: a line such as `would write <name> (a different file stands there)` marks a path that does not hold the
+    kit's text. It may be your own file: look at it before you delete it. A file of an older kit version, or a kit file
+    that you edited, is marked too: the tool cannot tell these apart.
+  - A `<name>.kumite-bak` is a copy of what stood at `<name>` when `--force` first replaced it: your own file, or a kit
+    file if the kit was there already. Look at it before you rename it over a marked file.
 - The skill `quick-lane` runs the models command and tells the lead where the kit root is (the folder that holds
   `kumite_models/` and `tools/`). After a plugin install it is five folders above the skill's own folder; after a
   project install it is the kit checkout. The kit version is `version` in `.claude-plugin/plugin.json` of that root
@@ -71,7 +79,8 @@
   Without `--apply` this is a dry run. `--apply` refuses to overwrite an existing file unless `--force`
   is given; with `--force` each replaced file is first saved as `<name>.kumite-bak`. This matters for
   `.github/copilot-instructions.md`, which many repositories already have. Uninstall means deleting the paths
-  that the dry run lists and renaming each `.kumite-bak` back. The install does not copy `kumite_models/`,
+  that the dry run lists without a mark and renaming each `.kumite-bak` back; a marked path may be your own file, see the
+  uninstall under Claude Code. The install does not copy `kumite_models/`,
   so run the models command from the kit checkout (`PYTHONPATH=<kit checkout>`).
 - Wired by the project install: the composed agents and skills, the instructions file and `harnesses/copilot/hooks.json`. Wired by the plugin: the same skills and agents and `harnesses/copilot/plugin-hooks.json`; the instructions file is not part of the plugin.
 - Trusted folder: Copilot loads repository hooks only in a trusted folder. In an untrusted folder it skips

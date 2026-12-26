@@ -590,6 +590,128 @@ class InstallTests(unittest.TestCase):
                 self.assertEqual(run("install.py", "--harness", harness, "--target", tmp, "--apply", "--force").returncode, 0)
                 self.assertEqual(Path(str(mine) + ".kumite-bak").read_text(encoding="utf-8"), "two\n")
 
+    def forced(self, harness, at_dest, at_backup):
+        """(run, first, last, changed) of a forced run where the last file to be written has `at_dest` and `at_backup`
+        beside it, and the first is a user's file without a backup. `changed`: did any path come or go?"""
+        paths = self.expected(harness)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        first, last = Path(tmp.name) / paths[0], Path(tmp.name) / paths[-1]
+        self.assertEqual(run("install.py", "--harness", harness, "--target", tmp.name, "--apply").returncode, 0)
+        first.write_bytes(b"first\n")
+        for path, make in ((last, at_dest), (Path(str(last) + ".kumite-bak"), at_backup)):
+            if make is not None:
+                if path.exists():
+                    path.unlink()
+                make(path)
+        before = sorted(str(p) for p in Path(tmp.name).rglob("*"))
+        r = run("install.py", "--harness", harness, "--target", tmp.name, "--apply", "--force")
+        return r, first, last, before != sorted(str(p) for p in Path(tmp.name).rglob("*"))
+
+    def test_force_refuses_before_any_write_when_no_readable_copy_would_stand_beside(self):
+        # Wrong version: only a regular backup is compared, so a folder of that name lets the file be overwritten.
+        def own(path):
+            path.write_bytes(b"own\n")
+
+        def locked(path):
+            own(path)
+            path.chmod(0)
+
+        def second_name(path):
+            os.link(str(path)[:-len(".kumite-bak")], str(path))
+        no_copy = "stands at %s.kumite-bak, so it is no copy; move that away first"
+        odd = "something that is not a regular file "
+        cases = [("folder as backup", own, Path.mkdir, odd + no_copy),
+                 ("hard link as backup", own, second_name, "%s.kumite-bak is the same file under a second name, so it is no copy; move that away first"),
+                 ("folder as file", Path.mkdir, None, odd + "stands there")]
+        if hasattr(os, "mkfifo"):
+            cases.append(("pipe as backup", own, lambda p: os.mkfifo(str(p)), odd + no_copy))
+        if os.name != "nt" and getattr(os, "geteuid", lambda: 1)() != 0:
+            cases += [("unreadable backup", own, locked, "a file that cannot be read " + no_copy),
+                      ("unreadable file", locked, None, "a file that cannot be read stands there"),
+                      ("unreadable file, folder as backup", locked, Path.mkdir, "a file that cannot be read stands there")]
+        for harness, _ in self.CASES:
+            for what, at_dest, at_backup, reason in cases:
+                with self.subTest(harness=harness, what=what):
+                    r, first, last, changed = self.forced(harness, at_dest, at_backup)
+                    line = reason % last.name if "%s" in reason else reason
+                    self.assertEqual((r.returncode, r.stderr), (1, "refusing to overwrite %s: %s\n" % (self.expected(harness)[-1], line)))
+                    self.assertFalse(changed)
+                    self.assertEqual(first.read_bytes(), b"first\n")
+                    if last.is_file():
+                        last.chmod(0o600)
+                        self.assertEqual(last.read_bytes(), b"own\n")
+
+    def test_force_still_writes_where_nothing_is_lost(self):
+        def own(path):
+            path.write_bytes(b"own\n")
+        for harness, _ in self.CASES:
+            for what, at_dest, at_backup, saved in (("changed, no backup", own, None, b"own\n"), ("changed, equal backup", own, own, b"own\n"),
+                                                    ("the kit's bytes, folder as backup", None, Path.mkdir, None)):
+                with self.subTest(harness=harness, what=what):
+                    r, first, last, _ = self.forced(harness, at_dest, at_backup)
+                    self.assertEqual((r.returncode, r.stderr), (0, ""))
+                    self.assertEqual(Path(str(first) + ".kumite-bak").read_bytes(), b"first\n")
+                    self.assertNotIn(last.read_bytes(), (b"own\n", b""))
+                    if saved:
+                        self.assertEqual(Path(str(last) + ".kumite-bak").read_bytes(), saved)
+
+    def forced_with(self, **patched):
+        """(exit code or error, hooks.json, its backup) of a forced Codex run in this process, with names of `install` replaced."""
+        import install
+        with tempfile.TemporaryDirectory() as tmp:
+            mine = Path(tmp) / "hooks.json"
+            mine.write_bytes(b"own\n")
+            with mock.patch.multiple(install, create=True, **patched), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    code = install.main(["--harness", "codex", "--target", tmp, "--apply", "--force"])
+                except OSError as exc:
+                    code = exc.__class__
+            backup = Path(str(mine) + ".kumite-bak")
+            return code, mine.read_bytes(), backup.read_bytes() if backup.exists() else None
+
+    def test_a_backup_is_made_only_where_nothing_stands_and_is_read_back(self):
+        # Wrong versions: a backup opened with "wb"; a backup that is written and not compared.
+        def came_since(path, mode):                                 # another program saves there between the look and the write
+            Path(path).write_bytes(b"theirs\n")
+            return open(path, mode)
+
+        def lost(path, mode):                                       # the write reports success and keeps nothing
+            open(path, mode).close()
+            return io.BytesIO()
+        self.assertEqual(self.forced_with(open=came_since), (FileExistsError, b"own\n", b"theirs\n"))
+        self.assertEqual(self.forced_with(open=lost), (1, b"own\n", b""))
+        code, now, backup = self.forced_with(open=open)
+        self.assertEqual((code, backup), (0, b"own\n"))
+        self.assertNotEqual(now, b"own\n")
+
+    def test_the_dry_run_marks_each_path_that_does_not_hold_the_kits_file(self):
+        # Wrong version: every file that is there is marked, also the kit's own.
+        for harness, _ in self.CASES:
+            with self.subTest(harness=harness), tempfile.TemporaryDirectory() as tmp:
+                paths = self.expected(harness)
+                self.assertEqual(run("install.py", "--harness", harness, "--target", tmp, "--apply").returncode, 0)
+                (Path(tmp) / paths[0]).write_bytes(b"own\n")
+                (Path(tmp) / paths[1]).unlink()
+                (Path(tmp) / paths[2]).unlink()
+                (Path(tmp) / paths[2]).mkdir()
+                marks = {paths[0]: " (a different file stands there)", paths[2]: " (something that is not a regular file stands there)"}
+                before = files(tmp)
+                r = run("install.py", "--harness", harness, "--target", tmp)
+                self.assertEqual((r.returncode, r.stderr), (0, ""))
+                self.assertEqual([l for l in r.stdout.splitlines() if l.startswith("would write ")],
+                                 ["would write " + p + marks.get(p, "") for p in paths])
+                self.assertEqual(files(tmp), before)
+
+    def test_the_uninstall_text_warns_about_a_marked_file(self):
+        doc = " ".join((ROOT / "docs" / "harnesses.md").read_text(encoding="utf-8").split())
+        for phrase in ("delete the paths that it lists without a mark", "`would write <name> (a different file stands there)`",
+                       "It may be your own file: look at it before you delete it.", "the tool cannot tell these apart",
+                       "A `<name>.kumite-bak` is a copy of what stood at `<name>` when `--force` first replaced it",
+                       "that the dry run lists without a mark and renaming each `.kumite-bak` back"):
+            self.assertIn(phrase, doc)
+
     def test_codex_hooks_json_runs_the_installed_guard_hook_on_both_events(self):
         with tempfile.TemporaryDirectory() as tmp:
             r = run("install.py", "--harness", "codex", "--target", tmp, "--apply")

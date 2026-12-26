@@ -5,6 +5,7 @@ Usage: python3 install.py --harness {claude-code,copilot,codex} [--target DIR] [
 
 For codex the target is the Codex home (default: $CODEX_HOME, else ~/.codex), not a project folder.
 A link below the target is never written through, also with --force: the run stops before any write.
+--force overwrites a changed file only when its bytes stand in a regular <name>.kumite-bak beside it.
 """
 import argparse
 import json
@@ -83,6 +84,48 @@ def blocked(target, files):
     return None
 
 
+def text_of(src):
+    """The bytes that the kit writes for one value of `plan`."""
+    return src if isinstance(src, bytes) else src.read_bytes()
+
+
+def difference(path, new):
+    """None when nothing or a file with the bytes `new` is at `path`, else what stands there. Only a regular file is opened."""
+    try:
+        if not os.path.lexists(str(path)):
+            return None
+        if not stat.S_ISREG(os.lstat(str(path)).st_mode):
+            return "something that is not a regular file"
+        return None if path.read_bytes() == new else "a different file"
+    except OSError:
+        return "a file that cannot be read"
+
+
+def unsaved(dest, new, saved=False):
+    """Why overwriting `dest` with `new` would lose what stands there, or None.
+
+    A backup that is not there is a reason only when `saved` says that it was made."""
+    backup = dest.with_name(dest.name + ".kumite-bak")
+    found = difference(dest, new)
+    if found is None:
+        return None
+    if found != "a different file":
+        return "%s stands there" % found
+    if not os.path.lexists(str(backup)):
+        return "%s is not there" % backup.name if saved else None
+    try:
+        found = difference(backup, dest.read_bytes())
+        if found == "a different file":
+            return "it differs from the earlier %s; move or delete that backup first" % backup.name
+        if found:
+            return "%s stands at %s, so it is no copy; move that away first" % (found, backup.name)
+        if os.path.samefile(str(dest), str(backup)):
+            return "%s is the same file under a second name, so it is no copy; move that away first" % backup.name
+    except OSError as exc:
+        return "it cannot be compared with %s, %s" % (backup.name, exc.__class__.__name__)
+    return None
+
+
 class Parser(argparse.ArgumentParser):
     def __init__(self, **kwargs):
         if sys.version_info >= (3, 14):      # from here on argparse colours its text in a terminal
@@ -117,32 +160,32 @@ def main(argv=None):
         return 1
     if not args.apply:
         for rel in sorted(files):
-            print("would write " + rel)
+            found = difference(target / rel, text_of(files[rel]))
+            print("would write " + rel + (" (%s stands there)" % found if found else ""))
     else:
         if not args.force:
             for rel in sorted(files):
                 if (target / rel).exists():
                     print("refusing to overwrite %s (use --force)" % rel, file=sys.stderr)
                     return 1
-        for rel in sorted(files):          # a changed file whose earlier backup is a different file would be lost
-            dest = target / rel
-            backup = dest.with_name(dest.name + ".kumite-bak")
-            if dest.is_file() and backup.is_file():
-                mine, src = dest.read_bytes(), files[rel]
-                new = src if isinstance(src, bytes) else src.read_bytes()
-                if mine != new and mine != backup.read_bytes():
-                    print("refusing to overwrite %s: it differs from the earlier %s; "
-                          "move or delete that backup first" % (rel, backup.name), file=sys.stderr)
-                    return 1
+        for rel in sorted(files):          # all are looked at before the first write
+            problem = unsaved(target / rel, text_of(files[rel]))
+            if problem:
+                print("refusing to overwrite %s: %s" % (rel, problem), file=sys.stderr)
+                return 1
         for rel in sorted(files):
-            dest = target / rel
+            dest, new = target / rel, text_of(files[rel])
             dest.parent.mkdir(parents=True, exist_ok=True)
             backup = dest.with_name(dest.name + ".kumite-bak")
-            if dest.exists() and not backup.exists():       # only reached with --force; never replace an earlier backup
-                backup.write_bytes(dest.read_bytes())
+            if dest.exists() and not os.path.lexists(str(backup)):      # only reached with --force
+                with open(str(backup), "xb") as f:                      # x: never over something that came there since
+                    f.write(dest.read_bytes())
                 print("saved " + backup.relative_to(target).as_posix())
-            src = files[rel]
-            dest.write_bytes(src if isinstance(src, bytes) else src.read_bytes())
+            problem = unsaved(dest, new, saved=True)                    # reads the backup back
+            if problem:
+                print("stopped before %s: %s" % (rel, problem), file=sys.stderr)
+                return 1
+            dest.write_bytes(new)
             print("wrote " + rel)
     if args.harness == "claude-code":
         print("")
