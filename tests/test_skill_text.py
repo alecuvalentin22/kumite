@@ -2601,19 +2601,41 @@ MAIN_SESSION_RULES = (
      "restart would lose.", "the main session keeps its state in a notes file."),
     ("kit/skills/oversee.md", "## Portfolio", "- Beside it,", "Two charters never list the same file.", ""),
     ("kit/skills/oversee.md", "## Portfolio", "- Beside it,",
-     "An owner's word that changes a limit goes into every charter it touches in the same step, each with its `## Changes` line, ",
+     "An owner's word that changes a limit, a model or a rule goes into every charter it touches in the same step, each with its `## Changes` line, ",
      "Each limit goes into every charter it touches in the same step, each with its `## Changes` line, "),
+    ("kit/skills/oversee.md", "## Portfolio", "- Beside it,", "An owner's word that changes a limit, a model or a rule goes into every charter",
+     "An owner's word that changes a limit goes into every charter"),
     ("kit/skills/oversee.md", "## Portfolio", "- Beside it,", "a load limit also into `load:` (a slot move: \"Limits\").",
      "(a slot move: \"Limits\")."),
     ("kit/skills/oversee.md", "## Portfolio", "- Only the main session writes", "lead (participant, if any, and harness id)", "lead (participant)"),
     ("kit/skills/oversee.md", "## Portfolio", "- Only the main session writes", LEAD_CELL + ": read it before you message a lead; "
      "one that handed back gets nothing.", LEAD_CELL + "."),
     ("kit/skills/oversee.md", "## Portfolio", "- A new kit",
-     "makes the main session stale, and \"Loaded kit\" (`quick-lane.md`, \"Roles\") holds: it starts no new chain and is restarted once "
-     "no lead runs.", "is loaded by reading it from disk, and the main session goes on with it."),
+     "makes the main session stale, and \"Loaded kit\" (`quick-lane.md`, \"Roles\") holds: it starts no new chain and no new lead, "
+     "whatever a later part says,", "is loaded by reading it from disk, and the main session goes on with it,"),
     ("kit/skills/oversee.md", "## Portfolio", "- A new kit",
-     "Until then it reads the new texts from disk, logs `Kit changed: <old> -> <new> (read from disk)` and stays stale. Leads keep their own rule (`handover.md`, \"Each new "
-     "generation\", step 3).", "Until then it logs `Kit changed: <old> -> <new> (read from disk)` and stays stale. Leads keep their own rule (`handover.md`, \"Each "
+     "it starts no new chain and no new lead, whatever a later part says, lets each lead hand back, is then restarted, and starts the next leads from "
+     "their folders; unless the owner says to go on with the old kit.", "it starts no new chain and is restarted once no lead runs."),
+    ("kit/skills/oversee.md", "## Portfolio", "- A new kit", "; unless the owner says to go on with the old kit.", "."),
+    ("kit/skills/oversee.md", "## Start or replace a lead", "  2. ", "start that lead unless it already runs or a new kit forbids it (\"Portfolio\").",
+     "start that lead unless it already runs."),
+    ("kit/skills/oversee.md", "## Start or replace a lead", "  5. ",
+     "With a portfolio, at each hand-back, also when no new lead starts, then run `python3 <kit>/tools/oversee_check.py --portfolio "
+     ".kumite/portfolio.md` without `--start`", "When a new lead starts, then run `python3 <kit>/tools/oversee_check.py --portfolio "
+     ".kumite/portfolio.md --start <feature>`"),
+    ("kit/skills/oversee.md", "## Start or replace a lead", "  5. ",
+     "it checks the rows, caps and counts, not who the lead is. Exit 1 or 2: mend what it names, or take it to the owner (\"Limits\"), and run it "
+     "again; it counts only once every row is right.", "it shows whether the right lead is named. On exit 1 mend what it names; exit 2 changes nothing."),
+    ("kit/skills/handover.md", "### Several features at once", "- Before a lead messages",
+     "it reads that lead's `lead` cell in `.kumite/portfolio.md` (no portfolio: the main session's `next.md`).", "it takes the id from its own notes."),
+    ("kit/skills/handover.md", "### Several features at once", "- Before a lead messages",
+     "It writes to no lead that is not there or that handed back.", "It writes to the lead that it knew last."),
+    ("kit/skills/handover.md", "### Each new generation", "3. Read `next.md`",
+     "In every other case stop and tell the user to restart, unless the charter holds the owner's word to go on with the old kit.",
+     "In every other case stop and tell the user to restart."),
+    ("kit/skills/oversee.md", "## Portfolio", "- A new kit",
+     "Until the restart it reads the new texts from disk, logs `Kit changed: <old> -> <new> (read from disk)` and stays stale. Leads keep their own rule (`handover.md`, \"Each new "
+     "generation\", step 3).", "Until the restart it logs `Kit changed: <old> -> <new> (read from disk)` and stays stale. Leads keep their own rule (`handover.md`, \"Each "
      "new generation\", step 3)."),
     ("kit/skills/oversee.md", "## Start or replace a lead", "  5. ", NEW_LEAD_CELL,
      "At once after a success line, the `lead` cell names only the next lead (other new leads: at their start)."),
@@ -2737,8 +2759,15 @@ class MainSessionTextTests(unittest.TestCase):
         for phrase in ("`.kumite/focus/main/`", "so name no feature `main`.", "`Agora session: <id>`; its last version before `release` or `done` does not",
                        "and a load limit into `load:` of the portfolio too", "adds `; next: dispatching` to the `lead` cell of the portfolio",
                        "After the success line, or the answer `DONE`, the cell names only the next lead.",
-                       "it is stale and starts no new chain. Restart it once no lead runs."):
+                       "Tell it when you change a limit, a model or a rule: in the same step it writes your word into every charter that the change touches,",
+                       "it is stale and starts no new chain and no new lead. It lets each lead hand back. Then restart it, and it starts the next leads "
+                       "from their folders. It goes on with the old kit only if you say so."):
             self.assertIn(phrase, page)
+
+    def test_the_use_page_says_that_new_tools_beside_old_texts_are_not_proven(self):
+        # Wrong version: the page says that they work, or the sentence stands away from the part on a new kit.
+        self.assertIn("Not proven: whether leads and hand-overs with the new kit's tools work safely beside a main session with the old texts.",
+                      flat_section("docs/oversee.md", "## A new kit while leads run"))
 
     def test_the_release_checklist_is_short_and_in_order(self):
         text = read_kit("CONTRIBUTING.md")

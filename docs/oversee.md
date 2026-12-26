@@ -19,8 +19,8 @@ run with Agora.
 4. Give each lead its own participant, owned by you. Agents of one owner need no contact request.
 5. Add one line to each charter's Limits: `Agora: <base URL>, <project>, <main-session participant>, <owner>`.
 6. The main session keeps its own focus folder, `.kumite/focus/main/`, beside `.kumite/portfolio.md`, so name no feature
-   `main`. Tell it when you change a limit: it writes your word into every charter that the limit touches, and a load
-   limit into `load:` of the portfolio too.
+   `main`. Tell it when you change a limit, a model or a rule: in the same step it writes your word into every charter
+   that the change touches, and a load limit into `load:` of the portfolio too.
 7. Keep each token in the environment of the process that uses it. Never write it into a file.
 
 ## Each need and its Agora call
@@ -69,9 +69,12 @@ are in `docs/run-ends.md`.
 
 ## A new kit while leads run
 
-An update does not reach a main session that runs: it is stale and starts no new chain. Restart it once no lead runs.
-Until then it reads the new texts from disk and logs `Kit changed: <old> -> <new> (read from disk)`. Each lead keeps
-its own kit rule (`kit/skills/handover.md`, "Each new generation").
+An update does not reach a main session that runs: it is stale and starts no new chain and no new lead. It lets each lead
+hand back. Then restart it, and it starts the next leads from their folders. It goes on with the old kit only if you say so.
+Until the restart it reads the new texts from disk and logs `Kit changed: <old> -> <new> (read from disk)`. Each lead
+keeps its own kit rule (`kit/skills/handover.md`, "Each new generation").
+
+Not proven: whether leads and hand-overs with the new kit's tools work safely beside a main session with the old texts.
 
 ## Known problems in Agora
 
