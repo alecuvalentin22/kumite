@@ -70,10 +70,9 @@ much as before are a sign that the unit is too large, or that its design is wron
 
 ### When the choice is due
 
-A choice is due in either case:
+A choice is due only while at least one blocker or important finding is open, and then in either case:
 
-- Three or more readings are complete, at least one blocker or important finding is open, and the newest count is not
-  below the lowest earlier count.
+- Three or more readings are complete, and the newest count is not below the lowest earlier count.
 - Three complete readings in a row each named a fault of the same module's design.
 
 The count is the number of open blocker and important findings of the unit after a reading, with the new ones in it.
@@ -85,6 +84,7 @@ The count is the number of open blocker and important findings of the unit after
 | 12, 9, 9 | 9 | 9 | yes, equal is not below |
 | 12, 9, 7 | 9 | 7 | no |
 | 12, 9, 7, 8 | 7 | 8 | yes |
+| 12, 0, 0 | 0 | 0 | no, nothing is open |
 
 - A reading is complete when its answer is valid and it did all that its brief asked. A partial, declined or cut-off
   review is none. A reading of a fix alone can be complete. A whole spar is one reading.
@@ -129,5 +129,6 @@ to review, so it comes second.
 
 The size of a review follows the risk of the change. After a small fix, only the fix and what it touches are read
 again; "The review of a mend" in part 1 says what that includes. A full reading comes back only when the design changed.
-This is about what is read, not about whether a review is due: each commit that merges still needs its own `PASS`
-(`quick-lane.md`, step 8), and `spar.md` and `integrate.md` say when a new spar or a review of the merge result is due.
+This is about what is read, not about whether a review is due: each commit that merges still needs its own `PASS`, or the
+owner's recorded `accepted-residual` after a finished review (`quick-lane.md`, step 8). `spar.md` and `integrate.md` say
+when a new spar or a review of the merge result is due.

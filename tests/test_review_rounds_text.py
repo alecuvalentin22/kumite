@@ -5,13 +5,11 @@ import own_git  # noqa: E402,F401
 
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import focus_check  # noqa: E402
-import focus_doctor  # noqa: E402
+import test_focus_doctor  # noqa: E402
 
 PAGE = "docs/review-rounds.md"
 README_SENTENCE = ("Clean means the required checks and reviews passed on that commit with no known blocker or important "
@@ -58,17 +56,21 @@ class ListTests(TextCase):
         self.has(text, "Before the first review of a unit or gate, the lead writes the finite list",
                  "both reviewers get the same list, unchanged once a reading began.",
                  "Always on it: each case the kit labels `blocker` or `important`,",
-                 "All else is a nit, listed for later;",
+                 "All else is a nit;",
                  "A blocker outside it that causes a false pass or a loss of data goes to whoever decides, never dropped in silence.")
 
     def test_reviewer_judges_by_the_list_and_keeps_the_blocker_outside_it(self):
         text = line("kit/agents/reviewer.md", "- Label every finding `blocker`, `important` or `nit`.")
         self.has(text, "If the brief lists what can hold the merge, all else is a nit,",
-                 "Always on the list: an unmet `must`, each case this file labels (the meanings at the end are none),",
-                 "A blocker outside it that causes a false pass or a loss of data stays one; its text starts `outside the list:`.")
+                 "Always on the list: an unmet `must`, each case the kit labels (the meanings at the end are none), removed "
+                 "or weakened test coverage or check with no order in the brief (`important`), a missing test",
+                 "A blocker outside it that causes a false pass or a loss of data stays one; its text starts `outside the list:`, in spar "
+                 "round 2 behind `Pn agree:` or `Pn keep:`.")
 
     def test_page_has_the_whole_list_rule(self):
         self.has(part(PAGE, "### The list"), "before the first review of a unit or a gate. It is finite:",
+                 "Three things are on every list, written out or not: a `must` line of the brief that is not met, each case that the "
+                 "kit's own text labels `blocker` or `important`, and a test fault that the table below says holds the merge.",
                  "both get the same list, word for word.", "in `reviewer.md`, \"Answer format\", are no case of their own.",
                  "All else is a nit. It is listed for later and starts no round.",
                  "The list does not change after a reading began, also not for the recheck of a fix.",
@@ -120,24 +122,36 @@ class CleanUpProofTests(TextCase):
     def test_step_12_asks_for_the_line_after_the_records_and_before_the_removal(self):
         step = line("kit/skills/integrate.md", "12. **Clean up.**")
         proof = ("Then `focus_doctor.py` (`handover.md`) must print the worktree as `merged and clean`, the proof: unused, head in "
-                 "the focus folder's or default branch, nothing changed, untracked or ignored.")
+                 "the focus folder's branch or local `main` (else `master`), nothing changed, untracked or ignored. For "
+                 "another target, also run `git merge-base --is-ancestor <head> <target>`.")
         # A record that is still there makes the tool say `dirty` or `ignored files`, so the order counts.
         self.assertIn("the archived copy in `intents/`. " + proof + " Run `git worktree remove` without `--force`", step)
 
-    def kind(self, used=False, status="", held=(True,)):
-        """The class that the tool gives a worktree with these answers of lsof, `git status` and the landing branches."""
-        doctor = SimpleNamespace(landing=lambda path: [("branch", sha) for sha in held])
-        with mock.patch.object(focus_doctor, "in_use", lambda path: used), \
-                mock.patch.object(focus_doctor, "git", lambda *args, **kw: (0, status)), \
-                mock.patch.object(focus_doctor, "holds", lambda path, held_sha, sha: held_sha):
-            return focus_doctor.Doctor.tree_class(doctor, {"worktree": "/w", "HEAD": "a"})
 
-    def test_the_tool_prints_it_only_when_each_named_thing_is_true(self):
-        for held in ((True,), (True, False), (False, True)):
-            self.assertEqual(self.kind(held=held), "merged and clean", held)
-        for answers in ({"used": True}, {"status": " M a\0"}, {"status": "?? a\0"}, {"status": "!! a\0"}, {"held": (False, False)}):
-            with self.subTest(answers=answers):
-                self.assertNotEqual(self.kind(**answers), "merged and clean")
+class ToolPrintTests(test_focus_doctor.Base):
+    """What the real tool prints for real worktrees; only `lsof` is a stand-in."""
+
+    def printed(self, path):
+        found = [ln for ln in self.row(13) if "%s: " % path in ln]
+        self.assertEqual(len(found), 1, found)
+        return found[0].split("%s: " % path)[1].split(" | ")[0]
+
+    def test_merged_and_clean_is_printed_only_for_a_worktree_that_is_both(self):
+        self.in_repo()
+        self.stand_in("lsof", "exit 1")
+        self.put("units.md", test_focus_doctor.UNITS + test_focus_doctor.unit("U1", "running", self.base, "`src/a.py`"))
+        lead, main = self.tree("w1", merge=self.lead), self.tree("w2", merge=self.repo)
+        self.git("checkout", "-q", "-b", "trunk")
+        trunk, ignored = self.tree("w3", merge=self.repo), self.tree("w4", merge=self.lead)
+        self.write(ignored / "x.log", "x")
+        self.assertEqual([self.printed(path) for path in (lead, main, trunk, ignored)],
+                         ["merged and clean", "merged and clean", "not merged", "ignored files"])
+        self.git("branch", "master", "trunk")       # `main` wins over `master`
+        self.assertEqual(self.printed(trunk), "not merged")
+        self.git("branch", "-D", "main")
+        self.assertEqual(self.printed(trunk), "merged and clean")
+        self.stand_in("lsof", "echo x; exit 1")
+        self.assertEqual(self.printed(trunk), "in use")
 
 
 class PageTests(TextCase):
@@ -151,6 +165,9 @@ class PageTests(TextCase):
                  "A reader elsewhere took the missing exit file for \"no valid answer\", although the answer was complete.")
         self.has(part("kit/skills/quick-lane.md", "## Review labels"),
                  "The recheck covers only the blocker and important fixes and the readers of what they changed;")
+        self.has(line("kit/skills/arbiter.md", "4. **Confirm.**"),
+                 "reads the new diff only, plus the readers of what it changed and the line each (d) quote names,",
+                 "plus new findings limited to the delta's lines and those readers.")
 
 
 def choice_due(counts):
@@ -167,23 +184,24 @@ class ChoiceTests(TextCase):
         return text.split("**Choice, first:** ")[1].split(" A review cut off")[0]
 
     def test_quick_lane_says_when_the_choice_is_due_and_what_it_is(self):
-        self.has(self.lane(), "after three complete readings with the open blocker and important findings, new ones too, not below "
-                 "the lowest earlier count, or three in a row that fault one module's design,",
+        self.has(self.lane(), "while a blocker or important finding is open, after three complete readings with their count, new ones "
+                 "too, not below the lowest earlier count, or three in a row that fault one module's design,",
                  "go on with a named aim and number of readings, smaller, or later.", "an earlier limit wins.",
                  "Rest: `<kit>/%s`, part 2." % PAGE)
 
     def test_page_has_both_cases_and_the_other_limits(self):
         self.has(part(PAGE, "### When the choice is due"),
-                 "Three or more readings are complete, at least one blocker or important finding is open, and the newest count is "
-                 "not below the lowest earlier count.",
+                 "A choice is due only while at least one blocker or important finding is open, and then in either case: - Three or "
+                 "more readings are complete, and the newest count is not below the lowest earlier count.",
                  "Three complete readings in a row each named a fault of the same module's design.",
                  "with the new ones in it.", "An earlier limit of another rule wins. The 2 rounds and 6 sessions of `spar.md`",
-                 "A partial, declined or cut-off review is none.", "A new lead resets no count.")
+                 "A partial, declined or cut-off review is none. A reading of a fix alone can be complete. A whole spar is one reading.",
+                 "A new lead resets no count.")
 
     def test_the_worked_example_follows_the_rule(self):
         rows = [[cell.strip() for cell in ln.strip("|").split("|")] for ln in read(PAGE).splitlines() if ln.startswith("| 1")]
         found = {row[0]: row[3].split(",")[0] for row in rows}
-        self.assertEqual((found["12, 9, 10"], found["12, 9, 7"]), ("yes", "no"))
+        self.assertEqual((found["12, 9, 10"], found["12, 9, 7"], found["12, 0, 0"]), ("yes", "no", "no"))
         for row in rows:
             counts = [int(count) for count in row[0].split(",")]
             with self.subTest(counts=counts):
@@ -195,8 +213,21 @@ class ChoiceTests(TextCase):
         self.assertNotIn("merge", self.lane().lower())
         text = part(PAGE, "### The choice")
         self.has(text, "Merge is not among the choices. The choice closes no finding and is no `PASS`.",
-                 "1. Go on, with a named aim and a number of readings.", "2. Smaller:", "3. Later:")
+                 "1. Go on, with a named aim and a number of readings. When they are used and a blocker or important finding is still "
+                 "open, the next choice is due.", "2. Smaller:", "3. Later:",
+                 "Until it is made, no new fix or reading of the unit starts.")
         self.assertNotIn(" 4. ", text)
+
+    def test_the_arbiter_route_waits_for_the_choice(self):
+        self.has(line("kit/skills/arbiter.md", "The owner is asked only for"),
+                 "A choice that `<kit>/%s` calls due is asked of whoever it names." % PAGE)
+        self.has(line("kit/skills/arbiter.md", "3. **Apply.**"), "3. **Apply.** A due choice is made first.")
+        self.has(line("kit/skills/arbiter.md", "4. **Confirm.**"), "4. **Confirm.** A due choice is made first.")
+
+    def test_the_two_short_pages_name_the_choice(self):
+        for text in (part("README.md", "## Rounds, repeated findings and accepted residuals"), part("docs/quick-lane.md", "## Rounds")):
+            self.has(text, "First, when three complete readings bring the open findings no lower, or three in a row fault one module's "
+                     "design, whoever the charter names, else the owner, chooses: go on, smaller or later (`%s`)." % PAGE)
 
     def test_the_decides_line_says_who_chooses_from_one_table(self):
         self.has(self.lane(), "whoever the charter's `Decides:` line names (none: the owner) picks:")
@@ -214,16 +245,32 @@ class ChoiceTests(TextCase):
                  "the readers of what they changed; all again only if the design changed.")
         self.has(part(PAGE, "### How much is read again"), "The size of a review follows the risk of the change.",
                  "only the fix and what it touches are read again;", "A full reading comes back only when the design changed.",
-                 "each commit that merges still needs its own `PASS`")
+                 "each commit that merges still needs its own `PASS`, or the owner's recorded `accepted-residual` after a finished review")
 
     def test_the_lead_counts_in_the_form_that_the_log_check_reads(self):
         self.has(self.lane(), "The lead logs each count; no tool does.")
         self.has(part(PAGE, "### The counts in the log"), "No tool counts the readings or says that a choice is due.")
         item = line(PAGE, "    - Reviews: ")[len("    - Reviews: "):]
+        self.assertRegex(item, r", open: \d+ blocker and \d+ important$")
+        self.assertIn("\n\n    - Commit: <full sha>\n    - Reviews: " + item + "\n\n", read(PAGE))
         # Wrong version: a `;` or a second verdict word in the item, which K6 takes for a review in another form.
         self.assertNotIn(";", item)
         self.assertEqual(focus_check.ITEM.fullmatch(item).group(1, 2), ("<reviewer model>", "ISSUES"))
         self.assertEqual(len(focus_check.VERDICT.findall(item)), 1)
+
+
+class KeptRulesTests(TextCase):
+    """Rules that an earlier cut took out and that stand again."""
+
+    def test_the_rules_stand(self):
+        self.has(read("kit/skills/integrate.md"), "- **Lead**: starts the merger and reads its report.",
+                 "recorded as already present (not given to a unit, does not block) only if")
+        self.has(read("kit/skills/quick-lane.md"), "commits the implementer's files in the brief's scope unchanged on the unit branch, "
+                 "staged by explicit path (never another person's edits in a reused worktree), reports anything "
+                 "else, never commits it,")
+        self.has(part("kit/agents/reviewer.md", "## Before you drop a finding"), "\"Callers send good data\": open a caller and quote it.",
+                 "\"A test covers this\": read the test; would it fail without the change?",
+                 "\"Only a message or comment\": does any code parse or search it?")
 
 
 class ReadmeTests(TextCase):
