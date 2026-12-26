@@ -1827,7 +1827,11 @@ class OnlyWhatIsProven(Base):
             self.at(name, "x", "10:14")
             (self.focus / (name + ".exit")).symlink_to(exit_of)
         self.at("own.txt.real", "0", "10:15")
-        for other, shared in (("real.txt", False), ("a1.txt", True), ("./a1.txt", True), ("own.txt", False), ("mix.txt", True)):
+        for name, make in (("same.txt", os.symlink), ("hard.txt", os.link)):      # two `.exit` files, one answer
+            make(str(self.focus / "a1.txt"), str(self.focus / name))
+            self.at(name + ".exit", "0", "10:15")
+        for other, shared in (("real.txt", False), ("a1.txt", True), ("./a1.txt", True), ("own.txt", False), ("mix.txt", True),
+                              ("same.txt", True), ("hard.txt", True)):
             with self.subTest(other=other):
                 self.put_marker(agents=["agents:", "- agent a1: a1.txt", "- agent a2: " + other])
                 self.assertEqual(self.stop(), ("WAIT", [ask(a, NO_EXIT) for a in ("a1", "a2")]) if shared else ("YES", []))
@@ -1846,8 +1850,10 @@ class OnlyWhatIsProven(Base):
         (self.focus / "mix.txt.exit").symlink_to("a1.txt.exit")
         for end in ("", ".exit"):
             (self.focus / ("link.txt" + end)).symlink_to("a1.txt" + end)
+        (self.focus / "same.txt").symlink_to("a1.txt")
+        self.at("same.txt.exit", "0", "10:15")
         self.put_marker(name="HANDED-BACK.11", agents=["agents:", "- agent a1: a1.txt"], number=11)
-        for agent, path, shared in (("a2", "a1.txt", True), ("a2", "link.txt", True), ("a2", "mix.txt", True),
+        for agent, path, shared in (("a2", "a1.txt", True), ("a2", "link.txt", True), ("a2", "mix.txt", True), ("a2", "same.txt", True),
                                     ("a2", "own.txt", False), ("a1", "a1.txt", False), ("a1", "link.txt", False)):
             self.put_marker(agents=["agents:", "- agent %s: %s" % (agent, path)])
             for argv, one in (((), agent), (("--marker", "HANDED-BACK.11"), "a1")):
@@ -1874,13 +1880,17 @@ class OnlyWhatIsProven(Base):
                 self.assertEqual([line for _, line in view.settle_lines(view.marker, kind, "a1", 1)], [want])
 
     def test_an_answer_link_that_leads_below_a_plain_file_is_exit_2(self):
-        # Wrong versions: it is taken for "no answer"; a link to nothing, or a run with no result, is an error too.
+        # Wrong versions: it is taken for "no answer"; a link to nothing, or a run with no result, is an error too; `..` is
+        # collapsed, also behind a plain file.
         self.write("plain", "x", -60)
+        (self.focus / "sub").mkdir()
+        self.at("real.txt", "answer", "10:14")
         self.stop_line("a1 interrupted")
         self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
         failed = self.COUNTS.replace("its answer counts", "no valid review")
         for to, code, want in (("plain/child", "0", (2, [])), ("plain/child", "words", (2, [])), ("nowhere", "0", (1, [failed])),
-                               ("plain/child", "124", (1, [self.NONE]))):
+                               ("plain/child", "124", (1, [self.NONE])), ("plain/../real.txt", "0", (2, [])),
+                               ("plain/../real.txt", "124", (1, [self.NONE])), ("sub/../real.txt", "0", (1, [self.COUNTS]))):
             with self.subTest(to=to, code=code):
                 if os.path.islink(str(self.focus / "a1.txt")):
                     (self.focus / "a1.txt").unlink()
@@ -1888,6 +1898,23 @@ class OnlyWhatIsProven(Base):
                 self.at("a1.txt.exit", code, "10:15")
                 got, _, out, _ = self.check()
                 self.assertEqual((got, self.to_write(out)), want)
+
+    def test_an_exit_link_that_leads_below_a_plain_file_is_exit_2(self):
+        # Wrong versions: it is taken for "no `.exit`", and the run is settled as one with no result; a link to nothing is an
+        # error too.
+        self.write("plain", "x", -60)
+        (self.focus / "sub").mkdir()
+        self.one()
+        os.rename(str(self.focus / "a1.txt.exit"), str(self.focus / "real.exit"))
+        self.stop_line("a1 interrupted")
+        self.append(entry(13, self.NONE))
+        for to, want in (("plain/child", (2, ())), ("plain/../real.exit", (2, ())), ("nowhere", (0, ("DONE", "YES"))),
+                         ("sub/../real.exit", (1, ("DONE", "NO")))):
+            with self.subTest(to=to):
+                if os.path.islink(str(self.focus / "a1.txt.exit")):
+                    (self.focus / "a1.txt.exit").unlink()
+                (self.focus / "a1.txt.exit").symlink_to(to)
+                self.assertEqual(self.check()[:2], want)
 
     def test_a_line_in_an_entry_that_began_before_the_next_marker(self):
         # Wrong versions: the entry counts by its first line, or by blank lines behind it.
@@ -1973,6 +2000,29 @@ class OnlyWhatIsProven(Base):
                     got, _, out, _ = self.check()
                 self.assertEqual((got, self.to_write(out)), want)
 
+    def test_an_answer_replaced_while_it_is_read_is_exit_2(self):
+        # Wrong version: the opened file is compared only with what the path showed before. The last opening is the one that no
+        # later look of the run finds out.
+        real, last = os.open, None
+        self.stop_line("a1 interrupted")
+        for swap, want in ((None, (1, [self.COUNTS])), ("replace", (2, [])), ("unlink", (2, []))):
+            with self.subTest(swap=swap):
+                self.one()
+                self.at("new.txt", "answer of another run", "10:14")
+                names = []
+
+                def opening(path, *args, **kw):
+                    fd = real(path, *args, **kw)
+                    if str(path).endswith("a1.txt"):
+                        names.append(path)
+                        if swap and len(names) == last:
+                            os.replace(str(self.focus / "new.txt"), path) if swap == "replace" else os.unlink(path)
+                    return fd
+                with mock.patch.object(os, "open", opening):
+                    got, _, out, _ = self.check()
+                last = last or len(names)
+                self.assertEqual((got, self.to_write(out), len(names)), (*want, last))
+
     def test_the_answer_of_a_run_with_no_result_is_not_opened(self):
         # Wrong version: the answer is opened first, so one that cannot be read hides the exit code.
         real = os.open
@@ -2027,6 +2077,52 @@ class OnlyWhatIsProven(Base):
                 old = self.check("--marker", "HANDED-BACK.12")       # the newer marker is seen from the older one too
                 self.assertEqual(any("not settled" in line for line in old[2].splitlines()), not settled)
                 self.assertFalse([line for line in self.to_write(old[2]) if "Settl" in line])
+
+
+    def test_a_cancelled_hand_back_still_bounds_the_one_before_it(self):
+        # Wrong versions: it bounds nothing; also one that does not list the agent bounds; it takes over the wait of the agent.
+        wrapper, none = ["agents:", "- agent a1: a1.txt"], ["agents: none"]
+        for state, later, before, after, open_one in (
+                ("interrupted", wrapper, None, self.NONE, True), ("interrupted", wrapper, self.NONE, None, False),
+                ("interrupted", none, None, self.NONE, False), ("running", wrapper, self.RUNS, None, True),
+                ("running", none, None, self.COUNTS, False)):
+            with self.subTest(state=state, later=later, before=before):
+                self.one(clock="10:25")
+                if state == "interrupted":
+                    (self.focus / "a1.txt.exit").unlink()
+                log = LOG + (entry(13, before) if before else "") + entry(14, "- Intent: x")
+                self.put_marker(name="HANDED-BACK.12", agents=wrapper)
+                self.put_marker(name="HANDED-BACK.14", agents=later, number=14, count=log.count("\n"), digest=sha(log))
+                log += (entry(15, after) if after else "") + entry(16, "- Cancelled: HANDED-BACK.14")
+                self.write("log.md", log)
+                self.put_marker(number=16, count=log.count("\n"), digest=sha(log))
+                self.write("inbox.md", "")
+                self.stop_line("a1 " + state)
+                self.stop_line(number=16)
+                out = self.check()[2]
+                self.assertEqual([r.split(":")[0] for r in self.reasons(out, "next") if "not settled" in r],
+                                 ["HANDED-BACK.12"] if open_one else [])
+                self.assertFalse([r for r in self.reasons(out, "next") if r.startswith("HANDED-BACK.14")])
+                self.assertEqual("  - Cancelled: HANDED-BACK.12" in out.splitlines(), open_one)
+                if open_one:        # a line that can settle nothing is not printed for the marker of the call either
+                    self.assertFalse([w for w in self.to_write(self.check("--marker", "HANDED-BACK.12")[2]) if "Settled" in w])
+        self.put_marker("Kit: 1\n", name="HANDED-BACK.14")       # the limit of the help: no count can be read
+        self.assertEqual([r for r in self.next()[1] if "not settled" in r], [])
+        (self.focus / "HANDED-BACK.14").unlink()
+        (self.focus / "HANDED-BACK.14").mkdir()                 # nor does it stop the run
+        self.assertEqual([r for r in self.next()[1] if "not settled" in r], [])
+
+    def test_the_state_of_an_agent_is_not_that_of_a_cancelled_hand_back(self):
+        # Wrong version: --task counts for the cancelled later marker, so a reason of one's own settles an agent that runs.
+        free = ["agents:", "- agent a1: no file"]
+        log = LOG + entry(13, "- Settled: not resumed a1: out of turns (stop line 1)") + entry(14, "- Intent: x")
+        self.put_marker(name="HANDED-BACK.12", agents=free)
+        self.put_marker(name="HANDED-BACK.14", agents=free, number=14, count=log.count("\n"), digest=sha(log))
+        self.write("log.md", log + entry(16, "- Cancelled: HANDED-BACK.14"))
+        self.stop_line("a1 interrupted")
+        for state, still in (("running", True), ("ended", False)):
+            reasons = self.next("--marker", "HANDED-BACK.12", "--task", "a1=" + state)[1]
+            self.assertEqual(any("not settled" in r for r in reasons), still, state)
 
 
 class TheLastLineSettles(Base):
@@ -3073,6 +3169,8 @@ class Brief(Base):
                  (dict(log=other, digest=sha(other[:other.index("## 12 ")])), [lead], False),
                  (dict(log=good, digest=sha(good[:good.index("## 12 ")])), [lead], True),
                  (dict(result="Result: handed back | new files: as listed (intent 1)"), [lead], False),
+                 (dict(count=TWO[:at].count("\n"), digest=sha(TWO[:at])), [lead], False),      # its Intent stands below the count
+                 (dict(count=TWO[:at].count("\n") + 1, digest=sha(TWO[:at] + HAND_BACK + "\n")), [lead], True),
                  (dict(agents=()), [lead], False), (dict(agents=("agents: some",)), [lead], False), (None, [lead], False),
                  ({}, [lead, "stop failed 11: 2026-12-22 10:09 L1 running"], False)]
         for judged in (False, True):

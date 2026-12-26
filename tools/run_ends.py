@@ -28,7 +28,7 @@ Printed on stdout, control and non-ASCII characters escaped:
 An acknowledgement holds for the same id and the code that the file holds now; else the run
 is listed again, with the reason. --wait looks every few seconds and returns at once when there
 is a line to print or no run is left to wait for, and at the limit (above 0, at most 60 minutes).
-The last look can end after the limit: each file with more than one name adds its 0.2 seconds.
+The last look can end after the limit: each path to a file with more than one name adds 0.2 seconds.
 
 What the tool cannot tell for certain it prints as `end not proven` or as a fault, never as
 `ended`. Two exceptions: two paths lead to one file through a link, and one of them cannot be

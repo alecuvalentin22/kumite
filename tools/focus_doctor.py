@@ -422,6 +422,10 @@ class Doctor:
             except Unreadable:      # only from a cancelled one: it gives nothing
                 continue
 
+    def cancelled_markers(self):
+        return self.once("the cancelled markers", lambda: lead_handover.readable_markers(self.focus, [
+            name for name in list_folder(self.focus) if MARKER_FILE.fullmatch(name) and self.is_cancelled(name)]))
+
     def is_cancelled(self, name):
         """False too for a log that cannot be read: the marker is then judged."""
         try:
@@ -465,9 +469,13 @@ class Doctor:
     # the rows
 
     def row1(self):
-        for marker in self.markers():
+        markers = list(self.markers())
+        for marker in markers:
             for agent in marker.agents:
                 view = self.seen(marker)
+                view.others = [other for other in markers if other is not marker]
+                view.dropped = self.cancelled_markers()
+                view.newest = [other for other in view.dropped if other.name == "HANDED-BACK"]     # as `check` reads it
                 try:
                     why = view.cut_off(agent)
                     if why is None or view.is_settled(agent.id):

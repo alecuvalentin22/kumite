@@ -149,6 +149,20 @@ class RefusalTests(unittest.TestCase):
                 self.write(name, "clean\n")
                 self.scanned(self.run_scan("--denylist", name), *self.BOTH, "sub/two.txt:1: denylist")
 
+    def test_a_denylist_with_a_nul_byte(self):
+        # Wrong version: grep takes the list for binary and shows no term, so the list counts as empty. LC_ALL=C: with
+        # another one a tool of the system can fail first.
+        self.write("two", "secretword\n")
+        git(self.repo, "add", "two")
+        for text, good in (("x\0y\nsecretword\n", False), ("secretword\0", False), ("\0", False), ("xy\nsecretword\n", True)):
+            with self.subTest(text=text):
+                self.write("terms", text)
+                answer = self.run_scan("--denylist", "terms", LC_ALL="C")
+                if good:
+                    self.scanned(answer, *self.BOTH, "two:1: denylist")
+                else:
+                    self.refused(answer, "the denylist holds a NUL byte")
+
     def test_a_hit_in_a_file_name_prints_the_name_with_the_term(self):
         # Wrong version: the head of the script says that a term is never printed.
         self.write("terms", "secretword\n")
@@ -158,6 +172,7 @@ class RefusalTests(unittest.TestCase):
         head = " ".join(SCRIPT.read_text(encoding="utf-8").partition("\nunset ")[0].replace("\n#", " ").split())
         self.assertIn("denylist terms are not printed, with one exception: a file name is printed whole", head)
         self.assertNotIn("never printed", head)
+        self.assertIn("a newline in it is printed as the byte \\001", head)     # `test_a_name_with_the_byte_1` shows it
 
     def test_a_folder_in_place_of_a_tracked_file(self):
         git(self.repo, "init", "-q", "module")
