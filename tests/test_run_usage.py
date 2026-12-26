@@ -382,7 +382,7 @@ class CodexTests(Case):
         self.refused([thread("a")] + first + [thread("b")] + second + [thread("a")] + second, why, 7)
         self.refused(first + [thread("a")] + second, why, 3)
         bare = {"type": "thread.started"}
-        for start in (bare, thread(None), thread(""), thread(" "), thread(7), thread(["a"])):
+        for start in (bare, thread(None), thread(""), thread(" "), thread(" a "), thread("a b"), thread("a\n"), thread(7), thread(["a"])):
             for records, line in (([start] + first, 1), ([start, start] + first, 1), ([thread("a"), start] + first, 2),
                                   ([thread("a")] + first + [start] + second, 4), ([start] + first + [thread("a")] + second, 1)):
                 self.refused(records, "a thread has no usable id", line)
@@ -390,6 +390,9 @@ class CodexTests(Case):
         # allowed: two sessions, and one session with no turn before its second start
         self.assertEqual(self.lines([thread("a")] + first + [thread("b")] + second)[-1], "total tokens=352")
         self.assertEqual(self.lines([thread("a"), thread("a")] + second)[-1], "total tokens=251")
+        self.assertEqual(self.lines([thread("a")] + first + [thread("b"), thread("b")] + second)[-1], "total tokens=352")
+        self.refused([thread("a")] + first + [thread("b"), thread("b")] + second + [thread("b")] + second, why, 8)
+        self.refused([thread("a")] + first + [thread("b"), thread("a")] + second, "a thread has no completed turn", 4)
         # a thread that begins in an open turn, and one with no completed turn, would make the total too low
         self.refused([thread("a"), STARTED, thread("b"), turn(250)], "a turn has no completed end", 2)
         self.refused([thread("a")] + first + [thread("b"), STARTED], "a turn has no completed end", 5)

@@ -23,8 +23,8 @@ than one name (a hard link) is refused with exit 2.
 ```
 
 - `repo`, `base`, `head`: HEAD is the head, the worktree is clean (an untracked file counts), and the base is an
-  ancestor of the head. The worktree and then HEAD are read again as the last two checks, each only if it held the
-  first time. Both shas have 40 digits. Keep the pins file outside the worktree, or in an ignored folder.
+  ancestor of the head. Each input that held is read a second time, the worktree and then HEAD last. Both
+  shas have 40 digits. Keep the pins file outside the worktree, or in an ignored folder.
 - `files`: each file has this sha256; at least one is named. `addenda`: the same, and not empty; write `{}` for none.
 - `go`: the file holds this exact line, as a whole line, and the full head sha is in it. A go for another head is
   refused, and so is a line that names a second full sha.
@@ -50,8 +50,8 @@ The tool never changes a pin. Read what changed, correct the pin by hand, and ru
 ## What it does not show
 
 - Whether the go is really the user's, or was taken back on another line.
-- A change after the answer, one that goes away and back during the check (a HEAD that returns), a second name of the
-  pins file made after its look, or an edit of the same size and old time in the same second as git's own look.
+- A change after the second look at an input, one that goes away and back during the check (a HEAD that returns), a
+  second name of the pins file made after its look, or an edit of the same size and old time in git's own second.
 - An ignored file, one that git must not look at (`assume-unchanged`), and a new mode if `core.fileMode` is false.
 - A trace of git (`trace2.*`) is switched off. With a split index git can still set the time of its shared index file.
 - An old git: without `GIT_NO_LAZY_FETCH` it may fetch a missing object in a partial clone, and one that takes

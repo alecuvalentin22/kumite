@@ -19,8 +19,8 @@ A gate that has no go or no environment check writes the reason as a string in i
 It is printed as `not checked: <reason>`.
 
 Checked: HEAD is the head sha; the worktree is clean (untracked files count); the base is an
-ancestor of the head; each sha256; each recorded line is there as a whole line. The worktree and
-then HEAD are read again last, each only if it held at first. `-h` or `--help` counts only alone.
+ancestor of the head; each sha256; each recorded line is there as a whole line. Each input that
+held is read a second time, the worktree and then HEAD last. `-h` or `--help` counts only alone.
 
 Exit codes: 0 every pin holds. 1 a pin does not hold: one line for each on stderr, with what
 was expected and what was found; an input that is missing or cannot be read counts here, and so
@@ -38,13 +38,14 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 _KEEP = sys.dont_write_bytecode
 sys.dont_write_bytecode = True      # the tool writes nothing
-_TOOLS = os.path.dirname(os.path.realpath(__file__))
+_TOOLS = str(Path(__file__).resolve(strict=True).parent)
 if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
-from focus_check import Unreadable, present  # noqa: E402
+from focus_check import Unreadable, list_folder, present  # noqa: E402
 from run_usage import Parser, Untrusted, Usage, no_constant, no_duplicates, put  # noqa: E402
 from save_answer import from_text, read_file  # noqa: E402
 sys.dont_write_bytecode = _KEEP
@@ -60,11 +61,11 @@ SHA256 = re.compile("[0-9a-f]{64}")
 # ------------------------------------------------------------- the pins file
 
 def real_path(given):
-    """The file behind `given`. realpath alone passes over a missing folder and a link that it cannot read."""
+    """The file behind `given`. A link on the way that cannot be read is an error."""
     try:
-        found, real = os.stat(given), os.path.realpath(given)
+        found, real = os.stat(given), str(Path(given).resolve(strict=True))
         last = os.lstat(real)
-    except (OSError, ValueError) as err:
+    except (OSError, ValueError, RuntimeError) as err:         # RuntimeError: a link loop in an old Python
         raise Untrusted("cannot find the file (%s)" % type(err).__name__)
     if not os.path.samestat(found, last):
         raise Untrusted("its real path is another file")
@@ -151,6 +152,14 @@ def filters(folder):
     return tuple(sorted(names))
 
 
+def not_top(folder, top):
+    """None if `top`, as git gives it, is this folder; a folder below it may be what is left of another worktree."""
+    try:
+        return None if os.path.samefile(folder, top) else "%s: not the top of a worktree" % folder
+    except (OSError, ValueError) as err:
+        raise Untrusted("%s: cannot compare the folder (%s)" % (folder, type(err).__name__))
+
+
 def changes(folder):
     """The lines of `git status`; a checked-out submodule is asked by itself, since it has its own configuration."""
     lines = git(folder, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=dirty",
@@ -161,8 +170,13 @@ def changes(folder):
         mode, _, name = entry.partition("\t")
         part = os.path.join(folder, name)
         try:
-            if mode.startswith("160000 ") and present(os.path.join(part, ".git")):
-                lines += changes(part)
+            if not mode.startswith("160000 "):
+                continue
+            if present(os.path.join(part, ".git")):
+                wrong = not_top(part, git(part, "rev-parse", "--show-toplevel")[1].rstrip("\n"))
+                lines += [wrong] if wrong else changes(part)
+            elif present(part) and list_folder(part):
+                lines.append("%s: a submodule folder with files but no .git" % part)
         except Unreadable:                     # only a proven "not there" is no checkout
             raise Untrusted("%s: cannot see whether the submodule is checked out" % part)
     return lines
@@ -172,12 +186,7 @@ def changes(folder):
 
 def check_head(repo, head):
     top, _, found = git(repo, "rev-parse", "--show-toplevel", "HEAD^{commit}")[1].rstrip("\n").rpartition("\n")
-    try:
-        if not os.path.samefile(repo, top):    # a folder below the top may be what is left of another worktree
-            return "%s: not the top of a worktree" % repo
-    except (OSError, ValueError) as err:
-        raise Untrusted("%s: cannot compare the folder (%s)" % (repo, type(err).__name__))
-    return None if found == head else found
+    return not_top(repo, top) or (None if found == head else found)
 
 
 def check_clean(repo):
@@ -232,7 +241,7 @@ def checks(pins, folder):
 def compare(pins, folder):
     """(number of pins checked, one line for each that does not hold)."""
     todo, bad = list(checks(pins, folder)), {}
-    for pin, expected, check, args in todo + todo[1::-1]:    # the worktree and the head again: they can change
+    for pin, expected, check, args in todo + todo[3:] + todo[1::-1]:      # what can change again, the head last
         try:
             found = None if pin in bad else check(*args)
         except Untrusted as err:

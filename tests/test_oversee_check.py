@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -335,6 +336,15 @@ class StartTests(unittest.TestCase):
         w.rows = []
         w.row("a", scope="", handover="", lead="", session="", budget="", reported="", state="starting (try 1, offered_at none)")
         self.assertEqual(w.check()[0], 0)
+        w = World(self)                        # the same row with an `Agora:` line
+        w.feature("a")
+        w.row("a", handover="")
+        code, out, err = w.start("a", offered_at="none")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("row a: hand-over is empty", err)
+        w.rows = []
+        w.row("a")
+        self.assertEqual(w.start("a")[0], 0)
 
     def test_start_with_an_agora_line_needs_a_hand_over(self):
         for cell in ("none", "None", "  NONE  ", "`none`"):
@@ -345,6 +355,12 @@ class StartTests(unittest.TestCase):
                 code, out, err = w.start("a")
                 self.assertEqual((code, out, err), (3, "refused: row a has no hand-over; make the hand-over first\n", ""))
                 self.assertEqual(w.check()[0], 0)      # without --start `none` still passes
+                w.rows = []
+                w.row("a", handover=cell, state="paused")
+                self.assertEqual(w.start("a")[:2], (code, out))
+                w.rows = []
+                w.row("a", state="paused")
+                self.assertEqual(w.start("a")[0], 0)
         w = World(self)
         w.feature("a")
         w.feature("b")
@@ -354,6 +370,45 @@ class StartTests(unittest.TestCase):
         w.row("c", handover="none")
         self.assertEqual(w.start("a")[0], 0)      # a real id starts, also beside a row with `none`
         self.assertEqual(w.start("c", offered_at="none")[0], 0)      # no `Agora:` line: no hand-over is needed
+
+    def test_a_units_file_that_is_there_but_cannot_be_read_is_no_zero(self):
+        w = World(self)
+        w.feature("a", units=None)
+        w.row("a")
+        units, kept = w.root / "focus" / "a" / "units.md", w.root / "kept.md"
+        self.assertEqual(w.start("a")[0], 0)   # no units file: nothing runs yet
+        kept.write_text("| unit | state |\n|---|---|\n", encoding="utf-8")
+        units.symlink_to(kept)
+        self.assertEqual(w.start("a")[0], 0)
+        kept.unlink()                          # a link to nothing
+        code, out, err = w.start("a")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("cannot read units file", err)
+        units.unlink()
+        units.mkdir()
+        self.assertEqual(w.start("a")[:2], (2, ""))
+        units.rmdir()
+        real = os.lstat
+
+        def lstat(path, *args, **more):
+            if str(path).endswith("units.md"):
+                raise PermissionError(13, "x")
+            return real(path, *args, **more)
+        with mock.patch.object(os, "lstat", lstat):
+            self.assertEqual(w.start("a")[:2], (2, ""))
+        self.assertEqual(w.start("a")[0], 0)
+
+    def test_a_link_to_the_portfolio_that_cannot_be_followed_is_refused(self):
+        w = World(self)
+        w.feature("a")
+        w.row("a")
+        link = w.root / "link.md"
+        link.symlink_to(w.write())
+        self.assertEqual(run_tool("--portfolio", str(link), "--load", "1")[0], 0)
+        with mock.patch.object(os, "readlink", side_effect=PermissionError(13, "x")):
+            code, out, err = run_tool("--portfolio", str(link), "--load", "1")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("cannot read portfolio", err)
 
     def test_start_refused_when_agora_is_down(self):
         w = self.two()
