@@ -61,6 +61,7 @@ class WhoDecidesTests(unittest.TestCase):
         self.assertEqual(tuple(p.replace("#", ",") for p in parts), NEVER)
         kit = "\n".join(p.read_text(encoding="utf-8") for p in sorted(SKILLS.glob("*.md")))
         self.assertEqual(kit.count("**Never covered:**"), 1)
+        self.assertNotIn("Scope, spend, acceptance", kit)       # the second list, which conduct.md had
 
     def test_it_is_read_before_each_question(self):
         line = focus("- **Before each question to the owner**")
@@ -72,6 +73,8 @@ class WhoDecidesTests(unittest.TestCase):
             self.assertIn(words, line)
 
     def test_the_skills_that_send_questions_point_to_it(self):
+        self.assertIn("Before each question read the charter's `Decides:` line (`handover.md`, \"Who decides\", lists its limits).",
+                      one(part(skill("conduct"), "## Questions for the owner"), "- Decide routine choices"))
         self.assertIn("first read any `Decides:` line (`handover.md`, \"Who decides\").",
                       one(part(skill("kumite"), "## Questions"), "Ask only when"))
         self.assertIn("When to ask: `conduct.md`, \"Questions for the owner\".", part(skill("oversee"), "## Questions"))

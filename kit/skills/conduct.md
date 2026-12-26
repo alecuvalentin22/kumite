@@ -58,7 +58,7 @@ Before each action the lead writes one Intent line in `log.md`, after it one Res
 
 ## Questions for the owner
 
-- Decide routine choices inside the charter yourself. Scope, spend, acceptance, credentials and anything that leaves the machine go to the owner. A call to an endpoint with the owner's recorded approval (`oversee.md`) is the owner's decision.
+- Decide routine choices inside the charter yourself. Before each question read the charter's `Decides:` line (`handover.md`, "Who decides", lists its limits). A call to an endpoint with the owner's recorded approval (`oversee.md`) is the owner's decision.
 - Write each question down when it comes up: what it blocks, the options, and your recommended default.
 - Keep the other units moving. Send the open questions together in one message, each with its default. With an `Agora:` line, post each as one Agora decision instead (`oversee.md`, "Questions").
 - Merge rule (the one place that defines the target): the target is the branch the task explicitly asks to merge into; if none, the lead's own feature branch from the default branch. Under kumite the target is always the lead's branch (`kumite.md`). Merging into the lead's own branch needs no approval, except with an accepted residual (`quick-lane.md`, "Rounds"). Merging into any other branch needs the task to ask for that merge in words; naming a branch is not asking. The default branch is never merged into unless the task asks for exactly that. Otherwise show the result and wait for the owner's word.
