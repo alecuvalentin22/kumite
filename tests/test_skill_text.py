@@ -2633,7 +2633,7 @@ def rule_stands(text, rule):
     return len(lines) == 1 and phrase in lines[0]
 
 
-ONE_ADDRESS = ("! git config --get remotes.origin >/dev/null && a=$(git remote get-url --all origin && echo x) && b=$(git remote get-url --push --all origin && echo x) && [ \"$a\" = \"$b\" ] && "
+ONE_ADDRESS = ("{ git config --get remotes.origin >/dev/null; [ $? -eq 1 ]; } && a=$(git remote get-url --all origin && echo x) && b=$(git remote get-url --push --all origin && echo x) && [ \"$a\" = \"$b\" ] && "
                "[ \"$(printf '%s' \"$a\" | wc -l)\" -eq 1 ] && echo one address")
 CHECKLIST_MAX = 12      # with the heading, blank lines not counted
 # (start of the step, the safeguard as it must stand in it)
@@ -2762,6 +2762,17 @@ class MainSessionTextTests(unittest.TestCase):
                 said = done.stdout.decode("utf-8")
                 self.assertEqual((done.returncode == 0, "one address" in said), (same, same), said)
                 self.assertNotIn("hidden", said)
+
+    def test_the_address_check_stops_when_git_cannot_say_that_there_is_no_group(self):
+        # Wrong version: every failure of `git config` counts as "no such group". Its twin is exit 1, the only answer that means it.
+        for code, same in ((1, True), (0, False), (3, False), (128, False)):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as folder:
+                stub = Path(folder) / "git"
+                stub.write_text("#!/bin/sh\n[ \"$1\" = config ] && exit %d\necho https://code.example/a\n" % code, encoding="utf-8")
+                stub.chmod(0o755)
+                done = subprocess.run(["sh", "-c", ONE_ADDRESS], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                      env=dict(os.environ, PATH=folder + os.pathsep + os.environ["PATH"]))
+                self.assertEqual((done.returncode == 0, done.stdout.decode("utf-8")), (same, "one address\n" if same else ""))
 
     def test_the_push_of_the_checklist_sends_the_commit_and_no_ref_named_after_it(self):
         # Wrong version: the bare sha, for which git takes a local ref of that name first.

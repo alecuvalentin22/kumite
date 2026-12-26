@@ -30,9 +30,11 @@ An example, for a unit that adds a checker:
 ### A blocker that is not on the list
 
 A fault that causes a false pass or a loss of data is never dropped in silence because nobody thought of it before. The
-reviewer labels it `blocker`, gives file and place, and starts the text after that with `outside the list:`. In round 2
-of a spar those words come behind `Pn agree:` or `Pn keep:` (`spar.md`). The verdict is then `VERDICT: ISSUES`. The lead takes it to whoever decides about the merge, and logs the answer. Until then it holds the merge. The answer is a
-fix, or the owner's `accepted-residual` (`quick-lane.md`, "Rounds"). The list itself stays as it was.
+reviewer labels it `blocker`, gives file and place, and starts the text after that with `outside the list:`. If the
+finding answers a number of a spar, those words come behind `Pn agree:` or `Pn keep:` (`spar.md`). The verdict is then
+`VERDICT: ISSUES`. The lead takes it to whoever decides about the merge, and logs the answer. Until then it holds the
+merge. The answer is a fix, or the owner's `accepted-residual` (`quick-lane.md`, "Rounds"). The list itself stays as it
+was.
 
 The lead changes no label. If a finding seems to be labelled against the list, the lead asks its reviewer.
 

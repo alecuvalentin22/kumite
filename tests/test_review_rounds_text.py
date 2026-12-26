@@ -75,8 +75,8 @@ class ListTests(TextCase):
                  "The list does not change after a reading began, also not for the recheck of a fix.",
                  "With no list in the brief, the reviewer uses the labels of `reviewer.md`")
         self.has(part(PAGE, "### A blocker that is not on the list"), "is never dropped in silence",
-                 "labels it `blocker`, gives file and place, and starts the text after that with `outside the list:`. In round 2 of a "
-                 "spar those words come behind `Pn agree:` or `Pn keep:` (`spar.md`).",
+                 "labels it `blocker`, gives file and place, and starts the text after that with `outside the list:`. If the finding "
+                 "answers a number of a spar, those words come behind `Pn agree:` or `Pn keep:` (`spar.md`).",
                  "The verdict is then `VERDICT: ISSUES`.", "Until then it holds the merge.",
                  "The answer is a fix, or the owner's `accepted-residual`")
 
@@ -102,7 +102,8 @@ class FindingsOnTestsTests(TextCase):
 
     def test_page_table_gives_each_kind_its_effect(self):
         first = read(PAGE).split("## Part 2")[0]
-        rows = [[cell.strip() for cell in ln.strip("|").split("|")] for ln in first.splitlines() if ln.startswith("| ")]
+        rows = [[cell.strip() for cell in ln.strip(" |").split("|")] for ln in first.splitlines()
+                if ln.strip().startswith("|") and set(ln) - set("|-: ")]
         self.assertEqual(len(dict(rows)), len(rows))      # Wrong version: a row given twice, with two effects.
         self.assertEqual(dict(rows[1:]), {
             "a case that the brief states has no test": "holds the merge",
@@ -219,7 +220,7 @@ class ChoiceTests(TextCase):
     def test_the_two_short_pages_name_the_choice(self):
         for text in (part("README.md", "## Rounds, repeated findings and accepted residuals"), part("docs/quick-lane.md", "## Rounds")):
             self.has(text, "First, when three complete readings bring the open findings no lower, or three in a row fault one module's "
-                     "design, whoever the charter names, else the owner, chooses: go on, smaller or later (`%s`)." % PAGE)
+                     "design, whoever the charter names, if its words cover this choice, else the owner, chooses: go on, smaller or later (`%s`)." % PAGE)
 
     def test_the_decides_line_says_who_chooses_from_one_table(self):
         # Wrong version: a line that hands over the retries alone gives the choice on rounds too.
@@ -280,7 +281,7 @@ class KeptRulesTests(TextCase):
         self.has(line("kit/skills/conduct.md", "- Decide routine choices"),
                  "inside the charter yourself, never what `handover.md`, \"Never covered\", keeps for the owner.")
 
-    def test_no_text_says_that_a_tool_checks_the_owners_mark(self):
+    def test_the_page_says_that_no_tool_reads_the_owners_mark_and_handover_names_no_check(self):
         self.assertNotIn("this check cannot show", read("kit/skills/handover.md"))
         self.has(part("docs/not-verified.md", "## handover"), "No tool reads the owner's mark `approved <date> <endpoint>` on the `Agora:` "
                  "line: nothing checks whether it is there or who wrote it.")
