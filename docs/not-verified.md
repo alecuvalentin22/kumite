@@ -3,6 +3,7 @@
 This page says what was run live and when, and what nobody checks, for each skill.
 Each part holds the whole "Not verified" text of that skill at v0.1.10.
 The skills keep only the limits a lead needs while working, and point here.
+The part `walkthrough` is new in 0.1.13.
 Version 0.1.11 changed most skill texts after that; the part "New in 0.1.11" says what was not run since.
 Version 0.1.12 added two settings for command-line sides; the part "spar" says what was measured of them.
 
@@ -60,3 +61,7 @@ The two settings for each command-line side ("Roles") were added in 0.1.12 and m
 ## split
 
 The lead follows this by hand. Run live on 2026-12-22, before the later fixes. Nothing checks the table, the order or the checker rule.
+
+## walkthrough
+
+An earlier text ran live once, on 2026-12-26: a fresh agent wrote a tour of one commit with 33 hunks from the skill alone, and `format`, `hunks`, `check`, `render` and `view` each ended with 0. The HTML page was not opened in a browser in that run. The words changed after it, and the skill's lines on `approval`, `demo`, `--auto` and `--speak`, were not run by an agent. Nobody has tried speech by ear. The check cannot tell whether a story is true, whether a risk is right, or whether every finding and command was copied. Masking is a net, not a proof. Nothing enforces the rules of the skill. More limits of the tool: `docs/walkthrough.md`, "Not verified".

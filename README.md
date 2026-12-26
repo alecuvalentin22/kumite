@@ -98,13 +98,15 @@ and stops before push, apply or deploy. When it does not fit, one line says that
 | `arbiter` | a spar ended `merge: no` with a blocker or important finding open | one fresh agent sorts each open finding: fix, new unit, owner question or wrong; each kind has its next step |
 | `budget` | a lead runs agents for a feature with a focus folder | a cost record for each agent run with the real model and tokens read from the run, a room check before each start, a cost table at each checkpoint |
 | `oversee` | two or more features run by different leads at once, with a running Agora or without one | one main session that follows each lead, through Agora or, without it, from `next.md`, `HALT` and `HANDED-BACK`: a portfolio, caps and a load rule, decision requests through Agora, rulings, and a replacement for a lead that ended; `tools/oversee_check.py` counts the caps |
+| `walkthrough` | you want to read a change step by step | a tour that claims every hunk, checked against the real diff by `tools/walkthrough.py`, as a document or stop by stop in the terminal; it approves nothing (`docs/walkthrough.md`) |
 
 These are written skills that the lead follows. No command enforces or checks them. Tools do these parts:
-`tools/oversee_check.py` counts the caps for `oversee`, `tools/cost_table.py` computes the cost table,
+`tools/oversee_check.py` counts the caps for `oversee`, `tools/walkthrough.py` checks and shows the tour of `walkthrough`, `tools/cost_table.py` computes the cost table,
 `tools/run_usage.py` prints the real model and the tokens of one agent run (a `codex exec --json` file names no model, so it prints `not_shown`), `tools/run_limited.py` starts a command with a time
 limit and ends its whole process group, `tools/focus_check.py` checks the form of the intent lines, `tools/kit_version_check.py`
 warns about an older kit, `tools/lead_handover.py` prints the marker and the brief of a hand-back and says whether the old lead may be
-stopped, `tools/focus_doctor.py` lists what is broken in a focus folder, `tools/research_check.py` looks for the quotes of a research answer on their source pages, and
+stopped, `tools/focus_doctor.py` lists what is broken in a focus folder, `tools/gate_inputs.py` compares the declared inputs of a gate with the real ones before it starts
+(`docs/gate-inputs.md`), `tools/run_ends.py` lists registered runs that ended and whose answer nobody noted as read (`docs/run-ends.md`), `tools/research_check.py` looks for the quotes of a research answer on their source pages, and
 `tools/save_answer.py` saves an agent's final message word for word. Each skill file ends with its main limits; `docs/not-verified.md` says what ran live and what nobody checks.
 
 Three more tools are run by hand; no skill calls them: `tools/repo_word.py` says whether your recorded word allows a push or a pull request for one repository, and prints the command
@@ -249,7 +251,8 @@ The researcher answers one question from the public web, with `WebFetch` and `We
 ## Documentation
 
 Start at `docs/parts.md`: it lists every part and the page that explains it. Other pages: `docs/quick-lane.md`,
-`docs/oversee.md`, `docs/models.md`, `docs/context-guard.md`, `docs/harnesses.md`, `docs/repo-word.md`, `docs/not-verified.md`.
+`docs/oversee.md`, `docs/walkthrough.md`, `docs/models.md`, `docs/context-guard.md`, `docs/harnesses.md`, `docs/repo-word.md`,
+`docs/review-rounds.md`, `docs/gate-inputs.md`, `docs/run-ends.md`, `docs/not-verified.md`.
 
 ## Report a bug
 
@@ -304,6 +307,7 @@ kumite was written from scratch from the author's earlier private tooling.
 - Not run live: `WAIT`, and a hand-back with agents or processes still running (resume, `no-file`, late files). `lead_handover.py` checks forms,
   hashes, the task states it is told and pids; it does not check that an entry or an answer is true, and `ps -p` cannot tell a pid that
   another process took.
+- `walkthrough` ran live once, on 2026-12-26, with an earlier text: one tour of one commit, on one harness. The check does not show that a story is true. Speech was not tried by ear.
 - The researcher route has not run live. `research_check.py` proves that a fetched quote is on the page and that its version is in the page text or the URL path (or the claim says `undated`), not that the quote supports the claim.
 - `run_limited.py` was not used in the live run of 2026-12-23; `run_usage.py` was run on its transcripts afterwards. Neither has run in a live release.
 - `focus_check.py` and `kit_version_check.py` have not run in a live release. `focus_check.py` reads files only: it cannot

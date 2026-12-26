@@ -26,7 +26,7 @@
   ```
 
   Without `--apply` this is a dry run and writes nothing. With `--apply` it copies the three agents and
-  11 skills (`quick-lane`, `correct`, `handover`, `spar`, `split`, `conduct`, `integrate`, `arbiter`, `budget`, `oversee`, `kumite`) under `.claude/`; it refuses to overwrite an existing file unless `--force` is given. With
+  12 skills (`quick-lane`, `correct`, `handover`, `spar`, `split`, `conduct`, `integrate`, `arbiter`, `budget`, `oversee`, `walkthrough`, `kumite`) under `.claude/`; it refuses to overwrite an existing file unless `--force` is given. With
   `--force` it first saves each file it replaces as `<name>.kumite-bak` beside it (an earlier backup is kept; if a file
   differs from both that backup and the new file, `--force` refuses until the backup is moved). It also refuses, before
   any write, when a changed file cannot be read or has more than one name (a hard link), or when what stands at its

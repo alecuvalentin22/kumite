@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-SKILLS = ["quick-lane", "correct", "handover", "spar", "split", "conduct", "integrate", "arbiter", "budget", "oversee", "kumite"]
+SKILLS = ["quick-lane", "correct", "handover", "spar", "split", "conduct", "integrate", "arbiter", "budget", "oversee", "walkthrough", "kumite"]
 AGENTS = ["implementer", "reviewer", "researcher"]
 
 

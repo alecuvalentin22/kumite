@@ -37,6 +37,13 @@ class PartsSync(unittest.TestCase):
         self.assertEqual(missing_entries(["tools/run_usage.py"], text), [])
         self.assertTrue((ROOT / "tools" / "run_usage.py").is_file())
 
+    def test_parts_names_the_tools_new_in_0_1_13_once_each(self):
+        # Wrong version: a merge that keeps the row of one side only, or both copies of a row.
+        rows = [line for line in (ROOT / "docs" / "parts.md").read_text(encoding="utf-8").splitlines() if line.startswith("|")]
+        for tool in ("tools/gate_inputs.py", "tools/run_ends.py", "tools/walkthrough.py"):
+            self.assertEqual(sum("`%s`" % tool in row for row in rows), 1, tool)
+            self.assertTrue((ROOT / tool).is_file(), tool)
+
     def test_parts_names_the_run_limited_tool(self):
         text = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")
         self.assertEqual(missing_entries(["tools/run_limited.py"], text), [])

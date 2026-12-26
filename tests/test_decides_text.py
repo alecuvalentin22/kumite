@@ -18,7 +18,7 @@ NEVER = ("goal and scope", "spend", "caps on tokens, money or time", "acceptance
          "anything that leaves the machine", "credentials", "permissions", "the `approved` mark",
          "removing what others made", "the line itself")
 # The files that the scans must find: one that shows fewer fails instead of passing on less text.
-SKILL_COUNT, AGENT_COUNT, TOOL_COUNT, DOC_COUNT = 11, 3, 17, 11
+SKILL_COUNT, AGENT_COUNT, TOOL_COUNT, DOC_COUNT = 12, 3, 18, 12
 COPY_AT = 3                 # this many of the limits in one other section are a second list; today the most is 2
 CAN = ("rounds", "readings", "gates", "counts", "design", "order", "splitting", "retries")
 

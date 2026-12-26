@@ -1725,10 +1725,11 @@ class AcceptedResidualTests(unittest.TestCase):
         self.assertIn("the finding stays open", read_kit("kit/skills/spar.md"))
 
 
-KIT_WORD_LIMIT = 22200                          # kit/skills and kit/agents together, as at the v0.1.10 tag
+KIT_WORD_LIMIT = 22200                          # kit/skills and kit/agents together, walkthrough.md left out: their size at the v0.1.10 tag, which had no walkthrough.md
 KIT_LINE_LIMIT = 846                            # the same, in lines
+WALKTHROUGH_WORD_LIMIT, WALKTHROUGH_LINE_LIMIT = 1478, 72     # kit/skills/walkthrough.md alone: exactly its size, new in 0.1.13
 KIT_LOCATION_WORD_LIMIT, KIT_LOCATION_LINE_LIMIT = 622, 22     # harnesses/*/kit-location.md together, as at the v0.1.10 tag
-KIT_SKILL_COUNT, KIT_AGENT_COUNT = 11, 3        # the .md files in kit/skills and in kit/agents
+KIT_SKILL_COUNT, KIT_AGENT_COUNT = 12, 3        # the .md files in kit/skills and in kit/agents
 KIT_LOCATION_COUNT = 2                          # the harnesses/*/kit-location.md files (the Codex harness has none)
 
 
@@ -1939,20 +1940,41 @@ class ResearcherTextTests(unittest.TestCase):
             self.assertLessEqual(len(p.read_text(encoding="utf-8").splitlines()), 90, p.name)
 
 
+def kit_size_faults(texts):
+    """The limits that TEXTS, {file name: text} of kit/skills and kit/agents, break. walkthrough.md must have exactly its own size, so that
+    room which it gives up is taken out of its limit; it never counts for the others."""
+    others = [text for name, text in texts.items() if name != "walkthrough.md"]
+    own = texts["walkthrough.md"]
+    return [label for label, bad in (
+        ("kit words", sum(len(t.split()) for t in others) > KIT_WORD_LIMIT), ("kit lines", sum(len(t.splitlines()) for t in others) > KIT_LINE_LIMIT),
+        ("walkthrough words", len(own.split()) != WALKTHROUGH_WORD_LIMIT), ("walkthrough lines", len(own.splitlines()) != WALKTHROUGH_LINE_LIMIT)) if bad]
+
+
 class SizeGateTests(unittest.TestCase):
-    """The text budget: run history moved out of the skills, so the kit text may not grow past the v0.1.10 tag."""
+    """The text budget: the kit text may not grow past the v0.1.10 tag, and the skill walkthrough, new in 0.1.13, has exactly the size named above."""
 
     def test_the_kit_text_and_the_kit_locations_stay_within_the_size_of_the_tag_each_limit_alone(self):
         # Wrong version: one more word in a kit file, or one more line in a kit location, passes a test that adds the limits.
         kit = kit_listing(ROOT / "kit" / "skills", KIT_SKILL_COUNT) + kit_listing(ROOT / "kit" / "agents", KIT_AGENT_COUNT)
-        places = kit_location_files(ROOT / "harnesses", KIT_LOCATION_COUNT)
-        counts = (("kit words", sum(len(p.read_text(encoding="utf-8").split()) for p in kit), KIT_WORD_LIMIT),
-                  ("kit lines", sum(len(p.read_text(encoding="utf-8").splitlines()) for p in kit), KIT_LINE_LIMIT),
-                  ("kit-location words", sum(len(p.read_text(encoding="utf-8").split()) for p in places), KIT_LOCATION_WORD_LIMIT),
-                  ("kit-location lines", sum(len(p.read_text(encoding="utf-8").splitlines()) for p in places), KIT_LOCATION_LINE_LIMIT))
-        for label, count, limit in counts:
-            with self.subTest(limit=label):
-                self.assertLessEqual(count, limit)
+        self.assertEqual(kit_size_faults({p.name: p.read_text(encoding="utf-8") for p in kit}), [])
+        places = [p.read_text(encoding="utf-8") for p in kit_location_files(ROOT / "harnesses", KIT_LOCATION_COUNT)]
+        self.assertLessEqual(sum(len(t.split()) for t in places), KIT_LOCATION_WORD_LIMIT)
+        self.assertLessEqual(sum(len(t.splitlines()) for t in places), KIT_LOCATION_LINE_LIMIT)
+
+    def test_a_text_that_moves_between_walkthrough_and_the_other_texts_gets_no_room(self):
+        # Wrong version: one sum of both limits, which stays the same when a text moves; or a limit of walkthrough.md that a shorter text passes.
+        def texts(words, lines, own_words, own_lines):
+            return {name: "w " * (w - n) + "w\n" * n for name, w, n in (("spar.md", words, lines), ("walkthrough.md", own_words, own_lines))}
+        full = (KIT_WORD_LIMIT, KIT_LINE_LIMIT, WALKTHROUGH_WORD_LIMIT, WALKTHROUGH_LINE_LIMIT)
+        self.assertEqual(kit_size_faults(texts(*full)), [])
+        self.assertEqual(kit_size_faults(texts(full[0] - 9, full[1] - 9, *full[2:])), [])
+        for change, faults in (((1, 0, -1, 0), ["kit words", "walkthrough words"]), ((0, 1, 0, -1), ["kit lines", "walkthrough lines"]),
+                               ((-1, 0, 1, 0), ["walkthrough words"]), ((0, -1, 0, 1), ["walkthrough lines"]),
+                               ((1, 0, 0, 0), ["kit words"]), ((0, 1, 0, 0), ["kit lines"])):
+            with self.subTest(change=change):
+                self.assertEqual(kit_size_faults(texts(*[n + c for n, c in zip(full, change)])), faults)
+        with self.assertRaises(KeyError):
+            kit_size_faults({"spar.md": "w\n"})
 
     def test_a_folder_that_cannot_be_read_raises_and_a_wrong_count_fails(self):
         # Wrong version: Path.glob, which on Python 3.9 shows a folder it cannot read as empty, so the size gate counts less and passes.
