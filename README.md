@@ -52,7 +52,8 @@ python3 install.py --harness copilot
 
 This is a dry run; add `--apply` to write. Run it from a kit checkout and set `--target <your project>`; the
 install does not copy `kumite_models/`, so the models command also runs from the kit checkout. With `--force` an
-existing file is saved as `<name>.kumite-bak` before it is replaced; if it cannot be saved there, nothing is written. It looks for links
+existing file is saved as `<name>.kumite-bak` before it is replaced. All files are looked at before the first write; if a later write or
+backup then fails, the files before it stay written, and no changed file is lost. It looks for links
 on the paths it is about to write, and stops before any write when it finds one, with `--force` too.
 
 <p align="center">
@@ -69,7 +70,8 @@ on the paths it is about to write, and stops before any write when it finds one,
 5. To choose models or guard limits, see `docs/models.md` and `docs/context-guard.md`. The user file for the models
    reader is named by `KUMITE_MODELS_CONFIG`; the guard's is named by `KUMITE_USER_CONFIG`; they are different files.
 6. The guard keeps its state per user, in `~/.local/state/kumite/guard` (see `docs/context-guard.md` for `KUMITE_STATE_DIR` and `XDG_STATE_HOME`). A project's `fillguard.json` stays in `<project>/.kumite/` and can only lower the warning limit; every other setting goes in the file that `KUMITE_USER_CONFIG` names (an absolute path), or in the environment: `FILLGUARD_OFF`, `FILLGUARD_WARN_TOKENS`, `FILLGUARD_BLOCK_TOKENS`. Add `.kumite/` to your project's `.gitignore`.
-7. To remove an install, delete the paths that its dry run lists without a mark (a marked one may be your own file: `docs/harnesses.md`; restore any `.kumite-bak`), or run
+7. To remove an install, take the dry run of kit 0.1.13 or later (an older one marks nothing) and delete the paths that it lists without a mark. A marked one may be your own
+   file: keep a copy of it elsewhere first, and only then restore a `.kumite-bak` over it (`docs/harnesses.md`, "Uninstall"). A plugin install: run
    `claude plugin uninstall kumite@kumite`.
 
 ## What a lead can do
@@ -159,7 +161,7 @@ the agent's own statement, and that a line was written before its action cannot 
 </p>
 
 <p align="center">
-  <img src="docs/images/focus-check.svg" alt="focus_check.py takes a focus folder and changes nothing. It reads log.md, next.md, the intents folder and the HANDED-BACK markers, and looks whether charter.md is there; without it next.md is not compared. K1, form: every Intent has a unit and four parts, and a git merge is in one accepted form. K2, pairing: each intent reference names an earlier Intent, with one running entry and one closing Result at most. K3, new files: every closing Result has new files, and undeclared fails until a later entry says Handled. K4, records: a writing agent's Intent lists its record, which has well formed I and R lines; conduct.md says when it may be missing. K5, hand-back: the last line of each HANDED-BACK marker, except one from before the first Intent, closes the Intent that wrote it; while one of these is still named HANDED-BACK, an open Intent needs an - Id: entry. K6, merge evidence, has no box: each merge Intent of log.md has a passing review or the owner's word in an earlier entry. Exit 0 is a pass, exit 1 is one or more failures, exit 2 is a usage error or a read failure, a missing log.md too. Other open Intents are printed and do not fail. K3 and K4 prove form, not truth." width="100%">
+  <img src="docs/images/focus-check.svg" alt="focus_check.py takes a focus folder and changes nothing. It reads log.md, next.md, the intents folder and the HANDED-BACK markers, and looks whether charter.md is there; without it next.md is not compared. K1, form: every Intent has a unit and four parts, and a git merge is in one accepted form. K2, pairing: each intent reference names an earlier Intent, with one running entry and one closing Result at most. K3, new files: every closing Result has new files, and undeclared fails until a later entry says Handled. K4, records: a writing agent's Intent lists its record, which has well formed I and R lines; conduct.md says when it may be missing. K5, hand-back: the last line of each HANDED-BACK marker, except one from before the first Intent, closes the Intent that wrote it; while one of these is still named HANDED-BACK, an open Intent needs an - Id: entry. K6, merge evidence, has no box: each merge Intent of log.md has a passing review or the owner's word in an earlier entry; a single merge whose Result says that it failed needs none, and under kit 0.1.12 or older a miss is only noted. Exit 0 is a pass, exit 1 is one or more failures, exit 2 is a usage error or a read failure, a missing log.md too. Other open Intents are printed and do not fail. K3 and K4 prove form, not truth." width="100%">
 </p>
 
 The hand-back stop (`handover.md`) has four calls. The old lead runs

@@ -316,9 +316,21 @@ class HeadTests(Case):
                                lambda repo: self.git("checkout", "-q", "--detach", moves.pop()) or None):
             self.refused(("head", self.base))
         self.git("checkout", "-q", "--detach", self.head)
-        with mock.patch.object(gate_inputs, "check_record", lambda path, *args: (        # only the last record
-                (self.repo / "new").touch() if path.endswith("env.txt") else None)):
-            self.refused(("worktree", "?? new"))
+        # Wrong version: both are read again before the second look at the files and records. So the change comes only
+        # with the second look at the last record.
+        for change, wrong in ((lambda: self.git("checkout", "-q", "--detach", self.base), ("head", self.base)),
+                              (lambda: (self.repo / "new").touch(), ("worktree", "?? new"))):
+            looks = []
+
+            def last(path, *_):
+                if path.endswith("env.txt"):
+                    looks.append(path)
+                    if len(looks) == 2:
+                        change()
+            with self.subTest(wrong=wrong[0]), mock.patch.object(gate_inputs, "check_record", last):
+                self.refused(wrong)
+                self.assertEqual(len(looks), 2)
+            self.git("checkout", "-q", "--detach", self.head)
 
     def test_an_input_that_changes_for_good_during_the_check_is_refused(self):
         real = gate_inputs.check_record

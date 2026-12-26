@@ -6,6 +6,7 @@ Usage: python3 install.py --harness {claude-code,copilot,codex} [--target DIR] [
 For codex the target is the Codex home (default: $CODEX_HOME, else ~/.codex), not a project folder.
 A link below the target is never written through, also with --force: the run stops before any write.
 --force overwrites a changed file only when its bytes stand in a regular <name>.kumite-bak beside it.
+All files are looked at before the first write. If a later write or backup fails, the files before it stay written.
 """
 import argparse
 import json
@@ -57,7 +58,9 @@ def plan(harness, target=None):
 
 
 def _look(path):
-    """True when something is at `path`, False when nothing is, and for a link the path it holds."""
+    """True when something is at `path`, False when nothing is, and for a link the path it holds.
+
+    Only "not found" means that nothing is there; any other error comes out."""
     try:
         mode = os.lstat(str(path)).st_mode
     except FileNotFoundError:
@@ -92,7 +95,7 @@ def text_of(src):
 def difference(path, new):
     """None when nothing or a file with the bytes `new` is at `path`, else what stands there. Only a regular file is opened."""
     try:
-        if not os.path.lexists(str(path)):
+        if not _look(path):
             return None
         if not stat.S_ISREG(os.lstat(str(path)).st_mode):
             return "something that is not a regular file"
@@ -111,16 +114,21 @@ def unsaved(dest, new, saved=False):
         return None
     if found != "a different file":
         return "%s stands there" % found
-    if not os.path.lexists(str(backup)):
-        return "%s is not there" % backup.name if saved else None
     try:
-        found = difference(backup, dest.read_bytes())
-        if found == "a different file":
-            return "it differs from the earlier %s; move or delete that backup first" % backup.name
-        if found:
-            return "%s stands at %s, so it is no copy; move that away first" % (found, backup.name)
-        if os.path.samefile(str(dest), str(backup)):
-            return "%s is the same file under a second name, so it is no copy; move that away first" % backup.name
+        if _look(backup):
+            found = difference(backup, dest.read_bytes())
+            if found == "a different file":
+                return "it differs from the earlier %s; move or delete that backup first" % backup.name
+            if found:
+                return "%s stands at %s, so it is no copy; move that away first" % (found, backup.name)
+            if os.path.samefile(str(dest), str(backup)):
+                return "%s is the same file under a second name, so it is no copy; move that away first" % backup.name
+        elif saved:
+            return "%s is not there" % backup.name
+        names = os.lstat(str(dest)).st_nlink
+        if names != 1:
+            return ("it has %d names (hard links), so writing here would change the file under its other names too; "
+                    "put a copy of it in its place first" % names)
     except OSError as exc:
         return "it cannot be compared with %s, %s" % (backup.name, exc.__class__.__name__)
     return None
@@ -165,7 +173,12 @@ def main(argv=None):
     else:
         if not args.force:
             for rel in sorted(files):
-                if (target / rel).exists():
+                try:
+                    there = _look(target / rel)
+                except OSError as exc:
+                    print("cannot look at %s (%s): nothing is written" % (rel, exc.__class__.__name__), file=sys.stderr)
+                    return 1
+                if there:
                     print("refusing to overwrite %s (use --force)" % rel, file=sys.stderr)
                     return 1
         for rel in sorted(files):          # all are looked at before the first write
@@ -177,7 +190,12 @@ def main(argv=None):
             dest, new = target / rel, text_of(files[rel])
             dest.parent.mkdir(parents=True, exist_ok=True)
             backup = dest.with_name(dest.name + ".kumite-bak")
-            if dest.exists() and not os.path.lexists(str(backup)):      # only reached with --force
+            try:
+                save = _look(dest) and not _look(backup)                # only reached with --force
+            except OSError as exc:
+                print("stopped before %s: cannot look at it or its backup, %s" % (rel, exc.__class__.__name__), file=sys.stderr)
+                return 1
+            if save:
                 with open(str(backup), "xb") as f:                      # x: never over something that came there since
                     f.write(dest.read_bytes())
                 print("saved " + backup.relative_to(target).as_posix())
@@ -196,7 +214,7 @@ def main(argv=None):
         print("")
         print("Codex lists a new hook as untrusted: review and trust it inside Codex before it can run.")
         print("An existing hooks.json is never merged: with --force it is saved as hooks.json.kumite-bak first.")
-        print("If hooks.json.kumite-bak already exists and hooks.json differs from it, --force refuses.")
+        print("If hooks.json.kumite-bak already exists and hooks.json differs from both it and the kit's text, --force refuses.")
     return 0
 
 
