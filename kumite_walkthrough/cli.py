@@ -244,7 +244,7 @@ def _walk(result, keys, args):
     a signal that ends the run is not."""
     out = _stdout()
     curses = None if args.plain or not (keys.isatty() and out.isatty()) else _full_screen()
-    if args.auto and curses is None:
+    if args.auto and curses is None and not viewer_plain.timed(keys):
         _say("--auto has no effect: this viewer has no timer yet")
     late = []  # what would be printed into the full screen
     voice = not speech.muted(args.no_speak) and speech.refusal() is None
@@ -253,7 +253,7 @@ def _walk(result, keys, args):
         with writing_to(out):
             fresh = cover.again(result)
             if curses is None:
-                viewer_plain.run(fresh, keys, out, speaker=speaker, speak=args.speak and voice)
+                viewer_plain.run(fresh, keys, out, speaker=speaker, speak=args.speak and voice, auto=args.auto, auto_seconds=args.auto_seconds)
             else:
                 if keys is not sys.stdin:  # curses reads file descriptor 0
                     term.put_on_stdin(keys)
@@ -320,8 +320,8 @@ def build_parser():
     p = commands.add_parser("view", help="check, then show the tour stop by stop")
     file(p)
     p.add_argument("--plain", action="store_true", help="the viewer that prints lines; also used when the full screen cannot be shown")
-    p.add_argument("--auto", action="store_true", help="go to the next stop by itself (full screen only for now)")
-    p.add_argument("--auto-seconds", metavar="N", type=_seconds, default=20, help="how long --auto shows a stop, 1 to 600 (default: 20)")
+    p.add_argument("--auto", action="store_true", help="go to the next stop by itself; needs a terminal for the keys, and on Windows the full screen")
+    p.add_argument("--auto-seconds", metavar="N", type=_seconds, default=20, help="how long --auto shows a stop, in either viewer, 1 to 600 (default: 20)")
     p.add_argument("--speak", action="store_true", help="read each stop aloud; macOS only, with its command say")
     p.add_argument("--no-speak", action="store_true", help="no speech in this run, also with --speak; KUMITE_NO_SPEECH=1 does the same")
     p.add_argument("--no-color", action="store_true", help="no colours")

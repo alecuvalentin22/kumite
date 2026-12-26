@@ -93,7 +93,7 @@ last two are said in one line on standard error. With FILE `-` the keys are read
 | Flag | Does |
 |---|---|
 | `--plain` | prints one stop at a time and waits for a line |
-| `--auto` | goes to the next stop by itself; full screen only for now, else a line says that it has no effect |
+| `--auto` | goes to the next stop by itself; where it cannot, a line says that it has no effect |
 | `--auto-seconds N` | how long `--auto` shows a stop: 1 to 600, 20 by default |
 | `--speak` | reads the heading and the story of each stop aloud, masked like what is shown |
 | `--no-speak` | no speech in this run, also with `--speak`; the variable `KUMITE_NO_SPEECH=1` does the same |
@@ -101,6 +101,13 @@ last two are said in one line on standard error. With FILE `-` the keys are read
 | `--popup` | shows it in a popup over the panes of tmux, and ends with the exit code from there |
 
 `KUMITE_NO_MOTION=1` stops only the slow blinking of the parts of the current stop.
+
+With `--plain` too, `--auto` works where the keys come from a terminal, but not on Windows: there only the full screen
+has a timer. A line that you began to type is kept when the next stop comes.
+
+```
+python3 <kit>/tools/walkthrough.py view tour.json --plain --auto --auto-seconds 30
+```
 
 Speech is there on macOS only, with its command `say`. Elsewhere, or without `say`, `--speak` is refused with one
 sentence and exit 2 before anything is shown, unless speech is turned off. Without `--speak` a tour starts silent, and
@@ -129,7 +136,7 @@ does not start, or is closed from outside, is exit 2.
 | `a` | what to look at before approving, and the commands for after the merge |
 | `u` | the problems, and the hunks that no stop claims |
 | `j` `k`, `J` `K` | full screen: scroll the diff, scroll the text |
-| `t` or space | full screen: start or stop going on by itself |
+| `t` (full screen: also space) | start or stop going on by itself, where `--auto` works |
 | `s` | speech on or off, where it is there; else a line says that there is none |
 | `r` | reads this stop again, while speech is on |
 | `q` | leave |

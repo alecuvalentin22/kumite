@@ -465,7 +465,8 @@ class ChoiceTests(Base):
         self.assertEqual(self.view("--auto", "--auto-seconds", "600", "--no-color")[2][0][3:], (True, 600, False))
         for args, tty in ((("--plain",), (True, True)), ((), (False, True)), ((), (True, False))):
             self.assertEqual(self.view(*args, tty=tty), (0, "", None, True))
-            self.assertEqual(self.view("--auto", *args, tty=tty)[1], "walkthrough: --auto has no effect: this viewer has no timer yet\n")
+            why = "" if tty[0] else "walkthrough: --auto has no effect: this viewer has no timer yet\n"
+            self.assertEqual(self.view("--auto", *args, tty=tty)[1], why)
 
     def test_failed_curses_import_selects_plain(self):
         with mock.patch.dict(sys.modules, {"curses": None}):

@@ -79,11 +79,12 @@ class PageTests(unittest.TestCase):
                        "by its full path", "refuses a path with a backslash", "are cut with `~`", "the first stays written"):
             self.assertIn(phrase, " ".join(PAGE.split()))
 
-    def test_the_limits_of_speech_are_on_the_page(self):
+    def test_the_limits_of_speech_and_of_the_timer_are_on_the_page(self):
         page = " ".join(PAGE.split())
-        for phrase in ("Speech is there on macOS only, with its command `say`.", "Nobody has tried speech by ear."):
+        for phrase in ("Speech is there on macOS only, with its command `say`.", "Nobody has tried speech by ear.",
+                       "but not on Windows: there only the full screen has a timer"):
             self.assertIn(phrase, page)
-        self.assertIn("view tour.json --speak", CALL.findall(PAGE))
+        self.assertLessEqual({"view tour.json --speak", "view tour.json --plain --auto --auto-seconds 30"}, set(CALL.findall(PAGE)))
 
 
 if __name__ == "__main__":

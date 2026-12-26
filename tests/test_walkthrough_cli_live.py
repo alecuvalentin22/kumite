@@ -171,6 +171,23 @@ class LiveTests(Base):
         code, shown = self.run_it(self.args + ["--speak", "--plain"], ("Stop 1 of 2", b"q\n"))
         self.assertEqual((code, shown.count(line)), (0, 1), shown)
 
+    def test_auto_goes_on_by_itself_in_the_plain_viewer_on_a_terminal(self):
+        began = time.monotonic()
+        code, shown = self.run_it(self.args + ["--plain", "--auto", "--auto-seconds", "1"], ("Stop 2 of 2", b""), ("end of tour", b"q\n"))
+        self.assertEqual((code, "no effect" in shown), (0, False), shown)
+        self.assertGreater(time.monotonic() - began, 2)  # the seconds are those of the flag, for both stops
+        self.assertLess(time.monotonic() - began, 15)
+
+    def test_auto_with_speech_waits_for_the_end_of_the_text(self):
+        self.script("say", '#!/bin/sh\ncat >> "%s"\n' % self.said)
+        code, shown = self.run_it(self.args + ["--plain", "--auto", "--speak"], ("end of tour", b"q\n"))  # not 2 times 20 seconds
+        self.assertEqual((code, self.heard()), (0, self.story() * 2), shown)
+
+    def test_auto_without_a_terminal_has_no_effect_and_says_so(self):
+        code, out, err = tool(*self.args + ["--plain", "--auto"], input=b"q\n")
+        self.assertEqual((code, err), (0, "walkthrough: --auto has no effect: this viewer has no timer yet\n"))
+        self.assertNotIn("by itself", out)
+
     def test_what_is_spoken_is_masked(self):
         tour, word = json.loads(Path(self.path).read_text(encoding="utf-8")), "gh" + "p_" + "a1B2" * 9
         tour["stops"][0]["story"] = "It sends " + word

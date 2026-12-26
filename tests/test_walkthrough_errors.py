@@ -189,7 +189,7 @@ class SaidTests(unittest.TestCase):
                 with mock.patch.object(sys, "stderr", shut):
                     texts["error output"] = problem(cli._err, "x")
                 with mock.patch.object(viewer_plain, "run", fail), mock.patch.object(cover, "again"):
-                    texts["view"] = problem(cli._walk, None, None, types.SimpleNamespace(plain=True, auto=False, speak=False, no_speak=True))
+                    texts["view"] = problem(cli._walk, None, None, types.SimpleNamespace(plain=True, auto=False, auto_seconds=20, speak=False, no_speak=True))
             with mock.patch.object(cli.describe, "plain", side_effect=RuntimeError(says)):
                 texts["internal"] = main("format")
             with mock.patch.object(viewer_plain, "Pages"), mock.patch.object(viewer_plain, "Player", return_value=mock.Mock(screen="stop")), mock.patch.object(viewer_plain, "_write"):
