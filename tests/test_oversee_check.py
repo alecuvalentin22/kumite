@@ -157,6 +157,56 @@ class CheckTests(unittest.TestCase):
         self.assertEqual((code, out), (2, ""))
         self.assertIn("cannot read charter", err)
 
+    def agora_world(self, *lines):
+        """One row that is fine with and without Agora; its charter ends with the given lines."""
+        w = World(self)
+        w.feature("a", agora=False)
+        w.row("a")
+        charter = w.root / "focus" / "a" / "charter.md"
+        with charter.open("a", encoding="utf-8") as out:
+            out.write("".join(line + "\n" for line in lines))
+        return w, charter
+
+    def test_an_agora_line_with_no_value_is_refused(self):
+        example = [line for line in (ROOT / "examples" / "focus" / "charter.md").read_text(encoding="utf-8").splitlines()
+                   if line.startswith("- Agora:")]
+        self.assertEqual(len(example), 1)
+        full = "- Agora: http://127.0.0.1:8080, demo, main, owner"
+        cases = [(line,) for line in (
+            "Agora:", "- Agora:", "* agora:", "  - Agora:", "- Agora:   ", "- Agora:\t", "- Agora: <!-- later -->",
+            "- Agora: <!-- http://127.0.0.1:8080 -->", "- Agora: <!-- it goes on", "- Agora: # later",
+            "- Agora: <base URL>, <project>, <main-session participant>, <owner>", example[0],
+            example[0] + " <!-- later -->")]
+        cases += [("- Agora:", full), (full, "- Agora:"), ("## Scope", "- Agora:"), ("```", "- Agora:", "```")]
+        for lines in cases:
+            with self.subTest(lines=lines):
+                w, charter = self.agora_world(*lines)
+                number = 6 + next(i for i, line in enumerate(lines, 1) if "gora:" in line and line != full)
+                want = (2, "", "oversee_check: cannot judge charter %s: line %d is an `Agora:` line with no value; fill it,"
+                               " or remove it to run without Agora\n" % (charter.resolve(), number))
+                self.assertEqual(w.check(), want)
+                self.assertEqual(w.start("a", offered_at="none"), want)
+
+    def test_an_agora_line_with_a_value_and_none_at_all_are_judged_as_before(self):
+        for line in ("- Agora: http://127.0.0.1:8080, demo, main, owner", "Agora:http://127.0.0.1:8080, demo, main, owner",
+                     "- Agora: http://127.0.0.1:8080, demo, main, owner <!-- local -->",
+                     "- Agora: <!-- local --> http://127.0.0.1:8080, demo, main, owner",
+                     "- Agora: <http://127.0.0.1:8080>, demo, main, owner",
+                     "- Agora: <base URL>, demo, main, owner",      # partly filled: not judged here
+                     "- Agora: <https://a.example>, demo, main, owner, approved 2026-01-02 <https://a.example>"):
+            with self.subTest(line=line):
+                w, _ = self.agora_world(line)
+                self.assertEqual(w.start("a")[0], 0)
+                w.rows = []
+                w.row("a", handover="none")           # the line is seen: a start needs a hand-over
+                self.assertEqual(w.start("a")[0], 3)
+        for lines in ((), ("The Agora: line is left out.",), ("This feature does not use Agora:",), ("Agora",)):
+            with self.subTest(lines=lines):
+                w, _ = self.agora_world(*lines)
+                w.rows = []
+                w.row("a", scope="", handover="", lead="", session="", budget="", reported="")
+                self.assertEqual(w.start("a", offered_at="none")[0], 0)
+
     def test_unreadable_portfolio_and_usage_are_exit_2(self):
         self.assertEqual(run_tool("--portfolio", str(ROOT / "no-such-file.md"))[0], 2)
         self.assertEqual(run_tool()[0], 2)

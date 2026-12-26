@@ -18,8 +18,8 @@ now: the prospective count, the load, Agora being reachable, and a hand-over tha
 exit 0 it prints the state cell the main session writes.
 
 Exit codes: 0 ok, 1 a bad row or a count over its limit (one line per problem on
-stderr), 2 a usage error or a file that cannot be read, 3 --start refused (the reason
-is on stdout).
+stderr), 2 a usage error, a file that cannot be read or a charter with an `Agora:` line
+that has no value, 3 --start refused (the reason is on stdout).
 """
 import argparse
 import math
@@ -53,6 +53,8 @@ STATE_PATTERNS = (
 )
 CAP_LINE = re.compile(r"^\s*[-*]?\s*Most units running at once:\s*(.*?)\s*$", re.I)
 AGORA_LINE = re.compile(r"^\s*[-*]?\s*Agora:\s*\S", re.I)
+AGORA_VALUE = re.compile(r"^\s*[-*]?\s*Agora:(.*)$", re.I)
+COMMENT = re.compile(r"<!--.*?(?:-->|$)")
 WHOLE = re.compile(r"^[0-9]+")
 
 
@@ -135,13 +137,23 @@ def parse_state(cell):
     return None
 
 
-def charter_facts(text):
+def no_value(value):
+    """True for nothing, only a comment, or only the template's `<...>` text (an address in `<...>` is a value)."""
+    value = COMMENT.sub("", value).strip()
+    return not value or value[0] == "#" or (value[0] == "<" and value[-1] == ">" and "://" not in value)
+
+
+def charter_facts(text, path):
     cap, agora = None, False
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), 1):
         m = CAP_LINE.match(line)
         if m and cap is None:
             n = WHOLE.match(m.group(1))
             cap = int(n.group(0)) if n else 1       # no number named: one unit at a time
+        m = AGORA_VALUE.match(line)
+        if m and no_value(m.group(1)):
+            raise Usage("cannot judge charter %s: line %d is an `Agora:` line with no value; fill it, or remove it"
+                        " to run without Agora" % (path, number))
         if AGORA_LINE.match(line):
             agora = True
     return (1 if cap is None else cap), agora
@@ -208,7 +220,7 @@ def check_row(row, base, problems):
     if not path.is_dir():
         bad("focus folder %s does not exist" % folder)
         return False
-    row.charter_cap, row.agora = charter_facts(read(path / "charter.md", "charter"))
+    row.charter_cap, row.agora = charter_facts(read(path / "charter.md", "charter"), path / "charter.md")
     units = path / "units.md"
     try:
         os.lstat(units)
