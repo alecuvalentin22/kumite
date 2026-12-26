@@ -10,6 +10,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import focus_check  # noqa: E402
 import focus_doctor  # noqa: E402
 
 PAGE = "docs/review-rounds.md"
@@ -89,7 +90,8 @@ class FindingsOnTestsTests(TextCase):
                  "a missing test for a stated case, a test that passes on a wrong result.")
 
     def test_page_table_gives_each_kind_its_effect(self):
-        rows = [[cell.strip() for cell in ln.strip("|").split("|")] for ln in read(PAGE).splitlines() if ln.startswith("| ")]
+        first = read(PAGE).split("## Part 2")[0]
+        rows = [[cell.strip() for cell in ln.strip("|").split("|")] for ln in first.splitlines() if ln.startswith("| ")]
         self.assertEqual(dict(rows[1:]), {
             "a case that the brief states has no test": "holds the merge",
             "a test passes on a wrong result": "holds the merge",
@@ -148,7 +150,80 @@ class PageTests(TextCase):
                  "It also covers the readers of each field, file format or exit code that the mend changed",
                  "A reader elsewhere took the missing exit file for \"no valid answer\", although the answer was complete.")
         self.has(part("kit/skills/quick-lane.md", "## Review labels"),
-                 "The recheck covers only the blocker and important fixes and the readers of what they changed.")
+                 "The recheck covers only the blocker and important fixes and the readers of what they changed;")
+
+
+def choice_due(counts):
+    """The first case of the page for one row of counts, worked out here and not read from the page."""
+    return len(counts) >= 3 and counts[-1] > 0 and counts[-1] >= min(counts[:-1])
+
+
+class ChoiceTests(TextCase):
+    """When rounds end: part 2 of the page, and the short rule in quick-lane.md, "Rounds"."""
+
+    def lane(self):
+        text = part("kit/skills/quick-lane.md", "## Rounds")
+        self.assertEqual(text.count("**Choice, first:** "), 1)
+        return text.split("**Choice, first:** ")[1].split(" A review cut off")[0]
+
+    def test_quick_lane_says_when_the_choice_is_due_and_what_it_is(self):
+        self.has(self.lane(), "after three complete readings with the open blocker and important findings, new ones too, not below "
+                 "the lowest earlier count, or three in a row that fault one module's design,",
+                 "go on with a named aim and number of readings, smaller, or later.", "an earlier limit wins.",
+                 "Rest: `<kit>/%s`, part 2." % PAGE)
+
+    def test_page_has_both_cases_and_the_other_limits(self):
+        self.has(part(PAGE, "### When the choice is due"),
+                 "Three or more readings are complete, at least one blocker or important finding is open, and the newest count is "
+                 "not below the lowest earlier count.",
+                 "Three complete readings in a row each named a fault of the same module's design.",
+                 "with the new ones in it.", "An earlier limit of another rule wins. The 2 rounds and 6 sessions of `spar.md`",
+                 "A partial, declined or cut-off review is none.", "A new lead resets no count.")
+
+    def test_the_worked_example_follows_the_rule(self):
+        rows = [[cell.strip() for cell in ln.strip("|").split("|")] for ln in read(PAGE).splitlines() if ln.startswith("| 1")]
+        found = {row[0]: row[3].split(",")[0] for row in rows}
+        self.assertEqual((found["12, 9, 10"], found["12, 9, 7"]), ("yes", "no"))
+        for row in rows:
+            counts = [int(count) for count in row[0].split(",")]
+            with self.subTest(counts=counts):
+                self.assertEqual([int(row[1]), int(row[2])], [min(counts[:-1]), counts[-1]])
+                self.assertEqual(row[3].split(",")[0], "yes" if choice_due(counts) else "no")
+
+    def test_the_choice_closes_nothing_and_merge_is_no_part_of_it(self):
+        self.has(self.lane(), "It closes no finding and is no PASS;")
+        self.assertNotIn("merge", self.lane().lower())
+        text = part(PAGE, "### The choice")
+        self.has(text, "Merge is not among the choices. The choice closes no finding and is no `PASS`.",
+                 "1. Go on, with a named aim and a number of readings.", "2. Smaller:", "3. Later:")
+        self.assertNotIn(" 4. ", text)
+
+    def test_the_decides_line_says_who_chooses_from_one_table(self):
+        self.has(self.lane(), "whoever the charter's `Decides:` line names (none: the owner) picks:")
+        self.has(part(PAGE, "### The choice"), "The `Decides:` line of the charter (`handover.md`) says who chooses.",
+                 "With no such line, or no charter, the owner does.", "Whoever chooses gets all open findings as one table:")
+
+    def test_a_finding_answered_with_a_quote_returns_only_with_a_reason(self):
+        self.has(line("kit/skills/quick-lane.md", "- The implementer answers each number:"),
+                 "One answered with a quoted line returns only with why the quote fails. Narrow the claim before adding mechanism.")
+        self.has(part(PAGE, "### A finding that comes back"), "comes back only with the reason why the quote fails.",
+                 "a missing reason closes nothing.", "try the narrower claim first.")
+
+    def test_a_small_fix_gets_a_small_reading_and_every_merge_its_pass(self):
+        self.has(part("kit/skills/quick-lane.md", "## Review labels"),
+                 "the readers of what they changed; all again only if the design changed.")
+        self.has(part(PAGE, "### How much is read again"), "The size of a review follows the risk of the change.",
+                 "only the fix and what it touches are read again;", "A full reading comes back only when the design changed.",
+                 "each commit that merges still needs its own `PASS`")
+
+    def test_the_lead_counts_in_the_form_that_the_log_check_reads(self):
+        self.has(self.lane(), "The lead logs each count; no tool does.")
+        self.has(part(PAGE, "### The counts in the log"), "No tool counts the readings or says that a choice is due.")
+        item = line(PAGE, "    - Reviews: ")[len("    - Reviews: "):]
+        # Wrong version: a `;` or a second verdict word in the item, which K6 takes for a review in another form.
+        self.assertNotIn(";", item)
+        self.assertEqual(focus_check.ITEM.fullmatch(item).group(1, 2), ("<reviewer model>", "ISSUES"))
+        self.assertEqual(len(focus_check.VERDICT.findall(item)), 1)
 
 
 class ReadmeTests(TextCase):
