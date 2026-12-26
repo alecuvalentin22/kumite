@@ -36,6 +36,15 @@ class Clock:
         self.at.get(len(self.naps), lambda: None)()
 
 
+def there(path):
+    """Whether `path` is there. Any other error comes out: it does not show that nothing is there."""
+    try:
+        os.lstat(str(path))
+    except FileNotFoundError:
+        return False
+    return True
+
+
 class Case(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -238,7 +247,7 @@ class EvidenceTests(Case):
             self.exit.unlink(missing_ok=True)
 
             def late(asked):
-                if asked != str(self.exit) and not self.exit.exists():
+                if asked != str(self.exit) and not there(self.exit):
                     [Path(name).write_text("0\n") for name in (str(self.exit), two)]
                 return really(asked)
             with mock.patch.object(run_ends, "exit_file", late):
@@ -254,6 +263,37 @@ class EvidenceTests(Case):
         gone = lambda path, *a, o=os.open: (o(path, *a), str(path) == str(self.exit) and self.exit.unlink())[0]
         with mock.patch.object(os, "open", gone):
             self.odd("removed while it was read")
+
+    def test_a_file_whose_name_goes_during_the_read_is_not_proven(self):
+        # Wrong version: the names are counted only before the read.
+        really = os.fdopen
+
+        @contextlib.contextmanager
+        def late(number, mode):
+            with really(number, mode) as file:       # 64: the exit file, not the log
+                yield mock.Mock(fileno=file.fileno, read=lambda n: (file.read(n), gone and n == 64 and self.exit.unlink())[0])
+        self.exit.write_text("0\n")
+        for gone in (False, True):
+            with self.subTest(gone=gone), mock.patch.object(os, "fdopen", late):
+                self.odd("removed while it was read") if gone else self.assertEqual(self.call(), (0, [self.ended("r", 0)]))
+
+    def test_a_second_look_that_fails_is_not_proven(self):
+        # Wrong version: whatever is not a file that was found counts as no exit file.
+        self.run_of("r2")
+        self.exit.write_text("0\n")
+        really, two = run_ends.exit_file, self.root / "r2.exit"
+        for fails in (False, True):
+            asked = []
+
+            def look(path):
+                asked.append(path)
+                if fails and asked.count(str(two)) == 2:
+                    two.mkdir()
+                return really(path)
+            with self.subTest(fails=fails), mock.patch.object(run_ends, "exit_file", look):
+                self.assertEqual(self.call(), (2, [self.ended("r", 0), "end not proven: a folder | r2 | %s" % two]) if fails
+                                 else (0, [self.ended("r", 0), "1 running"]))
+                self.assertEqual(asked.count(str(two)), 2)
 
     def test_a_file_with_two_names_gets_a_second_look(self):
         two = self.root / "r2.exit"
@@ -467,8 +507,9 @@ Exit codes:
                          "with no space at its ends;", "with no white space at its ends,", "white space behind it is a",
                          "each file with more than one name adds its 0.2 seconds.", "or with no name left",
                          "of 64 bytes or more holds none.", "cannot tell for certain it prints as `end not proven` or "
-                         "as a fault, never as `ended`. One exception: two paths lead to one file through a link, and "
-                         "one of them cannot be opened: the other run is listed. The list is an aid for a lead: no "
+                         "as a fault, never as `ended`. Two exceptions: two paths lead to one file through a link, and "
+                         "one of them cannot be opened: the other run is listed; and a change that another program makes to "
+                         "a file or a name between two looks of one run, or after the last one, is not seen. The list is an aid for a lead: no "
                          "other tool or rule takes it as proof that a run ended or that its answer was read."):
                 self.assertIn(rule, " ".join(text.split()))
         doc = (ROOT / "docs" / "run-ends.md").read_text(encoding="utf-8")

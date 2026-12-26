@@ -31,9 +31,10 @@ is a line to print or no run is left to wait for, and at the limit (above 0, at 
 The last look can end after the limit: each file with more than one name adds its 0.2 seconds.
 
 What the tool cannot tell for certain it prints as `end not proven` or as a fault, never as
-`ended`. One exception: two paths lead to one file through a link, and one of them cannot be
-opened: the other run is listed. The list is an aid for a lead: no other tool or rule takes it
-as proof that a run ended or that its answer was read.
+`ended`. Two exceptions: two paths lead to one file through a link, and one of them cannot be
+opened: the other run is listed; and a change that another program makes to a file or a name
+between two looks of one run, or after the last one, is not seen. The list is an aid for a lead:
+no other tool or rule takes it as proof that a run ended or that its answer was read.
 
 Exit codes:
   0  something ended and is listed, and nothing is wrong
@@ -105,7 +106,8 @@ def opened(path, most=-1):
         with os.fdopen(os.open(path, OPEN_FLAGS), "rb") as file:
             info = os.fstat(file.fileno())
             regular(info)
-            return info, file.read(most)
+            data = file.read(most)
+            return os.fstat(file.fileno()), data       # the names are counted after the read
     except (Odd, OSError) as err:
         odd = Odd(getattr(err, "strerror", None) or str(err) or "error")
         odd.info = info
@@ -187,7 +189,7 @@ def look(paths):
     seen = {mark for mark, _, _ in found.values() if mark}
     for path in [path for path in found if seen and found[path] == GONE]:      # it can have come after its look, by
         again = exit_file(path)                                               # another path to a file that was found
-        found[path] = again if again[0] in seen else GONE
+        found[path] = again if again[2] or again[0] in seen else GONE
     marks = {name: {mark for _, path in places for mark in (path, found[path][0]) if mark}
              for name, places in runs.items()}
     users = Counter(mark for own in marks.values() for mark in own)

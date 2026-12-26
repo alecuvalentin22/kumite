@@ -174,6 +174,22 @@ class RefusalTests(unittest.TestCase):
                 path.rmdir()
                 (self.tmp / "kept").rename(path)
 
+    def test_a_link_to_a_folder_in_place_of_a_tracked_file(self):
+        os.symlink("sub", str(self.repo / "link"))
+        git(self.repo, "add", ".")
+        self.scanned(self.run_scan(), *self.BOTH)       # the twin: the link itself is tracked
+        (self.repo / "note.txt").unlink()
+        os.symlink("sub", str(self.repo / "note.txt"))
+        self.refused(self.run_scan(), "no regular file: note.txt")
+
+    def test_no_git_call_gets_a_variable_for_another_ref_store(self):
+        # A git that does not know the variable ignores it, so a script in place of git looks for it.
+        path = self.shim("git", '[ -z "${GIT_REFERENCE_BACKEND+x}" ] || exit 3\nexec REAL "$@"')
+        for given in ({}, {"GIT_REFERENCE_BACKEND": "files://other"}):
+            with self.subTest(given=given):
+                self.scanned(self.run_scan(PATH=path, **given), *self.BOTH)
+        self.refused(self.run_scan(PATH=self.shim("git", "exit 3")), "not a git repository")
+
     def test_a_trace_writes_no_file(self):
         for name in ("GIT_TRACE", "GIT_TRACE_SETUP", "GIT_TRACE2", "GIT_TRACE2_EVENT", "GIT_TRACE2_PERF"):
             with self.subTest(name=name):

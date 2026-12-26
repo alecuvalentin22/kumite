@@ -241,7 +241,7 @@ def checks(pins, folder):
 def compare(pins, folder):
     """(number of pins checked, one line for each that does not hold)."""
     todo, bad = list(checks(pins, folder)), {}
-    for pin, expected, check, args in todo + todo[3:] + todo[1::-1]:      # what can change again, the head last
+    for pin, expected, check, args in todo + todo[2:] + todo[1::-1]:      # what can change again, the head last
         try:
             found = None if pin in bad else check(*args)
         except Untrusted as err:
