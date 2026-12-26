@@ -35,6 +35,7 @@ LOG = ("# Log: f\n\n"
        "## 2 - 2026-12-22 10:05\n\n- Result: pass - ok | new files: as listed (intent 1)\n\n"
        "## 12 - 2026-12-22 10:10\n\n" + HAND_BACK + "\n")
 COUNT = LOG.count("\n")
+TWO = LOG.replace("(intent 1)\n", "(intent 1)\n" + HAND_BACK + "\n")      # entry 2 closed an earlier hand-back
 NEXT = "# Next\n"
 STATES = lead_handover.STOP_STATES
 NO_RESULT_CODES = ("124", "129", "130", "137", "143", "200", "255")
@@ -3006,9 +3007,12 @@ class Brief(Base):
         start = lines.index("Read at the start, and nothing else:")
         return lines[start + 1:start + 6]
 
-    def older(self, number=2, agents=("agents: none",), processes=("processes: none",)):
-        """The marker of an earlier hand-back, as its next lead renamed it."""
-        self.put_marker(self.mark_text(agents, processes, number=number), name="HANDED-BACK.%d" % number)
+    def older(self, number=2, log=TWO, **kw):
+        """The marker of an earlier hand-back, as its next lead renamed it, and the log with that hand-back."""
+        self.write("log.md", log, -100)
+        kept = TWO[:TWO.index("## 12 ")]
+        kw = dict(dict(count=kept.count("\n"), digest=sha(kept)), **kw)
+        self.put_marker(number=number, name="HANDED-BACK.%d" % number, **kw)
 
     def test_the_start_list_begins_at_the_hand_back_before_this_one(self):
         # Wrong versions: the whole log; the marker's own entry or stop line, which hides what came for the old lead.
@@ -3017,14 +3021,14 @@ class Brief(Base):
         old = "old lead stopped 2: 2026-12-22 10:07 L0 stopped\n"
         self.write("inbox.md", note + old + note)
         self.older()
-        log_size = len(LOG[LOG.index("## 2 "):].encode("utf-8"))
-        line = LOG[:LOG.index("## 2 ")].count("\n") + 1
+        log_size = len(TWO[TWO.index("## 2 "):].encode("utf-8"))
+        line = TWO[:TWO.index("## 2 ")].count("\n") + 1
         want = ["- charter.md: %d bytes" % len(charter.encode("utf-8")), "- next.md: %d bytes" % len(NEXT),
                 "- log.md from entry 2 (line %d) on: %d bytes" % (line, log_size),
                 "- inbox.md from line 2 on: %d bytes" % len(old + note)]
         total = "Total: %d bytes" % (len(charter.encode("utf-8")) + len(NEXT) + log_size + len(old + note))
         self.assertEqual(self.listed(), want + [total])        # no marker: the last hand-back of all
-        self.put_marker()
+        self.put_marker(count=TWO.count("\n"), digest=sha(TWO))
         self.assertEqual(self.listed(), want + [total])
         own = "old lead stopped 12: 2026-12-22 10:20 L1 stopped\n"
         self.write("inbox.md", note + old + note + own)
@@ -3039,7 +3043,7 @@ class Brief(Base):
         self.put_marker()
         self.older()
         stopped = " 2026-12-22 10:07 L0 stopped"
-        whole = "- log.md from line 1 on (no earlier hand-back is shown): %d bytes" % len(LOG)
+        whole = "- log.md from line 1 on (no earlier hand-back is shown): %d bytes" % len(TWO)
         for line, shown in (("old lead stopped 2:" + stopped, False), ("stop failed 2:" + stopped, True),
                             ("old lead stopped 2: 2026-12-22 10:07 L0 running", True), ("old lead stopped 2:", True),
                             ("note: old lead stopped 2:" + stopped, True), ("old lead stopped 3:" + stopped, True),
@@ -3054,12 +3058,21 @@ class Brief(Base):
 
     def test_the_list_starts_only_at_a_proven_hand_back(self):
         # Wrong versions: the first success counts, not the newest line; the agents and pids of the marker are not compared; the
-        # marker is not looked for; a hand-back before the unproven one takes its place.
+        # marker is not looked for; a hand-back before the unproven one takes its place; the marker is not held against the log:
+        # its count, its sha256, or the Intent that closed it.
         lead, bad = "old lead stopped 2: 2026-12-22 10:07 L0 stopped", "stop failed 2: 2026-12-22 10:08 L0 running"
         agent, pid = "; a1 finished before the stop", "; pid 7 finished before the stop"
+        at = TWO.index(HAND_BACK)
+        other = TWO[:at] + HAND_BACK.replace("write HANDED-BACK", "git status") + TWO[at + len(HAND_BACK):]
+        good = TWO.replace("(intent 1)\n", "(intent 1) \n")       # other bytes, the same Intent, its own true hash
         lists = dict(agents=("agents:", "- agent a1: no file"), processes=("processes:", "- pid 7: c | o"))
         cases = [({}, [lead], True), ({}, [lead, bad], False), ({}, [bad, lead], True), (lists, [lead + agent + pid], True),
                  (lists, [lead + agent], False), (lists, [lead + pid], False), (lists, [lead + agent + pid, lead], False),
+                 (dict(count=TWO.count("\n")), [lead], False), (dict(count=8), [lead], False), (dict(digest=sha("x")), [lead], False),
+                 (dict(count=TWO.count("\n"), digest=sha(TWO)), [lead], False),       # a true hash, but entry 12 is the last one
+                 (dict(log=other, digest=sha(other[:other.index("## 12 ")])), [lead], False),
+                 (dict(log=good, digest=sha(good[:good.index("## 12 ")])), [lead], True),
+                 (dict(result="Result: handed back | new files: as listed (intent 1)"), [lead], False),
                  (dict(agents=()), [lead], False), (dict(agents=("agents: some",)), [lead], False), (None, [lead], False),
                  ({}, [lead, "stop failed 11: 2026-12-22 10:09 L1 running"], False)]
         for judged in (False, True):

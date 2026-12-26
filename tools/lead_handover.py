@@ -1073,7 +1073,8 @@ class View:
                 found.append((marker, r))
         return found
 
-    def judge(self, marker):
+    def placed(self, marker):
+        """The reasons against the fields of a marker and against the lines of the log that it marks."""
         reasons = marker.field_reasons()
         number, count, log = marker.number, marker.count, self.log
         # 1: one number at every place
@@ -1089,6 +1090,11 @@ class View:
         # 2: the marked lines are unchanged
         if count is not None and marker.sha is not None and log.sha(count) != marker.sha:
             reasons.append(Reason("hash", "log.md: the first %d lines do not have the marker's sha256" % count))
+        return reasons
+
+    def judge(self, marker):
+        reasons = self.placed(marker)
+        number, count, log = marker.number, marker.count, self.log
         # 3: the old lead is stopped
         stops = self.stops(marker)
         if not stops:
@@ -1192,8 +1198,8 @@ def next_note(folder):
 
 
 def last_hand_back(view, inbox):
-    """The number of the last hand-back before the one judged; None if there is none, or if its newest stop line is no
-    success for all that its marker lists."""
+    """The number of the last hand-back before the one judged; None if there is none, if its marker
+    does not hold against the log, or if its newest stop line is no success for all that the marker lists."""
     judged = view.marker and view.marker.number
     lines = [STOP_LINE.fullmatch(row.rstrip("\r")) for row in inbox.split("\n")]
     names = [MARKER_FILE.fullmatch(name) for name in list_folder(view.folder)]
@@ -1206,9 +1212,10 @@ def last_hand_back(view, inbox):
         marker = open_marker(view.folder, "HANDED-BACK.%d" % max(known))
     except Unreadable:
         return None
-    stops, lists = stop_lines(inbox, max(known)), {marker.state["agents"], marker.state["processes"]}
-    good = marker.number == max(known) and stops and stops[-1].problem(marker) is None and "missing" not in lists
-    return marker.number if good else None
+    stops = stop_lines(inbox, max(known))
+    if view.placed(marker) or not stops or stops[-1].problem(marker):
+        return None
+    return None if closing([e for e in view.log.entries if e.first <= marker.count][-1]) else marker.number
 
 
 def start_list(view):
@@ -1244,10 +1251,9 @@ def bad_path(path):
     return not path or ODD.search(path) is not None or " | " in path or climbs(path) or path != path.strip()
 
 
-def mark(args, out, err):
-    log = Log(read_text(os.path.join(args.focus, "log.md")))
+def closing(entry):
+    """Why an entry does not close a hand-back: its one Intent is to write HANDED-BACK."""
     why = []
-    entry = log.entries[-1] if log.entries else None
     intents = entry.fields.get("Intent") if entry else []
     if len(intents) != 1:
         why.append("the last entry of the log does not hold exactly one Intent")
@@ -1257,6 +1263,14 @@ def mark(args, out, err):
             why.append("the last Intent cannot be read: " + "; ".join(problems))
         elif values["run"] != "write HANDED-BACK":
             why.append("the `run:` of the last Intent is not `write HANDED-BACK`")
+    return why
+
+
+def mark(args, out, err):
+    log = Log(read_text(os.path.join(args.focus, "log.md")))
+    why = []
+    entry = log.entries[-1] if log.entries else None
+    why += closing(entry)
     if log.total != log.feeds:
         why.append("the log does not end with a line feed")
     for agent, answer in args.agent:
