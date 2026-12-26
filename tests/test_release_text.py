@@ -34,6 +34,12 @@ def latest(text=None):
     return text.split("## [0.1.11]", 1)[1].split("## [0.1.10]", 1)[0]
 
 
+def kit_without_walkthrough():
+    """The texts under the size limit of 0.1.10: walkthrough.md, new in 0.1.13, has a limit of its own."""
+    kit = sorted((ROOT / "kit" / "skills").glob("*.md")) + sorted((ROOT / "kit" / "agents").glob("*.md"))
+    return [p for p in kit if p.name != "walkthrough.md"]
+
+
 def elements(rel, tag):
     """The elements of one kind in an SVG, by local name; the XML parser drops comments."""
     return [el for el in ET.parse(str(ROOT / rel)).iter() if el.tag.split("}")[-1] == tag]
@@ -255,13 +261,21 @@ class AgoraAndSizeTests(unittest.TestCase):
 
     def test_the_kit_word_limit_is_the_measured_count_and_the_changelog_names_it(self):
         # Wrong version: a limit above the count, or a placeholder in the CHANGELOG.
-        kit = sorted((ROOT / "kit" / "skills").glob("*.md")) + sorted((ROOT / "kit" / "agents").glob("*.md"))
+        kit = kit_without_walkthrough()
         words = sum(len(p.read_text(encoding="utf-8").split()) for p in kit)
         limit = int(re.search(r"^KIT_WORD_LIMIT = (\d+)", (ROOT / "tests" / "test_skill_text.py").read_text(encoding="utf-8"), re.M).group(1))
         self.assertEqual(limit, 22200)      # the gate is the count at the tag; the text may be shorter (the size gate test holds it)
         self.assertLessEqual(words, limit)
         self.assertIn("went from 21,669 to {:,} words".format(limit), unreleased())
         self.assertNotIn("<WORDS>", unreleased())
+
+    def test_the_limit_of_walkthrough_is_its_count_and_the_changelog_names_it(self):
+        # Wrong version: a limit above the count, or a CHANGELOG with the count of an earlier text.
+        text = (ROOT / "kit" / "skills" / "walkthrough.md").read_text(encoding="utf-8")
+        tests = (ROOT / "tests" / "test_skill_text.py").read_text(encoding="utf-8")
+        words, lines = map(int, re.search(r"^WALKTHROUGH_WORD_LIMIT, WALKTHROUGH_LINE_LIMIT = (\d+), (\d+)", tests, re.M).groups())
+        self.assertEqual((len(text.split()), len(text.splitlines())), (words, lines))
+        self.assertIn("has its own limit of {:,} words and {} lines".format(words, lines), flat("CHANGELOG.md").split("## [0.1.11]", 1)[0])
 
     def test_the_changelog_names_the_running_comparisons_and_no_figure_of_them(self):
         # Wrong version: a figure in an indented or blank-line continuation of the bullet, or a second bullet on the comparisons.
@@ -475,7 +489,7 @@ class Release0111Tests(unittest.TestCase):
             self.assertIn("No comparison of kumite with a plain session was made for this version.", text)
 
     def test_the_word_count_of_the_entry_is_the_count_of_the_kit(self):
-        kit = sorted((ROOT / "kit" / "skills").glob("*.md")) + sorted((ROOT / "kit" / "agents").glob("*.md"))
+        kit = kit_without_walkthrough()
         self.assertIn("hold {:,} words".format(sum(len(p.read_text(encoding="utf-8").split()) for p in kit)), latest())
 
     def test_the_route_picture_and_its_alt_text_start_with_does_it_fit(self):

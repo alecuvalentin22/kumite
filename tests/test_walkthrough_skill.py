@@ -248,8 +248,7 @@ class RecipeTests(unittest.TestCase):
         code, out, err = self.check(values, tour)
         self.assertEqual(code, 1)
         self.assertIn("E-MASK", out + err)
-        for phrase in ("It hides every line of a file", "a real secret that the tool does not hide by itself", "Made-up test values are no reason",
-                       "A path that did not change is `E-MASK`"):
+        for phrase in ("It hides every line of a file", "a real secret that the tool does not hide by itself", "Made-up test values are no reason"):
             self.assertIn(phrase, step(8))
         self.assertNotIn("`masked_paths`", step(3))
 

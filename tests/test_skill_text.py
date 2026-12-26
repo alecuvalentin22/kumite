@@ -1485,8 +1485,9 @@ class AcceptedResidualTests(unittest.TestCase):
         self.assertIn("the finding stays open", read_kit("kit/skills/spar.md"))
 
 
-KIT_WORD_LIMIT = 22200                          # kit/skills and kit/agents together, as at the v0.1.10 tag
+KIT_WORD_LIMIT = 22200                          # kit/skills and kit/agents together without walkthrough.md, as at the v0.1.10 tag
 KIT_LINE_LIMIT = 846                            # the same, in lines
+WALKTHROUGH_WORD_LIMIT, WALKTHROUGH_LINE_LIMIT = 1345, 70     # kit/skills/walkthrough.md alone, its size when it joined the kit in 0.1.13
 KIT_LOCATION_WORD_LIMIT, KIT_LOCATION_LINE_LIMIT = 622, 22     # harnesses/*/kit-location.md together, as at the v0.1.10 tag
 KIT_SKILL_COUNT, KIT_AGENT_COUNT = 12, 3        # the .md files in kit/skills and in kit/agents
 KIT_LOCATION_COUNT = 2                          # the harnesses/*/kit-location.md files (the Codex harness has none)
@@ -1700,14 +1701,20 @@ class ResearcherTextTests(unittest.TestCase):
 
 
 class SizeGateTests(unittest.TestCase):
-    """The text budget: run history moved out of the skills, so the kit text may not grow past the v0.1.10 tag."""
+    """The text budget: the kit text may not grow past the v0.1.10 tag, and the skill walkthrough, new in 0.1.13, has a limit of its own."""
 
     def test_the_kit_text_and_the_kit_locations_stay_within_the_size_of_the_tag_each_limit_alone(self):
-        # Wrong version: one more word in a kit file, or one more line in a kit location, passes a test that adds the limits.
+        # Wrong version: one more word in a kit file, or one more line in a kit location, passes a test that adds the limits;
+        # or an old text grows by what walkthrough.md does not use.
         kit = kit_listing(ROOT / "kit" / "skills", KIT_SKILL_COUNT) + kit_listing(ROOT / "kit" / "agents", KIT_AGENT_COUNT)
+        own = [p for p in kit if p.name == "walkthrough.md"]
+        self.assertEqual(len(own), 1)
+        kit = [p for p in kit if p not in own]
         places = kit_location_files(ROOT / "harnesses", KIT_LOCATION_COUNT)
         counts = (("kit words", sum(len(p.read_text(encoding="utf-8").split()) for p in kit), KIT_WORD_LIMIT),
                   ("kit lines", sum(len(p.read_text(encoding="utf-8").splitlines()) for p in kit), KIT_LINE_LIMIT),
+                  ("walkthrough words", len(own[0].read_text(encoding="utf-8").split()), WALKTHROUGH_WORD_LIMIT),
+                  ("walkthrough lines", len(own[0].read_text(encoding="utf-8").splitlines()), WALKTHROUGH_LINE_LIMIT),
                   ("kit-location words", sum(len(p.read_text(encoding="utf-8").split()) for p in places), KIT_LOCATION_WORD_LIMIT),
                   ("kit-location lines", sum(len(p.read_text(encoding="utf-8").splitlines()) for p in places), KIT_LOCATION_LINE_LIMIT))
         for label, count, limit in counts:
