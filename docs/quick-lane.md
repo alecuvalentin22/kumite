@@ -17,8 +17,8 @@ the exact command with `PYTHONPATH`):
 python3 -m kumite_models show --harness <name> --role <role>
 ```
 
-Add `--project-dir <project folder>` so the project's `kumite.json` is read; without it the project's
-overrides are skipped.
+Add `--project-dir <project folder>` so the project's `kumite.json` is read; without it the
+`kumite.json` of the folder that you run the command in is read, if there is one.
 
 Pass the printed value when you start that role (`docs/models.md`).
 
@@ -43,7 +43,7 @@ Every finding is labelled:
 - `nit`: listed, never starts a round.
 
 `PASS` only with no blocker or important finding. The recheck covers only the blocker and important fixes
-and the readers of what they changed.
+and the readers of what they changed; all is read again only if the design changed.
 
 ## Rounds
 

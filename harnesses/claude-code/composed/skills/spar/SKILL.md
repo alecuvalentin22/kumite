@@ -45,7 +45,7 @@ Two reviewers from different model families review the same change, then each an
 Put these lines in the round 2 brief, as written. Each answer is one finding line in the reviewer's answer format.
 
 - Answer every open number once; a number closed in round 1 is not asked again. A number both sides raised is answered as your own (`keep` or `withdraw`), never as the other side's. An answer that leaves a number out is incomplete: it does not count, and that side is run again with the numbers it missed.
-- The other side's finding holds: write it with your own label, its text starting `Pn agree: ` (`Pn` stands for the real number). If it is fixed on this head: `- nit: Pn agree: fixed on <sha>`.
+- The other side's finding holds: write it with your own label, its text starting `Pn agree: ` (`Pn` stands for the real number; here and after `keep`, `outside the list:` comes behind it). If it is fixed on this head: `- nit: Pn agree: fixed on <sha>`.
 - A line you can quote proves the other side's finding wrong (the only ground for dispute): `- nit: Pn dispute: ` then that line in double quotes, with its file and place.
 - Your own finding still holds: write it again with its label, its text starting `Pn keep: `.
 - Your own finding is wrong: `- nit: Pn withdraw: ` and why. Fixed on the new head: `- nit: Pn withdraw: fixed on <sha>`.

@@ -2347,8 +2347,8 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
                        "Late lines and files are never edited or removed."],
             (new, 5): ["a state read (step 3, before each new start, or when the session resumes)",
                        "it is saved only after step 4", "it does not poll"],
-            (new, 6): ["a wrapper that a stop line shows ended, with no single numeric `.exit` older than that line's time, or "
-                       "more than one answer or `.exit` file, or",
+            (new, 6): ["a wrapper that a stop line shows ended, with no single numeric `.exit` older than that line's time, with one "
+                       "of 124 or above 128, however old, or with more than one answer or `.exit` file, or",
                        "is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`",
                        "starts again, its process group ended, by the usual rules (`spar.md`, step 2)",
                        "under a fresh tag", "the 8th too, recorded as \"no result\"", "the spar's 6 sessions",
@@ -2633,13 +2633,14 @@ def rule_stands(text, rule):
     return len(lines) == 1 and phrase in lines[0]
 
 
-ONE_ADDRESS = ("a=$(git remote get-url --all origin && echo x) && b=$(git remote get-url --push --all origin && echo x) && [ \"$a\" = \"$b\" ] && "
+ONE_ADDRESS = ("! git config --get remotes.origin >/dev/null && a=$(git remote get-url --all origin && echo x) && b=$(git remote get-url --push --all origin && echo x) && [ \"$a\" = \"$b\" ] && "
                "[ \"$(printf '%s' \"$a\" | wc -l)\" -eq 1 ] && echo one address")
 CHECKLIST_MAX = 12      # with the heading, blank lines not counted
 # (start of the step, the safeguard as it must stand in it)
 CHECKLIST_SAFEGUARDS = (
-    ("1. ", "1. Stop unless this prints `one address`. It does not print the address, since that can hold a password. `" + ONE_ADDRESS + "`"),
-    ("1. ", "Push a branch (`git push --no-follow-tags --no-recurse-submodules origin <sha>:refs/heads/<branch>`)"),
+    ("1. ", "1. Stop unless this prints `one address`. It does not print the address, since that can hold a password. A group of remotes named `origin` stops it too, "
+           "because git 2.56.1 pushes to the members of the group. `" + ONE_ADDRESS + "`"),
+    ("1. ", "Push a branch (`git push --no-follow-tags --no-recurse-submodules origin \"<sha>^{commit}:refs/heads/<branch>\"`; a bare sha can mean a ref with that name)"),
     ("1. ", "wait until CI is green on it, on every Python of `.github/workflows/ci.yml`."),
     ("1. ", "The newest Python release must be in that list."),
     ("1. ", "The green run must be of the very sha that you release; after a new commit start again here."),
@@ -2747,17 +2748,40 @@ class MainSessionTextTests(unittest.TestCase):
     def test_the_address_check_of_the_checklist_prints_no_address(self):
         # Wrong version: the addresses are printed for a person to compare, with the password that one holds.
         one, other = "https://sam:hidden" + "@" + "code.example/a", "https://code.example/b"
-        for fetch, push, same in (([one], [], True), ([one], [one], True), ([one], [other], False), ([one, other], [], False),
+        for fetch, push, same, *group in (([one], [], False, "remotes.origin"), ([one], [], True, "remotes.others"), ([one], [], True), ([one], [one], True), ([one], [other], False), ([one, other], [], False),
                                   ([], [], False), ([one], [one + "\n"], False), ([one + "\n"], [one], False)):
-            with self.subTest(fetch=fetch, push=push, same=same), tempfile.TemporaryDirectory() as folder:
-                subprocess.run(["git", "init", "-q", folder], check=True)
+            with self.subTest(fetch=fetch, push=push, same=same, group=group), tempfile.TemporaryDirectory() as folder:
+                own = dict(os.environ, HOME=folder, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")      # no address of the user's
+                subprocess.run(["git", "init", "-q", folder], check=True, env=own)
+                for key in group:
+                    subprocess.run(["git", "-C", folder, "config", key, "other"], check=True, env=own)
                 for key, urls in (("url", fetch), ("pushurl", push)):
                     for url in urls:
-                        subprocess.run(["git", "-C", folder, "config", "--add", "remote.origin." + key, url], check=True)
-                done = subprocess.run(["sh", "-c", ONE_ADDRESS], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                        subprocess.run(["git", "-C", folder, "config", "--add", "remote.origin." + key, url], check=True, env=own)
+                done = subprocess.run(["sh", "-c", ONE_ADDRESS], cwd=folder, env=own, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 said = done.stdout.decode("utf-8")
                 self.assertEqual((done.returncode == 0, "one address" in said), (same, same), said)
                 self.assertNotIn("hidden", said)
+
+    def test_the_push_of_the_checklist_sends_the_commit_and_no_ref_named_after_it(self):
+        # Wrong version: the bare sha, for which git takes a local ref of that name first.
+        command = re.search(r"`(git push [^`]*:refs/heads/<branch>\"?)`", section(read_kit("CONTRIBUTING.md"), "## Release checklist")).group(1)
+        for kind in ("heads", "tags", None):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as folder:
+                own = dict(os.environ, HOME=folder, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+                def git(*args):
+                    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t"] + list(args), cwd=folder, env=own, check=True,
+                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode("utf-8").split()
+                git("init", "-q")
+                git("init", "-q", "--bare", "there.git")
+                git("remote", "add", "origin", "./there.git")
+                shas = [git("commit", "-q", "--allow-empty", "-m", m) or git("rev-parse", "HEAD")[0] for m in ("one", "two")]
+                if kind:
+                    git("update-ref", "refs/%s/%s" % (kind, shas[0]), shas[1])
+                subprocess.run(["sh", "-c", command.replace("<sha>", shas[0]).replace("<branch>", "b")], cwd=folder, env=own, check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.assertEqual(git("ls-remote", "origin"), [shas[0], "refs/heads/b"])
 
     def test_the_use_page_says_what_the_check_sees_of_the_lead_cell(self):
         page = flat("docs/oversee.md")

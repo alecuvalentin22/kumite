@@ -98,6 +98,12 @@ class LeadAndAgoraTests(Base):
         self.has(USE_PAGE, *form)
         self.assertEqual(missing(SKILL, form), list(form))
 
+    def test_no_text_of_the_kit_names_the_tool_that_went_out(self):
+        for folder in (ROOT / "kit" / "skills", ROOT / "kit" / "agents", ROOT / "docs"):
+            for name in [name for name in os.listdir(str(folder)) if name.endswith(".md")]:
+                self.assertNotIn("agora_call", (folder / name).read_text(encoding="utf-8"), name)
+        self.assertNotIn("agora_call", README)
+
     def test_next_md_is_renewed_before_the_note_is_posted(self):
         # Wrong version: the note is posted first, so it carries the step of an old next.md.
         self.has(self.lead, "On accept and at each checkpoint the lead appends its log entry, renews `next.md`, then posts `progress`")
@@ -403,7 +409,8 @@ class DocsAndTemplateTests(Base):
         text = (ROOT / "examples" / "focus" / "charter.md").read_text(encoding="utf-8")
         lines = [l for l in text.splitlines() if "Decides:" in l]
         self.assertEqual(len(lines), 1)
-        self.assertTrue(lines[0].startswith("- Decides: \"<the owner's words, verbatim>\" | <YYYY-MM-DD> | <who decides; omit the line "), lines[0])
+        self.assertEqual(lines[0], "- Decides: \"<the owner's words, verbatim>\" | <YYYY-MM-DD> | <who decides; omit the line if the owner "
+                                   "handed no decisions over>")
         self.assertLess(text.index("## Limits"), text.index("- Decides:"))
         self.assertLess(text.index("- Decides:"), text.index("## Scope"))
 
