@@ -63,7 +63,7 @@ on the paths it is about to write, and stops before any write when it finds one,
 
 1. Install as above. Nothing else needs configuring; the defaults are in `kit/models.default.json`.
 2. In your project, run `/kumite:quick-lane` (Claude Code) and describe one bounded piece of work.
-3. The lead briefs an implementer, one check runs, a reviewer answers `VERDICT: PASS` or `VERDICT: ISSUES`.
+3. The lead briefs an implementer, one check runs, a reviewer answers `VERDICT: PASS` or `VERDICT: ISSUES`. Clean means the required checks and reviews passed on that commit with no known blocker or important finding open, not that none exists.
 4. Copilot only: skills and hooks load only in a trusted folder (seen with `--plugin-dir` and with `.github/`; not checked for an installed plugin). Add the project to `trustedFolders` in
    `~/.copilot/config.json`, or pass `--trust-folder` for one session. The guard warns from the second tool call on.
 5. To choose models or guard limits, see `docs/models.md` and `docs/context-guard.md`. The user file for the models
