@@ -43,7 +43,7 @@ Changed:
 - Who a lead writes to (#11) (`handover.md`, `oversee.md`): before a lead sends a message to another lead, it reads that feature's `lead` cell in `.kumite/portfolio.md`.
 - What the main session keeps with `oversee` (#13): a focus folder of its own, `.kumite/focus/main/`, so name no feature `main`. A limit, a model or a rule that you change goes into every charter it touches in the same step. At each hand-back it runs `tools/oversee_check.py`.
 - A new kit while leads run (#14, in part): the main session starts no new chain and no new lead, lets each lead hand back, and is then restarted, unless you say to go on with the old kit.
-- `kit/skills` and `kit/agents` without the walkthrough hold 21,964 words, against 21,819 in 0.1.12. The skill `walkthrough.md`, loaded only when a tour is asked for, has its own limit of 1,478 words and 72 lines.
+- `kit/skills` and `kit/agents` without the walkthrough hold 22,148 words, against 21,819 in 0.1.12. The skill `walkthrough.md`, loaded only when a tour is asked for, has its own limit of 1,478 words and 72 lines.
 
 ### Known limits
 
