@@ -8,10 +8,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_git  # noqa: E402,F401
 
-import hashlib
 import re
-import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -68,7 +65,7 @@ class LeadAndAgoraTests(Base):
     def setUp(self):
         self.lead = section(SKILL, "Lead and Agora")
 
-    def test_skill_names_each_agora_call(self):
+    def test_skill_names_each_call_to_agora(self):
         self.has(self.lead, "agora_post", "agora_session_start", "agora_session_heartbeat", "agora_session_end",
                  "agora_handover_respond", "kind `handover`", "action `accept`")
         self.has(section(SKILL, "Rulings and stops"), "agora_threads", "agora_thread_state")
@@ -106,47 +103,9 @@ class LeadAndAgoraTests(Base):
         self.has(self.lead, "On accept and at each checkpoint the lead appends its log entry, renews `next.md`, then posts `progress`")
         self.has(section(SKILL, "Portfolio"), "Budget line and report time are the note's cost line and the time of the newest `progress` message")
 
-    def test_the_agora_tool_replaces_raw_calls_and_its_sentences_can_be_cut_out_whole(self):
-        tool = (" On loopback, both roles send shell calls with `python3 <kit>/tools/agora_call.py` (`--help`), never raw;"
-                " it refuses TLS and other addresses. Its `note --focus <folder>` prints the note; on exit 1 fix the reason first,"
-                " but an Intent refused for a hash or count stays: the note is the cost line alone.")
-        self.assertEqual(self.lead.count(tool), 1)
-        rest = SKILL.replace(tool, "")
-        self.assertNotIn("agora_call", rest)
-        self.has(rest, "the short cost line, if any (`<kit>` is the kit root, see `budget.md`): "
-                       "`python3 <kit>/tools/cost_table.py --short --focus <folder>`.\n", "the present step, budget lines")
-
-    def test_what_the_pages_say_of_the_note_is_what_the_tool_does(self):
-        # Wrong versions: the Intent is said to be compared; a pinned spec's hash, or a count in the Intent, is said to pass.
-        self.has(" ".join(USE_PAGE.split()), "It compares the last entry number, the line count and the sha256 in `next.md` with `log.md`, not the Intent: "
-                 "a printed note does not show that the Intent is current.",
-                 "It refuses an Intent with a 64-digit hash of its own (a pinned spec) or with one more count such as `8 lines`. The Intent stays as it is, and the note is the cost line alone.",
-                 "It sees a second fact only in the fixed forms that `--help` lists: `eight lines` passes.")
-        self.assertNotIn("does not fit `log.md`", USE_PAGE)
-        log = "# Log\n\n## 1 - one\n- Intent: U1 | run: a\n"
-        for intent, code in (("1 U1 | run: a", 0), ("1 another, old text", 0), ("1 U1 | run: eight lines", 0), ("1 U1 | at: /s@sha256:" + "a" * 64, 1),
-                             ("1 U1 | run: commit \"Limit output to 8 lines\"", 1)):
-            with tempfile.TemporaryDirectory() as folder:
-                for name, text in (("log.md", log), ("units.md", "| unit | state |\n|---|---|\n| U1 | running |\n"), ("next.md", (
-                        "# Next: demo\n\nWritten against:\n- Last log entry: 1 - commit none\n- log.md: 4 lines, sha256 %s\n\n"
-                        "Intent: %s\n\nRunning agents:\n- a1 - U1\n\nRead the answer.\n") % (hashlib.sha256(log.encode()).hexdigest(), intent))):
-                    (Path(folder) / name).write_text(text, encoding="utf-8")
-                done = subprocess.run([sys.executable, str(ROOT / "tools" / "agora_call.py"), "note", "--focus", folder],
-                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                self.assertEqual(done.returncode, code, (intent, done.stderr))
-
-    def test_the_example_call_names_the_charter_and_the_only_addresses_that_work(self):
-        # Wrong version: a page that offers the tool for a remote endpoint with the owner's mark.
-        self.has(USE_PAGE, "tools/agora_call.py --url <base> --charter <charter> <operation> --json-file <path>`",
-                 "Only `http` on `127.0.0.1` or `[::1]` works, with or without `--charter`: the tool refuses `https`, `localhost` and\n"
-                 "every other address, also one with your mark. A given charter must name that base on its one `Agora:` line.")
-        self.assertNotIn("line for a remote endpoint", USE_PAGE)
-        # Exit 2: nothing was sent. Exit 3: allowed, and nobody listens on port 1.
-        for base, code in (("https://agora.example.com", 2), ("https://127.0.0.1:1", 2), ("http://localhost:1", 2),
-                           ("http://127.0.0.1:1", 3), ("http://[::1]:1", 3)):
-            done = subprocess.run([sys.executable, str(ROOT / "tools" / "agora_call.py"), "--url", base, "threads"],
-                                  env=dict(os.environ, AGORA_TOKEN="stub-token"), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            self.assertEqual(done.returncode, code, (base, done.stderr))
+    def test_the_cost_line_ends_the_checkpoint_rule_and_the_present_step_may_be_posted(self):
+        self.has(self.lead, "the short cost line, if any (`<kit>` is the kit root, see `budget.md`): "
+                            "`python3 <kit>/tools/cost_table.py --short --focus <folder>`.\n", "the present step, budget lines")
 
     def test_write_list_names_start_accept_reply_decision_end(self):
         self.has(self.lead, "one session start", "a heartbeat when a round ends", "one accept",
@@ -472,16 +431,6 @@ class DocsAndTemplateTests(Base):
             self.assertNotIn("0.13", text, path.name)
             self.assertNotIn("knaisoma", text, path.name)
         self.assertIn("Agora", SKILL)
-
-    def test_the_agora_tool_is_in_the_lists_and_the_use_page_says_what_it_lacks(self):
-        parts = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")
-        rows = [line.split("|") for line in parts.splitlines() if line.startswith("| Agora call |")]
-        self.assertEqual([(len(row), row[3].strip()) for row in rows], [(6, "`tools/agora_call.py`")])
-        self.assertIn("`tools/agora_call.py`", README)
-        self.has(" ".join(USE_PAGE.split()), "`agora_decide`, `agora_inbox` and the events stream are not among them",
-                 "prints the whole note: the active units, the present step, and the cost line if there are cost records. It sends nothing.",
-                 "after exit 3 a write may have arrived, so read the state in Agora first",
-                 "its tests use a stub server on loopback, not Agora")
 
     def test_parts_page_lists_the_skill_and_the_tool(self):
         parts = (ROOT / "docs" / "parts.md").read_text(encoding="utf-8")

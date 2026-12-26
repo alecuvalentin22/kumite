@@ -20,13 +20,13 @@ A ledger row of kind mistake closes with the name of its check, or with the word
 Do the steps in order. Put no pipe behind a command whose exit code counts: the pipe hides a failure.
 
 1. Stop unless this prints `one address`. It does not print the address, since that can hold a password.
-   `a=$(git remote get-url --all origin) && b=$(git remote get-url --push --all origin) && [ "$a" = "$b" ] && [ "$(printf '%s\n' "$a" | wc -l)" -eq 1 ] && echo one address`
-   Push a branch (`git push --no-follow-tags origin <sha>:refs/heads/<branch>`) and wait until CI is green on it, on every
+   `a=$(git remote get-url --all origin && echo x) && b=$(git remote get-url --push --all origin && echo x) && [ "$a" = "$b" ] && [ "$(printf '%s' "$a" | wc -l)" -eq 1 ] && echo one address`
+   Push a branch (`git push --no-follow-tags --no-recurse-submodules origin <sha>:refs/heads/<branch>`) and wait until CI is green on it, on every
    Python of `.github/workflows/ci.yml`. The newest Python release must be in that list. The green run must be of the very
    sha that you release; after a new commit start again here.
 2. Push the release branch in the same way. Read the remote ref back (`git ls-remote origin refs/heads/<branch>`):
    it must show that sha. In every readback a line counts only with the exact full ref name.
-3. Only then push the tag (`git push --no-follow-tags origin refs/tags/<tag>:refs/tags/<tag>`). Read it back
+3. Only then push the tag (`git push --no-follow-tags --no-recurse-submodules origin refs/tags/<tag>:refs/tags/<tag>`). Read it back
    (`git ls-remote origin "refs/tags/<tag>" "refs/tags/<tag>^{}"`): the `^{}` line, or the only line if there is just one, must show that sha.
 4. Only then make the release from that tag.
 

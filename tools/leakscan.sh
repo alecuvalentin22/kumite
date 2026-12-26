@@ -64,7 +64,8 @@ trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
     GIT_NAMESPACE GIT_REFERENCE_BACKEND
 # With one of these git writes a file, and it can be one of any folder.
-traces=$(env | sed -n 's/^\(GIT_TRACE[A-Za-z0-9_]*\)=.*/\1/p') || die "$step"
+traces=$(env) || die "$step"
+traces=$(printf '%s\n' "$traces" | sed -n 's/^\(GIT_TRACE[A-Za-z0-9_]*\)=.*/\1/p') || die "$step"
 for name in $traces; do unset "$name"; done
 
 # In a subfolder, or with a core.worktree above --root, git lists names that are not those of --root.

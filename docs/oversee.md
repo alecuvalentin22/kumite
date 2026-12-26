@@ -57,20 +57,6 @@ form is `tokens=<v>; unknown <n>, pending <m>; usd=<v>; unknown <n>, pending <m>
 prints `>999999999999999` (tokens) or `>999999999999.99` (dollars), a long count `999+`. With no cost record it prints
 nothing on stdout, and the note has no cost line. The lead renews `next.md` before it posts the note.
 
-`python3 <kit>/tools/agora_call.py note --focus <focus>` prints the whole note: the active units, the present step, and
-the cost line if there are cost records. It sends nothing. It compares the last entry number, the line count and the
-sha256 in `next.md` with `log.md`, not the Intent: a printed note does not show that the Intent is current. It refuses an
-Intent with a 64-digit hash of its own (a pinned spec) or with one more count such as `8 lines`. The Intent stays as
-it is, and the note is the cost line alone. It sees a second fact only in the fixed forms that `--help` lists:
-`eight lines` passes.
-
-`python3 <kit>/tools/agora_call.py --url <base> --charter <charter> <operation> --json-file <path>` sends one call.
-Only `http` on `127.0.0.1` or `[::1]` works, with or without `--charter`: the tool refuses `https`, `localhost` and
-every other address, also one with your mark. A given charter must name that base on its one `Agora:` line. The token
-comes from the environment variable `AGORA_TOKEN`. The tool has the calls that the skill uses; `agora_decide`,
-`agora_inbox` and the events stream are not among them. It never tries twice: after exit 3 a write may have arrived, so
-read the state in Agora first. `--help` has the operations and the exit codes.
-
 ## Waiting for runs
 
 A notice that a run ended can get lost. So the main session and the leads wait for registered runs with
@@ -107,6 +93,5 @@ The next lead starts no new work before the second answer is `YES`; what it does
   the rule for a new kit, and whether the `lead` cell names the right lead. `oversee_check.py` sees only whether the
   `lead` and `hand-over` cells of a row are empty, and only if its charter has an `Agora:` line; it accepts `none`,
   but not in the `hand-over` cell at `--start`.
-- `agora_call.py`: its tests use a stub server on loopback, not Agora.
 - The skill ran live once, on 2026-12-23, without Agora (see the top of this page). No run with Agora. What was tried call
   by call is in `docs/not-verified.md`, part `oversee`.
