@@ -9,7 +9,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import focus_check  # noqa: E402
-import test_focus_doctor  # noqa: E402
 
 PAGE = "docs/review-rounds.md"
 README_SENTENCE = ("Clean means the required checks and reviews passed on that commit with no known blocker or important "
@@ -64,8 +63,8 @@ class ListTests(TextCase):
         self.has(text, "If the brief lists what can hold the merge, all else is a nit,",
                  "Always on the list: an unmet `must`, each case the kit labels (the meanings at the end are none), removed "
                  "or weakened test coverage or check with no order in the brief (`important`), a missing test",
-                 "A blocker outside it that causes a false pass or a loss of data stays one; its text starts `outside the list:`, in spar "
-                 "round 2 behind `Pn agree:` or `Pn keep:`.")
+                 "A blocker outside it that causes a false pass or a loss of data stays one; its text starts `outside the list:`, behind "
+                 "any `Pn agree:` or `Pn keep:` that `spar.md` orders.")
 
     def test_page_has_the_whole_list_rule(self):
         self.has(part(PAGE, "### The list"), "before the first review of a unit or a gate. It is finite:",
@@ -118,6 +117,7 @@ class ReviewerDataTests(TextCase):
 
 class CleanUpProofTests(TextCase):
     """integrate.md step 12 names `merged and clean`, and says no more than the tool shows."""
+    # What the tool prints is tested in tests/test_focus_doctor.py, class Left.
 
     def test_step_12_asks_for_the_line_after_the_records_and_before_the_removal(self):
         step = line("kit/skills/integrate.md", "12. **Clean up.**")
@@ -126,32 +126,6 @@ class CleanUpProofTests(TextCase):
                  "another target, also run `git merge-base --is-ancestor <head> <target>`.")
         # A record that is still there makes the tool say `dirty` or `ignored files`, so the order counts.
         self.assertIn("the archived copy in `intents/`. " + proof + " Run `git worktree remove` without `--force`", step)
-
-
-class ToolPrintTests(test_focus_doctor.Base):
-    """What the real tool prints for real worktrees; only `lsof` is a stand-in."""
-
-    def printed(self, path):
-        found = [ln for ln in self.row(13) if "%s: " % path in ln]
-        self.assertEqual(len(found), 1, found)
-        return found[0].split("%s: " % path)[1].split(" | ")[0]
-
-    def test_merged_and_clean_is_printed_only_for_a_worktree_that_is_both(self):
-        self.in_repo()
-        self.stand_in("lsof", "exit 1")
-        self.put("units.md", test_focus_doctor.UNITS + test_focus_doctor.unit("U1", "running", self.base, "`src/a.py`"))
-        lead, main = self.tree("w1", merge=self.lead), self.tree("w2", merge=self.repo)
-        self.git("checkout", "-q", "-b", "trunk")
-        trunk, ignored = self.tree("w3", merge=self.repo), self.tree("w4", merge=self.lead)
-        self.write(ignored / "x.log", "x")
-        self.assertEqual([self.printed(path) for path in (lead, main, trunk, ignored)],
-                         ["merged and clean", "merged and clean", "not merged", "ignored files"])
-        self.git("branch", "master", "trunk")       # `main` wins over `master`
-        self.assertEqual(self.printed(trunk), "not merged")
-        self.git("branch", "-D", "main")
-        self.assertEqual(self.printed(trunk), "merged and clean")
-        self.stand_in("lsof", "echo x; exit 1")
-        self.assertEqual(self.printed(trunk), "in use")
 
 
 class PageTests(TextCase):
@@ -165,6 +139,8 @@ class PageTests(TextCase):
                  "A reader elsewhere took the missing exit file for \"no valid answer\", although the answer was complete.")
         self.has(part("kit/skills/quick-lane.md", "## Review labels"),
                  "The recheck covers only the blocker and important fixes and the readers of what they changed;")
+        self.has(part("docs/quick-lane.md", "## Labels"),
+                 "The recheck covers only the blocker and important fixes and the readers of what they changed.")
         self.has(line("kit/skills/arbiter.md", "4. **Confirm.**"),
                  "reads the new diff only, plus the readers of what it changed and the line each (d) quote names,",
                  "plus new findings limited to the delta's lines and those readers.")
@@ -220,7 +196,7 @@ class ChoiceTests(TextCase):
 
     def test_the_arbiter_route_waits_for_the_choice(self):
         self.has(line("kit/skills/arbiter.md", "The owner is asked only for"),
-                 "A choice that `<kit>/%s` calls due is asked of whoever it names." % PAGE)
+                 "for a choice that `<kit>/%s` calls due (asked of whoever it names) or when a cap" % PAGE)
         self.has(line("kit/skills/arbiter.md", "3. **Apply.**"), "3. **Apply.** A due choice is made first.")
         self.has(line("kit/skills/arbiter.md", "4. **Confirm.**"), "4. **Confirm.** A due choice is made first.")
 

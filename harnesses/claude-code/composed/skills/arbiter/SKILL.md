@@ -13,7 +13,7 @@ When a spar ends `merge: no`, one fresh agent sorts every open finding into four
 
 - A spar (`spar.md`) ended `merge: no` because a blocker or important finding is open.
 
-The owner is asked only for `accepted-residual`, for a design choice (kind c) or when a cap of the charter is reached. A choice that `<kit>/docs/review-rounds.md` calls due is asked of whoever it names.
+The owner is asked only for `accepted-residual`, for a design choice (kind c), for a choice that `<kit>/docs/review-rounds.md` calls due (asked of whoever it names) or when a cap of the charter is reached.
 
 ## Roles
 

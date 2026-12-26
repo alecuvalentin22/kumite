@@ -42,8 +42,8 @@ Every finding is labelled:
 - `important`: should be fixed before merge.
 - `nit`: listed, never starts a round.
 
-`PASS` is allowed only with no blocker and no important finding. The recheck covers only the blocker and
-important fixes.
+`PASS` only with no blocker or important finding. The recheck covers only the blocker and important fixes
+and the readers of what they changed.
 
 ## Rounds
 
