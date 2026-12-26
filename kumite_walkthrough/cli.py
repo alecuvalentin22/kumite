@@ -250,7 +250,7 @@ def _walk(result, keys, args):
     out = _stdout()
     curses = None if args.plain or not (keys.isatty() and out.isatty()) else _full_screen()
     if args.auto and curses is None and not viewer_plain.timed(keys):
-        _say("--auto has no effect: this viewer has no timer yet")
+        _say("--auto has no effect: it needs a terminal for the keys, and on Windows the full screen")
     late = []  # what would be printed into the full screen
     voice = not speech.muted(args.no_speak) and speech.refusal() is None
     speaker = speech.Speaker(notice=_say if curses is None else late.append) if voice else viewer_plain.Silent()

@@ -10,6 +10,7 @@ NO_TERMINAL = "view needs a terminal; use render --md or --html"
 _UNSAFE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]")
 _BREAKS = {"\n": "\\n", "\r": "\\r", "\u2028": "\\u2028", "\u2029": "\\u2029"}
 _BREAK = re.compile("[" + "".join(_BREAKS) + "]")
+_BREAK_RUN = re.compile(_BREAK.pattern + "+")
 COLORS = {"add": 32, "remove": 31, "hunk": 36, "comment": 90, "string": 33, "number": 35, "keyword": 34, "strong": 1}
 
 
@@ -24,6 +25,7 @@ def clean(text, one_line=False):
 def show(value, kind):
     """The one way of outside text to a terminal: mask first, then clean. Gives (what to show, how much was masked).
     kind: "line" a one-line tour field, a link's title or address; "story" tour text with newlines;
+    "joined" a one-line tour field too, but each run of line breaks is shown as one space;
     "command" an after_merge run; "hunk" and "block" a list of diff lines, as mask.hunk and mask.block take it;
     "name" a path, ref or id: cleaned, never masked, like the header lines of a diff."""
     if kind in ("hunk", "block"):
@@ -31,9 +33,11 @@ def show(value, kind):
         return [clean(line, True) for line in lines], hidden
     if kind == "name":
         return clean(value, True), 0
-    if kind not in ("line", "story", "command"):
+    if kind not in ("line", "joined", "story", "command"):
         raise ValueError("unknown kind of text: %r" % (kind,))
     text, hidden = (mask.command if kind == "command" else mask.text)(value)
+    if kind == "joined":  # after the mask, which goes line by line
+        text = _BREAK_RUN.sub(" ", text)
     return clean(text, kind != "story"), hidden
 
 

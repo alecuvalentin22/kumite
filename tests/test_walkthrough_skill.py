@@ -255,6 +255,29 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("F1 is attached to 2 stops; it needs exactly one", out + err)
 
+    def test_a_report_of_an_older_state(self):
+        # Wrong version: the text says that `check` finds an old line, so an agent copies the line and trusts exit 0.
+        self.assertIn("If a report read an older state, `check` cannot tell: write `line` where step 3 shows the place now, else leave it out, and name the report to the user.", step(6))
+        repo = fixture.make(self)
+        repo.write("a.txt", "".join("%d\n" % n for n in range(30)))
+        repo.commit()
+        repo.write("a.txt", "".join("%d\n" % n for n in range(30)).replace("20\n", "wrong\n"))
+        finding = {"id": "F1", "level": "nit", "state": "open", "text": "Says wrong.", "path": "a.txt", "line": 21}
+        values, tour = self.tour(repo, [["a.txt#1"]], findings=[finding])
+        tour["stops"][0]["finding_ids"] = ["F1"]
+        self.assertEqual(self.check(values, tour), (0, "walkthrough: ok, 1 stops, 1 hunks covered\n", ""))
+        repo.write("a.txt", "new\n" + Path(repo.top, "a.txt").read_text(encoding="utf-8"))  # the place is line 22 now, in the second hunk
+        values, tour = self.tour(repo, [["a.txt#1", "a.txt#2"]], findings=[finding])
+        tour["stops"][0]["finding_ids"] = ["F1"]
+        for line in (21, 22):  # the old line is still inside the hunk: the check says nothing about it
+            finding["line"] = line
+            self.assertEqual(self.check(values, tour), (0, "walkthrough: ok, 1 stops, 2 hunks covered\n", ""))
+        del finding["line"]
+        self.assertEqual(self.check(values, tour)[0], 0)
+        finding["line"] = 12  # an old line outside every hunk is the case that it does see
+        code, out, err = self.check(values, tour)
+        self.assertEqual((code, "line 12 is not on the new side of a hunk" in out + err), (1, True))
+
     def test_the_report_is_a_text_that_the_tool_never_opens(self):
         self.assertIn("`report` is a relative path from the top folder of the repository; the reader sees it as text, the tool never opens it.", step(6))
         repo = fixture.make(self)

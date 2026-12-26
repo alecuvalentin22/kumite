@@ -472,8 +472,17 @@ class ChoiceTests(Base):
         self.assertEqual(self.view("--auto", "--auto-seconds", "600", "--no-color")[2][0][3:], (True, 600, False))
         for args, tty in ((("--plain",), (True, True)), ((), (False, True)), ((), (True, False))):
             self.assertEqual(self.view(*args, tty=tty), (0, "", None, True))
-            why = "" if tty[0] else "walkthrough: --auto has no effect: this viewer has no timer yet\n"
+            why = "" if tty[0] else "walkthrough: --auto has no effect: it needs a terminal for the keys, and on Windows the full screen\n"
             self.assertEqual(self.view("--auto", *args, tty=tty)[1], why)
+
+    def test_auto_on_windows_works_in_the_full_screen_only_and_the_sentence_says_so(self):
+        with mock.patch.object(viewer_plain, "os", mock.Mock(wraps=os)) as system:
+            system.name = "nt"
+            code, err, call, plain = self.view("--auto", "--plain")
+            self.assertEqual((code, err, call, plain), (0, "walkthrough: --auto has no effect: it needs a terminal for the keys, "
+                                                        "and on Windows the full screen\n", None, True))
+            code, err, call, plain = self.view("--auto")
+        self.assertEqual((code, err, call[0][3], plain), (0, "", True, False))
 
     def test_failed_curses_import_selects_plain(self):
         with mock.patch.dict(sys.modules, {"curses": None}):

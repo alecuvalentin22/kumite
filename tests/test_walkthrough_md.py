@@ -18,6 +18,30 @@ HOSTILE = ('"><script>alert(1)</script>', "' onload='x", "</title></style><img s
            "\u202eb\u2028c")
 
 
+# What stands after the break in a finding, each beside a harmless twin.
+SECOND = (("# Heading", "Heading"), ("- item", "item"), ("> quote", "quote"), ("| a | b |", "a, b"), ("```", "code"), ("```sh", "sh"),
+          ("<script>alert(1)</script>", "script alert"), ("</div>", "div"), ("---", "rule"), ("===", "rule"), ("1. one", "one"),
+          ("[x](" + SITE + ")", "x"), (SITE + "bare", "bare"), ("    code", "code"), ("&lt;b&gt;", "b"), ("##", "end"), ("\\", "end"))
+BREAKS = ("\n", "\r", "\r\n", "\u2028", "\u2029", "\n\n", "\n\t", "\t\n")
+
+
+def finding_texts(case):
+    """(text of a finding, what a reader must see of it, Result): each second line after each break, before and after more words."""
+    repo, got = change(case, {"a.py": "1\n"}, {"a.py": "2\n"})
+    first = check(repo, full(got))
+    for pair in SECOND:
+        for second in pair:
+            for gap in BREAKS:
+                for tail in ("", gap + "last"):
+                    text = "One." + gap + second + tail
+                    tour = full(got)
+                    tour["findings"][0].pop("report")  # so the text ends the line
+                    tour["findings"][0]["text"] = text
+                    case.assertEqual(model.validate(tour), [])
+                    seen = re.sub("[\n\r\u2028\u2029]+", " ", text).replace("\t", "    ")
+                    yield text, seen, first._replace(tour=tour)
+
+
 def full(got, text=None, leave=()):
     """A tour with every field in use. text: what stands in each field of free text, else its own words."""
     def say(words):
@@ -131,6 +155,26 @@ class MarkdownTests(unittest.TestCase):
                     self.assertNotRegex(bare, r"[`*_\[\]<>|~$&]|://|www\.|^(#|[-+=] |=|:-|[0-9]+[.)])", line)
                 # title; Problems, Not covered and its hunk; approval 3; S1 and its 6 parts; its 2 hunks
                 self.assertEqual(len([x for x in kept if re.match("#+ ", x)]), 1 + 3 + 3 + 7 + 2)
+
+    def test_a_line_break_in_a_finding_is_a_space_and_adds_no_markup(self):
+        shapes = set()
+        for text, seen, result in finding_texts(self):
+            with self.subTest(text):
+                page = render_md.render(result)
+                row = [x for x in page.split("\n") if x.startswith("- F1, ")]
+                self.assertEqual(len(row), 1)
+                head, said = row[0][2:].split(": ", 1)
+                self.assertEqual(head, "F1, important, open (a.py)")
+                self.assertEqual(re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", said), seen.rstrip(" "))
+                self.assertNotRegex(re.sub(r"\\.", "x", said), r"[`*_\[\]<>|~$&]|://|www\.| #+$|\\")
+                shapes.add(page.replace(row[0], ""))
+        self.assertEqual(len(shapes), 1)  # nothing outside that one row changes
+
+    def test_a_backslash_and_n_of_the_writer_stay_in_a_finding(self):
+        repo, got = change(self, {"a.py": "1\n"}, {"a.py": "2\n"})
+        tour = full(got)
+        tour["findings"][0]["text"] = "Prints \\n and \\r\nas text"
+        self.assertIn(": Prints \\\\n and \\\\r as text; report: r/one.txt\n", render_md.render(check(repo, tour)))
 
     def test_escaped_text_reads_as_the_same_text(self):
         for text in HOSTILE:

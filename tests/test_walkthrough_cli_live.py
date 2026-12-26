@@ -41,6 +41,7 @@ TMUX = """#!/bin/sh
 for last; do :; done
 { sleep 1; echo q; } | env -i PATH=/nonexistent /bin/sh -c "$last"
 """
+AUTO = "walkthrough: --auto has no effect: it needs a terminal for the keys, and on Windows the full screen\n"
 REFUSED = "walkthrough: speech is not there on this system yet\n"
 
 
@@ -194,8 +195,30 @@ class LiveTests(Base):
 
     def test_auto_without_a_terminal_has_no_effect_and_says_so(self):
         code, out, err = tool(*self.args + ["--plain", "--auto"], input=b"q\n")
-        self.assertEqual((code, err), (0, "walkthrough: --auto has no effect: this viewer has no timer yet\n"))
+        self.assertEqual((code, err), (0, AUTO))
         self.assertNotIn("by itself", out)
+
+    def test_auto_without_a_terminal_stays_at_the_stop_until_a_line_comes(self):
+        # What the sentence says happens: keys from a pipe start no timer; the twin on a terminal goes on after its second.
+        args = self.args + ["--plain", "--auto", "--auto-seconds", "1"]
+        run = subprocess.Popen([sys.executable, self.tool] + args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env)
+        try:
+            shown = b""
+            while b"q: quit" not in shown:
+                self.assertTrue(waiting.select([run.stdout], [], [], 30)[0], shown)
+                part = os.read(run.stdout.fileno(), 65536)
+                self.assertTrue(part, shown)
+                shown += part
+            self.assertEqual(waiting.select([run.stdout], [], [], 2.5)[0], [])
+            out, err = run.communicate(b"n\nq\n", timeout=30)
+        finally:
+            run.kill()
+            run.communicate()
+        self.assertNotIn(b"Stop 2 of 2", shown)
+        self.assertIn(b"Stop 2 of 2", out)
+        self.assertEqual((run.returncode, err.decode()), (0, AUTO))
+        code, shown = self.run_it(args, ("Stop 2 of 2", b"q\n"))
+        self.assertEqual((code, "no effect" in shown), (0, False), shown)
 
     def test_what_is_spoken_is_masked(self):
         tour, word = json.loads(Path(self.path).read_text(encoding="utf-8")), "gh" + "p_" + "a1B2" * 9

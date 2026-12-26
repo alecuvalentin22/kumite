@@ -9,7 +9,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 from kumite_walkthrough import gaps, render_html, svg, term  # noqa: E402
 from test_walkthrough_gaps import change, check, tour_of  # noqa: E402
-from test_walkthrough_md import HOSTILE, LONG, SECRET, SITE, full, hostile, secret_change, secret_fields  # noqa: E402
+from test_walkthrough_md import HOSTILE, LONG, SECRET, SITE, finding_texts, full, hostile, secret_change, secret_fields  # noqa: E402
 
 # The table of spec 4.9; `class` is allowed on every tag. The second meta is the policy.
 TAGS = ("html head meta title style body header main section h1 h2 h3 p ul ol li table thead tbody tr th td pre code span a div "
@@ -115,6 +115,22 @@ class HtmlTests(unittest.TestCase):
                 self.assertGreaterEqual("\0".join(read.text).count(term.show(text, "line")[0]), 15)
                 self.assertNotRegex("".join(read.text), "[\x01-\x09\x0b-\x1f\u202e\u2028]")
         self.assertIn("</pre><script>", "".join(read.text))
+
+    def test_a_line_break_in_a_finding_is_a_space_and_adds_no_markup(self):
+        shapes = set()
+        for text, seen, result in finding_texts(self):
+            with self.subTest(text):
+                page = render_html.render(result)
+                read = self.read(page)
+                self.assertEqual(read.text.count("F1, important, open (a.py): " + seen), 1)
+                shapes.add(tuple(tag for tag, _ in read.seen))
+        self.assertEqual(len(shapes), 1)
+
+    def test_a_backslash_and_n_of_the_writer_stay_in_a_finding(self):
+        repo, got = change(self, {"a.py": "1\n"}, {"a.py": "2\n"})
+        tour = full(got)
+        tour["findings"][0]["text"] = "Prints \\n and \\r\nas text"
+        self.assertIn(": Prints \\n and \\r as text; report: r/one.txt</li>\n", render_html.render(check(repo, tour)))
 
     def test_svg_viewbox_is_written_with_a_capital_b(self):
         page = self.make({"a.py": "1\n"}, {"a.py": "2\n"})

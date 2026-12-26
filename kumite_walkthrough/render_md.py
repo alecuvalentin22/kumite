@@ -69,7 +69,7 @@ def blocks(result):
             where = " (%s%s%s)" % (gaps.name(f["path"]), ":%d" % f["line"] if "line" in f else "",
                                    ", before the change" if f.get("side") == "old" else "")
         report = "; report: " + gaps.name(f["report"]) if "report" in f else ""
-        return "%s, %s, %s%s: %s%s" % (f["id"], f["level"], f["state"], where, show(f["text"]), report)
+        return "%s, %s, %s%s: %s%s" % (f["id"], f["level"], f["state"], where, show(f["text"], "joined"), report)
 
     def link(entry):  # a masked address leads nowhere, so it is shown and is no link
         title, address = show(entry["title"]), show(entry["href"])

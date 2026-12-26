@@ -37,13 +37,17 @@ class TermTests(unittest.TestCase):
     def test_a_line_break_in_a_one_line_field_is_an_escape(self):
         self.assertEqual(term.show("a\nb\r\nc\u2028d\u2029e", "line"), ("a\\nb\\r\\nc\\u2028d\\u2029e", 0))
         self.assertEqual(term.show("a\nb", "command"), ("a\\nb", 0))
+        self.assertEqual(term.show("a\nb\r\n\r\nc\u2028d\u2029e\\nf\tg\x0bh", "joined"), ("a b c d e\\nf    g?h", 0))
+        # masked by line, as the other kinds: joined first, all that follows the key block would be hidden, or its end missed
+        key = "-----BEGIN PRIVATE" + " KEY-----\nabc\n-----END PRIVATE" + " KEY-----"
+        self.assertEqual(term.show("before\n" + key + "\nafter", "joined"), ("before *** *** *** after", 3))
         self.assertEqual(term.show("a\nb", "name"), ("a\\nb", 0))
         self.assertEqual(term.show("a\nb\rc", "story"), ("a\nb?c", 0))
         self.assertEqual(term.show(["+a\r", " b\nc"], "hunk"), (["+a\\r", " b\\nc"], 0))
 
     def test_every_kind_masks_first_and_then_cleans(self):
         url, want = "https://u:p\x9b@h\x1b[2J", "https://u:***@h?[2J"
-        for kind in ("line", "story", "command"):
+        for kind in ("line", "joined", "story", "command"):
             self.assertEqual(term.show(url, kind), (want, 1), kind)
         self.assertEqual(term.show(["+" + url, " x"], "hunk"), (["+" + want, " x"], 1))
         self.assertEqual(term.show(["@@ -1 +1 @@ \x1bc", "+" + url], "block"), (["@@ -1 +1 @@ ?c", "+" + want], 1))
@@ -57,7 +61,7 @@ class TermTests(unittest.TestCase):
 
     def test_no_input_gives_an_escape_sequence_of_its_own(self):
         every = "".join(map(chr, range(0x3000))) + "\ud800\udfff"
-        texts = [term.show(every, kind)[0] for kind in ("line", "story", "command", "name")]
+        texts = [term.show(every, kind)[0] for kind in ("line", "joined", "story", "command", "name")]
         texts += term.show([every], "hunk")[0] + term.show([every], "block")[0]
         for text in texts:
             self.assertIsNone(re.search("[\x00-\x09\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]", text))
