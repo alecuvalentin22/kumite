@@ -90,6 +90,16 @@ class CheckTests(unittest.TestCase):
         self.assertIn("row a: scope", err)
         self.assertNotIn("row b", err)
 
+    def test_a_long_scope_needs_its_component_too(self):
+        # Wrong version: only a `/` behind the first ten characters is looked for.
+        for scope, want in (("a-long-project/a", 1), ("component:a-long-project/a", 0)):
+            with self.subTest(scope=scope):
+                w = World(self)
+                w.feature("a")
+                w.row("a", scope=scope)
+                code, _, err = w.check()
+                self.assertEqual((code, "row a: scope" in err), (want, want == 1))
+
     def test_bad_state_and_shape_are_named(self):
         w = World(self)
         w.feature("a")
@@ -572,6 +582,16 @@ class StartTests(unittest.TestCase):
         w = self.two()
         code, _, _ = w.check("--start", "a", "--offered-at", "T1", units=4, load=100000)
         self.assertEqual(code, 0)
+
+    def test_the_load_of_the_last_minute_is_judged_as_it_is(self):
+        # Wrong versions: the 5-minute load, or the load for each processor.
+        w = self.two()
+        for loads, want in (((4.5, 0.0, 0.0), 3), ((4.0, 9.0, 9.0), 0)):
+            with self.subTest(loads=loads), mock.patch.object(os, "getloadavg", lambda: loads), \
+                    mock.patch.object(os, "cpu_count", lambda: 8):
+                code, out, err = w.check("--start", "a", "--offered-at", "T1", units=4, load=4)
+                self.assertEqual((code, err), (want, ""))
+                self.assertEqual("load 4.5 is above the limit 4" in out, want == 3)
 
     def test_tool_never_writes_the_portfolio(self):
         w = self.two()
