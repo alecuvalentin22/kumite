@@ -40,23 +40,46 @@ def kit_texts():
             for p in listing(SKILLS, ".md", SKILL_COUNT) + listing(ROOT / "kit" / "agents", ".md", AGENT_COUNT)}
 
 
-def second_lists(text):
-    """The sections of TEXT, without the one list itself, that name COPY_AT or more of the limits in the limits' own words.
-    A copy in wholly other words is not found."""
-    rest = "\n".join(line for line in text.splitlines() if not line.startswith("- **Never covered;"))
-    return [s.splitlines()[0] for s in re.split(r"^#+ ", rest, flags=re.M) if sum(n in s.lower() for n in NEVER) >= COPY_AT]
+def second_lists(name, text):
+    """The sections of the kit file NAME that hold COPY_AT or more of the limits in the limits' own words. Only the one original is left out:
+    one line of handover.md, "Focus folder". A copy in wholly other words is not found."""
+    found = []
+    for section in re.split(r"^#+ ", text, flags=re.M):
+        heading = (section.splitlines() or [""])[0]
+        if (name, heading) == ("handover.md", "Focus folder"):
+            section = re.sub(r"^- \*\*Never covered;.*$", "", section, count=1, flags=re.M)
+        if sum(n in section.lower() for n in NEVER) >= COPY_AT:
+            found.append(heading)
+    return found
+
+
+def tool_names():
+    """The names of the tools: the files of tools/ without `.py`, and the names that docs/parts.md gives the parts with a file there."""
+    names = [p.stem for p in listing(ROOT / "tools", ".py", TOOL_COUNT)]
+    for row in (ROOT / "docs" / "parts.md").read_text(encoding="utf-8").splitlines():
+        cells = [c.strip() for c in row.split("|")]
+        if len(cells) > 4 and "`tools/" in row and not cells[1].startswith(("Skill:", "Agent:")):
+            names.append(cells[1])
+    return names
+
+
+def paragraphs(text):
+    """The paragraphs of TEXT, each on one line. A blank line, a list item, a heading or a table row starts a new one."""
+    return [" ".join(p.split()) for p in re.split(r"\n(?=\s*(?:\n|[-*] |\d+\. |#|\|))", text) if p.strip()]
 
 
 def tool_claims(text):
     """The sentences of TEXT that name both the line and a tool, whatever they say of it, but for the true one, `No tool checks it.`
-    A word search: a claim that does not name `Decides` or "Who decides" in its own sentence, or names no tool, is found only
-    in the bullets on the line itself, where every sentence counts as naming it."""
+    A word search: a tool is found by the word tool, script, guard or doctor, by `.py`, or by a name of tool_names(), not by another name.
+    A claim that does not name `Decides` or "Who decides" in its own sentence is found only in the bullets on the line itself, where
+    every sentence counts as naming it."""
+    tool = re.compile(r"\b(?:tools?|scripts?|guard|doctor|%s)\b|\.py\b" % "|".join(
+        r"[-_\s]".join(re.escape(w) for w in re.split(r"[-_\s]", n)) for n in tool_names()), re.I)
     found = []
-    for line in text.splitlines():
+    for line in paragraphs(text):
         own = line.startswith(("- **Who decides.**", "- **Never covered;", "- **Before each question to the owner**"))
         for sentence in re.split(r"(?<=[.!?])\s+", line):
-            if (own or re.search(r"\bDecides\b|Who decides", sentence)) and sentence != "No tool checks it." \
-                    and re.search(r"\btools?\b|\.py\b|\b(?:focus|oversee|kit_version|research)_|\bdoctor\b", sentence, re.I):
+            if (own or re.search(r"\bDecides\b|Who decides", sentence)) and sentence != "No tool checks it." and tool.search(sentence):
                 found.append(sentence)
     return found
 
@@ -101,11 +124,15 @@ class WhoDecidesTests(unittest.TestCase):
         self.assertEqual(tuple(p.replace("#", ",") for p in parts), NEVER)
         for name, text in kit_texts().items():
             with self.subTest(file=name):
-                self.assertEqual(second_lists(text), [])
+                self.assertEqual(second_lists(name, text), [])
                 self.assertNotIn("Scope, spend, acceptance", text)       # the second list, which conduct.md had
         # Wrong version: the same list again under another heading.
         copied = "\n## What stays the owner's\n\n" + "\n".join("- " + n.capitalize() for n in NEVER) + "\n"
-        self.assertEqual(second_lists(skill("conduct") + copied), ["What stays the owner's"])
+        self.assertEqual(second_lists("conduct.md", skill("conduct") + copied), ["What stays the owner's"])
+        # Wrong versions: the bullet itself, word for word, in another skill and in another section of handover.md.
+        for name, heading in (("conduct", "Questions for the owner"), ("handover", "Hand-back"), ("handover", "When to use")):
+            text = re.sub(r"^(#+ %s\n)" % heading, lambda m: m.group(1) + "\n" + line + "\n", skill(name), flags=re.M)
+            self.assertEqual(second_lists(name + ".md", text), [heading])
 
     def test_an_agora_decision_still_needs_the_owner(self):
         line = focus("- **Never covered;")
@@ -160,6 +187,10 @@ class NoToolReadsTheLineTests(unittest.TestCase):
         # Wrong versions: a claim in another skill, and one in the bullet itself that does not name the line.
         for claim in ("focus_check.py checks the Decides: line.", "The doctor reads each `Decides:` line."):
             self.assertEqual(tool_claims(skill("budget") + "\n- Costs. " + claim + "\n"), [claim])
+        # Wrong versions: a claim wrapped over a line break, and one by the name that docs/parts.md gives a tool.
+        self.assertIn("Focus check", tool_names())
+        self.assertEqual(tool_claims("- Costs. focus_check.py checks the\n  `Decides:` line.\n"), ["focus_check.py checks the `Decides:` line."])
+        self.assertEqual(tool_claims("Focus check verifies the `Decides:` line.\n"), ["Focus check verifies the `Decides:` line."])
         self.assertEqual(tool_claims(skill("handover").replace("No tool checks it.", "No tool checks it. `focus_doctor.py` checks its date.")),
                          ["`focus_doctor.py` checks its date."])
 
