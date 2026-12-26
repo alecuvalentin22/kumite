@@ -38,8 +38,9 @@ agents share a file, also as agents of two hand-backs, no answer counts and chec
 older than the time of a stop line, of this or an older hand-back, that shows the wrapper running. What cannot be read
 or looked up, or an answer replaced meanwhile, gives exit 2, but the exit code of a run with no result comes first: its
 answer is not opened. A line after the next marker that lists the agent too is of that hand-back only, also when that
-one is cancelled, if it can be read, and one in an entry that began before it is of none; an earlier one that is still
-open then ends only with its `- Cancelled:` line.
+one is cancelled, and one in an entry that began before it is of none; an earlier one that is still open then ends only
+with its `- Cancelled:` line. A cancelled marker later than one that is judged gives exit 2 if it, its line count or its
+agents cannot be read.
 Not supported: an answer path that is the `.exit` name of another.
 A list that stopline cannot read ends in `stop failed`, outside this tool, and goes back to the owner.
 
@@ -747,20 +748,27 @@ def open_marker(folder, name):
         raise Unreadable(path, exc)
     if not stat.S_ISREG(info.st_mode):
         raise Unreadable(path, "not a regular file")
-    marker = Marker(name, read_text(path))
+    text = read_text(path)
+    try:
+        marker = Marker(name, text)
+    except ValueError as exc:       # a number with more digits than `int` takes
+        raise Unreadable(path, exc)
     marker.changed = info.st_mtime_ns
     return marker
 
 
-def readable_markers(folder, names):
-    """The markers of these names that can be read: for cancelled ones, which hold nothing up."""
-    found = []
+def cancelled_markers(folder, names):
+    """(the markers of these names, {name: why} for each that does not show from which line on it bounds which agents)."""
+    found, unsure = [], {}
     for name in names:
         try:
-            found.append(open_marker(folder, name))
-        except Unreadable:
-            pass
-    return found
+            marker = open_marker(folder, name)
+            if marker.count is None or marker.state["agents"] not in ("ok", "older"):
+                raise Unreadable(os.path.join(folder, name), "its line count or its agents")
+            found.append(marker)
+        except Unreadable as exc:
+            unsure[name] = exc
+    return found, unsure
 
 
 # -- the two answers ---------------------------------------------------------------
@@ -768,6 +776,7 @@ def readable_markers(folder, names):
 class View:
     """What `check` and `brief` read: the log, the inbox, the markers and the files."""
     others = newest = dropped = ()     # the other open markers; HANDED-BACK, if another one is judged; the cancelled ones
+    unsure = {}      # the cancelled ones that cannot be read
 
     def __init__(self, args):
         self.folder = args.focus
@@ -790,10 +799,9 @@ class View:
         self.newer = newer_files(self.folder, self.first, scanned)
         self.newest = ([open_marker(self.folder, "HANDED-BACK")] if self.marker.name != "HANDED-BACK"
                        and present(os.path.join(self.folder, "HANDED-BACK")) else [])
-        names = [name for name in list_folder(self.folder)
-                 if MARKER_FILE.fullmatch(name) and name not in ("HANDED-BACK", self.marker.name)]
-        self.others = [open_marker(self.folder, name) for name in names if not self.cancelled(name)]
-        self.dropped = readable_markers(self.folder, filter(self.cancelled, names))
+        names = [name for name in list_folder(self.folder) if MARKER_FILE.fullmatch(name) and name != self.marker.name]
+        self.others = [open_marker(self.folder, name) for name in names if name != "HANDED-BACK" and not self.cancelled(name)]
+        self.dropped, self.unsure = cancelled_markers(self.folder, filter(self.cancelled, names))
 
     def look(self, path):
         """What `stat` says of each spelling of a listed path."""
@@ -898,6 +906,14 @@ class View:
         agent is of that hand-back, and so is its state. With `dropped` a cancelled one bounds the lines too."""
         return min((m.count for m in (self.marker, *self.others, *self.newest, *dropped) if None not in (m.count, marker.count)
                     and m.count > marker.count and agent in m.ids()), default=None)
+
+    def bounded(self, marker):
+        """Raises if a cancelled marker later than this one cannot be read: which lines are of this one is then not known."""
+        number = MARKER_FILE.fullmatch(marker.name).group(1) or marker.number
+        for name, exc in self.unsure.items():
+            later = MARKER_FILE.fullmatch(name).group(1)
+            if number is not None and (later is None or int(later) > int(number)):      # HANDED-BACK is the newest
+                raise exc
 
     def own(self, marker, agent):
         """The entries that can settle this agent for this marker: none with a line after the next marker's count."""
@@ -1119,6 +1135,7 @@ class View:
         return reasons
 
     def judge(self, marker):
+        self.bounded(marker)
         reasons = self.placed(marker)
         number, count, log = marker.number, marker.count, self.log
         # 3: the old lead is stopped

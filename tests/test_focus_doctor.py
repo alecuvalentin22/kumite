@@ -452,12 +452,43 @@ class Agents(Base):
 
     def test_one_unreadable_marker_hides_no_other(self):
         # Wrong version: the other markers are read for each one, and one that cannot be read ends the row.
+        # Another: it ends the list of the markers, so those behind it in the order of the names are lost, or, by an error of
+        # another kind, those before it too.
         self.marker("- agent a1: no file", name="HANDED-BACK.11", number=11)
         self.marker("- agent a2: no file")
-        (self.focus / "HANDED-BACK.3").mkdir()
-        code, lines = self.doctor()
-        self.assertEqual((code, [self.key(l) for l in lines if l.startswith("row 1:")]),
-                         (2, ["doctor:1:HANDED-BACK:a2", "doctor:1:HANDED-BACK.11:a1"]))
+        keys = ["doctor:1:HANDED-BACK:a2", "doctor:1:HANDED-BACK.11:a1"]
+        for name in ("HANDED-BACK.10", "HANDED-BACK.3"):       # before and behind HANDED-BACK.11
+            for digits in (False, True):
+                with self.subTest(name=name, digits=digits):
+                    path = self.focus / name
+                    if digits:
+                        self.put(name, "Log: entry 3, %s lines, sha256 %s\n" % ("9" * 4301, sha(LOG)))
+                    else:
+                        path.mkdir()
+                    code, lines = self.tool(self.focus, "--kit-root", self.kit)[:2]
+                    self.assertEqual([self.key(l) for l in lines.splitlines() if l.startswith("row 1:")], keys)
+                    if not digits or hasattr(sys, "get_int_max_str_digits"):        # another Python reads the number
+                        self.assertEqual(code, 2)
+                        self.assertIn("unreadable: cannot read %s: " % path, lines)
+                        self.assertNotIn("unreadable: row", lines)
+                    path.unlink() if digits else path.rmdir()
+
+    def test_a_cancelled_marker_that_cannot_be_read_leaves_an_earlier_one_open(self):
+        # Wrong versions: it bounds nothing, so row 1 is clean; an older one leaves it open too; it hides the other markers.
+        self.marker("- agent a1: no file", name="HANDED-BACK.12")
+        self.marker("- agent a2: no file", number=16)
+        self.stop("a1 interrupted")
+        for name, still in (("HANDED-BACK.14", True), ("HANDED-BACK.3", False)):
+            self.put("log.md", LOG + entry(13, "- Settled: resumed a1: running (stop line 1)") + entry(15, "- Cancelled: " + name))
+            for folder in (False, True):
+                with self.subTest(name=name, folder=folder):
+                    path = self.focus / name
+                    path.mkdir() if folder else self.put(name, "Kit: 1\n")
+                    lines = self.doctor()[1]
+                    self.assertEqual([self.key(l) for l in lines if l.startswith("row 1:")],
+                                     ["doctor:1:HANDED-BACK:a2"] + ["doctor:1:HANDED-BACK.12:a1"] * still)
+                    self.assertEqual(any(l.startswith("unreadable: cannot read %s: " % path) for l in lines), still)
+                    path.rmdir() if folder else path.unlink()
 
     def test_no_marker_that_the_log_cancels_is_judged(self):
         self.marker("- agent a1: no file")
