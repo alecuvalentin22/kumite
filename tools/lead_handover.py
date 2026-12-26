@@ -41,6 +41,7 @@ answer is not opened. A line after the next marker that lists the agent too is o
 one is cancelled, and one in an entry that began before it is of none; an earlier one that is still open then ends only
 with its `- Cancelled:` line. A marker later than the one of --marker, or a cancelled one later than any that is judged,
 gives exit 2 if it, its line count or its agents cannot be read, or if it counts more lines than log.md has.
+A smaller count that is wrong is not seen: the count of such a marker is not compared with its sha256.
 Not supported: an answer path that is the `.exit` name of another.
 A list that stopline cannot read ends in `stop failed`, outside this tool, and goes back to the owner.
 
