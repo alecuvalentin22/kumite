@@ -182,6 +182,13 @@ class RefusalTests(unittest.TestCase):
         os.symlink("sub", str(self.repo / "note.txt"))
         self.refused(self.run_scan(), "no regular file: note.txt")
 
+    def test_a_link_to_nothing_in_place_of_a_tracked_file(self):
+        (self.repo / "note.txt").unlink()
+        os.symlink("nowhere", str(self.repo / "note.txt"))
+        self.scanned(self.run_scan())                   # skipped, as the head of the script says
+        (self.repo / "nowhere").mkdir()                 # the twin: now it leads to a folder
+        self.refused(self.run_scan(), "no regular file: note.txt")
+
     def test_no_git_call_gets_a_variable_for_another_ref_store(self):
         # A git that does not know the variable ignores it, so a script in place of git looks for it.
         path = self.shim("git", '[ -z "${GIT_REFERENCE_BACKEND+x}" ] || exit 3\nexec REAL "$@"')
@@ -194,7 +201,8 @@ class RefusalTests(unittest.TestCase):
         for name in ("GIT_TRACE", "GIT_TRACE_SETUP", "GIT_TRACE2", "GIT_TRACE2_EVENT", "GIT_TRACE2_PERF"):
             with self.subTest(name=name):
                 self.scanned(self.run_scan(**{name: str(self.tmp / "trace"), "OTHER": "a\nGIT_TRACE_X Y=b"}), *self.BOTH)
-                self.assertFalse((self.tmp / "trace").exists())
+                with self.assertRaises(FileNotFoundError):      # any other error of the lookup is no proof
+                    os.lstat(str(self.tmp / "trace"))
 
     def test_a_list_that_is_gone_is_not_an_empty_one(self):
         terms = self.tmp / "terms"
@@ -243,7 +251,7 @@ class RefusalTests(unittest.TestCase):
         self.scanned(self.run_scan(*args), "sub/two.txt:1: denylist")
         (self.repo / "gone").rename(self.repo / "note.txt")
         hits = self.BOTH + ("sub/two.txt:1: denylist",)
-        for name in ("tr", "sed", "grep", "awk", "cut", "sort", "wc", "cat", "mktemp", "git"):
+        for name in ("tr", "sed", "grep", "awk", "cut", "sort", "wc", "cat", "mktemp", "git", "env"):
             with self.subTest(name=name):
                 self.scanned(self.run_scan(*args, PATH=self.shim(name, 'exec REAL "$@"')), *hits)
                 self.refused(self.run_scan(*args, PATH=self.shim(name, "exit 3")), "")

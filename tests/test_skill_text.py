@@ -2612,20 +2612,20 @@ def rule_stands(text, rule):
     return len(lines) == 1 and phrase in lines[0]
 
 
-ONE_ADDRESS = ("a=$(git remote get-url --all origin) && b=$(git remote get-url --push --all origin) && [ \"$a\" = \"$b\" ] && "
-               "[ \"$(printf '%s\\n' \"$a\" | wc -l)\" -eq 1 ] && echo one address")
+ONE_ADDRESS = ("a=$(git remote get-url --all origin && echo x) && b=$(git remote get-url --push --all origin && echo x) && [ \"$a\" = \"$b\" ] && "
+               "[ \"$(printf '%s' \"$a\" | wc -l)\" -eq 1 ] && echo one address")
 CHECKLIST_MAX = 12      # with the heading, blank lines not counted
 # (start of the step, the safeguard as it must stand in it)
 CHECKLIST_SAFEGUARDS = (
     ("1. ", "1. Stop unless this prints `one address`. It does not print the address, since that can hold a password. `" + ONE_ADDRESS + "`"),
-    ("1. ", "Push a branch (`git push --no-follow-tags origin <sha>:refs/heads/<branch>`)"),
+    ("1. ", "Push a branch (`git push --no-follow-tags --no-recurse-submodules origin <sha>:refs/heads/<branch>`)"),
     ("1. ", "wait until CI is green on it, on every Python of `.github/workflows/ci.yml`."),
     ("1. ", "The newest Python release must be in that list."),
     ("1. ", "The green run must be of the very sha that you release; after a new commit start again here."),
     ("2. ", "Push the release branch in the same way."),
     ("2. ", "(`git ls-remote origin refs/heads/<branch>`): it must show that sha."),
     ("2. ", "In every readback a line counts only with the exact full ref name."),
-    ("3. ", "push the tag (`git push --no-follow-tags origin refs/tags/<tag>:refs/tags/<tag>`)"),
+    ("3. ", "push the tag (`git push --no-follow-tags --no-recurse-submodules origin refs/tags/<tag>:refs/tags/<tag>`)"),
     ("3. ", "Read it back (`git ls-remote origin \"refs/tags/<tag>\" \"refs/tags/<tag>^{}\"`)"),
     ("3. ", "the `^{}` line, or the only line if there is just one, must show that sha."),
     ("4. ", "make the release from that tag."),
@@ -2727,8 +2727,8 @@ class MainSessionTextTests(unittest.TestCase):
         # Wrong version: the addresses are printed for a person to compare, with the password that one holds.
         one, other = "https://sam:hidden" + "@" + "code.example/a", "https://code.example/b"
         for fetch, push, same in (([one], [], True), ([one], [one], True), ([one], [other], False), ([one, other], [], False),
-                                  ([], [], False)):
-            with self.subTest(fetch=len(fetch), push=len(push), same=same), tempfile.TemporaryDirectory() as folder:
+                                  ([], [], False), ([one], [one + "\n"], False), ([one + "\n"], [one], False)):
+            with self.subTest(fetch=fetch, push=push, same=same), tempfile.TemporaryDirectory() as folder:
                 subprocess.run(["git", "init", "-q", folder], check=True)
                 for key, urls in (("url", fetch), ("pushurl", push)):
                     for url in urls:

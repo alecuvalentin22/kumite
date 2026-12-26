@@ -102,7 +102,7 @@ These are written skills that the lead follows. No command enforces or checks th
 `tools/run_usage.py` prints the real model and the tokens of one agent run (a `codex exec --json` file names no model, so it prints `not_shown`), `tools/run_limited.py` starts a command with a time
 limit and ends its whole process group, `tools/focus_check.py` checks the form of the intent lines, `tools/kit_version_check.py`
 warns about an older kit, `tools/lead_handover.py` prints the marker and the brief of a hand-back and says whether the old lead may be
-stopped, `tools/agora_call.py` sends one call to an Agora on loopback or prints a progress note, `tools/focus_doctor.py` lists what is broken in a focus folder, `tools/research_check.py` looks for the quotes of a research answer on their source pages, and
+stopped, `tools/focus_doctor.py` lists what is broken in a focus folder, `tools/research_check.py` looks for the quotes of a research answer on their source pages, and
 `tools/save_answer.py` saves an agent's final message word for word. Each skill file ends with its main limits; `docs/not-verified.md` says what ran live and what nobody checks.
 
 Three more tools are run by hand; no skill calls them: `tools/repo_word.py` says whether your recorded word allows a push or a pull request for one repository, and prints the command
