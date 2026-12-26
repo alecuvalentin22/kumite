@@ -30,8 +30,8 @@ command = sys.argv[-1]
 folder = shlex.split(command)[-1]
 modes = {n: os.stat(os.path.join(folder, n)).st_mode & 0o777 for n in [""] + os.listdir(folder)}
 json.dump([sys.argv[1:], modes], open(%r, "w"))
-def start(keys):
-    return subprocess.Popen(["/bin/sh", "-c", command], stdin=keys, stdout=subprocess.DEVNULL,
+def start(keys, out=subprocess.DEVNULL):
+    return subprocess.Popen(["/bin/sh", "-c", command], stdin=keys, stdout=out,
                             env={"PATH": "/nonexistent", "GIT_EXEC_PATH": "/nonexistent", "HOME": "/nonexistent",
                                  "PYTHONIOENCODING": os.environ.get("FAKE_CODE", "utf-8")})
 """
@@ -47,6 +47,25 @@ if "ignore" in sys.argv:
 def show():
     with tempfile.TemporaryDirectory():
         gitrun.run(".", ["diff"])
+print("end", popup.report(sys.argv[2], cli._coded, show))
+"""
+
+# The inner run alone, which gets a signal while it removes the private index: before the file goes, or once the folder has.
+REMOVES = """import os, sys
+sys.path.insert(0, sys.argv[1])
+from kumite_walkthrough import cli, popup, snapshot
+name, number = sys.argv[4], int(sys.argv[5])
+real = getattr(os, name)
+def call(*args, **kw):
+    setattr(os, name, real)
+    if name == "rmdir":
+        real(*args, **kw)
+    os.kill(os.getpid(), number)
+    if name == "unlink":
+        real(*args, **kw)
+def show():
+    with snapshot.private_index(sys.argv[3]):
+        setattr(os, name, call)
 print("end", popup.report(sys.argv[2], cli._coded, show))
 """
 
@@ -268,6 +287,20 @@ class PopupTests(Base):
                 self.assertEqual(self.ends(["-c", INNER, str(ROOT), folder] + more, note, *numbers), (0, b"end 2\n", b""))
                 self.assertEqual((popup._read(folder, "status"), popup._read(folder, "said")), ("2", "walkthrough: interrupted\n"))
 
+    def test_a_signal_while_the_private_index_is_removed_leaves_nothing_behind(self):
+        repo, _ = self.ready("")
+        for name in ("unlink", "rmdir"):
+            for number in popup.SIGNALS:
+                with self.subTest(name=name, number=number):
+                    folder = self.meeting()
+                    done = subprocess.run([sys.executable, "-c", REMOVES, str(ROOT), folder, repo.top, name, str(int(number))],
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    left = os.listdir(self.temp)
+                    for one in left:
+                        shutil.rmtree(os.path.join(self.temp, one))
+                    self.assertEqual((left, done.stdout, done.stderr), ([], b"end 2\n", b""))
+                    self.assertEqual(popup._read(folder, "said"), "walkthrough: interrupted\n")
+
     def test_a_viewer_that_is_closed_from_outside_has_not_passed(self):
         repo, tour = self.ready("")
         for number, want in ((signal.SIGINT, 0), (signal.SIGTERM, 2), (signal.SIGHUP, 2)):
@@ -309,13 +342,20 @@ class PopupTests(Base):
         self.fails(repo, tour, "popup ended without a result", start_wait=60, end_wait=0.3)
 
     def test_an_interrupted_run_leaves_nothing_behind(self):
-        repo, tour = self.ready(LEAVES % 20)
+        """The signal comes when the viewer waits at its first stop. Before that it may have a temp folder of its own, which
+        stays when its clean-up takes more than the second it has before SIGKILL. The tests with a git that hangs, and
+        the one of the private index, see to that folder."""
+        repo, tour = self.ready("")
+        shown = self.dir / "shown"
+        self.fake((LEAVES % 20).replace("PIPE)", "PIPE, open(%r, 'wb'))" % str(shown)))
         for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             run = subprocess.Popen([sys.executable, TOOL, "view", tour, "--popup", "--plain", "--repo", repo.top], stderr=subprocess.PIPE)
             found, until = [], time.monotonic() + 30
             while not found and time.monotonic() < until:
                 time.sleep(0.05)
-                found = list(Path(self.temp).glob("kumite-popup-*/started"))
+                if shown.exists() and b"Stop 1 of" in shown.read_bytes():
+                    found = list(Path(self.temp).glob("kumite-popup-*/started"))
+            shown.unlink()
             pid = int(found[0].read_text())
             run.send_signal(number)
             self.assertEqual((run.communicate(timeout=30)[1], run.returncode), (b"walkthrough: interrupted\n", 2))

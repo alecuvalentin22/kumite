@@ -56,6 +56,10 @@ def private_index(top):
         yield env
     finally:
         try:
-            shutil.rmtree(folder)
+            try:
+                shutil.rmtree(folder)
+            finally:  # a signal can come in the middle of it: then once more, for inside popup.signals() no second one comes
+                if os.path.basename(folder) in os.listdir(os.path.dirname(folder)):
+                    shutil.rmtree(folder)
         except OSError as err:
             raise Problem("cannot remove the temp folder: %s" % gitrun.why(err))
