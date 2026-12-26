@@ -644,8 +644,22 @@ class InstallTests(unittest.TestCase):
                         self.assertEqual(last.read_bytes(), b"own\n")
 
     def kit_bytes(self, harness, target):
-        import install
-        return {rel: install.text_of(src) for rel, src in install.plan(harness, str(target)).items()}
+        """{path: the bytes that belong there}, from the names alone: the plan of the installer is what is judged."""
+        base = {"claude-code": ".claude/", "copilot": ".github/", "codex": ""}[harness]
+        top = ROOT / "harnesses" / harness / "composed" / (".github" if harness == "copilot" else "")
+        found = {base + path.relative_to(top).as_posix(): path for path, _, _ in composed(ROOT) if top in path.parents}
+        if harness != "claude-code":
+            found[base + "kumite/hooks/guard_hook.py"] = ROOT / "hooks" / "guard_hook.py"
+            found.update({base + "kumite/guard/" + path.name: path for path in (ROOT / "guard").glob("*.py")})
+        if harness == "copilot":
+            found.update({base + rel: top / rel for rel in ("copilot-instructions.md", "hooks/kumite-guard.json")})
+        found = {rel: path.read_bytes() for rel, path in found.items()}
+        if harness == "codex":
+            text = (ROOT / "harnesses" / "codex" / "hooks.json").read_text(encoding="utf-8")
+            hook = str(Path(target).resolve() / "kumite" / "hooks" / "guard_hook.py")
+            found["hooks.json"] = (json.dumps(json.loads(text.replace("{guard_hook}", hook)), indent=2) + "\n").encode("utf-8")
+        self.assertEqual(sorted(found), self.expected(harness))
+        return found
 
     def test_force_still_writes_where_nothing_is_lost(self):
         def own(path):
@@ -700,8 +714,47 @@ class InstallTests(unittest.TestCase):
             os.link(str(Path(tmp) / "hooks.json"), str(Path(tmp) / "second"))
             self.assertEqual(run("install.py", "--harness", "codex", "--target", tmp, "--apply", "--force").returncode, 0)
 
+    def test_a_file_that_holds_the_kits_text_is_never_opened_for_writing(self):
+        # Wrong versions: it is written again, so a write that fails empties it under its other names too; only one with a
+        # second name is left alone; it is said to be written; it is saved although nothing replaces it.
+        import install
+        real, opened = open, []
+
+        def full(path, mode="r", *args, **more):                # a full disk: the file is emptied, then the write fails
+            if not set(mode) & set("wax+"):
+                return real(path, mode, *args, **more)
+            opened.append(os.path.basename(str(path)))
+            real(path, mode, *args, **more).close()
+            raise OSError(errno.ENOSPC, "x")
+
+        def forced(tmp):
+            out = io.StringIO()
+            del opened[:]
+            with mock.patch.object(io, "open", full), mock.patch.object(install, "open", full, create=True), \
+                    contextlib.redirect_stdout(out):
+                try:
+                    code = install.main(["--harness", "codex", "--target", tmp, "--apply", "--force"])
+                except OSError as exc:
+                    code = exc.errno
+            return code, [line for line in out.getvalue().splitlines() if line.startswith(("wrote", "saved", "unchanged"))]
+        for second in (True, False):
+            with self.subTest(second=second), tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(run("install.py", "--harness", "codex", "--target", tmp, "--apply").returncode, 0)
+                if second:
+                    os.link(str(Path(tmp) / "hooks.json"), str(Path(tmp) / "second"))
+                before = self.tree(tmp)
+                code, lines = forced(tmp)
+                self.assertEqual(self.tree(tmp), before)
+                self.assertEqual((code, opened), (0, []))
+                self.assertEqual(lines, ["unchanged %s (it holds the kit's text)" % rel for rel in self.expected("codex")])
+                for name in ("hooks.json", "hooks.json.kumite-bak"):        # the twin: a changed file is opened, and fails
+                    (Path(tmp) / name).unlink() if name == "hooks.json" else None
+                    (Path(tmp) / name).write_bytes(b"own\n")
+                self.assertEqual(forced(tmp), (errno.ENOSPC, []))
+                self.assertEqual(opened, ["hooks.json"])
+
     def test_a_failed_look_is_never_taken_for_an_absent_file(self):
-        # Wrong version: os.path.lexists or Path.exists, which answer False on any error.
+        # Wrong version: os.path.lexists, which answers False on any error. (Path.exists of Python 3.13 raises PermissionError.)
         import install
         real = os.lstat
         for name in ("hooks.json", "hooks.json.kumite-bak"):
@@ -758,7 +811,8 @@ class InstallTests(unittest.TestCase):
             self.assertNotIn("if it cannot be saved there, nothing is written", text)
 
     def test_what_is_printed_about_hooks_json_is_what_happens(self):
-        said = "If hooks.json.kumite-bak already exists and hooks.json differs from both it and the kit's text, --force refuses."
+        said = ("An existing hooks.json is never merged: with --force a changed one is saved as hooks.json.kumite-bak first.\n"
+                "If hooks.json.kumite-bak already exists and hooks.json differs from both it and the kit's text, --force refuses.")
         for text, code in ((None, 0), (b"other\n", 1), (b"theirs\n", 0)):        # the kit's text, a third text, the backup's text
             with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
                 self.assertIn(said, run("install.py", "--harness", "codex", "--target", tmp, "--apply").stdout)
@@ -766,6 +820,14 @@ class InstallTests(unittest.TestCase):
                 if text:
                     (Path(tmp) / "hooks.json").write_bytes(text)
                 self.assertEqual(run("install.py", "--harness", "codex", "--target", tmp, "--apply", "--force").returncode, code)
+        for text in (None, b"other\n"):              # no backup is there: only a changed file gets one
+            with self.subTest(text=text, backup=False), tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(run("install.py", "--harness", "codex", "--target", tmp, "--apply").returncode, 0)
+                if text:
+                    (Path(tmp) / "hooks.json").write_bytes(text)
+                r = run("install.py", "--harness", "codex", "--target", tmp, "--apply", "--force")
+                self.assertEqual((r.returncode, "saved hooks.json.kumite-bak\n" in r.stdout), (0, bool(text)))
+                self.assertEqual([f for f in files(tmp) if f.endswith(".kumite-bak")], ["hooks.json.kumite-bak"] if text else [])
 
     def forced_with(self, **patched):
         """(exit code or error, hooks.json, its backup) of a forced Codex run in this process, with names of `install` replaced."""
@@ -829,9 +891,11 @@ class InstallTests(unittest.TestCase):
                           "Warning: a line such as `would write <name> (a different file stands there)` marks a path that does not hold the kit's text.",
                           "It may be your own file: look at it before you delete it.", "the tool cannot tell these apart",
                           "Not each thing named `<name>.kumite-bak` is a copy that the installer made")),
+                (claude, ("A file that already holds the kit's text is left as it is, whatever stands at that name; only a symbolic link there is always refused.",)),
                 (copilot, ("the dry run of kit 0.1.13 or later, delete the unmarked paths, copy each marked file elsewhere, and only then rename a `.kumite-bak` back",)),
                 (readme, ("take the dry run of kit 0.1.13 or later (an older one marks nothing) and delete the paths that it lists without a mark.",
-                          "A marked one may be your own file: keep a copy of it elsewhere first, and only then restore a `.kumite-bak` over it"))):
+                          "A marked one may be your own file: keep a copy of it elsewhere first, and only then restore a `.kumite-bak` over it",
+                          "A plugin install: run `claude plugin uninstall kumite@kumite` (Claude Code) or `copilot plugin uninstall kumite` (Copilot)."))):
             at = [text.find(phrase) for phrase in phrases]          # each is there, and in this order
             self.assertNotIn(-1, at, phrases)
             self.assertEqual(at, sorted(at))
@@ -897,17 +961,26 @@ class InstallTests(unittest.TestCase):
                                  input="{not json", env=env, capture_output=True, text=True)
             self.assertEqual((bad.returncode, bad.stdout), (0, ""))
 
+    @staticmethod
+    def readable(path, mode):
+        """The bytes of a regular file, None for anything else and for a file that this user may not read."""
+        try:
+            return Path(path).read_bytes() if stat.S_ISREG(mode) else None
+        except PermissionError:
+            return None
+
     def tree(self, folder, odd=()):
         """{path: (content, modification time)} of the folder and every entry below it: a file's bytes, a link's target
-        (links are not followed), None for a folder. As in `files`, what cannot be read is an error; only the paths
-        `odd` are not opened, and have their number, mode, names and size as content."""
+        (links are not followed), None for a folder. As in `files`, what cannot be read is an error; only of the paths
+        `odd` it is none; they have their number, mode, names, size and, where they can be read, bytes as content."""
         found, todo = {str(folder): (None, os.lstat(str(folder)).st_mtime_ns)}, [str(folder)]
         while todo:
             with os.scandir(todo.pop()) as entries:
                 for entry in entries:
                     info = entry.stat(follow_symlinks=False)
                     if entry.path in odd:
-                        content = (os.lstat(entry.path).st_ino, info.st_mode, os.lstat(entry.path).st_nlink, info.st_size)
+                        content = (os.lstat(entry.path).st_ino, info.st_mode, os.lstat(entry.path).st_nlink, info.st_size,
+                                   self.readable(entry.path, info.st_mode))
                     elif stat.S_ISDIR(info.st_mode):
                         todo.append(entry.path)
                         content = None
@@ -934,6 +1007,13 @@ class InstallTests(unittest.TestCase):
                 self.assertNotEqual(self.tree(tmp), before, path)
                 os.utime(str(path), ns=(times.st_atime_ns, times.st_mtime_ns))
                 self.assertEqual(self.tree(tmp), before)
+            for odd in ((), (str(file),)):          # other bytes of the same size, with the old time
+                before, times = self.tree(tmp, odd), os.stat(str(file))
+                file.write_text("b", encoding="utf-8")
+                os.utime(str(file), ns=(times.st_atime_ns, times.st_mtime_ns))
+                self.assertNotEqual(self.tree(tmp, odd), before, odd)
+                file.write_text("a", encoding="utf-8")
+                os.utime(str(file), ns=(times.st_atime_ns, times.st_mtime_ns))
             real = os.scandir
             with mock.patch("os.scandir", lambda path: real(path if str(path) == tmp else str(path) + "-gone")), \
                     self.assertRaises(OSError):

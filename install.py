@@ -191,7 +191,11 @@ def main(argv=None):
             dest.parent.mkdir(parents=True, exist_ok=True)
             backup = dest.with_name(dest.name + ".kumite-bak")
             try:
-                save = _look(dest) and not _look(backup)                # only reached with --force
+                there = _look(dest)
+                if there and dest.read_bytes() == new:                  # never opened for writing: it can have other names
+                    print("unchanged %s (it holds the kit's text)" % rel)
+                    continue
+                save = there and not _look(backup)                      # only reached with --force
             except OSError as exc:
                 print("stopped before %s: cannot look at it or its backup, %s" % (rel, exc.__class__.__name__), file=sys.stderr)
                 return 1
@@ -213,7 +217,7 @@ def main(argv=None):
     if args.harness == "codex":
         print("")
         print("Codex lists a new hook as untrusted: review and trust it inside Codex before it can run.")
-        print("An existing hooks.json is never merged: with --force it is saved as hooks.json.kumite-bak first.")
+        print("An existing hooks.json is never merged: with --force a changed one is saved as hooks.json.kumite-bak first.")
         print("If hooks.json.kumite-bak already exists and hooks.json differs from both it and the kit's text, --force refuses.")
     return 0
 

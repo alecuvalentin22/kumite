@@ -490,6 +490,28 @@ class Agents(Base):
                     self.assertEqual(any(l.startswith("unreadable: cannot read %s: " % path) for l in lines), still)
                     path.rmdir() if folder else path.unlink()
 
+    def test_a_later_marker_with_no_known_bound_leaves_an_earlier_one_open(self):
+        # Wrong versions: a count that is lost, or larger than the log, bounds nothing, so row 1 does not name marker 12; only a
+        # cancelled marker counts, or only an open one; an older one leaves it open too.
+        log = LOG + entry(14, "- Done: x")
+        lines = "%d lines" % log.count("\n")
+        self.marker("- agent a1: no file", name="HANDED-BACK.12")
+        self.stop("a1 interrupted")
+        for name, cancel in (("HANDED-BACK", False), ("HANDED-BACK.14", True), ("HANDED-BACK.3", False), ("HANDED-BACK.3", True)):
+            self.put("log.md", log + entry(15, "- Settled: resumed a1: running (stop line 1)")
+                     + (entry(16, "- Cancelled: " + name) if cancel else ""))
+            for count in (lines, "x lines", "9999 lines"):
+                with self.subTest(name=name, cancel=cancel, count=count):
+                    path = self.marker("- agent a1: no file", name=name, number=14, count=log.count("\n"), digest=sha(log))
+                    self.put(name, path.read_text(encoding="utf-8").replace(lines, count), -50)
+                    out = self.doctor()[1]
+                    path.unlink()
+                    later = name != "HANDED-BACK.3"
+                    self.assertEqual("doctor:1:HANDED-BACK.12:a1" in [self.key(l) for l in out if l.startswith("row 1:")],
+                                     later or count == lines)
+                    self.assertEqual(any(l.startswith("unreadable: cannot read %s: its line count" % path) for l in out),
+                                     later and count != lines)
+
     def test_no_marker_that_the_log_cancels_is_judged(self):
         self.marker("- agent a1: no file")
         self.append(entry(13, "- Cancelled: HANDED-BACK"))
