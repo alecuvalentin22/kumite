@@ -39,8 +39,9 @@ older than the time of a stop line, of this or an older hand-back, that shows th
 or looked up, or an answer replaced meanwhile, gives exit 2, but the exit code of a run with no result comes first: its
 answer is not opened. A line after the next marker that lists the agent too is of that hand-back only, also when that
 one is cancelled, and one in an entry that began before it is of none; an earlier one that is still open then ends only
-with its `- Cancelled:` line. A cancelled marker later than one that is judged gives exit 2 if it, its line count or its
-agents cannot be read.
+with its `- Cancelled:` line. A marker later than the one of --marker, or a cancelled one later than any that is judged,
+gives exit 2 if it, its line count or its agents cannot be read, or if it counts more lines than log.md has.
+A smaller count that is wrong is not seen: the count of such a marker is not compared with its sha256.
 Not supported: an answer path that is the `.exit` name of another.
 A list that stopline cannot read ends in `stop failed`, outside this tool, and goes back to the owner.
 
@@ -758,14 +759,11 @@ def open_marker(folder, name):
 
 
 def cancelled_markers(folder, names):
-    """(the markers of these names, {name: why} for each that does not show from which line on it bounds which agents)."""
+    """(the markers of these names, {name: why} for each that cannot be read)."""
     found, unsure = [], {}
     for name in names:
         try:
-            marker = open_marker(folder, name)
-            if marker.count is None or marker.state["agents"] not in ("ok", "older"):
-                raise Unreadable(os.path.join(folder, name), "its line count or its agents")
-            found.append(marker)
+            found.append(open_marker(folder, name))
         except Unreadable as exc:
             unsure[name] = exc
     return found, unsure
@@ -908,9 +906,14 @@ class View:
                     and m.count > marker.count and agent in m.ids()), default=None)
 
     def bounded(self, marker):
-        """Raises if a cancelled marker later than this one cannot be read: which lines are of this one is then not known."""
+        """Raises if a marker later than this one, cancelled or not, does not show from which line on it bounds which agents:
+        which lines are of this one is then not known. Beside another marker of the call an open one has its own reason."""
         number = MARKER_FILE.fullmatch(marker.name).group(1) or marker.number
-        for name, exc in self.unsure.items():
+        why = "its line count (log.md has %d lines) or its agents" % self.log.total
+        unsure = {m.name: Unreadable(os.path.join(self.folder, m.name), why)
+                  for m in (*self.dropped, *self.newest, *(self.others if marker is self.marker else ()))
+                  if m.count is None or m.count > self.log.total or m.state["agents"] not in ("ok", "older")}
+        for name, exc in dict(self.unsure, **unsure).items():
             later = MARKER_FILE.fullmatch(name).group(1)
             if number is not None and (later is None or int(later) > int(number)):      # HANDED-BACK is the newest
                 raise exc

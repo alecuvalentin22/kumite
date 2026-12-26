@@ -72,7 +72,7 @@ on the paths it is about to write, and stops before any write when it finds one,
 6. The guard keeps its state per user, in `~/.local/state/kumite/guard` (see `docs/context-guard.md` for `KUMITE_STATE_DIR` and `XDG_STATE_HOME`). A project's `fillguard.json` stays in `<project>/.kumite/` and can only lower the warning limit; every other setting goes in the file that `KUMITE_USER_CONFIG` names (an absolute path), or in the environment: `FILLGUARD_OFF`, `FILLGUARD_WARN_TOKENS`, `FILLGUARD_BLOCK_TOKENS`. Add `.kumite/` to your project's `.gitignore`.
 7. To remove an install, take the dry run of kit 0.1.13 or later (an older one marks nothing) and delete the paths that it lists without a mark. A marked one may be your own
    file: keep a copy of it elsewhere first, and only then restore a `.kumite-bak` over it (`docs/harnesses.md`, "Uninstall"). A plugin install: run
-   `claude plugin uninstall kumite@kumite`.
+   `claude plugin uninstall kumite@kumite` (Claude Code) or `copilot plugin uninstall kumite` (Copilot).
 
 ## What a lead can do
 

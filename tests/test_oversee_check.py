@@ -90,6 +90,16 @@ class CheckTests(unittest.TestCase):
         self.assertIn("row a: scope", err)
         self.assertNotIn("row b", err)
 
+    def test_a_long_scope_needs_its_component_too(self):
+        # Wrong version: only a `/` behind the first ten characters is looked for.
+        for scope, want in (("a-long-project/a", 1), ("component:a-long-project/a", 0)):
+            with self.subTest(scope=scope):
+                w = World(self)
+                w.feature("a")
+                w.row("a", scope=scope)
+                code, _, err = w.check()
+                self.assertEqual((code, "row a: scope" in err), (want, want == 1))
+
     def test_bad_state_and_shape_are_named(self):
         w = World(self)
         w.feature("a")
@@ -285,6 +295,16 @@ class CountTests(unittest.TestCase):
                 self.assertIn("2 units are held or active, over units: 1", err)
         self.assertEqual(self.units_text(one + "\n| unit | note |\n|---|---|\n| U2 | x |\n", 4),
                          (2, "", "oversee_check: units.md has a table with no state column (line 5)\n"))
+
+    def test_a_table_with_two_state_columns_is_refused(self):
+        # Wrong version: the first one is read, and the doctor reads the last one.
+        rule = "|---|---|---|\n"
+        for head in ("| unit | state | state |\n", "| unit | State | STATE |\n"):
+            for row in ("| U1 | merged | running |\n", "| U1 | running | merged |\n"):
+                with self.subTest(head=head, row=row):
+                    self.assertEqual(self.units_text(head + rule + row, 4),
+                                     (2, "", "oversee_check: units.md has a table with more than one state column (line 1)\n"))
+        self.assertEqual(self.units_text("| unit | state | old state |\n" + rule + "| U1 | merged | running |\n", 0)[0], 0)
 
     def test_bare_blocked_row_does_not_count(self):
         self.assertEqual(self.count_over(["blocked", "blocked (stopped)", "planned", "merged", "done"], 0)[0], 0)
@@ -562,6 +582,16 @@ class StartTests(unittest.TestCase):
         w = self.two()
         code, _, _ = w.check("--start", "a", "--offered-at", "T1", units=4, load=100000)
         self.assertEqual(code, 0)
+
+    def test_the_load_of_the_last_minute_is_judged_as_it_is(self):
+        # Wrong versions: the 5-minute load, or the load for each processor.
+        w = self.two()
+        for loads, want in (((4.5, 0.0, 0.0), 3), ((4.0, 9.0, 9.0), 0)):
+            with self.subTest(loads=loads), mock.patch.object(os, "getloadavg", lambda: loads), \
+                    mock.patch.object(os, "cpu_count", lambda: 8):
+                code, out, err = w.check("--start", "a", "--offered-at", "T1", units=4, load=4)
+                self.assertEqual((code, err), (want, ""))
+                self.assertEqual("load 4.5 is above the limit 4" in out, want == 3)
 
     def test_tool_never_writes_the_portfolio(self):
         w = self.two()

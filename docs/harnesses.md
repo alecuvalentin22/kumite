@@ -31,7 +31,7 @@
   differs from both that backup and the new file, `--force` refuses until the backup is moved). It also refuses, before
   any write, when a changed file cannot be read or has more than one name (a hard link), or when what stands at its
   `<name>.kumite-bak` is not a readable copy (a folder, for example). A file that already holds the kit's text is
-  accepted whatever stands at that name.
+  left as it is, whatever stands at that name; only a symbolic link there is always refused.
   - Limit: all files are looked at before the first write, but if a later write or backup fails (a folder that takes no
     new file, a full disk), the files before it stay written. No changed file is lost: each is saved before it is replaced.
 - Uninstall (project install), in this order. A plugin install is removed with `claude plugin uninstall kumite@kumite`.
@@ -43,8 +43,8 @@
   - Warning: a line such as `would write <name> (a different file stands there)` marks a path that does not hold the
     kit's text. It may be your own file: look at it before you delete it. A file of an older kit version, or a kit file
     that you edited, is marked too: the tool cannot tell these apart.
-  - Not each thing named `<name>.kumite-bak` is a copy that the installer made: it accepts what stands there when `<name>`
-    is missing or already holds the kit's text. A copy that it made is what stood at `<name>` when `--force` first
+  - Not each thing named `<name>.kumite-bak` is a copy that the installer made: something else can have stood there
+    before. A copy that it made is what stood at `<name>` when `--force` first
     replaced it: your own file, or a kit file if the kit was there already.
 - The skill `quick-lane` runs the models command and tells the lead where the kit root is (the folder that holds
   `kumite_models/` and `tools/`). After a plugin install it is five folders above the skill's own folder; after a
