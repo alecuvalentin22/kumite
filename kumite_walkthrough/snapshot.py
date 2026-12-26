@@ -1,7 +1,6 @@
 """A private copy of the index for one read (spec 3.4, "Index snapshot"): git never gets the real one."""
 import contextlib
 import os
-import shutil
 import tempfile
 
 from kumite_walkthrough import Problem, gitrun
@@ -34,6 +33,14 @@ def _folder(top, source):
     return os.path.dirname(source)
 
 
+def _remove(folder):
+    """Remove what we and git put there, then the folder; with anything else in it that fails, and the rest stays."""
+    for name in os.listdir(folder):
+        if name in ("index", "index.lock"):  # git leaves the second when it is ended while it writes the first
+            os.unlink(os.path.join(folder, name))
+    os.rmdir(folder)
+
+
 @contextlib.contextmanager
 def private_index(top):
     """Give the environment for git calls that read the index of the work tree `top`.
@@ -55,11 +62,17 @@ def private_index(top):
             raise Problem("cannot copy the index: %s" % gitrun.why(err))
         yield env
     finally:
+        done = False
         try:
             try:
-                shutil.rmtree(folder)
+                _remove(folder)
+                done = True
             finally:  # a signal can come in the middle of it: then once more, for inside popup.signals() no second one comes
-                if os.path.basename(folder) in os.listdir(os.path.dirname(folder)):
-                    shutil.rmtree(folder)
+                if not done:
+                    _remove(folder)
         except OSError as err:
-            raise Problem("cannot remove the temp folder: %s" % gitrun.why(err))
+            if not isinstance(err, FileNotFoundError):
+                raise Problem("cannot remove the temp folder: %s" % gitrun.why(err))
+            first = err.__context__  # the folder is gone, as it should be; what stopped the first try goes on when it was a signal
+            if not isinstance(first, OSError):
+                raise first

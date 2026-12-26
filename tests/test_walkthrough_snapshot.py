@@ -149,6 +149,57 @@ class SnapshotTests(unittest.TestCase):
                 self.assertEqual(sorted(os.listdir(str(index.parent))), before)
                 self.assertEqual(os.listdir(inside), ["kept.txt"])
 
+    def test_a_folder_at_its_name_after_the_removal_is_not_touched(self):
+        repo, _ = self.repo()
+        real, made = os.rmdir, []
+
+        def rmdir(path, **kw):
+            real(path, **kw)
+            if not made:
+                made.append(os.fspath(path))
+                os.mkdir(path)
+                Path(path, "index").write_text("kept", encoding="utf-8")
+        with mock.patch.object(os, "rmdir", rmdir):
+            with snapshot.private_index(repo.top) as env:
+                folder = os.path.dirname(env["GIT_INDEX_FILE"])
+        self.assertEqual((made, Path(folder, "index").read_text(encoding="utf-8")), ([folder], "kept"))
+
+    @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "root lists every folder")
+    def test_a_temp_folder_that_cannot_be_listed(self):
+        repo, _ = self.repo()
+        temp = os.path.join(repo.dir, "closed")
+        os.mkdir(temp)
+        os.chmod(temp, 0o300)
+        try:
+            with mock.patch.object(tempfile, "tempdir", temp), snapshot.private_index(repo.top):
+                pass
+        finally:
+            os.chmod(temp, 0o700)
+        self.assertEqual(os.listdir(temp), [])
+
+    def test_only_what_we_and_git_put_there_is_removed(self):
+        repo, _ = self.repo()
+        temp = os.path.join(repo.dir, "temp")
+        os.mkdir(temp)
+        with mock.patch.object(tempfile, "tempdir", temp):
+            with snapshot.private_index(repo.top) as env:
+                Path(env["GIT_INDEX_FILE"] + ".lock").write_text("", encoding="utf-8")
+            self.assertEqual(os.listdir(temp), [])
+            with snapshot.private_index(repo.top) as env:  # gone before us: no error
+                os.unlink(env["GIT_INDEX_FILE"])
+                os.rmdir(os.path.dirname(env["GIT_INDEX_FILE"]))
+            with self.assertRaisesRegex(ValueError, "^x$"):  # nor does that hide an error of the caller
+                with snapshot.private_index(repo.top) as env:
+                    os.unlink(env["GIT_INDEX_FILE"])
+                    os.rmdir(os.path.dirname(env["GIT_INDEX_FILE"]))
+                    raise ValueError("x")
+            with self.assertRaisesRegex(Problem, "^cannot remove the temp folder: "):
+                with snapshot.private_index(repo.top) as env:
+                    os.mkdir(os.path.join(os.path.dirname(env["GIT_INDEX_FILE"]), "other"))
+                    Path(os.path.dirname(env["GIT_INDEX_FILE"]), "other", "f").write_text("kept", encoding="utf-8")
+        self.assertEqual(os.listdir(os.path.dirname(env["GIT_INDEX_FILE"])), ["other"])
+        self.assertEqual(Path(os.path.dirname(env["GIT_INDEX_FILE"]), "other", "f").read_text(encoding="utf-8"), "kept")
+
 
 if __name__ == "__main__":
     unittest.main()

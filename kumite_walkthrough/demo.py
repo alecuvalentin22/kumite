@@ -3,7 +3,6 @@ import argparse
 import contextlib
 import json
 import os
-import shutil
 import signal
 import stat
 import tempfile
@@ -13,6 +12,7 @@ from kumite_walkthrough import Problem, cover, gitrun, popup, select, sources
 from kumite_walkthrough.model import shown
 
 BY_HANDLE = os.name == "posix"  # a folder can be opened, and what is in it removed by that handle, not by its name
+FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW if BY_HANDLE else None  # to open one, and no link
 # For every call of the build. No upkeep: git would do it in the background, and still write while the folder is removed.
 PINS = ["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", "-c", "core.fileMode=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false"]
 
@@ -117,24 +117,25 @@ TOUR = {
     "after_merge": [{"run": 'echo "kumite demo: nothing to run after this merge"', "stop": "S2"}],
     "after_merge_source": "demo",
 }
-Made = namedtuple("Made", "path handle stat")  # the folder of this run, and what it was right after it was made
+# The folder of this run, what it was right after it was made, and all that was in it before it was named to the user.
+Made = namedtuple("Made", "path handle stat listed")
 
 
 def run(args, show):
-    """Build the repo and its tour, check it, show(args) with both, remove all: the exit code of show, 2 when something
-    of the folder is left."""
+    """Build the repo and its tour, check it, show(args) with both, remove what was made: the exit code of show, or 2
+    when something of the folder is left."""
     with popup.signals():
         made = None
         try:
             with _held():
                 made = _make()
             try:
-                code = _shown(args, show, made.path)
+                code = _shown(args, show, made)
             finally:
                 popup._hold()  # a signal that comes before this is done leads to the removal too, and no later one stops that
         finally:
             gone = made is None or _remove(made)
-        return code or (0 if gone else 2)
+        return code if gone else 2
 
 
 def _say(message):
@@ -160,21 +161,35 @@ def _make():
         path = tempfile.mkdtemp(prefix="kumite-demo-")  # made with mode 0700
     except OSError as err:
         raise Problem("cannot make a temp folder: " + gitrun.why(err))
+    handle = made = None
     try:
-        handle = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW) if BY_HANDLE else None
-        return Made(path, handle, os.lstat(path) if handle is None else os.fstat(handle))
+        handle = os.open(path, FOLDER) if BY_HANDLE else None
+        now = os.lstat(path) if handle is None else os.fstat(handle)
+        if not _new(now) or os.listdir(path if handle is None else handle):
+            raise Problem("the demo folder is not the new and empty one that was made, so it is left at " + shown(path))
+        made = Made(path, handle, now, {})
+        return made
     except OSError as err:
         raise Problem("cannot open the demo folder, so it is left at %s: %s" % (shown(path), gitrun.why(err)))
+    finally:
+        if made is None and handle is not None:
+            os.close(handle)
 
 
-def _shown(args, show, folder):
-    top, empty = os.path.join(folder, "repo"), os.path.join(folder, "empty")
+def _new(st):
+    """A folder as mkdtemp makes it: of this user and closed to all others, where the system has that."""
+    return stat.S_ISDIR(st.st_mode) and (not hasattr(os, "geteuid") or (st.st_uid == os.geteuid() and st.st_mode & 0o777 == 0o700))
+
+
+def _shown(args, show, made):
+    top, empty = os.path.join(made.path, "repo"), os.path.join(made.path, "empty")
     env = dict(gitrun.clean_env(empty), GIT_DEFAULT_HASH="sha1")  # the ids are the same with a git that has another default
     try:
         os.mkdir(empty)
         with _settings({key: env[key] for key in gitrun.KEPT if key in env}):
             base, head = _build(top, empty, env)
             path = _tour(top, base, head)
+            made.listed.update(_list(made))  # before the folder is named: what comes later is not ours
             _say("demo repo at %s, %s..%s" % (shown(top), base[:7], head[:7]))
             return show(argparse.Namespace(**dict(vars(args), repo=top, file=path)))
     except OSError as err:
@@ -198,7 +213,9 @@ def _settings(new):
 def _write(top, name, text):
     path = os.path.join(top, *name.split("/"))
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "wb") as out:  # bytes: the same line ends everywhere
+    if os.path.basename(path) in os.listdir(os.path.dirname(path)):
+        os.unlink(path)
+    with open(path, "xb") as out:  # a new file, so no link is followed; bytes: the same line ends everywhere
         out.write(text.encode("utf-8"))
 
 
@@ -235,14 +252,19 @@ def _tour(top, base, head):
 
 
 def _remove(made):
-    """Remove the folder when it is still the one that was made. Else, or when that fails, say where it is: False."""
+    """Remove the folder when it is still the one that was made and holds what the demo left there, and nothing else.
+    Else remove nothing. When something is left, say where it is and why: False."""
     try:
+        why = "what is there now is not the folder that was made"
         if _same(made):
-            _empty(made)
-            if _same(made):
+            now = _list(made)
+            listed = made.listed or now  # no list: the build failed, and nobody was told of the folder
+            odd = next((name for name in sorted(set(now) | set(listed)) if now.get(name) != listed.get(name)), None) or _empty(made, listed)
+            if odd:
+                why = "%s is not as the demo left it" % shown(odd)
+            elif _same(made):
                 os.rmdir(made.path)  # fails for a link, and for a folder with something in it
                 return True
-        why = "what is there now is not the folder that was made"
     except OSError as err:
         why = gitrun.why(err)
     finally:
@@ -257,28 +279,61 @@ def _same(made):
     return stat.S_ISDIR(now.st_mode) and os.path.samestat(now, made.stat)
 
 
-def _fail(err):
-    raise err
+def _walk(made, folder="", at=None):
+    """(folder, the names in it, its handle or None) for every folder, the inner ones first. No link is entered."""
+    at = at if folder else made.handle
+    names = os.listdir(os.path.join(made.path, folder) if at is None else at)
+    for name in names:
+        inner = os.path.join(folder, name)
+        st = _look(made, inner, at)
+        if not stat.S_ISDIR(st.st_mode) or getattr(st, "st_reparse_tag", 0):  # the second: a link to a folder on Windows
+            continue
+        handle = None if at is None else os.open(name, FOLDER, dir_fd=at)
+        try:
+            for found in _walk(made, inner, handle):
+                yield found
+        finally:
+            if handle is not None:
+                os.close(handle)
+    yield folder, names, at
 
 
-def _empty(made):
-    """Remove all that is in the folder. A link goes, what it points to stays."""
-    if made.handle is None:
-        for name in os.listdir(made.path):
-            path = os.path.join(made.path, name)
-            shutil.rmtree(path, onerror=_writable) if stat.S_ISDIR(os.lstat(path).st_mode) else os.unlink(path)
-        return
-    for _, folders, names, at in os.fwalk(".", topdown=False, onerror=_fail, dir_fd=made.handle):
+def _look(made, name, at):
+    """What stands at this name of the folder, a link as itself."""
+    if at is None:
+        return os.lstat(os.path.join(made.path, name))
+    return os.stat(os.path.basename(name), dir_fd=at, follow_symlinks=False)
+
+
+def _facts(st):
+    """What tells whether it is still the same thing; for a file also whether it was written."""
+    return (stat.S_IFMT(st.st_mode), st.st_dev, st.st_ino) + ((st.st_size, st.st_mtime_ns) if stat.S_ISREG(st.st_mode) else ())
+
+
+def _list(made):
+    """{name from the folder on: its facts} of all that is in the folder."""
+    found = {}
+    for folder, names, at in _walk(made):
         for name in names:
-            os.unlink(name, dir_fd=at)
-        for name in folders:  # a link to a folder is in this list too
-            link = stat.S_ISLNK(os.stat(name, dir_fd=at, follow_symlinks=False).st_mode)
-            (os.unlink if link else os.rmdir)(name, dir_fd=at)
+            name = os.path.join(folder, name)
+            found[name] = _facts(_look(made, name, at))
+    return found
 
 
-def _writable(remove, path, error):
-    """Windows removes no read-only file, and git makes its objects so. Not tried on Windows."""
-    if remove is not os.unlink or stat.S_ISLNK(os.lstat(path).st_mode):
-        raise error[1]
-    os.chmod(path, stat.S_IWRITE)
-    remove(path)
+def _empty(made, listed):
+    """Remove what is listed, each looked at again right before. Stops at a name that is not as listed, and gives it."""
+    for folder, names, at in _walk(made):
+        for name in names:
+            name = os.path.join(folder, name)
+            st = _look(made, name, at)
+            if _facts(st) != listed.get(name):
+                return name
+            remove = os.rmdir if stat.S_ISDIR(st.st_mode) else os.unlink
+            if at is not None:
+                remove(os.path.basename(name), dir_fd=at)
+                continue
+            path = os.path.join(made.path, name)
+            if stat.S_ISREG(st.st_mode) and not st.st_mode & stat.S_IWRITE:
+                os.chmod(path, stat.S_IWRITE)  # Windows removes no read-only file, and git makes its objects so. Not tried on Windows.
+            remove(path)
+    return None

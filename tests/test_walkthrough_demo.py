@@ -19,6 +19,7 @@ from kumite_walkthrough import cli, cover, demo, files  # noqa: E402
 
 BASE, HEAD = "3fb5de6aa40fddf14308f2fca00dd85cd7aa37da", "1323df948839ffefb3c0b026ae537361d065289b"
 LEFT = "walkthrough: demo folder not removed: %s (%s)\n"
+WAYS = sorted({demo.BY_HANDLE, False})  # of removal: by the open folder, and by names as on Windows
 OTHER = "what is there now is not the folder that was made"
 CHILD = """import argparse, sys, time
 sys.path.insert(0, %r)
@@ -155,10 +156,10 @@ class DemoTests(unittest.TestCase):
     def test_a_signal_does_not_stop_the_removal(self):
         real = demo._empty
 
-        def empty(made):
+        def empty(made, listed):
             for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
                 os.kill(os.getpid(), number)
-            real(made)
+            return real(made, listed)
         for error, code in ((None, 0), (ValueError("x"), 2)):
             with mock.patch.object(demo, "_empty", empty):
                 self.assertEqual(self.demo(mock.Mock(side_effect=error, return_value=0))[0], code)
@@ -184,7 +185,7 @@ class DemoTests(unittest.TestCase):
         for put, code, error in ((folder, 0, None), (folder, 1, None), (folder, 0, ValueError("x")), (lambda p: os.symlink(mine, p), 0, None),
                                  (lambda p: os.symlink(away, p), 0, None)):
             got, err, path = self.demo(swap(put, code, error))
-            self.assertEqual(got, 2 if error else code or 2)
+            self.assertEqual(got, 2)
             self.assertEqual(err.split("\n", 1)[1], LEFT % (path, OTHER) + ("walkthrough: internal error: ValueError: x\n" if error else ""))
             self.assertTrue(os.path.lexists(path))
             self.assertTrue(os.path.isdir(os.path.join(away, "repo", ".git")))
@@ -195,23 +196,133 @@ class DemoTests(unittest.TestCase):
         got, err, path = self.demo(lambda args: os.rename(os.path.dirname(args.repo), away))
         self.assertEqual((got, err.split("\n", 1)[1]), (2, LEFT % (path, "No such file or directory: " + path)))
 
+    def way(self, by_handle):
+        return mock.patch.object(demo, "BY_HANDLE", by_handle)
+
+    def names(self, folder):
+        return sorted(os.path.relpath(os.path.join(at, n), folder) for at, folders, names in os.walk(folder) for n in folders + names)
+
     def test_no_link_inside_is_followed(self):
-        """Both ways of removal: by the open folder, and by names as on Windows."""
+        """The build fails after links came in: the list is taken then, and the links go, not what they point to."""
         mine = os.path.join(self.repo.dir, "mine")
         os.mkdir(mine)
         Path(mine, "f").write_text("kept", encoding="utf-8")
         mode = os.stat(mine).st_mode
 
-        def show(args):
-            for at in (os.path.dirname(args.repo), args.repo):
+        def tour(top, base, head):
+            for at in (os.path.dirname(top), top):
                 os.symlink(mine, os.path.join(at, "folder"))
                 os.symlink(os.path.join(mine, "f"), os.path.join(at, "file"))
                 os.symlink("nowhere", os.path.join(at, "dangling"))
-            return 0
-        for by_handle in {demo.BY_HANDLE, False}:
-            with mock.patch.object(demo, "BY_HANDLE", by_handle):
-                self.assertEqual((self.demo(show)[0], os.listdir(self.temp)), (0, []))
-            self.assertEqual((os.listdir(mine), os.stat(mine).st_mode, Path(mine, "f").read_text(encoding="utf-8")), (["f"], mode, "kept"))
+            raise OSError("no tour")
+        for way in WAYS:
+            with self.subTest(by_handle=way), self.way(way):
+                with mock.patch.object(demo, "_tour", tour):
+                    self.assertEqual((self.demo(), os.listdir(self.temp)), ((2, "walkthrough: the demo failed: no tour\n", None), []))
+                self.assertEqual((os.listdir(mine), os.stat(mine).st_mode, Path(mine, "f").read_text(encoding="utf-8")), (["f"], mode, "kept"))
+
+    def test_with_anything_of_the_user_in_it_nothing_is_removed(self):
+        def add(top):
+            Path(top, "notes.txt").write_text("mine", encoding="utf-8")
+
+        def change(top):
+            with open(os.path.join(top, "settings.py"), "r+b") as out:
+                out.write(b"mine")
+
+        def move(top):
+            other = os.path.join(self.repo.dir, "other")
+            os.mkdir(other)
+            Path(other, "f").write_text("mine", encoding="utf-8")
+            os.rename(other, os.path.join(top, "tests", "other"))
+
+        def link(top):
+            os.symlink(self.repo.top, os.path.join(top, "link"))
+
+        def replace(top):
+            os.rename(os.path.join(top, "README.md"), os.path.join(self.repo.dir, "old"))
+            Path(top, "README.md").write_text("mine", encoding="utf-8")
+
+        def less(top):
+            os.unlink(os.path.join(top, "README.md"))
+        for act, name in ((add, "notes.txt"), (change, "settings.py"), (move, os.path.join("tests", "other")), (link, "link"), (replace, "README.md"), (less, "README.md")):
+            for code in (0, 1):
+                for way in WAYS:
+                    with self.subTest(by_handle=way), self.way(way):
+                        left = []
+
+                        def show(args):
+                            act(args.repo)
+                            left.extend(self.names(os.path.dirname(args.repo)))
+                            return code
+                        got, err, folder = self.demo(show)
+                        self.assertEqual((got, err.split("\n", 1)[1]), (2, LEFT % (folder, os.path.join("repo", name) + " is not as the demo left it")))
+                        self.assertEqual(self.names(folder), left)
+
+    def test_a_change_during_the_removal_stops_it(self):
+        real = demo._empty
+
+        def empty(made, listed):
+            Path(made.path, "repo", "settings.py").write_text("mine", encoding="utf-8")
+            return real(made, listed)
+        for way in WAYS:
+            with self.subTest(by_handle=way), self.way(way):
+                with mock.patch.object(demo, "_empty", empty):
+                    code, err, folder = self.demo()
+                self.assertEqual((code, err.split("\n", 1)[1]), (2, LEFT % (folder, os.path.join("repo", "settings.py") + " is not as the demo left it")))
+                self.assertEqual(Path(folder, "repo", "settings.py").read_text(encoding="utf-8"), "mine")
+
+    def test_a_folder_that_is_not_the_new_one_is_left(self):
+        real = tempfile.mkdtemp
+
+        def full(path):
+            os.rename(path, path + "-away")
+            os.mkdir(path, 0o700)
+            Path(path, "f").write_text("kept", encoding="utf-8")
+        acts = [(full, ["f"])]
+        if os.name == "posix":
+            acts.append((lambda path: os.chmod(path, 0o755), []))
+        for act, want in acts:
+            for way in WAYS:
+                with self.subTest(by_handle=way), self.way(way):
+                    made = []
+
+                    def make(**kw):
+                        made.append(real(**kw))
+                        act(made[0])
+                        return made[0]
+                    with mock.patch.object(tempfile, "mkdtemp", make):
+                        got = self.demo()
+                    self.assertEqual(self.names(made[0]), want)
+                    self.assertEqual(got, (2, "walkthrough: the demo folder is not the new and empty one that was made, so it is left at %s\n" % made[0], None))
+
+    @unittest.skipUnless(hasattr(os, "geteuid"), "a system without owners")
+    def test_a_folder_of_another_user_is_left(self):
+        with mock.patch.object(os, "geteuid", return_value=os.geteuid() + 1):
+            code, err, folder = self.demo()
+        self.assertEqual((code, folder, len(os.listdir(self.temp))), (2, None, 1))
+        self.assertIn("so it is left at ", err)
+
+    def test_a_link_at_a_file_of_the_demo_is_not_written_through(self):
+        mine, real, calls = os.path.join(self.repo.dir, "mine"), demo._write, []
+        Path(mine).write_text("kept", encoding="utf-8")
+
+        def write(top, name, text):
+            path = os.path.join(top, name)
+            if name == "settings.py":
+                calls.append(name)
+                if len(calls) == 2:
+                    os.unlink(path)
+                    os.symlink(mine, path)
+            real(top, name, text)
+        with mock.patch.object(demo, "_write", write):
+            code = self.demo()[0]
+        self.assertEqual((len(calls), Path(mine).read_text(encoding="utf-8"), code), (2, "kept", 0))
+
+    def test_the_real_viewer_changes_nothing_in_the_folder(self):
+        done = subprocess.run([sys.executable, "-B", str(ROOT / "tools" / "walkthrough.py"), "demo", "--plain", "--no-speak"], input=b"n\nn\nn\nq\n",
+                              env=dict(os.environ, TMPDIR=self.temp, KUMITE_NO_SPEECH="1"), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        self.assertEqual((done.returncode, done.stderr.count(b"\n"), os.listdir(self.temp)), (0, 1, []), done.stderr)
+        self.assertIn(b"Stop 3 of", done.stdout)
 
     def test_a_removal_that_fails_is_said(self):
         real = os.rmdir
@@ -226,17 +337,17 @@ class DemoTests(unittest.TestCase):
         self.assertIn("tests", os.listdir(os.path.join(folder, "repo")))
 
     def test_a_read_only_file_on_windows(self):
-        """remove() fails until the file may be written, as there; a link is never made writable."""
-        path = os.path.join(self.temp, "f")
-        Path(path).write_text("x", encoding="utf-8")
-        os.chmod(path, 0o400)
-        with mock.patch.object(os, "unlink", lambda p: self.assertTrue(os.stat(p).st_mode & 0o200)) as remove:
-            demo._writable(remove, path, None)
-            os.chmod(path, 0o400)
-            os.symlink(path, path + "-link")
-            with self.assertRaises(PermissionError):
-                demo._writable(remove, path + "-link", (None, PermissionError(), None))
-        self.assertFalse(os.stat(path).st_mode & 0o200)
+        """There unlink() fails until the file may be written. Only a listed file is made so."""
+        real, seen = os.unlink, []
+
+        def unlink(path, **kw):
+            seen.append(path)
+            if not os.lstat(path).st_mode & 0o200:
+                raise PermissionError(13, "Permission denied", path)
+            real(path, **kw)
+        with mock.patch.object(demo, "BY_HANDLE", False), mock.patch.object(os, "unlink", unlink):
+            self.assertEqual((self.demo()[0], os.listdir(self.temp)), (0, []))
+        self.assertTrue([path for path in seen if os.sep + "objects" + os.sep in path])
 
 
 if __name__ == "__main__":
