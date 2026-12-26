@@ -28,8 +28,8 @@ name. A second path for one id is a fault, also another spelling of the same fil
        ended: gate-1 | exit 0 | <path> | after reading the answer, write: - Read end: gate-1 | exit 0
 4. Read `gate-1.out`, then write that last part in the log. The end is not listed again.
 
-`--file <path>` reads another text file; both options can be repeated. `--wait <minutes>`, at most 60, looks every few
-seconds until there is something to tell, no run is left to wait for, or the limit is reached.
+`--file <path>` reads another text file; both options can be repeated. `--wait <minutes>`, at most 60, looks until there
+is something to tell, no run is left or the limit is reached, plus 0.2 seconds for each file with more than one name.
 
 ## Exit codes
 

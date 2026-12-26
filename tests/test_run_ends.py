@@ -218,6 +218,43 @@ class EvidenceTests(Case):
         with self.before("open", self.exit, lambda: (self.exit.unlink(), os.link(self.root / "r2.exit", self.exit))):
             self.assertIn("shares its exit file", self.call()[1][-1])
 
+    def test_two_ids_with_two_readable_paths_to_one_file_give_no_end(self):
+        # Wrong version: the paths are compared, or what lstat says of them, so a link hides that the file is shared.
+        self.exit.write_text("0\n")
+        (self.root / "way").symlink_to(self.root)
+        (self.root / "r2.exit").symlink_to(self.exit)
+        (self.root / "r3.exit").write_text("0\n")
+        for path, shared in (("r2.exit", True), ("way/r.exit", True), ("./r.exit", True), ("r3.exit", False)):
+            self.log.write_text("- Run: r | exit file: r.exit\n- Run: r3 | exit file: %s\n" % path)
+            self.assertEqual(self.call(), (2, [
+                "fault: run %s shares its exit file with another run: %s/%s" % (name, self.root, at)
+                for name, at in (("r", "r.exit"), ("r3", path))]) if shared else (0, [self.ended("r", 0), self.ended("r3", 0)]))
+
+    def test_an_exit_file_that_comes_between_the_looks_at_its_two_paths_gives_no_end(self):
+        # Wrong versions: the first path keeps the look that found nothing; a file of its own that comes then is listed or a fault.
+        really, two = run_ends.exit_file, str(self.root / "r2.exit")
+        for path, shared in (("./r.exit", True), ("r2.exit", False)):
+            self.log.write_text("- Run: r | exit file: r.exit\n- Run: r2 | exit file: %s\n" % path)
+            self.exit.unlink(missing_ok=True)
+
+            def late(asked):
+                if asked != str(self.exit) and not self.exit.exists():
+                    [Path(name).write_text("0\n") for name in (str(self.exit), two)]
+                return really(asked)
+            with mock.patch.object(run_ends, "exit_file", late):
+                code, lines = self.call()
+            self.assertEqual((code, len(lines), all("shares its exit file" in line for line in lines)), (2, 2, True) if shared
+                             else (0, 2, False), lines)
+            self.assertEqual(lines[0] == self.ended("r2", 0), not shared)
+
+    def test_a_file_with_no_name_left_is_not_proven(self):
+        # Wrong version: fewer than two names is enough.
+        self.exit.write_text("0\n")
+        self.assertEqual(self.call(), (0, [self.ended("r", 0)]))
+        gone = lambda path, *a, o=os.open: (o(path, *a), str(path) == str(self.exit) and self.exit.unlink())[0]
+        with mock.patch.object(os, "open", gone):
+            self.odd("removed while it was read")
+
     def test_a_file_with_two_names_gets_a_second_look(self):
         two = self.root / "r2.exit"
         [self.run_of(name, code) for name, code in (("r", 0), ("r2", None))]
@@ -428,6 +465,7 @@ Exit codes:
                          "a path or a file with two ids;", "An exit code is 0 to 255 without a leading zero.",
                          "an id with two paths, also when both name one file (the text is compared, and the path it",
                          "with no space at its ends;", "with no white space at its ends,", "white space behind it is a",
+                         "each file with more than one name adds its 0.2 seconds.", "or with no name left",
                          "of 64 bytes or more holds none.", "cannot tell for certain it prints as `end not proven` or "
                          "as a fault, never as `ended`. One exception: two paths lead to one file through a link, and "
                          "one of them cannot be opened: the other run is listed. The list is an aid for a lead: no "
@@ -439,6 +477,7 @@ Exit codes:
                      "- 0: something ended and is listed, and nothing is wrong. - 1: nothing to tell: ",
                      "White space at the ends of an id or a path, or behind the line, is a fault.",
                      "An exit code is 0 to 255 without a leading zero.", "under 64 bytes and with one name.",
+                     "plus 0.2 seconds for each file with more than one name.",
                      "through a link, and one of them cannot be opened: the other run is listed."):
             self.assertIn(rule, " ".join(doc.split()))
 
