@@ -35,6 +35,7 @@ LOG = ("# Log: f\n\n"
        "## 2 - 2026-12-22 10:05\n\n- Result: pass - ok | new files: as listed (intent 1)\n\n"
        "## 12 - 2026-12-22 10:10\n\n" + HAND_BACK + "\n")
 COUNT = LOG.count("\n")
+NEXT = "# Next\n"
 STATES = lead_handover.STOP_STATES
 NO_RESULT_CODES = ("124", "129", "130", "137", "143", "200", "255")
 OTHER_CODES = ("0", "1", "123", "125", "128")
@@ -100,6 +101,7 @@ class Base(unittest.TestCase):
         self.inbox = self.focus / "inbox.md"
         self.marker = self.focus / "HANDED-BACK"
         self.write("log.md", LOG, -100)
+        self.write("next.md", NEXT, -100)
         self.pids = {}      # pid -> answer of read_ps; no real process is asked unless a test says so
         self.asked = []
         patcher = mock.patch.object(lead_handover, "read_ps", self.fake_ps)
@@ -305,6 +307,54 @@ class Mark(Base):
         self.assertTrue(text.isascii())
         self.put_marker(text)
         self.assertEqual(self.stop("--task", "e1=ended"), ("YES", []))
+
+
+class NextSize(Base):
+    """The size of next.md is advice: the marker, the answers and the exit code stay what they are."""
+    GONE = "note: next.md: not readable, its size is not known"
+
+    def sizes(self):
+        """(the file, its note or None) for each case; the limit is in bytes."""
+        yield "x" * 4096, None
+        yield "x" * 4097, "note: next.md: 4097 bytes, over 4096: shorten it"
+        yield "\u00e9" * 2049, "note: next.md: 4098 bytes, over 4096: shorten it"
+        yield None, self.GONE
+
+    def put(self, text):
+        self.write("next.md", text or "", -100)
+        if text is None:
+            (self.focus / "next.md").unlink()
+
+    def test_mark_says_it_on_stderr_and_prints_the_same_marker(self):
+        # Wrong versions: the note in the marker, which is then not in its form; a refusal; characters for bytes.
+        with mock.patch.object(lead_handover, "now", return_value="2026-12-22 10:11"):
+            argv = ("mark", "--focus", self.focus, "--kit", "0.1.9")
+            marker = run_tool(*argv)[1]
+            for text, note in self.sizes():
+                with self.subTest(note=note):
+                    self.put(text)
+                    self.assertEqual(run_tool(*argv), (0, marker, note + "\n" if note else ""))
+            code, out, err = run_tool(*argv, "--undeclared", "a, b")       # still refused, with the note
+            self.assertEqual((code, out, err.splitlines()[-1]), (1, "", self.GONE))
+
+    def test_a_note_that_cannot_be_written_does_not_stop_the_hand_back(self):
+        # Wrong version: a closed stderr turns the exit code 0 into 2.
+        for text, _ in self.sizes():
+            self.put(text)
+            done = subprocess.run([sys.executable, str(SOURCE), "mark", "--focus", str(self.focus), "--kit", "0.1.9"],
+                                  stdout=subprocess.PIPE, preexec_fn=lambda: os.close(2))
+            self.assertEqual((done.returncode, done.stdout[:4]), (0, b"Kit:"))
+
+    def test_check_says_it_and_answers_the_same(self):
+        for put in (lambda: None, self.put_marker, self.stop_line, lambda: self.append("late\n")):
+            put()
+            self.put("x")
+            code, answers, out, err = self.check()
+            for text, note in self.sizes():
+                with self.subTest(answers=answers, note=note):
+                    self.put(text)
+                    self.assertEqual(self.check()[:2], (code, answers))
+                    self.assertEqual(self.check()[2].splitlines(), out.splitlines() + ([note] if note else []))
 
 
 class ReadPs(Base):
@@ -2434,7 +2484,7 @@ class ScanFolder(Base):
         def names(*skip):
             return [path for path, _ in lead_handover.scan_folder(str(self.focus), *skip)]
 
-        every = ["a/b/x", "a/x", "ab", "b/x", "log.md", "x"]
+        every = ["a/b/x", "a/x", "ab", "b/x", "log.md", "next.md", "x"]
         for skip, left_out in (((), ()), (([],), ()), ((["a"],), ("a/b/x", "a/x")), ((["x"],), ("x",)),
                                ((["a/b", "ab"],), ("a/b/x", "ab")), ((["none"],), ())):
             with self.subTest(skip=skip):
@@ -2493,7 +2543,7 @@ class LinesOfTheSharedReader(Base):
                 self.assertEqual(self.next(), ("NO", [
                     "HANDED-BACK: log.md: lines %d-%d after the marker's count, and no correction entry"
                     % (COUNT + 1, COUNT + 4)]))
-        for field in ("-\u00a0Result: x", "- Result : x", "- Intent : x"):
+        for field in ("-\u00a0Result: x", "- Result : x", "- Intent : x", "Context after take-over: 45k"):
             with self.subTest(field=ascii(field)):
                 self.write("log.md", LOG + entry(13, self.NOT_RESUMED, field))
                 self.assertEqual(self.next(), ("YES", []))
@@ -2559,7 +2609,7 @@ class ExitTwo(Base):
                 code, out, err = run_tool(*argv)
                 self.assertEqual((code, out), (2, ""))
                 self.assertTrue(err.startswith("usage error: "), err)
-        self.assertEqual(sorted(p.name for p in self.focus.iterdir()), ["HANDED-BACK", "log.md"])
+        self.assertEqual(sorted(p.name for p in self.focus.iterdir()), ["HANDED-BACK", "log.md", "next.md"])
 
     def test_an_id_that_is_not_one_word_is_a_usage_error_without_a_marker_too(self):
         for argv in (["check", "--focus", self.focus, "--saved", "%d:%s" % (COUNT, sha(LOG)), "--task", "a;1=ended"],
@@ -2748,7 +2798,7 @@ class Stopline(Base):
         self.assertIn("its entry number cannot be read", err)
         self.marker.unlink()
         self.assertEqual((self.before()[0], self.after()[0]), (1, 1))
-        self.assertEqual([p.name for p in self.focus.iterdir()], ["log.md"])
+        self.assertEqual(sorted(p.name for p in self.focus.iterdir()), ["log.md", "next.md"])
         shutil.rmtree(str(self.focus))
         self.assertEqual(self.before()[0], 2)
 
@@ -2796,13 +2846,38 @@ class Brief(Base):
                                   "--harness", "claude-code", "--kit-root", self.kit, "--project-dir", self.project, *argv)
         self.assertNotIn(SECRET, out + err)
         self.assertNotIn(str(self.kit), out)
-        return code, out.splitlines(), err
+        return code, self.in_full(out.splitlines()), err
 
-    def facts(self, number=" 12"):
+    def in_full(self, lines):
+        """The lines with each action said in full, as `once` got them; `raw` has them as they are printed."""
+        self.raw, full, found = lines, {}, []
+        for line in lines:
+            text, sign, action = line.rpartition(" -> ")
+            label = re.fullmatch(r"\[([0-9]+)\] (.+)", action) if sign else None
+            if label:
+                self.assertNotIn(label.group(1), full)
+                action = full[label.group(1)] = label.group(2)
+            elif sign and re.fullmatch(r"as \[[0-9]+\]", action):
+                action = full[action[4:-1]]
+            found.append(text + sign + action)
+        return found
+
+    def start_list(self, log="log.md from line 1 on (no earlier hand-back is shown)", size=None, inbox=None, line=1):
+        inbox = inbox if inbox is not None else self.inbox.stat().st_size if self.inbox.exists() else None
+        size = len(LOG.encode("utf-8")) if size is None else size
+        known = [n for n in (len(NEXT), size, inbox) if n is not None]
+        left = "charter.md" + ("" if inbox is not None else ", inbox.md")
+        return ["Read at the start, and nothing else:", "- charter.md: not readable", "- next.md: %d bytes" % len(NEXT),
+                "- %s: %d bytes" % (log, size),
+                "- inbox.md from line %d on: %s" % (line, "not readable" if inbox is None else "%d bytes" % inbox),
+                "Total: not known: %s not readable; the others: %d bytes" % (left, sum(known)),
+                "Open everything else only at the step that needs it, by range or search"]
+
+    def facts(self, number=" 12", size=None):
         return ["Focus folder: " + str(self.focus)] \
             + ["log.md %s: %d lines, sha256 %s" % (w, COUNT, sha(LOG)) for w in ("now", "saved")] \
             + (["Marker: HANDED-BACK, entry 12"] if number else []) \
-            + ["Kit: 3.2.1", "model: model-x", "Read first: charter.md, log.md, next.md",
+            + ["Kit: 3.2.1", "model: model-x"] + self.start_list(size=size) + [
                "Only read until the latest stop line of the marker in inbox.md is `old lead stopped%s:`; write nothing, "
                "rename nothing and start no agent before it" % number]
 
@@ -2823,6 +2898,96 @@ class Brief(Base):
         self.assertIn("Old lead session: s-1", self.brief("--lead-session", "s-1")[1])
         self.stop_line()
         self.assertEqual(self.brief()[:2], (0, self.facts()))
+
+    def listed(self, *argv):
+        lines = self.brief(*argv)[1]
+        start = lines.index("Read at the start, and nothing else:")
+        return lines[start + 1:start + 6]
+
+    def test_the_start_list_begins_at_the_hand_back_before_this_one(self):
+        # Wrong versions: the whole log; the marker's own entry or stop line, which hides what came for the old lead.
+        charter, note = "# Charter \u00e9\n", "note: read this\n"
+        self.write("charter.md", charter)
+        old = "old lead stopped 2: 2026-12-22 10:07 L0 stopped\n"
+        self.write("inbox.md", note + old + note)
+        log_size = len(LOG[LOG.index("## 2 "):].encode("utf-8"))
+        line = LOG[:LOG.index("## 2 ")].count("\n") + 1
+        want = ["- charter.md: %d bytes" % len(charter.encode("utf-8")), "- next.md: %d bytes" % len(NEXT),
+                "- log.md from entry 2 (line %d) on: %d bytes" % (line, log_size),
+                "- inbox.md from line 2 on: %d bytes" % len(old + note)]
+        total = "Total: %d bytes" % (len(charter.encode("utf-8")) + len(NEXT) + log_size + len(old + note))
+        self.assertEqual(self.listed(), want + [total])        # no marker: the last hand-back of all
+        self.put_marker()
+        self.assertEqual(self.listed(), want + [total])
+        own = "old lead stopped 12: 2026-12-22 10:20 L1 stopped\n"
+        self.write("inbox.md", note + old + note + own)
+        self.assertEqual(self.listed()[2:4], [want[2], "- inbox.md from line 2 on: %d bytes" % len(old + note + own)])
+        self.marker.rename(self.focus / "HANDED-BACK.12")       # the next lead died: it began at the hand-back 12
+        self.assertIn("- inbox.md from line 4 on: %d bytes" % len(own), self.listed())
+        self.assertTrue(self.listed()[2].startswith("- log.md from entry 12 "))
+        self.assertEqual(self.listed("--marker", "HANDED-BACK.12")[2], want[2])
+
+    def test_a_hand_back_that_is_not_shown_shortens_no_list(self):
+        # Wrong version: any line with a number, or the last `Kit:` or marker file, is taken for the start of the old lead.
+        self.put_marker()
+        stopped = " 2026-12-22 10:07 L0 stopped"
+        whole = "- log.md from line 1 on (no earlier hand-back is shown): %d bytes" % len(LOG)
+        for line, shown in (("old lead stopped 2:" + stopped, False), ("stop failed 2:" + stopped, True),
+                            ("old lead stopped 2: 2026-12-22 10:07 L0 running", True), ("old lead stopped 2:", True),
+                            ("note: old lead stopped 2:" + stopped, True), ("old lead stopped 3:" + stopped, True),
+                            ("old lead stopped 12:" + stopped, True)):
+            with self.subTest(line=line):
+                self.write("inbox.md", "note\n" + line + "\n")
+                found = self.listed()
+                self.assertEqual((found[2] == whole, found[3].startswith("- inbox.md from line 1 on: ")), (shown, shown))
+        self.write("inbox.md", "old lead stopped 2:" + stopped + "\n")
+        self.put_marker(self.mark_text().replace("entry 12", "entry x"))       # the number of this hand-back is not known
+        self.assertEqual(self.listed()[2], whole)
+
+    def test_a_size_that_cannot_be_read_is_said(self):
+        # Wrong versions: the line left out, 0 bytes, or a total that hides it.
+        self.write("charter.md", "")
+        self.write("inbox.md", "x\n")
+        self.assertEqual(self.listed()[0], "- charter.md: 0 bytes")        # an empty file is read: 0 is its size
+        self.assertEqual(self.listed()[4], "Total: %d bytes" % (len(NEXT) + len(LOG) + 2))
+        for name, at in (("next.md", 1), ("inbox.md", 3)):
+            path = self.focus / name
+            keep = path.read_bytes()
+            for spoil in (path.unlink, lambda: path.write_bytes(b"\xff\xfe"), path.mkdir):
+                with self.subTest(name=name):
+                    if path.exists() and spoil == path.mkdir:
+                        path.unlink()
+                    spoil()
+                    found = self.listed()
+                    self.assertTrue(found[at].endswith(": not readable"), found)
+                    self.assertEqual(found[4], "Total: not known: %s not readable; the others: %d bytes"
+                                     % (name, len(NEXT) + len(LOG) + 2 - len(keep)))
+            path.rmdir()
+            path.write_bytes(keep)
+
+    def test_an_action_is_said_in_full_once(self):
+        # Wrong version: the same paragraph for each agent.
+        agents = ["a1", "a2", "a3"]
+        self.put_marker(self.mark_text(["agents:"] + ["- agent %s: no file" % a for a in agents]))
+        self.stop_line(*[a + " interrupted" for a in agents])
+        self.write("new.md", "x")
+        lines = self.brief()[1]
+        raw = [line.rpartition(" -> ") for line in self.raw if " -> " in line]
+        action = lead_handover.ACTIONS["unsettled"]
+        self.assertEqual([a for _, _, a in raw], ["[1] " + action, "as [1]", "as [1]", lead_handover.ACTIONS["after"]])
+        self.assertEqual([t.count("agent " + a) for a, (t, _, _) in zip(agents, raw)], [1, 1, 1])
+        self.assertEqual(sum(line.endswith(" -> " + action) for line in lines), 3)
+        self.assertEqual("\n".join(self.raw).count(action), 1)
+        two = lead_handover.once(["a -> x", "b -> y", "c -> y", "d -> z", "e -> x"])
+        self.assertEqual(two, ["a -> [1] x", "b -> [2] y", "c -> as [2]", "d -> z", "e -> as [1]"])
+
+    def test_nothing_of_an_older_brief_is_printed(self):
+        # Wrong version: a brief that carries on what the folder's last brief said.
+        self.put_marker()
+        before = self.brief()
+        self.write("briefs/lead-2.md", "RULE-OF-LEAD-2\n", -90)
+        self.write("briefs/lead-3.md", "RULE-OF-LEAD-3\n", -80)
+        self.assertEqual(self.brief(), before)
 
     def test_the_brief_names_the_folder_that_was_checked(self):
         # Wrong version: abspath, which takes `link/..` for the folder of the link.
@@ -3021,6 +3186,7 @@ class Brief(Base):
         code, lines, _ = self.brief()
         open_line = ("HANDED-BACK: agent a1: `finished before the stop` in stop line 1, not settled in log.md -> "
                      + lead_handover.ACTIONS["recover"])
+        facts = self.facts() + facts[-1:]       # the inbox is there now, with its size
         self.assertEqual((code, lines[:-2], self.to_write("\n".join(lines))),
                          (1, ["RECOVERY: start nothing else"] + facts + [open_line], [want]))
         checked, answers, out, _ = self.check()
@@ -3029,7 +3195,7 @@ class Brief(Base):
         self.assertEqual((self.next()[0], self.to_write(self.check()[2])), ("NO", [want]))
         self.append(entry(14, want))
         code, lines, _ = self.brief()
-        self.assertEqual((code, lines[2:]), (0, facts[2:]))
+        self.assertEqual((code, lines[2:]), (0, (self.facts(size=len(self.log.read_bytes())) + facts[-1:])[2:]))
 
     def test_the_normal_brief_of_an_archived_marker_prints_the_line_for_a_late_file(self):
         self.put_marker(name="HANDED-BACK.12")
@@ -3162,10 +3328,13 @@ class Brief(Base):
                 self.assertEqual(len(last), 2 if marker else 1)
 
     def test_no_marker(self):
+        facts = self.facts("")
+        code, lines, _ = self.brief()
+        self.assertEqual((code, lines[0], lines[1:len(facts) + 1]), (1, "RECOVERY: start nothing else", facts))
         self.write("charter.md", "# Charter\n\n- Limits: Agora: none\n")
         code, lines, _ = self.brief()
-        self.assertEqual((code, lines[0], lines[1:9 - 1]), (1, "RECOVERY: start nothing else", self.facts("")))
-        rest = "\n".join(lines[8:])
+        self.assertEqual((code, lines[0]), (1, "RECOVERY: start nothing else"))
+        rest = "\n".join(lines[len(facts) + 1:])
         self.assertIn("does not prove that the lead ended; the main session asks the harness first", rest)
         self.assertIn("not known: the agents, the processes and the last action", rest)
         self.assertIn("the owner's word comes first", rest)

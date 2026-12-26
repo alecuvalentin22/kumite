@@ -2298,6 +2298,23 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         for n, line_at in zip(steps, at):
             self.assertIn(wanted[n][0], lines[line_at], n)
 
+    def test_a_cheaper_take_over_is_held_in_its_step(self):
+        # Wrong versions: the wait is ended after the marker; the whole log is read; the size of next.md is checked by nothing.
+        text = read_kit("kit/skills/handover.md")
+        mark = self.hand_step("The old lead:", 3)
+        self.assertTrue(mark.startswith("3. First it ends every background wait it started itself, and names with `--process` what "
+                                        "it leaves running: no tool sees an unnamed wait. `<tool> mark` prints the marker"))
+        self.assertIn("A `note:` on stderr is no part of it.", mark)
+        read = self.one_line(section(text, "### Each new generation"), "2. ")
+        self.assertIn("Read `log.md` from the entry in the brief's list (no list: all). Never rewrite, shorten or summarise it. "
+                      "Open the rest only at the step that needs it.", read)
+        focus = section(text, "## Focus folder")
+        self.assertIn('After a take-over it also holds the plain line `Context after take-over: <size the harness shows, else '
+                      '"not shown">`.', self.one_line(focus, "- `log.md`"))
+        self.assertIn("`mark` and `check` note a longer `next.md`", self.one_line(focus, "- Size:"))
+        self.assertNotIn("size", section(text, "## Not verified"))
+        self.assertIn("or whether every running agent, process and wait was passed to `mark`", section(text, "## Not verified"))
+
     def test_every_rule_that_must_stand_is_held_in_its_step(self):
         # Wrong version for each line: the phrase is deleted, or moved to another step.
         old, new = "The old lead:", "The next lead:"
