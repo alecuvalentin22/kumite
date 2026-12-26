@@ -17,11 +17,48 @@ NEVER = ("goal and scope", "caps on tokens, money or time", "`accepted-residual`
          "a merge with a blocker or important finding open", "a push", "a merge into another branch",
          "anything that leaves the machine", "credentials", "permissions", "the `approved` mark",
          "removing what others made", "the line itself")
+# The files that the scans must find: one that shows fewer fails instead of passing on less text.
+SKILL_COUNT, AGENT_COUNT, TOOL_COUNT = 11, 3, 17
+COPY_AT = 3                 # this many of the limits in one other section are a second list; today the most is 2
 CAN = ("rounds", "readings", "gates", "counts", "design", "order", "splitting", "retries")
 
 
 def skill(name):
     return (SKILLS / (name + ".md")).read_text(encoding="utf-8")
+
+
+def listing(folder, ending, count):
+    """The COUNT files of FOLDER with ENDING. os.listdir raises on a folder that cannot be read; Path.glob on Python 3.9 shows it empty."""
+    found = [Path(folder) / name for name in sorted(os.listdir(str(folder))) if name.endswith(ending)]
+    if len(found) != count:
+        raise AssertionError("%s holds %d %s files, expected %d" % (folder, len(found), ending, count))
+    return found
+
+
+def kit_texts():
+    return {p.name: p.read_text(encoding="utf-8")
+            for p in listing(SKILLS, ".md", SKILL_COUNT) + listing(ROOT / "kit" / "agents", ".md", AGENT_COUNT)}
+
+
+def second_lists(text):
+    """The sections of TEXT, without the one list itself, that name COPY_AT or more of the limits in the limits' own words.
+    A copy in wholly other words is not found."""
+    rest = "\n".join(line for line in text.splitlines() if not line.startswith("- **Never covered;"))
+    return [s.splitlines()[0] for s in re.split(r"^#+ ", rest, flags=re.M) if sum(n in s.lower() for n in NEVER) >= COPY_AT]
+
+
+def tool_claims(text):
+    """The sentences of TEXT that name both the line and a tool, whatever they say of it, but for the true one, `No tool checks it.`
+    A word search: a claim that does not name `Decides` or "Who decides" in its own sentence, or names no tool, is found only
+    in the bullets on the line itself, where every sentence counts as naming it."""
+    found = []
+    for line in text.splitlines():
+        own = line.startswith(("- **Who decides.**", "- **Never covered;", "- **Before each question to the owner**"))
+        for sentence in re.split(r"(?<=[.!?])\s+", line):
+            if (own or re.search(r"\bDecides\b|Who decides", sentence)) and sentence != "No tool checks it." \
+                    and re.search(r"\btools?\b|\.py\b|\b(?:focus|oversee|kit_version|research)_|\bdoctor\b", sentence, re.I):
+                found.append(sentence)
+    return found
 
 
 def part(text, heading):
@@ -47,7 +84,9 @@ class WhoDecidesTests(unittest.TestCase):
         line = focus("- **Who decides.**")
         self.assertIn('one line `Decides: "<the owner\'s words, verbatim>" | <YYYY-MM-DD> | <who decides>`.', line)
         self.assertIn("Only the owner's own recorded words make or change it.", line)
-        self.assertIn("No line: the owner decides.", line)
+        self.assertIn("With no line all stays as the other skills say: what they leave to the lead, what goes to the owner.", line)
+        # Wrong version: with no line the owner decides all, so also the rounds and the splitting that other skills leave to the lead.
+        self.assertNotIn("No line: the owner decides", line)
 
     def test_what_can_be_handed_over(self):
         line = focus("- **Who decides.**")
@@ -56,12 +95,22 @@ class WhoDecidesTests(unittest.TestCase):
         self.assertEqual(tuple(found.group(1).split(", ")), CAN)
 
     def test_what_is_never_covered_is_one_list(self):
-        line = focus("- **Never covered:**")
-        parts = re.split(r"[;,] (?:and )?", line[len("- **Never covered:** "):].rstrip(".").replace("tokens, money", "tokens# money"))
+        head = "- **Never covered; the owner's also with no line:** "
+        line = focus(head)
+        parts = re.split(r"[;,] (?:and )?", line[len(head):].split(". ", 1)[0].replace("tokens, money", "tokens# money"))
         self.assertEqual(tuple(p.replace("#", ",") for p in parts), NEVER)
-        kit = "\n".join(p.read_text(encoding="utf-8") for p in sorted(SKILLS.glob("*.md")))
-        self.assertEqual(kit.count("**Never covered:**"), 1)
-        self.assertNotIn("Scope, spend, acceptance", kit)       # the second list, which conduct.md had
+        for name, text in kit_texts().items():
+            with self.subTest(file=name):
+                self.assertEqual(second_lists(text), [])
+                self.assertNotIn("Scope, spend, acceptance", text)       # the second list, which conduct.md had
+        # Wrong version: the same list again under another heading.
+        copied = "\n## What stays the owner's\n\n" + "\n".join("- " + n.capitalize() for n in NEVER) + "\n"
+        self.assertEqual(second_lists(skill("conduct") + copied), ["What stays the owner's"])
+
+    def test_an_agora_decision_still_needs_the_owner(self):
+        line = focus("- **Never covered;")
+        self.assertTrue(line.endswith("the line itself. What the named one decides is logged, not posted as an open decision; where a step needs "
+                                      "an Agora decision in state `decided`, only the owner's answer gives it, not the line."), line)
 
     def test_it_is_read_before_each_question(self):
         line = focus("- **Before each question to the owner**")
@@ -71,6 +120,10 @@ class WhoDecidesTests(unittest.TestCase):
                       "Coverage unclear: decide and log when it can be undone, else ask once.",
                       "Ask a question once, again only when a named fact changed."):
             self.assertIn(words, line)
+
+    def test_a_question_already_sent_is_not_sent_again_with_a_later_one(self):
+        line = one(part(skill("conduct"), "## Questions for the owner"), "- Keep the other units moving.")
+        self.assertIn("Send the open questions not yet sent, or whose named fact changed, together in one message", line)
 
     def test_the_skills_that_send_questions_point_to_it(self):
         self.assertIn("Before each question read the charter's `Decides:` line (`handover.md`, \"Who decides\", lists its limits).",
@@ -83,11 +136,41 @@ class WhoDecidesTests(unittest.TestCase):
         self.assertIn("Ask the owner for facts only they know.", one(part(skill("kumite"), "## Steps"), "2. **Check the facts.**"))
 
 
+class RulesThatStayTests(unittest.TestCase):
+    def test_the_rules_that_made_room_for_the_line_still_stand(self):
+        # Wrong version: each of these cut, as the first form of this change did.
+        text = skill("handover")
+        for rule in ("<what is undecided or unknown; \"none\" if empty>", "(a charter older than 0.1.9 gets it)",
+                     "one writer gives every number, also to what others append without one.",
+                     "With a focus folder too, the template holds the session note; its Goal names the charter path."):
+            with self.subTest(rule=rule):
+                self.assertEqual(text.count(rule), 1)
+
+
 class NoToolReadsTheLineTests(unittest.TestCase):
     def test_the_text_says_so_and_it_is_true(self):
         self.assertIn("No tool checks it.", focus("- **Who decides.**"))
-        for tool in sorted((ROOT / "tools").glob("*.py")):
+        for tool in listing(ROOT / "tools", ".py", TOOL_COUNT):
             self.assertNotIn("Decides:", tool.read_text(encoding="utf-8"), tool.name)
+
+    def test_no_text_says_that_a_tool_checks_the_line(self):
+        for name, text in kit_texts().items():
+            with self.subTest(file=name):
+                self.assertEqual(tool_claims(text), [])
+        # Wrong versions: a claim in another skill, and one in the bullet itself that does not name the line.
+        for claim in ("focus_check.py checks the Decides: line.", "The doctor reads each `Decides:` line."):
+            self.assertEqual(tool_claims(skill("budget") + "\n- Costs. " + claim + "\n"), [claim])
+        self.assertEqual(tool_claims(skill("handover").replace("No tool checks it.", "No tool checks it. `focus_doctor.py` checks its date.")),
+                         ["`focus_doctor.py` checks its date."])
+
+    def test_a_scan_that_finds_fewer_files_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "a.md").write_text("# A\n", encoding="utf-8")
+            self.assertEqual([p.name for p in listing(tmp, ".md", 1)], ["a.md"])
+            with self.assertRaises(AssertionError):
+                listing(tmp, ".md", 2)
+            with self.assertRaises(OSError):
+                listing(Path(tmp) / "gone", ".md", 0)
 
     def run_tools(self, charter):
         """Exit code and output of the three tools on a small portfolio whose one charter is CHARTER."""
@@ -118,8 +201,10 @@ class NoToolReadsTheLineTests(unittest.TestCase):
         self.assertEqual(self.run_tools(head + LINE + "\n" + limits), plain)
         self.assertEqual(self.run_tools(head + limits + "- " + LINE + "\n"), plain)
         self.assertEqual(plain["oversee_check"][0], 0, plain)
+        # focus_check.py looks only whether charter.md is there, so its answer shows that the folder passes, not that it read the line.
+        self.assertEqual(plain["focus_check"], (0, "focus_check: ok\n"))
         self.assertIn("charter.md: older kit 0.1.7", plain["focus_doctor"][1])
-        # The runs do read the charter: a line that a tool knows changes its answer.
+        # These two do read the charter: a line that they know changes their answer.
         changed = self.run_tools(head.replace("0.1.7", "x") + limits.replace("once: 1", "once: 2"))
         self.assertNotEqual(changed["oversee_check"], plain["oversee_check"])
         self.assertNotEqual(changed["focus_doctor"], plain["focus_doctor"])

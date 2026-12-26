@@ -32,6 +32,7 @@ Kit: <the kit version the main session started on>
 - Expected run dollars: <number, or "none">
 - Token cap for <unit>: <whole number; optional, one line per unit that differs>
 - Agora: <base URL (loopback), project, main-session participant, owner; omit the line to run without Agora; only the owner adds `approved <date> <endpoint>` for a remote endpoint>
+- Decides: "<the owner's words, verbatim>" | <YYYY-MM-DD> | <who decides; omit the line if the owner handed no decisions over>
 
 ## Scope
 

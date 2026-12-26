@@ -396,8 +396,16 @@ class DocsAndTemplateTests(Base):
         lines = [l for l in text.splitlines() if l.startswith("- Agora:")]
         self.assertEqual(len(lines), 1)
         self.has(lines[0], "base URL", "project", "main-session participant", "owner", "approved <date> <endpoint>")
-        self.assertEqual(len(text.splitlines()), 44)
+        self.assertEqual(len(text.splitlines()), 45)
         self.assertLess(text.index("- Agora:"), text.index("## Scope"))
+
+    def test_charter_template_has_an_optional_decides_line(self):
+        text = (ROOT / "examples" / "focus" / "charter.md").read_text(encoding="utf-8")
+        lines = [l for l in text.splitlines() if "Decides:" in l]
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("- Decides: \"<the owner's words, verbatim>\" | <YYYY-MM-DD> | <who decides; omit the line "), lines[0])
+        self.assertLess(text.index("## Limits"), text.index("- Decides:"))
+        self.assertLess(text.index("- Decides:"), text.index("## Scope"))
 
     def test_use_page_names_the_observer_gap(self):
         self.has(USE_PAGE, "unknown argument name", "back up the database and its audit log together")

@@ -39,11 +39,11 @@ Risky means a change that is hard to undo, touches security or data, or that a s
 
 ## Focus folder
 
-Under kumite the focus folder `.kumite/focus/<feature>/` lives in the lead's own worktree. Never commit `.kumite/`: stage files by explicit path, never with `git add -A` or `git add .`. Do not edit the shared git exclude file.
+Under kumite the focus folder `.kumite/focus/<feature>/` lives in the lead's own worktree. Never commit `.kumite/`: stage files by explicit path only. Do not edit the shared git exclude file.
 
 ## Questions
 
-Ask only when a required fact is missing; first read any `Decides:` line (`handover.md`, "Who decides"). Send one message with every question, each with a recommended default, so one "yes" answers all. Never ask which route to use.
+Ask only when a required fact is missing; first read any `Decides:` line (`handover.md`, "Who decides"). Send one message with every question, each with a recommended default. Never ask which route to use.
 
 ## Not verified
 
