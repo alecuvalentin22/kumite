@@ -262,8 +262,9 @@ class PopupTests(Base):
             cases.append(self.meeting())
             Path(cases[-1], name).write_text("mine", encoding="utf-8")
 
-        def state():
-            return {str(p): p.lstat().st_mtime_ns if p.is_symlink() or p.is_dir() else p.read_bytes() for p in self.dir.rglob("*") if "repo" not in p.parts}
+        def state():  # without the home folder: the Python of macOS writes its bytecode there
+            return {str(p): p.lstat().st_mtime_ns if p.is_symlink() or p.is_dir() else p.read_bytes() for p in self.dir.rglob("*")
+                    if "repo" not in p.parts and p.relative_to(self.dir).parts[0] != "home"}
         before = state()
         for folder in cases:
             with self.subTest(folder=folder):
