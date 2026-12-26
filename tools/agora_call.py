@@ -9,18 +9,18 @@ given. The operations are those of `oversee.md`, without `agora_` in front:
   session_start, session_heartbeat, session_end, post, reply, handover_respond, threads,
   thread_get, thread_state
 
-The base is a scheme, a host and a port, with no path and no user name. http on the literal address
-127.0.0.1 or [::1] needs no more; its charter is not read. Any other base, `localhost` too, needs
---charter: a file with one `Agora:` line, which must have this form, each name one word:
-  Agora: <base>, <project>, <main-session participant>, <owner>, approved <YYYY-MM-DD> <base>
-Both places must hold the base as given to --url (one `/` at its end does not count). One pair of
-backticks around a whole field does not count; any other backtick is no approval. The mark is the
-owner's to write. No redirect is followed, no proxy is used, and a call ends after 30 seconds.
+The base is http://127.0.0.1 or http://[::1], with or without :<port>. Every other base, https and
+`localhost` too, is refused before any connection: the tool has no TLS, and a name can lead to another
+host. No mark in a charter changes that. No redirect is followed, no proxy is used, and an answer that
+is not whole within 30 seconds does not count.
+--charter is not needed. If it is given, the file must have exactly one `Agora:` line (an empty one
+counts), and the text between `Agora:` and the first comma must be the base of --url. One `/` at the end
+of either and one pair of backticks around the text do not count. The rest of the line is not read.
 
 The token comes only from the environment variable AGORA_TOKEN: 8 or more printable ASCII
 characters with no space. It is never printed: an answer that holds it is not shown at all, and in
 a message of this tool `[token]` stands for it. A token that the server changed (cut, encoded) is
-not recognised. A call whose JSON holds the token is not sent.
+not recognised. A call whose JSON holds the token, as given or as it would be sent, is not sent.
 
 A call prints the JSON answer on one line, with control and non-ASCII characters escaped.
 There is never a second try. An answer counts only if it is proven whole: a first line `HTTP/1.1 `,
@@ -37,14 +37,20 @@ Exit codes of a call:
 `note` sends nothing and needs no token. It prints the active units of units.md (running, review,
 dispatching, orphaned), the present step of next.md, and the short cost line if there are cost records.
 next.md must look like examples/focus/next.md. The last log entry, the line count and the sha256 of
-log.md stand in its one facts section, `Written against:`. A second last log entry, number of lines or
-sha256 anywhere in the file, of anything, is refused; only the sha256 of charter.md may stand on its
-own line. The step is the text between the first empty line after the `Running agents` line and the
-next one: one step, no list item or heading, at most 500 characters. It must not begin with one or
-two words and a colon, as `Intent:` or `Open decisions:`. units.md must hold one table with each column
-name once. A state that only begins as an active one (`running:`) is refused: oversee_check.py skips it.
+log.md stand in its one facts section, `Written against:`. One more fact of these forms is refused, on
+any line and of anything: `last log entry`, digits right before `line` or `lines`, digits right after
+`lines` or `line count`, 64 hex digits in a row. Only the sha256 of charter.md may stand on its own line.
+Other forms are not seen and pass, as `8 log lines`, `eight lines`, `Last entry: 1`, a hash broken over
+two lines.
+The step is the text between the first empty line after the `Running agents` line and the next one, at
+most 500 characters. It is refused if it begins with `- `, `* `, `#`, `<`, or with one or two words and
+a colon, as `Intent:`, or if it is `none`. Other forms pass, as `1. Do it` or `+ Do it`; whether it
+is one step is not checked. units.md must hold one table with each column name once. A state that
+begins with the word `running` or `review`, or has `dispatching` or `orphaned` in it, is refused if oversee_check.py
+does not count it as active, as `running:` or `blocked (orphaned): a1`. Any other state is not active.
 Exit codes of `note`: 0 printed; 2 a usage error, or a stdout that takes no text; 1 refused, with the
-reason: a file cannot be read, is unclear or changed during the read, or next.md is old: write it anew.
+reason: a file cannot be read, is unclear or changed during the read (cost records too), or next.md is
+old: write it anew.
 --help goes alone, and each option is given once.
 """
 import argparse
@@ -55,8 +61,8 @@ import os
 import re
 import sys
 import threading
-from datetime import datetime
 from pathlib import Path
+from time import monotonic
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 _KEEP = sys.dont_write_bytecode
@@ -65,17 +71,15 @@ import cost_table  # noqa: E402
 import focus_doctor  # noqa: E402
 from focus_check import LAST_ENTRY, Unreadable, read_text  # noqa: E402
 from lead_handover import Log  # noqa: E402
-from oversee_check import ACTIVE_EXACT, ACTIVE_PLAIN, AGORA_LINE, count_active, split_row  # noqa: E402
+from oversee_check import ACTIVE_PLAIN, count_active, split_row  # noqa: E402
 from run_usage import Parser, Usage, no_constant, no_duplicates, put  # noqa: E402
 sys.dont_write_bytecode = _KEEP
 
 OPERATIONS = ("session_start", "session_heartbeat", "session_end", "post", "reply", "handover_respond",
               "threads", "thread_get", "thread_state")
 LIMIT, STEP_MAX = 30, 500          # seconds for a whole call, characters of a step
-BASE = re.compile(r"(https?)://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::([1-9][0-9]{0,4}))?")
-MARKED = re.compile(r"\s*[-*]?\s*Agora:\s*([^\s,`]+),(?:\s*[^\s,;`]+,){2}\s*[^\s,;`]+,"
-                    r"\s*approved ([0-9]{4}-[0-9]{2}-[0-9]{2}) ([^\s,;`]+)\s*")
-TICKED = re.compile(r"(Agora:|,)\s*`(?!\s)([^`,]+)(?<!\s)`\s*(?=,|$)")       # around a whole field
+BASE = re.compile(r"http://(127\.0\.0\.1|\[::1\])(?::([1-9][0-9]{0,4}))?")
+AGORA_LINE = re.compile(r"\s*[-*]?\s*Agora:([^,]*)", re.I)      # with nothing after it too, unlike oversee_check.py
 TOKEN = re.compile(r"[!-~]{8,}")
 AGENTS = re.compile(r"Running agents\b", re.I)
 NOT_A_STEP = re.compile(r"\s*(?:[-*]\s|#|<|none\.?\s*$)", re.I)
@@ -110,34 +114,25 @@ def say(stream, text):
 
 
 def check_base(url, charter):
-    """(scheme, host, port) of a base that may be called. The reasons never show the URL: it may hold a secret."""
+    """(host, port) of a base that may be called. The reasons never show the URL: it may hold a secret."""
     base = url[:-1] if url.endswith("/") else url
     found = BASE.fullmatch(base)
-    if not found or int(found.group(3) or 1) > 65535:
-        raise Usage("--url must be http(s)://<host>[:<port>], with no user name and no path")
-    scheme, host, port = found.groups()
-    if scheme != "http" or host not in ("127.0.0.1", "[::1]"):
-        if charter is None:
-            raise Usage("--url is not http on 127.0.0.1 or [::1]: it needs --charter with the owner's mark")
-        check_mark(base, charter)
+    if not found or int(found.group(2) or 1) > 65535:
+        raise Usage("--url must be http://127.0.0.1[:<port>] or http://[::1][:<port>]: "
+                    "the tool has no TLS, so the token goes to this machine only")
+    if charter is not None:
+        check_charter(base, charter)
     # always a port: without one http.client takes the end of an IPv6 address for it
-    return scheme, host.strip("[]"), int(port) if port else 443 if scheme == "https" else 80
+    return found.group(1).strip("[]"), int(found.group(2) or 80)
 
 
-def check_mark(base, charter):
-    lines = [line for line in read_text(charter).splitlines() if AGORA_LINE.match(line)]
+def check_charter(base, charter):
+    lines = list(filter(None, map(AGORA_LINE.match, read_text(charter).splitlines())))
     if len(lines) != 1:
         raise Usage("the charter has %d `Agora:` lines, not one" % len(lines))
-    found = MARKED.fullmatch(TICKED.sub(r"\1 \2", lines[0]))
-    if not found:
-        raise Usage("the charter's `Agora:` line has no mark `approved <date> <endpoint>` in the form of --help")
-    try:
-        datetime.strptime(found.group(2), "%Y-%m-%d")
-    except ValueError:
-        raise Usage("the mark on the charter's `Agora:` line has no real date")
-    for what, given in (("line", found.group(1)), ("mark", found.group(3))):
-        if (given[:-1] if given.endswith("/") else given) != base:
-            raise Usage("the charter's `Agora:` %s names another endpoint than --url" % what)
+    named = re.sub("^`(.*)`$", r"\1", lines[0].group(1).strip())
+    if named not in (base, base + "/"):
+        raise Usage("the charter's `Agora:` line names another endpoint than --url")
 
 
 def body_of(args, token):
@@ -149,16 +144,14 @@ def body_of(args, token):
         raise Usage("the JSON cannot be read, or a key appears twice")
     if not isinstance(body, dict):
         raise Usage("the JSON is not an object")
-    if any(form in sent for form in forms(token)):
+    if any(form in text or form in sent for form in forms(token)):
         raise Usage("the JSON holds the token")
     return sent.encode("ascii")
 
 
 def ask(target, operation, body, token):
     """(status, bytes) of the one answer, read as it came. No proxy is used and no redirect followed."""
-    scheme, host, port = target
-    kind = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
-    connection = kind(host, port, timeout=LIMIT)
+    connection = http.client.HTTPConnection(*target, timeout=LIMIT)
     try:
         connection.request("POST", "/api/v1/agora/" + operation, body=body, headers={
             "Content-Type": "application/json", "Accept": "application/json", "Connection": "close",
@@ -184,22 +177,24 @@ def ask(target, operation, body, token):
 
 def in_time(*call):
     """`ask` in a thread: a server that sends a byte now and then never meets the time limit of a socket."""
-    box = []
+    box, end = [], monotonic() + LIMIT
 
     def work():
         try:
-            box.append(ask(*call))
+            answer = ask(*call)
         except Exception as err:       # by its type only: its text can hold what the server sent
-            box.append(err if isinstance(err, Lost) else Lost("no whole answer from Agora (%s)" % type(err).__name__))
+            answer = err if isinstance(err, Lost) else Lost("no whole answer from Agora (%s)" % type(err).__name__)
+        box.append((monotonic(), answer))
 
     thread = threading.Thread(target=work, daemon=True)
     thread.start()
     thread.join(LIMIT)
-    if not box:
+    # by the time it came, not by its being there: this side may look late
+    if not box or box[0][0] >= end:
         raise Lost("no whole answer from Agora in %s seconds" % LIMIT)
-    if isinstance(box[0], Lost):
-        raise box[0]
-    return box[0]
+    if isinstance(box[0][1], Lost):
+        raise box[0][1]
+    return box[0][1]
 
 
 def call(args):
@@ -272,31 +267,33 @@ def active_units(text):
         raise Refused("units.md has not one table, or its table has a column name twice")
     found = []
     for unit in focus_doctor.read_units(text):
-        state = unit.state if unit.state in ACTIVE_EXACT else next(
-            (s for s in ACTIVE_PLAIN if re.match(s + r"(?![\w-])", unit.state)), None)
+        state = next((s for s in ACTIVE_PLAIN if re.match(r"[\W_]*" + s + r"(?![^\W_])", unit.state)), None)
+        if not state and re.search("dispatching|orphaned", unit.state):
+            state = unit.state
         if state and not unit.id:
             raise Refused("units.md has an active unit with no clear name")
         if state:
             found.append("%s (%s)" % (unit.id, state))
     if count_active(text) != len(found):       # `running:` is no running unit for the portfolio
-        raise Refused("units.md has a state that begins as an active one, but oversee_check.py does not count it")
+        raise Refused("units.md has a state that looks active, but oversee_check.py does not count it")
     return ", ".join(found) or "none"
 
 
 def note(focus):
     def sources():
-        return [read_text(os.path.join(focus, name)) for name in ("next.md", "log.md", "units.md")]
+        texts = [read_text(os.path.join(focus, name)) for name in ("next.md", "log.md", "units.md")]
+        return texts + [(path, cost_table.read_text(path)) for path in cost_table.cost_files(focus)]
 
     try:
-        text, log, units = before = sources()
+        text, log, units, *costs = before = sources()
         check_facts(text, Log(log))
         lines = ["Running units: " + active_units(units), "Step: " + present_step(text)]
         with decimal.localcontext() as ctx:
             ctx.prec = decimal.MAX_PREC        # exact sums, as in cost_table.main
-            records = cost_table.read_records(cost_table.cost_files(focus))
+            records = cost_table.read_records([path for path, _ in costs])
             lines += [cost_table.short_line(records)] if records else []
         if sources() != before:
-            raise Refused("next.md, log.md or units.md changed during the read")
+            raise Refused("next.md, log.md, units.md or a cost record changed during the read")
     except (Unreadable, cost_table.Usage, cost_table.BadRecord) as err:
         raise Refused(str(err))
     except Exception as err:
