@@ -5,6 +5,7 @@ import own_git  # noqa: E402,F401
 
 import contextlib
 import io
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -397,6 +398,45 @@ class StartTests(unittest.TestCase):
         with mock.patch.object(os, "lstat", lstat):
             self.assertEqual(w.start("a")[:2], (2, ""))
         self.assertEqual(w.start("a")[0], 0)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no FIFO here")
+    def test_a_units_file_that_is_no_regular_file_is_refused_without_waiting(self):
+        w = World(self)
+        w.feature("a", units=None)
+        w.row("a")
+        units = w.root / "focus" / "a" / "units.md"
+        command = [sys.executable, "-B", str(ROOT / "tools" / "oversee_check.py"), "--portfolio", str(w.write()), "--load", "1"]
+        for make in (os.mkfifo, lambda path: os.symlink(os.devnull, path)):
+            make(str(units))
+            done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+            self.assertEqual((done.returncode, done.stdout), (2, b""))
+            self.assertIn(b"cannot read units file", done.stderr)
+            self.assertIn(b"not a regular file", done.stderr)
+            units.unlink()
+        units.write_text("| unit | state |\n|---|---|\n", encoding="utf-8")     # the allowed twin
+        self.assertEqual(subprocess.run(command, stdout=subprocess.DEVNULL, timeout=30).returncode, 0)
+
+    def test_the_rows_and_the_folders_are_of_one_portfolio(self):
+        one, two = World(self), World(self)
+        for w, units in ((one, ()), (two, ("running",) * 5)):
+            w.feature("a", units=units)
+            w.row("a")
+        link = one.root / "link.md"
+        link.symlink_to(one.write())
+        other, real = two.write(), oversee_check.read
+
+        def read(path, what):
+            text = real(path, what)
+            if what == "portfolio":            # the link leads to another portfolio after this look
+                link.unlink()
+                link.symlink_to(other)
+            return text
+        with mock.patch.object(oversee_check, "read", read):
+            self.assertEqual(run_tool("--portfolio", str(link), "--load", "1")[0], 0)
+        self.assertEqual(run_tool("--portfolio", str(link), "--load", "1")[0], 1)
+        shown = subprocess.run([sys.executable, "-B", str(ROOT / "tools" / "oversee_check.py"), "--help"], stdout=subprocess.PIPE)
+        self.assertEqual(shown.returncode, 0)
+        self.assertIn("another program makes during the run is not seen", " ".join(shown.stdout.decode("utf-8").split()))
 
     def test_a_link_to_the_portfolio_that_cannot_be_followed_is_refused(self):
         w = World(self)

@@ -461,8 +461,9 @@ def full_fields(lines):
     for line in lines:
         field = FIELD.match(line)
         own, lost = OWN_LINE.match(line), LOST_FIELD.match(line)
-        if own or lost:         # with the line end in it, so never an item in form
-            fields.setdefault("Reviews", []).append("\n" + (lost.group(1) if lost else own.group(1) + ": ISSUES"))
+        if own or lost:         # with a line end in each item, so none is in form
+            text = lost.group(1) if lost else own.group(1) + ": ISSUES"
+            fields.setdefault("Reviews", []).append("\n" + text.replace(";", ";\n"))
             values = None
         elif field:
             values = fields.setdefault(field.group(1).strip(), [])

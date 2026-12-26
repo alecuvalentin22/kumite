@@ -131,39 +131,16 @@ class DecoyTests(unittest.TestCase):
                 self.state()
             path.chmod(mode)
 
-    def test_a_folder_whose_kind_the_listing_cannot_tell_is_in_the_snapshot(self):
-        before, real = self.state(), os.scandir
+    def test_a_folder_whose_kind_cannot_be_told_is_an_error(self):
+        self.state()
+        real = os.lstat
 
-        class Entry:
-            def __init__(self, entry):
-                self.name, self.path, self.is_symlink = entry.name, entry.path, entry.is_symlink
-
-            def is_dir(self, **_):
-                raise PermissionError(self.path)
-
-        class Listing(list):
-            """What os.scandir gives: an iterator that `with` can close."""
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return None
-
-            def __next__(self):
-                if not self:
-                    raise StopIteration
-                return self.pop()
-
-            def __iter__(self):
-                return self
-
-        def scandir(path):
-            with real(path) as entries:
-                found = [Entry(entry) if entry.name == "objects" else entry for entry in entries]
-            return Listing(found)
-        with mock.patch.object(os, "scandir", scandir):
-            self.assertEqual(self.state(), before)
-        self.assertTrue([name for name in before if name.startswith(os.path.join(".git", "objects") + os.sep)])
+        def lstat(path, *args, **more):
+            if os.path.basename(str(path)) == "objects":
+                raise PermissionError(path)
+            return real(path, *args, **more)
+        with mock.patch.object(os, "lstat", lstat), self.assertRaises(PermissionError):
+            self.state()
 
     def test_without_the_helper_the_decoy_is_changed_or_read(self):
         for name, added, words in SMALL:

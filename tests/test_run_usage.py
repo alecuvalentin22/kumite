@@ -385,7 +385,7 @@ class CodexTests(Case):
         for start in (bare, thread(None), thread(""), thread(" "), thread(" a "), thread("a b"), thread("a\n"), thread(7), thread(["a"])):
             for records, line in (([start] + first, 1), ([start, start] + first, 1), ([thread("a"), start] + first, 2),
                                   ([thread("a")] + first + [start] + second, 4), ([start] + first + [thread("a")] + second, 1)):
-                self.refused(records, "a thread has no usable id", line)
+                self.refused(records, "a thread has no usable id (printable text with no space)", line)
         self.assertEqual(self.lines([thread("a")] + first)[-1], "total tokens=101")
         # allowed: two sessions, and one session with no turn before its second start
         self.assertEqual(self.lines([thread("a")] + first + [thread("b")] + second)[-1], "total tokens=352")
