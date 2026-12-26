@@ -149,6 +149,52 @@ class RefusalTests(unittest.TestCase):
                 self.write(name, "clean\n")
                 self.scanned(self.run_scan("--denylist", name), *self.BOTH, "sub/two.txt:1: denylist")
 
+    def test_a_hit_in_a_file_name_prints_the_name_with_the_term(self):
+        # Wrong version: the head of the script says that a term is never printed.
+        self.write("terms", "secretword\n")
+        self.write("a-secretword.txt", "the secretword\n")
+        git(self.repo, "add", "a-secretword.txt")
+        self.scanned(self.run_scan("--denylist", "terms"), "a-secretword.txt:0: denylist", "a-secretword.txt:1: denylist", *self.BOTH)
+        head = " ".join(SCRIPT.read_text(encoding="utf-8").partition("\nunset ")[0].replace("\n#", " ").split())
+        self.assertIn("denylist terms are not printed, with one exception: a file name is printed whole", head)
+        self.assertNotIn("never printed", head)
+
+    def test_a_folder_in_place_of_a_tracked_file(self):
+        git(self.repo, "init", "-q", "module")
+        git(self.repo / "module", "commit", "-q", "--allow-empty", "-m", "one")
+        os.symlink("note.txt", str(self.repo / "link"))
+        git(self.repo, "add", ".")
+        self.scanned(self.run_scan(), "link:1: ipv4", "link:1: number-12", *self.BOTH)   # the twin: a submodule is a folder
+        for name in ("sub/two.txt", "link"):
+            with self.subTest(name=name):
+                path = self.repo / name
+                path.rename(self.tmp / "kept")
+                path.mkdir()
+                self.refused(self.run_scan(), "no regular file: " + name)
+                path.rmdir()
+                (self.tmp / "kept").rename(path)
+
+    def test_a_trace_writes_no_file(self):
+        for name in ("GIT_TRACE", "GIT_TRACE_SETUP", "GIT_TRACE2", "GIT_TRACE2_EVENT", "GIT_TRACE2_PERF"):
+            with self.subTest(name=name):
+                self.scanned(self.run_scan(**{name: str(self.tmp / "trace"), "OTHER": "a\nGIT_TRACE_X Y=b"}), *self.BOTH)
+                self.assertFalse((self.tmp / "trace").exists())
+
+    def test_a_list_that_is_gone_is_not_an_empty_one(self):
+        terms = self.tmp / "terms"
+        terms.write_text("clean\n", encoding="utf-8")
+        args = ("--denylist", str(terms))
+        self.shim("mktemp", 'd=$(REAL "$@") && echo "$d" | tee "%s"' % (self.tmp / "place"))
+        for name, last, gone in (("tr", "\\001", "marks"), ("grep", "deny.cut", "terms")):
+            for remove in ("", '; rm "$(cat "%s")/%s"' % (self.tmp / "place", gone)):
+                with self.subTest(name=name, remove=bool(remove)):
+                    path = self.shim(name, 'REAL "$@"; code=$?; for a; do :; done; case $a in *"%s") :%s;; esac; exit $code' % (last, remove))
+                    answer = self.run_scan(*args, PATH=path)
+                    self.refused(answer, "") if remove else self.scanned(answer, *self.BOTH, "sub/two.txt:1: denylist")
+            (self.tmp / "bin" / name).unlink()
+        terms.write_text("# no term\n", encoding="utf-8")        # the twin: a list that is really empty
+        self.scanned(self.run_scan(*args), *self.BOTH)
+
     def test_what_is_no_file_is_not_scanned(self):
         os.symlink("nowhere", str(self.repo / "link"))
         git(self.repo, "init", "-q", "module")

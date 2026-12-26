@@ -41,6 +41,8 @@ class SharedClauseTests(unittest.TestCase):
         self.assertIn("`Agora:` line", five)
         self.assertIn("open rulings", five)
         self.assertIn("a list of 200 means start nothing", five)
+        self.assertIn("as `oversee.md` says", five)      # and there stands the one exception
+        self.assertIn("as if the charter had no `Agora:` line (`conduct.md` too) until it accepts one", skill("oversee"))
 
     def test_conduct_cap_counts_orphaned_rows(self):
         launch = skill("conduct").split("## Launch")[1]

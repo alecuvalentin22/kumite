@@ -107,9 +107,9 @@ class LeadAndAgoraTests(Base):
         self.has(section(SKILL, "Portfolio"), "Budget line and report time are the note's cost line and the time of the newest `progress` message")
 
     def test_the_agora_tool_replaces_raw_calls_and_its_sentences_can_be_cut_out_whole(self):
-        tool = (" From a shell, both roles send the calls named here with `python3 <kit>/tools/agora_call.py` (`--help`), never raw."
-                " Its `note --focus <folder>` then prints the whole note; on exit 1 fix the reason before you post,"
-                " but not in the Intent: where that is refused (a pinned hash, a count), the note is the cost line alone.")
+        tool = (" On loopback, both roles send shell calls with `python3 <kit>/tools/agora_call.py` (`--help`), never raw;"
+                " it refuses TLS and other addresses. Its `note --focus <folder>` prints the note; on exit 1 fix the reason first,"
+                " but an Intent refused for a hash or count stays: the note is the cost line alone.")
         self.assertEqual(self.lead.count(tool), 1)
         rest = SKILL.replace(tool, "")
         self.assertNotIn("agora_call", rest)
@@ -120,10 +120,11 @@ class LeadAndAgoraTests(Base):
         # Wrong versions: the Intent is said to be compared; a pinned spec's hash, or a count in the Intent, is said to pass.
         self.has(" ".join(USE_PAGE.split()), "It compares the last entry number, the line count and the sha256 in `next.md` with `log.md`, not the Intent: "
                  "a printed note does not show that the Intent is current.",
-                 "It refuses an Intent with a 64-digit hash of its own (a pinned spec) or with one more count such as `8 lines`. The Intent stays as it is, and the note is the cost line alone.")
+                 "It refuses an Intent with a 64-digit hash of its own (a pinned spec) or with one more count such as `8 lines`. The Intent stays as it is, and the note is the cost line alone.",
+                 "It sees a second fact only in the fixed forms that `--help` lists: `eight lines` passes.")
         self.assertNotIn("does not fit `log.md`", USE_PAGE)
         log = "# Log\n\n## 1 - one\n- Intent: U1 | run: a\n"
-        for intent, code in (("1 U1 | run: a", 0), ("1 another, old text", 0), ("1 U1 | at: /s@sha256:" + "a" * 64, 1),
+        for intent, code in (("1 U1 | run: a", 0), ("1 another, old text", 0), ("1 U1 | run: eight lines", 0), ("1 U1 | at: /s@sha256:" + "a" * 64, 1),
                              ("1 U1 | run: commit \"Limit output to 8 lines\"", 1)):
             with tempfile.TemporaryDirectory() as folder:
                 for name, text in (("log.md", log), ("units.md", "| unit | state |\n|---|---|\n| U1 | running |\n"), ("next.md", (
@@ -134,12 +135,14 @@ class LeadAndAgoraTests(Base):
                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 self.assertEqual(done.returncode, code, (intent, done.stderr))
 
-    def test_the_example_call_names_the_charter_and_when_it_is_not_needed(self):
-        # Wrong version: the example without --charter, which a remote base and https on loopback refuse.
+    def test_the_example_call_names_the_charter_and_the_only_addresses_that_work(self):
+        # Wrong version: a page that offers the tool for a remote endpoint with the owner's mark.
         self.has(USE_PAGE, "tools/agora_call.py --url <base> --charter <charter> <operation> --json-file <path>`",
-                 "Without `--charter` only `http` on `127.0.0.1` or `[::1]` works.")
+                 "Only `http` on `127.0.0.1` or `[::1]` works, with or without `--charter`: the tool refuses `https`, `localhost` and\n"
+                 "every other address, also one with your mark. A given charter must name that base on its one `Agora:` line.")
+        self.assertNotIn("line for a remote endpoint", USE_PAGE)
         # Exit 2: nothing was sent. Exit 3: allowed, and nobody listens on port 1.
-        for base, code in (("https://agora.example.com", 2), ("https://127.0.0.1:1", 2),
+        for base, code in (("https://agora.example.com", 2), ("https://127.0.0.1:1", 2), ("http://localhost:1", 2),
                            ("http://127.0.0.1:1", 3), ("http://[::1]:1", 3)):
             done = subprocess.run([sys.executable, str(ROOT / "tools" / "agora_call.py"), "--url", base, "threads"],
                                   env=dict(os.environ, AGORA_TOKEN="stub-token"), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -312,7 +315,9 @@ class RulingTests(Base):
                  "resumes at the step after its last logged result", "No branch: a new start")
 
     def test_restart_after_spar_names_arbiter_and_rerun(self):
-        self.has(self.rulings, "the arbiter route (`spar.md`, step 8)", "that side is rerun (`spar.md`, \"Reading answers\"), never the arbiter",
+        # Wrong version: the two conditions change places, so an open blocker is rerun and a missing answer goes to the arbiter.
+        self.has(self.rulings, "A spar that ended `merge: no` with a blocker or important finding open: the arbiter route (`spar.md`, step 8).",
+                 "One that ended so only because an answer is missing or invalid: that side is rerun (`spar.md`, \"Reading answers\"), never the arbiter.",
                  "A quick-lane review with `ISSUES`: the fix")
 
 

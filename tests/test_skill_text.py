@@ -2553,7 +2553,7 @@ AGENT_MESSAGE = ("An agent that this read shows running, and no stop line `inter
 # (file, heading, start of the one line, the rule as it must stand, a plausible wrong version of it)
 MAIN_SESSION_RULES = (
     ("kit/skills/oversee.md", "## Portfolio", "- Beside it,",
-     "`.kumite/focus/main/` is the main session's own focus folder (`handover.md`): charter, and a log and next that hold what a "
+     "`.kumite/focus/main/` is the main session's own focus folder (`handover.md`; never a feature's): charter, and a log and next that hold what a "
      "restart would lose.", "the main session keeps its state in a notes file."),
     ("kit/skills/oversee.md", "## Portfolio", "- Beside it,", "Two charters never list the same file.", ""),
     ("kit/skills/oversee.md", "## Portfolio", "- Beside it,",
@@ -2586,7 +2586,7 @@ MAIN_SESSION_RULES = (
      "the main session opens one before the next start (`oversee_check.py --start` refuses a hand-over cell empty or `none`) and first "
      "writes a missing row.", "the main session starts the lead without one."),
     ("kit/skills/oversee.md", "## Lead and Agora", "- An `Agora:` line but no hand-over:",
-     "Only a running lead goes on, as if the charter had no `Agora:` line until it accepts one: it asks the main session once, logs that, "
+     "Only a running lead goes on, as if the charter had no `Agora:` line (`conduct.md` too) until it accepts one: it asks the main session once, logs that, "
      "writes its decisions into the folder and takes rulings from charter edits, with no holder check.",
      "Only a running lead goes on by files: it asks the main session once, logs that, writes its decisions into the folder and takes "
      "rulings from charter edits, with no holder check until it accepts one."),
@@ -2611,19 +2611,23 @@ def rule_stands(text, rule):
     return len(lines) == 1 and phrase in lines[0]
 
 
+ONE_ADDRESS = ("a=$(git remote get-url --all origin) && b=$(git remote get-url --push --all origin) && [ \"$a\" = \"$b\" ] && "
+               "[ \"$(printf '%s\\n' \"$a\" | wc -l)\" -eq 1 ] && echo one address")
 CHECKLIST_MAX = 12      # with the heading, blank lines not counted
 # (start of the step, the safeguard as it must stand in it)
 CHECKLIST_SAFEGUARDS = (
-    ("1. ", "Push a branch with `--no-follow-tags`"),
+    ("1. ", "1. Stop unless this prints `one address`. It does not print the address, since that can hold a password. `" + ONE_ADDRESS + "`"),
+    ("1. ", "Push a branch (`git push --no-follow-tags origin <sha>:refs/heads/<branch>`)"),
     ("1. ", "wait until CI is green on it, on every Python of `.github/workflows/ci.yml`."),
     ("1. ", "The newest Python release must be in that list."),
     ("1. ", "The green run must be of the very sha that you release; after a new commit start again here."),
-    ("2. ", "2. Stop unless `git remote get-url --push --all origin` and `git remote get-url --all origin` print the same single address."),
-    ("2. ", "Push the release branch with `--no-follow-tags`."),
+    ("2. ", "Push the release branch in the same way."),
     ("2. ", "(`git ls-remote origin refs/heads/<branch>`): it must show that sha."),
     ("2. ", "In every readback a line counts only with the exact full ref name."),
+    ("3. ", "push the tag (`git push --no-follow-tags origin refs/tags/<tag>:refs/tags/<tag>`)"),
     ("3. ", "Read it back (`git ls-remote origin \"refs/tags/<tag>\" \"refs/tags/<tag>^{}\"`)"),
     ("3. ", "the `^{}` line, or the only line if there is just one, must show that sha."),
+    ("4. ", "make the release from that tag."),
 )
 
 
@@ -2636,8 +2640,8 @@ def checklist_problems(text):
     """What is wrong with the release checklist of CONTRIBUTING.md: its length, the order of its steps, a safeguard gone from its step."""
     body = section(text, "## Release checklist")
     lines = [ln for ln in body.splitlines() if ln.strip()]
-    order = ["Put no pipe behind a command whose exit code counts", "wait until CI is green on it", "The newest Python",
-             "2. Stop unless", "Push the release branch", "git ls-remote origin refs/heads/<branch>", "3. Only then push the tag.",
+    order = ["Put no pipe behind a command whose exit code counts", "1. Stop unless", "Push a branch", "wait until CI is green on it",
+             "The newest Python", "2. Push the release branch", "git ls-remote origin refs/heads/<branch>", "3. Only then push the tag",
              "git ls-remote origin \"refs/tags/<tag>\"", "4. Only then make the release"]
     places = [body.find(part) for part in order]
     found = [] if 0 < len(lines) < CHECKLIST_MAX else ["length"]
@@ -2685,7 +2689,7 @@ class MainSessionTextTests(unittest.TestCase):
         self.assertIn("The `lead` cell names the current lead", portfolio)
         self.assertIn("| lead-search, agent-example1 |", portfolio)
         page = flat("docs/oversee.md")
-        for phrase in ("`.kumite/focus/main/`", "`Agora session: <id>`; its last version before `release` or `done` does not",
+        for phrase in ("`.kumite/focus/main/`", "so name no feature `main`.", "`Agora session: <id>`; its last version before `release` or `done` does not",
                        "and a load limit into `load:` of the portfolio too", "adds `; next: dispatching` to the `lead` cell of the portfolio",
                        "After the success line, or the answer `DONE`, the cell names only the next lead.",
                        "it is stale and starts no new chain. Restart it once no lead runs."):
@@ -2694,7 +2698,7 @@ class MainSessionTextTests(unittest.TestCase):
     def test_the_release_checklist_is_short_and_in_order(self):
         text = read_kit("CONTRIBUTING.md")
         self.assertEqual(checklist_problems(text), [])
-        two, three = "2. Stop unless", "3. Only then push the tag."
+        two, three = "2. Push the release branch", "3. Only then push the tag"
         swapped = text.replace(two, "@").replace(three, two).replace("@", three)
         self.assertIn("order", checklist_problems(swapped))
         for part in ("Put no pipe behind", "The newest Python", "git ls-remote origin refs/heads/<branch>", "git ls-remote origin \"refs/tags"):
@@ -2713,9 +2717,25 @@ class MainSessionTextTests(unittest.TestCase):
                 self.assertEqual(count, 1)
                 self.assertIn("safeguard", checklist_problems(text[:start] + broken))
         self.assertIn("safeguard", checklist_problems(text.replace(' "refs/tags/<tag>^{}"', "")))      # half of the tag's readback
+        self.assertIn("safeguard", checklist_problems(text.replace("from that tag", "from the tip of the branch")))
         for part in ("it must show that sha.", "must show that sha.\n4."):
             self.assertIn(part, text)
             self.assertIn("safeguard", checklist_problems(text.replace(part, "it is there.\n4." if part.endswith("4.") else "it is there.")))
+
+    def test_the_address_check_of_the_checklist_prints_no_address(self):
+        # Wrong version: the addresses are printed for a person to compare, with the password that one holds.
+        one, other = "https://sam:hidden" + "@" + "code.example/a", "https://code.example/b"
+        for fetch, push, same in (([one], [], True), ([one], [one], True), ([one], [other], False), ([one, other], [], False),
+                                  ([], [], False)):
+            with self.subTest(fetch=len(fetch), push=len(push), same=same), tempfile.TemporaryDirectory() as folder:
+                subprocess.run(["git", "init", "-q", folder], check=True)
+                for key, urls in (("url", fetch), ("pushurl", push)):
+                    for url in urls:
+                        subprocess.run(["git", "-C", folder, "config", "--add", "remote.origin." + key, url], check=True)
+                done = subprocess.run(["sh", "-c", ONE_ADDRESS], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                said = done.stdout.decode("utf-8")
+                self.assertEqual((done.returncode == 0, "one address" in said), (same, same), said)
+                self.assertNotIn("hidden", said)
 
     def test_the_use_page_says_what_the_check_sees_of_the_lead_cell(self):
         page = flat("docs/oversee.md")

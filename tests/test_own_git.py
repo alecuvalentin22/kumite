@@ -10,13 +10,15 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 
 POINTERS = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM",
-            "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0")
-KEPT = ("GIT_EDITOR", "GIT_AUTHOR_NAME", "GIT_DIRECTORY", "GITHUB_ACTIONS")
+            "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0",
+            "GIT_REFERENCE_BACKEND", "GIT_DEFAULT_REF_FORMAT", "GIT_TRACE", "GIT_EDITOR", "GIT_AUTHOR_NAME", "GIT_NEW_NAME")
+KEPT = ("GITHUB_ACTIONS", "MY_GIT_DIR")
 # Tests of four files, each with what happens when nothing takes the variables away: the file that it adds to the caller's
 # index, or None and the words with which it fails, since git gave it the caller's list, which has none of the kit's files.
 SMALL = (("test_leakscan.NumberRuleTests.test_other_lines_keep_their_own_verdict", "note.txt", ""),
@@ -87,14 +89,16 @@ class DecoyTests(unittest.TestCase):
 
     def state(self):
         """Every entry of the decoy, its .git with the refs and the index too: its mode and, of a file, the bytes. What
-        cannot be read is an error, so that two snapshots are never the same for want of a part."""
-        def fail(error):
-            raise error
-        found = {}
-        for folder, folders, files in os.walk(str(self.decoy), onerror=fail):
-            for name in folders + files:
+        cannot be read is an error, so that two snapshots are never the same for want of a part; os.walk takes a folder
+        whose kind it cannot read for a file, and says nothing."""
+        found, todo = {}, [str(self.decoy)]
+        while todo:
+            folder = todo.pop()
+            for name in os.listdir(folder):
                 path = os.path.join(folder, name)
                 mode = os.lstat(path).st_mode
+                if stat.S_ISDIR(mode):
+                    todo.append(path)
                 found[os.path.relpath(path, str(self.decoy))] = (
                     mode, Path(path).read_bytes() if stat.S_ISREG(mode) else os.readlink(path) if stat.S_ISLNK(mode) else None)
         self.assertIn(os.path.join(".git", "index"), found)
@@ -119,13 +123,47 @@ class DecoyTests(unittest.TestCase):
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads a folder without read permission")
     def test_a_snapshot_with_a_part_that_cannot_be_read_is_an_error(self):
         self.state()
-        for name, mode in (("refs", 0o755), ("index", 0o644)):
+        for name, mode in (("refs", 0o755), ("objects", 0o755), ("index", 0o644)):
             path = self.decoy / ".git" / name
             self.addCleanup(path.chmod, mode)
             path.chmod(0)
             with self.assertRaises(PermissionError):
                 self.state()
             path.chmod(mode)
+
+    def test_a_folder_whose_kind_the_listing_cannot_tell_is_in_the_snapshot(self):
+        before, real = self.state(), os.scandir
+
+        class Entry:
+            def __init__(self, entry):
+                self.name, self.path, self.is_symlink = entry.name, entry.path, entry.is_symlink
+
+            def is_dir(self, **_):
+                raise PermissionError(self.path)
+
+        class Listing(list):
+            """What os.scandir gives: an iterator that `with` can close."""
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return None
+
+            def __next__(self):
+                if not self:
+                    raise StopIteration
+                return self.pop()
+
+            def __iter__(self):
+                return self
+
+        def scandir(path):
+            with real(path) as entries:
+                found = [Entry(entry) if entry.name == "objects" else entry for entry in entries]
+            return Listing(found)
+        with mock.patch.object(os, "scandir", scandir):
+            self.assertEqual(self.state(), before)
+        self.assertTrue([name for name in before if name.startswith(os.path.join(".git", "objects") + os.sep)])
 
     def test_without_the_helper_the_decoy_is_changed_or_read(self):
         for name, added, words in SMALL:
@@ -146,7 +184,6 @@ class DecoyTests(unittest.TestCase):
                               stdout=subprocess.PIPE)
         left = set(json.loads(done.stdout.decode("utf-8")))
         self.assertEqual((left & set(POINTERS), set(KEPT) - left), (set(), set()))
-        self.assertEqual({name for name in os.environ if name in own_git.NAMES}, set())
 
 
 if __name__ == "__main__":

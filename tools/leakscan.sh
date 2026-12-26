@@ -2,13 +2,15 @@
 # leakscan: look for leaked private material in the tracked files of a git repository.
 # Usage: tools/leakscan.sh [--root DIR] [--denylist FILE | --generic-only]
 # Output: one line per hit, "<path>:<line>: <category>" (line 0 for a file name),
-# then "leakscan: N hits". Matched text and denylist terms are never printed.
+# then "leakscan: N hits". Matched text and denylist terms are not printed, with one
+# exception: a file name is printed whole, on stdout and on stderr, also when it holds a term or is the hit itself.
 # Exit: 0 no hits, 1 hits, 2 usage error or a scan that could not be done in full: then one line on stderr says why and
 # there is no "hits" line. So it is when --root is empty or not the top level of its own work tree, when a tracked name
 # holds the byte \001, when a tracked file or the target of a tracked link cannot be read, when a tracked name is no
-# regular file (a pipe, a socket), when a file cannot be searched (grep fails on it), and when a temporary file or a
-# step fails.
+# regular file (a pipe, a socket, a folder where no submodule is tracked), when a file cannot be searched (grep fails on
+# it), and when a temporary file or a step fails.
 # GIT_DIR and the other variables that send git to another repository have no effect here: --root alone decides.
+# GIT_TRACE and each variable that starts so have no effect either; a trace that git's configuration asks for is written.
 # Not scanned: a tracked name that is absent from the work tree, a symbolic link that leads to no regular file, the text
 # of a link itself (where it points), the content of a file that grep takes as binary, a submodule.
 # The tool trusts its own temporary folder and the programs of the system; a read of its own lists that fails halfway is
@@ -61,6 +63,9 @@ trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 # another repository or index. GIT_CONFIG* stays: it can hold the safe.directory that git needs to read --root at all.
 unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
     GIT_NAMESPACE
+# With one of these git writes a file, and it can be one of any folder.
+traces=$(env | sed -n 's/^\(GIT_TRACE[A-Za-z0-9_]*\)=.*/\1/p') || die "$step"
+for name in $traces; do unset "$name"; done
 
 # In a subfolder, or with a core.worktree above --root, git lists names that are not those of --root.
 inside=$(git -C "$root" rev-parse --is-inside-work-tree) || die "not a git repository"
@@ -80,11 +85,13 @@ look() {
     esac
 }
 
-# Names come from "ls-files -z": NUL becomes the line separator and a newline inside a
-# name becomes \001 (mapped back by unmap before a name is used).
-git -C "$root" ls-files -z > "$tmp/files0" || die "git cannot list the files"
+# Entries come from "ls-files -s -z", "<mode> <sha> <stage><TAB><name>": NUL becomes the line separator and a newline
+# inside a name becomes \001 (mapped back by unmap before a name is used).
+tab=$(printf '\t')
+git -C "$root" ls-files -s -z > "$tmp/files0" || die "git cannot list the files"
 LC_ALL=C tr -dc '\001' < "$tmp/files0" > "$tmp/marks" || die "$step"
-[ ! -s "$tmp/marks" ] || die "a tracked name holds the byte \001"
+marks=$(wc -c < "$tmp/marks") || die "$step"      # not [ -s ]: a failed lookup looks like an empty file there
+[ "$((marks))" -eq 0 ] || die "a tracked name holds the byte \001"
 LC_ALL=C tr '\000\n' '\n\001' < "$tmp/files0" > "$tmp/files" || die "$step"
 
 # unmap STRING: set $r to STRING with \001 mapped back to a newline.
@@ -98,12 +105,15 @@ true > "$tmp/hits" || die "$step"
 
 # Prepared denylist: comments and blank lines removed, one term per line.
 f="the denylist"
+terms=0
 if [ -n "$denylist" ]; then
     cat < "$denylist" > "$tmp/deny.raw" || die "denylist file not readable"
     tr -d '\r' < "$tmp/deny.raw" > "$tmp/deny.lf" || die "$step"
     tr '\t' ' ' < "$tmp/deny.lf" > "$tmp/deny.sp" || die "$step"
     sed -e 's/#.*//' -e 's/^ *//' -e 's/ *$//' < "$tmp/deny.sp" > "$tmp/deny.cut" || die "$step"
     look "$tmp/terms" -v '^$' "$tmp/deny.cut"
+    terms=$(wc -l < "$tmp/terms") || die "$step"
+    terms=$((terms))
 fi
 
 # Generic content patterns: "category<TAB>flags<TAB>pattern". Written with character
@@ -131,6 +141,7 @@ named() {
 }
 while IFS= read -r f; do
     [ -n "$f" ] || continue
+    f=${f#*"$tab"}
     unmap "$f"
     printf '%s\n' "$r" > "$tmp/name" || die "$step"
     named slice-id -Ei 'a[3][-_]f[0-9]+'
@@ -138,7 +149,7 @@ while IFS= read -r f; do
     named pyc -E '\.py[c]$'
     named ds-store -E '(^|/)\.DS_Stor[e]$'
     named home-path -E '/Use[r]s/|/hom[e]/'
-    if [ -n "$denylist" ] && [ -s "$tmp/terms" ]; then
+    if [ "$terms" -gt 0 ]; then
         named denylist -Fi -f "$tmp/terms"
     fi
 done < "$tmp/files" || die "$step"
@@ -149,7 +160,6 @@ done < "$tmp/files" || die "$step"
 # line. These whole matches are allowed: 127.0.0.1 and 0.0.0.0 (loopback and any-address
 # literals) and 999999999999 (the overflow marker of the short cost line). Any other value on
 # the same line is still a hit.
-tab=$(printf '\t')
 scan_numbers() {
     look "$tmp/found" -I . -- "$1" || return 0
     LC_ALL=C awk '{
@@ -175,6 +185,8 @@ lines() {
 # Contents.
 while IFS= read -r f; do
     [ -n "$f" ] || continue
+    mode=${f%% *}
+    f=${f#*"$tab"}
     unmap "$f"
     p=$root/$r
     if [ ! -f "$p" ]; then
@@ -183,7 +195,7 @@ while IFS= read -r f; do
         q=$p
         if [ -L "$p" ] && [ ! -e "$p" ]; then q=$p/.; fi
         if why=$(LC_ALL=C ls -d -- "$q" 2>&1 > "$tmp/found"); then
-            [ -L "$p" ] || [ -d "$p" ] || die "no regular file: $f"
+            [ -L "$p" ] || { [ "$mode" = 160000 ] && [ -d "$p" ]; } || die "no regular file: $f"
         else
             case $why in
                 *": No such file or directory" | *": Not a directory") ;;
@@ -196,7 +208,7 @@ while IFS= read -r f; do
         if look "$tmp/found" -In $flags -e "$pat" -- "$p"; then lines "$category" :; fi
     done < "$tmp/patterns" || die "$step"
     scan_numbers "$p"
-    if [ -n "$denylist" ] && [ -s "$tmp/terms" ]; then
+    if [ "$terms" -gt 0 ]; then
         if look "$tmp/found" -InFi -f "$tmp/terms" -- "$p"; then lines denylist :; fi
     fi
 done < "$tmp/files" || die "$step"
