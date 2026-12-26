@@ -62,8 +62,7 @@ STANDING = (".kumite", "remote.md")
 # With one of these set, git looks at another repository, index, object store or part of the refs than those of the
 # checkout, or `git config` (and no other git command) at another file.
 ELSEWHERE = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CONFIG")
-REF_STORE = "GIT_REFERENCE_BACKEND"      # the same for the refs, in a newer git; an older one does not know it
+             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_REFERENCE_BACKEND", "GIT_CONFIG")
 
 # A `?`, a `#` or a bracket in front of the `@` can make another word than the one behind it the host.
 USER = r"[^/@:?#\\\[\]\s]+@"
@@ -410,7 +409,7 @@ class Ask:
         return 0
 
     def located(self):
-        for name in ELSEWHERE + (REF_STORE,):
+        for name in ELSEWHERE:
             if name in os.environ:
                 raise Unreadable(self.args.checkout, "%s is set, so git looks elsewhere" % name)
 
