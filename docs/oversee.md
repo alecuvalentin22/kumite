@@ -59,7 +59,8 @@ nothing on stdout, and the note has no cost line. The lead renews `next.md` befo
 `python3 <kit>/tools/agora_call.py note --focus <focus>` prints the whole note: the active units, the present step, and
 the cost line if there are cost records. It sends nothing. It compares the last entry number, the line count and the
 sha256 in `next.md` with `log.md`, not the Intent: a printed note does not show that the Intent is current. It refuses an
-Intent with a 64-digit hash of its own (a pinned spec). The Intent stays as it is, and the note is the cost line alone.
+Intent with a 64-digit hash of its own (a pinned spec) or with one more count such as `8 lines`. The Intent stays as
+it is, and the note is the cost line alone.
 
 `python3 <kit>/tools/agora_call.py --url <base> --charter <charter> <operation> --json-file <path>` sends one call.
 Without `--charter` only `http` on `127.0.0.1` or `[::1]` works. The token comes from the environment variable

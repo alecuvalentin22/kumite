@@ -109,7 +109,7 @@ class LeadAndAgoraTests(Base):
     def test_the_agora_tool_replaces_raw_calls_and_its_sentences_can_be_cut_out_whole(self):
         tool = (" From a shell, both roles send the calls named here with `python3 <kit>/tools/agora_call.py` (`--help`), never raw."
                 " Its `note --focus <folder>` then prints the whole note; on exit 1 fix the reason before you post,"
-                " but an Intent keeps its own 64-digit hash (a pinned spec): then the note is the cost line alone, as above.")
+                " but not in the Intent: where that is refused (a pinned hash, a count), the note is the cost line alone.")
         self.assertEqual(self.lead.count(tool), 1)
         rest = SKILL.replace(tool, "")
         self.assertNotIn("agora_call", rest)
@@ -117,13 +117,14 @@ class LeadAndAgoraTests(Base):
                        "`python3 <kit>/tools/cost_table.py --short --focus <folder>`.\n", "the present step, budget lines")
 
     def test_what_the_pages_say_of_the_note_is_what_the_tool_does(self):
-        # Wrong versions: the Intent is said to be compared; a pinned spec's hash is said to pass.
+        # Wrong versions: the Intent is said to be compared; a pinned spec's hash, or a count in the Intent, is said to pass.
         self.has(" ".join(USE_PAGE.split()), "It compares the last entry number, the line count and the sha256 in `next.md` with `log.md`, not the Intent: "
                  "a printed note does not show that the Intent is current.",
-                 "It refuses an Intent with a 64-digit hash of its own (a pinned spec). The Intent stays as it is, and the note is the cost line alone.")
+                 "It refuses an Intent with a 64-digit hash of its own (a pinned spec) or with one more count such as `8 lines`. The Intent stays as it is, and the note is the cost line alone.")
         self.assertNotIn("does not fit `log.md`", USE_PAGE)
         log = "# Log\n\n## 1 - one\n- Intent: U1 | run: a\n"
-        for intent, code in (("1 U1 | run: a", 0), ("1 another, old text", 0), ("1 U1 | at: /s@sha256:" + "a" * 64, 1)):
+        for intent, code in (("1 U1 | run: a", 0), ("1 another, old text", 0), ("1 U1 | at: /s@sha256:" + "a" * 64, 1),
+                             ("1 U1 | run: commit \"Limit output to 8 lines\"", 1)):
             with tempfile.TemporaryDirectory() as folder:
                 for name, text in (("log.md", log), ("units.md", "| unit | state |\n|---|---|\n| U1 | running |\n"), ("next.md", (
                         "# Next: demo\n\nWritten against:\n- Last log entry: 1 - commit none\n- log.md: 4 lines, sha256 %s\n\n"
