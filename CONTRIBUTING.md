@@ -20,7 +20,7 @@ A ledger row of kind mistake closes with the name of its check, or with the word
 Do the steps in order. Put no pipe behind a command whose exit code counts: the pipe hides a failure.
 
 1. Stop unless this prints `one address`. It does not print the address, since that can hold a password. A group of remotes named `origin` stops it too, because git 2.56.1 pushes to the members of the group.
-   `! git config --get remotes.origin >/dev/null && a=$(git remote get-url --all origin && echo x) && b=$(git remote get-url --push --all origin && echo x) && [ "$a" = "$b" ] && [ "$(printf '%s' "$a" | wc -l)" -eq 1 ] && echo one address`
+   `{ git config --get remotes.origin >/dev/null; [ $? -eq 1 ]; } && a=$(git remote get-url --all origin && echo x) && b=$(git remote get-url --push --all origin && echo x) && [ "$a" = "$b" ] && [ "$(printf '%s' "$a" | wc -l)" -eq 1 ] && echo one address`
    Push a branch (`git push --no-follow-tags --no-recurse-submodules origin "<sha>^{commit}:refs/heads/<branch>"`; a bare sha can mean a ref with that name) and wait until CI is green on it, on every
    Python of `.github/workflows/ci.yml`. The newest Python release must be in that list. The green run must be of the very
    sha that you release; after a new commit start again here.

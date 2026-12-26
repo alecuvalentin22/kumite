@@ -49,8 +49,8 @@ and the readers of what they changed; all is read again only if the design chang
 
 While a real blocker or important finding is open and can be fixed, the lead adds a round with one log line
 and no owner question. First, when three complete readings bring the open findings no lower, or three in a row fault one
-module's design, whoever the charter names, else the owner, chooses: go on, smaller or later
-(`docs/review-rounds.md`). In the review rounds a piece is blocked, with the reason, only for no
+module's design, whoever the charter names, if its words cover this choice, else the owner, chooses:
+go on, smaller or later (`docs/review-rounds.md`). In the review rounds a piece is blocked, with the reason, only for no
 progress, a finding that cannot be fixed inside the brief, a check that fails for a reason outside the unit, or
 a review that nobody gave: a reviewer declined or was stopped by a safeguard, and the other permitted model gave no answer;
 `kit/skills/conduct.md` and `kit/skills/oversee.md` name other reasons to block. At a token, dollar or
