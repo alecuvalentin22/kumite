@@ -2214,7 +2214,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             "`tools/lead_handover.py` checks forms, hashes, task states it is told and pids, not whether an entry or an answer is true",
             "`ps -p` cannot tell a pid that another process took",
             "Not run live: `WAIT` and a hand-back with agents or processes running (resume, wrapper restart, `no-file`, late files)",
-            "Checked by nothing: `next.md`'s size, and whether every running agent and process was passed to `mark`.",
+            "Checked by nothing: whether every running agent, process and wait was passed to `mark`. `mark` and `check` note a `next.md` over 4,096 bytes or one that cannot be read; the note is advice and stops nothing.",
             "Neither judges truth; the main session decides."]), [])
         # Wrong version: the list of what no harness has shown is taken out.
         untested = body.split("Not tested on any harness: ")[1].split(". ")[0]
@@ -2302,15 +2302,16 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         # Wrong versions: the wait is ended after the marker; the whole log is read; the size of next.md is checked by nothing.
         text = read_kit("kit/skills/handover.md")
         mark = self.hand_step("The old lead:", 3)
-        self.assertTrue(mark.startswith("3. First it ends every background wait it started itself, and names with `--process` what "
+        self.assertTrue(mark.startswith("3. First it ends every background wait it started, and names with `--process` what "
                                         "it leaves running: no tool sees an unnamed wait. `<tool> mark` prints the marker"))
-        self.assertIn("A `note:` on stderr is no part of it.", mark)
+        self.assertIn("A `note:` on stderr is not part.", mark)
         read = self.one_line(section(text, "### Each new generation"), "2. ")
         self.assertIn("Read `log.md` from the entry in the brief's list (no list: all). Never rewrite, shorten or summarise it. "
                       "Open the rest only at the step that needs it.", read)
         focus = section(text, "## Focus folder")
-        self.assertIn('After a take-over it also holds the plain line `Context after take-over: <size the harness shows, else '
+        self.assertIn('After a take-over also the plain line `Context after take-over: <size the harness shows, else '
                       '"not shown">`.', self.one_line(focus, "- `log.md`"))
+        self.assertIn("the exit condition (stop even if the goal is unmet)", self.one_line(focus, "- `charter.md`"))
         self.assertIn("`mark` and `check` note a longer `next.md`", self.one_line(focus, "- Size:"))
         self.assertNotIn("size", section(text, "## Not verified"))
         self.assertIn("or whether every running agent, process and wait was passed to `mark`", section(text, "## Not verified"))
