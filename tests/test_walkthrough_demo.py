@@ -229,6 +229,11 @@ class DemoTests(unittest.TestCase):
             with open(os.path.join(top, "settings.py"), "r+b") as out:
                 out.write(b"mine")
 
+        def restamp(top):
+            before = os.stat(os.path.join(top, "settings.py"))
+            change(top)
+            os.utime(os.path.join(top, "settings.py"), ns=(before.st_atime_ns, before.st_mtime_ns))
+
         def move(top):
             other = os.path.join(self.repo.dir, "other")
             os.mkdir(other)
@@ -244,7 +249,7 @@ class DemoTests(unittest.TestCase):
 
         def less(top):
             os.unlink(os.path.join(top, "README.md"))
-        for act, name in ((add, "notes.txt"), (change, "settings.py"), (move, os.path.join("tests", "other")), (link, "link"), (replace, "README.md"), (less, "README.md")):
+        for act, name in ((add, "notes.txt"), (change, "settings.py"), (restamp, "settings.py"), (move, os.path.join("tests", "other")), (link, "link"), (replace, "README.md"), (less, "README.md")):
             for code in (0, 1):
                 for way in WAYS:
                     with self.subTest(by_handle=way), self.way(way):

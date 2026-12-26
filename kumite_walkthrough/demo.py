@@ -306,8 +306,9 @@ def _look(made, name, at):
 
 
 def _facts(st):
-    """What tells whether it is still the same thing; for a file also whether it was written."""
-    return (stat.S_IFMT(st.st_mode), st.st_dev, st.st_ino) + ((st.st_size, st.st_mtime_ns) if stat.S_ISREG(st.st_mode) else ())
+    """What tells whether it is still the same thing; for a file also whether it was written: its ctime tells
+    that when size and mtime were kept, but not on Windows."""
+    return (stat.S_IFMT(st.st_mode), st.st_dev, st.st_ino) + ((st.st_size, st.st_mtime_ns, st.st_ctime_ns) if stat.S_ISREG(st.st_mode) else ())
 
 
 def _list(made):

@@ -88,7 +88,9 @@ tree that git does not ignore becomes part of the change and makes a worktree to
 
 `view [FILE]` checks, then shows the tour stop by stop. In a terminal it takes the full screen: the stops with their
 risk on the left, the diff and the text on the right, and the parts of the tour above when it names any. It needs 80
-columns and 24 rows, and says so in a smaller window; `--auto` waits meanwhile. Long names in the diagram are cut with
+columns and 24 rows, and says so in a smaller window; `--auto` waits meanwhile. When you open
+the approval screen while the window is too small, `--auto` can go on from there without showing the diff of that stop:
+go back to it with `p`. Long names in the diagram are cut with
 `~` in every view, and nothing more is said about it; the tour file has them in full. Any other row that the terminal cannot show in full
 ends with a `~` in its last column, and the status line then says so.
 Without a terminal, without the curses module or with a terminal type that cannot do it, it prints lines instead; the
@@ -164,7 +166,9 @@ python3 <kit>/tools/walkthrough.py demo
 It works only in a temporary folder that it made itself. It removes only what it made itself. When you put a file into
 that folder, or change one there, it removes nothing, says where the folder is and ends with 2. It cleans up after Ctrl-C
 or a signal too. After SIGKILL or Ctrl-\ the folder stays. A signal during the removal does not change the exit code.
-Another program that swaps names in the moment of the removal is not guarded against.
+What is in the folder before its name is shown counts as made by the demo. Another program that changes names in that
+folder while it is built or removed, for example by putting a link in place of a folder, is not guarded against: files
+behind that link can be lost.
 
 ## Names
 
@@ -181,7 +185,8 @@ drive inside a later part.
 ## The copy of the index
 
 For `worktree` and `staged` the tool works on a private copy of the index and removes it at the end. The copy goes to the temp
-folder, or into the git folder when the temp folder is inside the work tree.
+folder, or into the git folder when the temp folder is inside the work tree. Another program that puts a link in place of
+that folder while the tool runs is not guarded against: the file `index` behind that link can be lost.
 
 ## Exit codes
 
