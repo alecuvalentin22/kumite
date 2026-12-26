@@ -104,6 +104,10 @@ class SkillTests(unittest.TestCase):
         self.assertIn("| all uncommitted files as they are now against the last commit, new ones too, ignored ones not | `--worktree` |", step(2))
         self.assertIn("A staged edit that the files no longer have is only in `--staged`; for a file named `not compared:` both show the staged text.", step(2))
 
+    def test_a_report_without_labels_goes_to_the_user(self):
+        # Wrong version: only a strange label is named, so an agent gives the findings of an unlabelled report a level of its own.
+        self.assertIn("No label, or one that is not `blocker`, `important` or `nit`: ask the user.", step(6))
+
     def test_a_branch_is_written_in_full(self):
         self.assertIn("Write a branch as `'refs/heads/<name>'`, in single quotes: a tag of the same name would win.", step(2))
 

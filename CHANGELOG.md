@@ -5,7 +5,7 @@ All notable changes are listed here, in the keep-a-changelog style.
 ## 0.1.13 - not released yet
 
 - The walkthrough (`kit/skills/walkthrough.md`, `docs/walkthrough.md`, `tools/walkthrough.py`, `kumite_walkthrough/`): the new skill `walkthrough` has an agent write a tour of a change, a JSON file that leads a person through every hunk, stop by stop. The tool checks the file against the real diff: a tour that leaves out a hunk, names one that does not exist or was written for another state of the change does not pass. `render` writes it as markdown or HTML, `approval` prints what to look at before approving, `view` shows it in the terminal, and `demo` shows a small example without a tour. `--auto` goes on by itself (with `--plain` not on Windows), and `--speak` reads each stop aloud (macOS only). The tool approves nothing, runs no command of a tour and calls no model; whether a story is true, the reader decides. An `install.py` copy holds the skill but not the tool: run it from the kit checkout.
-- The kit's size limit stays 22,200 words and 846 lines for all other texts; the new skill `walkthrough.md`, loaded only when a tour is asked for, has its own limit of 1,476 words and 72 lines
+- The kit's size limit stays 22,200 words and 846 lines for all other texts; the new skill `walkthrough.md`, loaded only when a tour is asked for, has its own limit of 1,478 words and 72 lines
 
 ## [0.1.11] - 2026-12-24
 
