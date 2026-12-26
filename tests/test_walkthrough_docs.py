@@ -36,7 +36,7 @@ def page_problems(page):
     out += ["command %s" % c for c in sorted(set(want) ^ set(have))]
     for name in set(want) & set(have):  # --repo stands once, above the commands
         out += ["%s %s" % (name, f) for f in sorted((want[name] - {"--repo"}) ^ set(FLAG.findall(have[name])))]
-    known = set().union(*want.values()) | {"--help"}
+    known = set().union(*want.values()) | {"--help", "--password"}  # the second is an example under "Masking"
     out += ["flag %s" % f for f in sorted(known ^ set(FLAG.findall(page)))]
     rows = re.findall(r"(?m)^\| `(E-[A-Z-]+)` \| (.+) \|$", page)
     out += ["error row %s" % code for code, _ in sorted(set(describe.ERRORS) ^ set(rows))]
@@ -83,7 +83,9 @@ class PageTests(unittest.TestCase):
         page = " ".join(PAGE.split())
         for phrase in ("Speech is there on macOS only, with its command `say`.", "Nobody has tried speech by ear.",
                        "but not on Windows: there only the full screen has a timer",
-                       "It works only in a temporary folder that it made itself.", "it leaves what is there, says where that is and ends with 2"):
+                       "It works only in a temporary folder that it made itself.", "it removes nothing, says where the folder is and ends with 2",
+                       "on the screen for 5 seconds", "A tab is shown as four spaces", "It must not search the whole text for `READY`",
+                       "so it is also read aloud"):
             self.assertIn(phrase, page)
         self.assertLessEqual({"view tour.json --speak", "view tour.json --plain --auto --auto-seconds 30", "demo"}, set(CALL.findall(PAGE)))
 

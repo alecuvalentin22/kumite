@@ -6,6 +6,7 @@ import time
 
 from kumite_walkthrough import mask
 
+LEAST = 5  # seconds a stop is on the screen at the least, also when its text was read sooner
 _NUMBER = re.compile("[0-9]+")  # ASCII only; use fullmatch
 
 
@@ -39,14 +40,17 @@ class Player:
         self.speaker.stop()
         self.voiced = False
         if self.speech and self.screen != "gaps":
-            self.speaker.speak(mask.text("%s. %s" % (self.stop["heading"], self.stop["story"]))[0])  # 4.21
-            # Not done(): a short speech may be over by now. No child: no speech command, so the timer decides.
-            self.voiced = self.speaker.child is not None
+            old = self.speaker.child  # None, but for one that could not be ended: then no new one is started
+            # 4.21, each alone as on the screen: joined, a heading could switch off the masking of the story
+            self.speaker.speak(". ".join(mask.text(self.stop[name])[0] for name in ("heading", "story")))
+            # Not done(): a short speech may be over by now. No new child: nothing is read, so the timer decides.
+            self.voiced = self.speaker.child not in (None, old)
 
     def _go(self, i):
         self.i, self.diff_top, self.text_top, self.status = i, 0, 0, ""
-        self.screen, self.seen, self.shown = "stop", True, self.clock()
+        self.screen, self.seen = "stop", True
         self._say()
+        self.shown = self.clock()  # after it: to end the old speech can take seconds
 
     def _step(self, way):
         if self.screen != "stop":  # back to the stop; to go on from here would pass one that was not shown
@@ -133,10 +137,13 @@ class Player:
 
     def tick(self):
         """Auto-advance (4.12). True when something moved. Only `gaps` holds it; from `approval` it shows the next
-        stop, or this one when it was not shown yet."""
+        stop, or this one when it was not shown yet. A stop that is read aloud stays until its text was read, and
+        for LEAST seconds or auto_seconds, whichever is less."""
         if not self.auto or self.screen == "gaps" or self.finished:
             return False
-        if not (self.speaker.done() if self.voiced else self.clock() - self.shown >= self.auto_seconds):
+        if self.clock() - self.shown < (min(self.auto_seconds, LEAST) if self.voiced else self.auto_seconds):
+            return False
+        if self.voiced and not self.speaker.done():
             return False
         if not self.seen:
             self._go(self.i)

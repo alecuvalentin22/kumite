@@ -373,6 +373,13 @@ class DrawTests(Base):
         self.assertIn("Stop 1 of 2, S1", "\n".join(lib.shots[4]))
         self.assertIn("Stop 2 of 2, S2", "\n".join(lib.shots[5]))
 
+    def test_a_stop_that_was_read_while_the_terminal_is_too_small_is_still_shown(self):
+        speaker = Speaker()
+        speaker.done = lambda: True
+        lib = walk(self.result(), (20, 60), 12, (24, 80), 4, 2, "q", auto=True, speak=True, speaker=speaker)
+        for shot, want in ((3, "Stop 1 of 2, S1"), (4, "Stop 1 of 2, S1"), (5, "Stop 2 of 2, S2")):
+            self.assertIn(want, "\n".join(lib.shots[shot]))
+
     def test_a_smaller_text_after_a_resize_is_still_shown(self):
         lib = walk(self.result(after={"a.py": "word " * 400 + "\n", "b.py": "new\n"}), *("j" * 45), (24, 300), "q")
         self.assertRegex(lib.shots[-1][-1], r"^diff (\d+)-\1/\1 ")

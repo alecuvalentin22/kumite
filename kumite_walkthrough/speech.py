@@ -1,5 +1,6 @@
 """Speak text with the `say` command of macOS, never blocking (spec 4.17). No other system has speech yet."""
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -61,18 +62,23 @@ class Speaker:
             self.notice(MISSING)
 
     def speak(self, text):
-        self.stop()
+        """Start to read the text, with nothing in it taken for a command to say, such as [[slnc 1000]]. Nothing is
+        started when the speech before cannot be ended: two voices would speak at once."""
+        if not self.stop():
+            return
         argv = command(self.platform, self.which)
         if argv is None:
             return self._warn()
+        text = re.sub(r"\[(?=\[)", "[ ", text)
         data = text.encode("utf-8", "replace")  # a lone surrogate from a JSON escape becomes ?
         try:
             self.child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                           stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError:
             return self._warn()
-        self.writer = threading.Thread(target=self._write, args=(self.child, data), daemon=True)
-        self.writer.start()
+        writer = threading.Thread(target=self._write, args=(self.child, data), daemon=True)
+        writer.start()
+        self.writer = writer  # only now: stop() cannot join a thread that was not started
 
     @staticmethod
     def _write(child, data):
@@ -97,9 +103,9 @@ class Speaker:
         """Kill the child with all it started and reap it, in a few seconds at the most.
 
         False when that did not work out in time: the child is not reaped, or a process outside its
-        group still holds the pipe. The writer thread then ends, and closes the pipe, when that one does."""
+        group still holds the pipe. The writer thread then ends, and closes the pipe, when that one does.
+        The child is forgotten only at the end: after False, or a signal in here, the next stop() tries again."""
         child, writer = self.child, self.writer
-        self.child = self.writer = None
         if child is None:
             return True
         if child.returncode is None:
@@ -108,5 +114,9 @@ class Speaker:
             child.wait(WAIT)
         except subprocess.TimeoutExpired:
             return False
-        writer.join(WAIT)
-        return not writer.is_alive()
+        if writer is not None:  # None: a signal came before speak() was done
+            writer.join(WAIT)
+            if writer.is_alive():
+                return False
+        self.child = self.writer = None
+        return True

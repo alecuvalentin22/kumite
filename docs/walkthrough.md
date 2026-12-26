@@ -80,6 +80,10 @@ python3 <kit>/tools/walkthrough.py approval tour.json > approval.md
 output says `**NOT READY: 1 open blocker/important findings**` and the exit code is still 0. A script must read that
 line, and a person decides.
 
+A script goes by the exit code and by the status line, the first line with text under `## Approval`. It must not search
+the whole text for `READY`: a command of the tour can hold that word. As with `render`, an output file inside the work
+tree that git does not ignore becomes part of the change and makes a worktree tour stale, so write it to another place.
+
 ### `view`
 
 `view [FILE]` checks, then shows the tour stop by stop. In a terminal it takes the full screen: the stops with their
@@ -111,8 +115,11 @@ python3 <kit>/tools/walkthrough.py view tour.json --plain --auto --auto-seconds 
 
 Speech is there on macOS only, with its command `say`. Elsewhere, or without `say`, `--speak` is refused with one
 sentence and exit 2 before anything is shown, unless speech is turned off. Without `--speak` a tour starts silent, and
-`s` turns speech on where it is there. With both `--auto` and speech the next stop comes when the text was read, not
-after a number of seconds. A `say` that still speaks is ended when you go to another stop and on every way out.
+`s` turns speech on where it is there. With both `--auto` and speech the next stop comes when the text was read and the
+stop has been on the screen for 5 seconds, or for the seconds of `--auto-seconds` when these are fewer. When no speech
+could be started, the seconds of `--auto-seconds` count. A story cannot give `say` a command: `[[` is read as two single
+brackets. In the text of a tour a word after `password =` is not masked, so it is also read aloud: see [Masking](#masking).
+A `say` that still speaks is ended when you go to another stop and on every way out.
 
 ```
 python3 <kit>/tools/walkthrough.py view tour.json --speak
@@ -154,9 +161,10 @@ commits, checks the tour of that change like any other and shows it. It takes th
 python3 <kit>/tools/walkthrough.py demo
 ```
 
-It works only in a temporary folder that it made itself. At the end it removes that folder and no other one, also after
-Ctrl-C or a signal. With any doubt, for example when another folder has its name by then, it leaves what is there, says
-where that is and ends with 2. After SIGKILL the folder stays.
+It works only in a temporary folder that it made itself. It removes only what it made itself. When you put a file into
+that folder, or change one there, it removes nothing, says where the folder is and ends with 2. It cleans up after Ctrl-C
+or a signal too. After SIGKILL or Ctrl-\ the folder stays. A signal during the removal does not change the exit code.
+Another program that swaps names in the moment of the removal is not guarded against.
 
 ## Names
 
@@ -237,6 +245,15 @@ not look at it, and it is not an error: look at such a file yourself.
 What is shown is masked, what is checked is not. Hidden are: the content of a file listed in `masked_paths` or with
 the name of a secret file (`.env`, `*.pem` and others), and in other text the known forms of passwords, tokens and
 keys. The output says how many lines hold masked values. File names and ids are never masked.
+
+In the text of a tour (title, summary, headings, stories, findings) `password = word` and `--password word` are shown as
+they are: to mask them would eat ordinary sentences. In the commands for after the merge and in the diff the word is
+masked. Tokens of a known form, private key blocks and passwords in a URL are masked in the text of a tour too.
+
+## Tabs
+
+A tab is shown as four spaces, in the terminal and in the markdown and HTML documents. So a change from a tab to four
+spaces, or back, looks the same on both sides. `git diff` shows it.
 
 ## Not verified
 

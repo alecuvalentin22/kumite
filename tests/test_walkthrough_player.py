@@ -161,6 +161,14 @@ class PlayerTests(unittest.TestCase):
         feed(p, "r")
         self.assertEqual(spk.said[-1], "head 1. use *** now")
 
+    def test_a_heading_does_not_switch_off_the_masking_of_the_story(self):
+        line, body = "-" * 5 + "%s PRIVATE" + " KEY" + "-" * 5, "MIIE" + "vQIBADANBgkq"
+        for heading in ("-" * 5 + "END", "head"):
+            p, spk, _ = make(speak=True)
+            p.tour["stops"][0].update(heading=heading, story="\n".join((line % "BEGIN", body, line % "END", "after")))
+            feed(p, "r")
+            self.assertEqual(spk.said[-1], heading + ". ***\n***\n***\nafter")
+
     def test_auto_advances_by_timer_and_by_speech_end(self):
         p, _, clock = make(auto=True)
         clock.now = 19
@@ -183,6 +191,41 @@ class PlayerTests(unittest.TestCase):
         clock.now = 5
         self.assertTrue(p.tick())
 
+    def test_a_stop_that_was_read_stays_for_five_seconds_or_the_shorter_time_asked_for(self):
+        for seconds, least in ((20, 5), (600, 5), (5, 5), (2, 2)):
+            with self.subTest(seconds=seconds):
+                p, spk, clock = make(speak=True, auto=True, auto_seconds=seconds)
+                spk.running = False
+                clock.now = least - 0.1
+                self.assertEqual((p.tick(), p.i), (False, 0))
+                clock.now = least
+                self.assertEqual((p.tick(), p.i), (True, 1))
+                spk.running = False
+                self.assertEqual((p.tick(), p.i), (False, 1))  # each stop has this time of its own
+                clock.now = 2 * least
+                self.assertEqual((p.tick(), p.i), (True, 2))
+
+    def test_the_time_of_a_stop_starts_when_the_old_speech_was_ended(self):
+        p, spk, clock = make(auto=True)
+
+        def slow():
+            clock.now += 4
+        spk.stop = slow
+        feed(p, "n")
+        clock.now = 23
+        self.assertFalse(p.tick())
+        clock.now = 24
+        self.assertTrue(p.tick())
+
+    def test_an_old_speech_that_cannot_be_ended_is_not_taken_for_the_new_one(self):
+        p, spk, clock = make(speak=True, auto=True)
+        spk.stop = lambda: False
+        spk.speak = lambda text: None  # as speech.Speaker does then: the old child stays, none is started
+        feed(p, "n")
+        self.assertEqual((p.i, p.voiced), (1, False))
+        clock.now = 20
+        self.assertEqual((p.tick(), p.i), (True, 2))
+
     def test_speech_that_ends_before_the_first_look_is_not_missing_speech(self):
         class Quick(speech.Speaker):  # a real child, already over when speak() returns
             def speak(self, text):
@@ -192,7 +235,9 @@ class PlayerTests(unittest.TestCase):
         for path, moved in ((sys.executable, True), (None, False)):
             spk = Quick(platform="darwin", which=lambda name: path, notice=lambda text: None)
             self.addCleanup(spk.stop)
-            p = player.Player(make()[0].tour, spk, Clock(), speak=True, auto=True)
+            clock = Clock()
+            p = player.Player(make()[0].tour, spk, clock, speak=True, auto=True)
+            clock.now = 5
             self.assertEqual((p.tick(), p.i), (moved, int(moved)))
 
     def test_the_timer_and_the_end_of_speech_move_on_from_approval(self):

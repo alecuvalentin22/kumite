@@ -194,6 +194,49 @@ class SpeechTests(unittest.TestCase):
         self.assertIsNotNone(first.returncode)
         speaker.stop()
 
+    def test_a_signal_inside_stop_leaves_the_child_to_the_next_stop(self):
+        sleeper = fake(self.dir, "say", "exec sleep %d" % LIFE)
+        for where in ("kill", "wait"):
+            with self.subTest(where=where):
+                speaker = speech.Speaker("darwin", lambda n: sleeper)
+                speaker.speak("hi")
+                child = speaker.child
+                self.addCleanup(lambda child=child: child.poll() is None and child.kill())
+                at = mock.patch.object(speech, "_kill", side_effect=KeyboardInterrupt) if where == "kill" else \
+                    mock.patch.object(child, "wait", side_effect=KeyboardInterrupt)
+                with at, self.assertRaises(KeyboardInterrupt):
+                    speaker.stop()
+                self.assertTrue(self.stop_in_time(speaker))
+                self.assertIsNotNone(child.returncode)
+                self.assertIsNone(speaker.child)
+                with mock.patch.object(speech, "_kill", side_effect=AssertionError):
+                    self.assertTrue(speaker.stop())  # once more is harmless
+
+    def test_no_new_child_while_the_old_one_cannot_be_ended(self):
+        sleeper = fake(self.dir, "say", "exec sleep %d" % LIFE)
+        speaker = speech.Speaker("darwin", lambda n: sleeper)
+        speaker.speak("a")
+        old = speaker.child
+        self.addCleanup(lambda: old.poll() is None and old.kill())
+        with mock.patch.object(speech, "_kill"), mock.patch.object(speech, "WAIT", 0.1), \
+                mock.patch.object(speech.subprocess, "Popen", side_effect=AssertionError("a second voice")):
+            speaker.speak("b")
+            self.assertFalse(speaker.stop())
+        self.assertIs(speaker.child, old)
+        speaker.speak("c")
+        self.assertIsNotNone(old.returncode)
+        self.assertIsNot(speaker.child, old)
+        self.assertTrue(speaker.stop())
+
+    def test_the_text_holds_no_command_for_say(self):
+        out = Path(self.dir, "out")
+        speaker = speech.Speaker("darwin", lambda n, say=fake(self.dir, "say", "cat > %s" % out): say)
+        for text, want in (("a [[slnc 600000]] b", "a [ [slnc 600000]] b"), ("[[[x", "[ [ [x"), ("[[[[", "[ [ [ ["), ("a[0][1] [", "a[0][1] [")):
+            speaker.speak(text)
+            self.assertTrue(until(speaker.done))
+            self.assertEqual(out.read_text(encoding="utf-8"), want)
+        speaker.stop()
+
     def test_a_start_that_fails_after_the_question_gives_one_notice_of_our_own_words(self):
         gone, broken = os.path.join(self.dir, "gone"), fake(self.dir, "say", "exit 0")
         os.chmod(broken, 0o644)

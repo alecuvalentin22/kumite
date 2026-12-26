@@ -3,6 +3,7 @@ import json
 import os
 import re
 import select as waiting
+import shutil
 import signal
 import struct
 import subprocess
@@ -52,9 +53,11 @@ class LiveTests(Base):
         os.mkdir(self.temp)
         self.pids, self.said = Path(self.repo.dir, "pids"), Path(self.repo.dir, "said")
         self.script("say", SAY % (self.pids, self.said))
+        for name in ("git", "cat", "sleep", "env"):  # all that is run by name; the folder of the real say is not on PATH
+            os.symlink(shutil.which(name), os.path.join(self.bin, name))
         self.tool = os.path.join(self.repo.dir, "tool.py")
         Path(self.tool).write_text(TOOL, encoding="utf-8")
-        self.env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ["PATH"], TERM="xterm-256color", TMPDIR=self.temp)
+        self.env = dict(os.environ, PATH=self.bin, TERM="xterm-256color", TMPDIR=self.temp)
         for name in ("KUMITE_NO_SPEECH", "NO_COLOR", "TMUX"):
             self.env.pop(name, None)
         self.args = ["view", self.path, "--repo", self.repo.top]
@@ -116,6 +119,10 @@ class LiveTests(Base):
         stop = json.loads(Path(self.path).read_text(encoding="utf-8"))["stops"][0]
         return "%s. %s" % (stop["heading"], stop["story"])
 
+    def test_no_run_can_find_the_real_say(self):
+        os.unlink(os.path.join(self.bin, "say"))
+        self.assertIsNone(shutil.which("say", path=self.env["PATH"]))
+
     def test_speak_reads_the_stop_and_every_way_out_ends_the_child(self):
         for flags in ([], ["--plain"]):
             for name, act, want in (("q", b"q\n", 0), ("Ctrl-C", signal.SIGINT, 0), ("SIGTERM", signal.SIGTERM, 2), ("SIGHUP", signal.SIGHUP, 2)):
@@ -160,7 +167,7 @@ class LiveTests(Base):
         for flags in ([], ["--plain"], ["--popup"]):  # the popup is not even asked for: there is no tmux here
             self.assertEqual(self.run_it(self.args + ["--speak"] + flags, env={"FAKE_PLATFORM": "linux"}), (2, REFUSED))
         os.unlink(os.path.join(self.bin, "say"))
-        self.assertEqual(self.run_it(self.args + ["--speak"], env={"PATH": self.bin}), (2, "walkthrough: speech needs the macOS command say, and it was not found\n"))
+        self.assertEqual(self.run_it(self.args + ["--speak"]), (2, "walkthrough: speech needs the macOS command say, and it was not found\n"))
 
     def test_a_say_that_does_not_start_is_said_after_the_full_screen(self):
         self.script("say", "#!/no/such/program\n")
@@ -180,7 +187,9 @@ class LiveTests(Base):
 
     def test_auto_with_speech_waits_for_the_end_of_the_text(self):
         self.script("say", '#!/bin/sh\ncat >> "%s"\n' % self.said)
+        began = time.monotonic()
         code, shown = self.run_it(self.args + ["--plain", "--auto", "--speak"], ("end of tour", b"q\n"))  # not 2 times 20 seconds
+        self.assertGreater(time.monotonic() - began, 10)  # but 5 for each stop, though this say ends at once
         self.assertEqual((code, self.heard()), (0, self.story() * 2), shown)
 
     def test_auto_without_a_terminal_has_no_effect_and_says_so(self):

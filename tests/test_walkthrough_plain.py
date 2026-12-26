@@ -18,7 +18,7 @@ except ImportError:  # Windows
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
-from kumite_walkthrough import Problem, sources, viewer_plain  # noqa: E402
+from kumite_walkthrough import Problem, player, sources, viewer_plain  # noqa: E402
 from test_walkthrough_gaps import change, check, tour_of  # noqa: E402
 
 LONG = "Ab1" * 14  # masked everywhere as a long token
@@ -377,7 +377,8 @@ class TimedTests(unittest.TestCase):
         pages = self.walk(result, ("Stop 1", b"r\n"), ("Stop 1", b"s\n"), ("speech off", b"q\n"), speaker=voice, speak=True, auto=True, auto_seconds=0)
         self.assertEqual(voice.said[:6], ["stop", "First", "stop", "First", "stop", "stop"])  # not over: the timer waits
         self.assertNotIn("Stop 2 of 3", pages)
-        self.walk(result, ("end of tour", b"q\n"), speaker=Voice(over=True), speak=True, auto=True)  # over: no 20 seconds
+        with mock.patch.object(player, "LEAST", 0.02):
+            self.walk(result, ("end of tour", b"q\n"), speaker=Voice(over=True), speak=True, auto=True)  # over: no 20 seconds
         out = io.StringIO()
         viewer_plain.run(result, io.StringIO("s\nn\n"), out, speaker=quiet)  # no terminal
         self.assertEqual([x for x in quiet.said if x != "stop"], ["First", "Second"])
