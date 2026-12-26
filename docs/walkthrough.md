@@ -166,6 +166,8 @@ python3 <kit>/tools/walkthrough.py demo
 It works only in a temporary folder that it made itself. It removes only what it made itself. When you put a file into
 that folder, or change one there, it removes nothing, says where the folder is and ends with 2. It cleans up after Ctrl-C
 or a signal too. After SIGKILL or Ctrl-\ the folder stays. A signal during the removal does not change the exit code.
+A change that leaves the size and both times (mtime and ctime) of a file as they were is not seen: that file is then
+removed with the folder.
 What is in the folder before its name is shown counts as made by the demo. Another program that changes names in that
 folder while it is built or removed, for example by putting a link in place of a folder, is not guarded against: files
 behind that link can be lost.

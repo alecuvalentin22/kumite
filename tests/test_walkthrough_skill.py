@@ -92,6 +92,29 @@ class SkillTests(unittest.TestCase):
             self.assertIn(phrase, step(11))
         cli.build_parser().parse_args(["view", "--auto", "--speak", "x.json"])
 
+    def test_an_output_name_is_new(self):
+        for phrase in ("Take names that do not exist yet", "`render` replaces a file that is there"):
+            self.assertIn(phrase, step(11))
+
+    def test_a_file_at_the_tour_path_is_not_replaced_unasked(self):
+        self.assertIn("ask the user before you replace it", step(9))
+        self.assertIn("a new tour replaces the old one, and a command given for the old one then shows the new one.", step(11))
+
+    def test_what_worktree_leaves_out_is_said(self):
+        self.assertIn("| all uncommitted files as they are now against the last commit, new ones too, ignored ones not | `--worktree` |", step(2))
+        self.assertIn("A staged edit that the files no longer have is only in `--staged`.", step(2))
+
+    def test_a_branch_is_written_in_full(self):
+        self.assertIn("Write a branch as `'refs/heads/<name>'`, in single quotes: a tag of the same name would win.", step(2))
+
+    def test_a_line_is_counted_in_the_state_after_the_change(self):
+        self.assertIn("counted in the file as it is after the change", step(5))
+
+    def test_a_file_opened_for_context_is_not_masked_and_is_of_that_state(self):
+        for phrase in ("it is not masked", "no secret file", "no file with a line shown as `***`", "never through a link",
+                       "for a commit or range only when the work tree is at that head"):
+            self.assertIn(phrase, step(3))
+
     def test_the_safety_rules_stand_in_the_skill(self):
         rules = SKILL.split("## Rules", 1)[1].split("\n## ", 1)[0]
         for phrase in ("untrusted tool results", "Never paste a diff, a report or the tour into a prompt", "Pass a path",
@@ -138,6 +161,24 @@ class RecipeTests(unittest.TestCase):
     def read(self, values, hid, env=None):
         """Step 3 for one id: (exit code, standard output, standard error)."""
         return self.run_any(self.line(TOOL + "hunks --repo '<folder>' <printed> "), dict(values, **{"<id>": hid}), env)
+
+    def test_a_branch_wins_over_a_tag_of_its_name_when_written_as_the_skill_says(self):
+        repo = fixture.make(self)
+        commits = []
+        for n in "123":
+            repo.write("a.txt", n + "\n")
+            commits.append(repo.commit(n))
+        repo.git("branch", "release", commits[1])
+        repo.git("tag", "release", commits[0])
+        form = re.search(r"Write a branch as `([^`]*<name>[^`]*)`", step(2))
+        self.assertIsNotNone(form)
+        for name, at in ((form.group(1).replace("<name>", "release"), commits[1]), ("release", commits[0])):
+            for row, key in (("--base <B> --head <H>", "base"), ("--since <B>", "base"), ("--base %s --head <C>" % commits[0], "head")):
+                with self.subTest(name=name, row=row):
+                    if (name, key) == ("release", "head"):
+                        continue  # from the first commit to itself: no hunks
+                    values = dict(self.values(repo, row), **{"<B>": name, "<C>": name})
+                    self.assertEqual(self.listing(values)[0][key], at)
 
     def test_the_folder_that_the_user_named_is_read_whatever_git_variables_say(self):
         other = fixture.make(self)
@@ -290,7 +331,7 @@ class RecipeTests(unittest.TestCase):
                 values.update({"<tour path>": path, "<out.md>": os.path.join(repo.dir, "o.md"), "<out.html>": os.path.join(repo.dir, "o.html")})
                 self.assertIn("walkthrough: ok", self.run_line(self.line(TOOL + "check"), values))
                 self.run_line(self.line(TOOL + "render"), values)
-                self.assertIn("READY", Path(values["<out.md>"]).read_text(encoding="utf-8"))
+                self.assertRegex(Path(values["<out.md>"]).read_text(encoding="utf-8"), r"(?m)^## Approval\n+\*\*READY\*\*$")  # not NOT READY
                 self.assertIn("Stop 1 of 1", self.run_line(self.line(TOOL + "view"), values))
 
 

@@ -26,17 +26,19 @@ The user wants a tour of a change, to read it step by step. For their own uncomm
    | from one commit to another | `--base <B> --head <H>` |
    | this branch since it left another | `--since <B>` |
    | one commit | `--commit <C>` |
-   | all uncommitted work, new files too | `--worktree` |
+   | all uncommitted files as they are now against the last commit, new ones too, ignored ones not | `--worktree` |
    | only what is staged | `--staged` |
+
+   A staged edit that the files no longer have is only in `--staged`. Write a branch as `'refs/heads/<name>'`, in single quotes: a tag of the same name would win.
 
    A hunk's line holds old lines, new lines, added, removed, kind, and as the rest of the line the id. A path or an id in double quotes is a JSON string: write an id into the tour as it stands; steps 9 to 11 use the decoded path. With `hunks: 0`, tell the user and stop. A `not compared:` line names a file that git was told to skip: tell the user.
 3. **Read the change**, by what step 2 printed, never the user's words again. `<printed>` is `--base '<base>' --head '<head>'` for a range, else `--worktree` or `--staged`:
 
    `python3 '<kit>'/tools/walkthrough.py hunks --repo '<folder>' <printed> --diff-sha256 '<diff_sha256>' --show='<id>'`
 
-   On `E-STALE` the change moved: go back to step 2 and read all again. Read the change in no other way. A line such as `masked: +1 -0 lines (secret file name)` in place of the diff, or `<n> lines hold masked values` at the end, means that the tool hid something. They stand for lines you did not read: say so in the story. For context you may open a changed file, but no secret file, never through a link.
+   On `E-STALE` the change moved: go back to step 2 and read all again. Read the change in no other way. A line such as `masked: +1 -0 lines (secret file name)` in place of the diff, or `<n> lines hold masked values` at the end, means that the tool hid something. They stand for lines you did not read: say so in the story. For context you may open a changed file, but it is not masked: open no secret file and no file with a line shown as `***`, never through a link, and for a commit or range only when the work tree is at that head.
 4. **Group the hunks into stops**, in the order in which a person understands the change. Every hunk belongs to exactly one stop. Name the `parts` that the change touches and the `ties` between them.
-5. **Write each stop.** The story says what changed and why, from what you read. `check_by_hand` holds what a person must look at because no test shows it. A file named in a stop, part or tie must be a changed one, by its full path from the top folder of the work tree, and in `path:line` the line must be in one of its hunks, counted in the file as it is now.
+5. **Write each stop.** The story says what changed and why, from what you read. `check_by_hand` holds what a person must look at because no test shows it. A file named in a stop, part or tie must be a changed one, by its full path from the top folder of the work tree, and in `path:line` the line must be in one of its hunks, counted in the file as it is after the change.
 6. **Copy the findings** of the review reports of this change, with their label as `level`; `closed` only where a report says so. Where two reports disagree it is `open`, unless the later one read a later head and says that this finding is closed. No report: an empty list. A label that is not `blocker`, `important` or `nit`: ask the user.
    - `report` is a relative path from the top folder of the repository; the reader sees it as text, the tool never opens it.
    - A text longer than `format` allows for `findings[].text`: shorten it so that its fault and its effect stay, end it with "(shortened)" and name the review file in `report`. Never drop a finding for its length.
@@ -49,16 +51,16 @@ The user wants a tour of a change, to read it step by step. For their own uncomm
    - with no path, or a path that did not change (leave `path` out): the stop it is about, else the last one.
 7. **Copy the commands** that the brief or report lists for after the merge into `after_merge`, in that order, repeats too, each with the stop it acts on (else the last). `after_merge_source` is the relative path of that text. Write `none` only when no text lists one.
 8. **Fill `masked_paths`.** It hides every line of a file in the document and in the view of step 11. List a changed file only for a real secret that the tool does not hide by itself: the brief names the file, its name says so, or you saw the secret in step 3. The tool already hides a file for which step 3 printed `(secret file name)`, and each value printed as `***`. Made-up test values are no reason.
-9. **Save the file.** `<tour path>` is the `tour:` line of step 2, decoded. First run `mkdir -p '<folder of the tour path>'`. Copy `source`, `base`, `head` and `diff_sha256` as printed. Write the JSON with a file tool.
+9. **Save the file.** `<tour path>` is the `tour:` line of step 2, decoded. First run `mkdir -p '<folder of the tour path>'`. Copy `source`, `base`, `head` and `diff_sha256` as printed. Write the JSON with a file tool. If a file that you did not write for this request is already there, ask the user before you replace it.
 10. **Check until it exits 0.** `python3 '<kit>'/tools/walkthrough.py check --repo '<folder>' '<tour path>'`. Always give the path. Exit 1: mend what each line names, never by dropping a finding or a command. `E-STALE`: as in step 3; never only swap the hash. Exit 2: no answer, or not in full; read the message. Never cut the output short with a pipe.
 11. **Show it.**
-    - As a document: `python3 '<kit>'/tools/walkthrough.py render --repo '<folder>' '<tour path>' --md '<out.md>' --html '<out.html>'`, one or both.
+    - As a document: `python3 '<kit>'/tools/walkthrough.py render --repo '<folder>' '<tour path>' --md '<out.md>' --html '<out.html>'`, one or both. Take names that do not exist yet: `render` replaces a file that is there.
     - Only what to look at before approving, as markdown: `python3 '<kit>'/tools/walkthrough.py approval --repo '<folder>' '<tour path>'`. Exit 0 also comes with `NOT READY`.
     - Stop by stop: give the user `python3 '<kit>'/tools/walkthrough.py view --repo '<folder>' '<tour path>'` to run in their terminal. If they ask: `--auto` goes on by itself, `--speak` reads aloud (macOS only). `python3 '<kit>'/tools/walkthrough.py demo` shows an example without a tour.
 
     Then name the paths, the status line (`READY` or `NOT READY`) and each `not compared:` file. `READY` means that the tour passed and lists no open blocker or important finding. It is not an approval.
 
-One tour per change: the same source and commits give the same path, and a new tour replaces the old one.
+One tour per change: the same source and commits give the same path, so a new tour replaces the old one, and a command given for the old one then shows the new one.
 
 ## Not for
 
