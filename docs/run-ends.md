@@ -42,4 +42,4 @@ is something to tell, no run is left or the limit is reached, plus 0.2 seconds f
 
 - Whether a run with no exit file still runs or is lost: both count as running, also beside a fault.
 - One file that two paths reach through a link, and one of them cannot be opened: the other run is listed.
-- Whether anybody read the answer: it believes the line.
+- Whether anybody read the answer: it believes the line. Nor a change by another program between two looks of one run.

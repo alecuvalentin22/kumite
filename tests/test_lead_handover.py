@@ -90,6 +90,15 @@ NO_STATE = "its state cannot be read"
 WAITS = ("agents", "processes", "entry number")     # a field that names what may run
 
 
+def there(path):
+    """Whether `path` is there. Any other error comes out: it does not show that nothing is there."""
+    try:
+        os.lstat(str(path))
+    except FileNotFoundError:
+        return False
+    return True
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="lead-handover-")).resolve()
@@ -1742,7 +1751,11 @@ class OnlyWhatIsProven(Base):
             self.at(name + ".exit", "0", "10:15")
         for end in ("", ".exit"):
             (self.focus / ("link.txt" + end)).symlink_to("real.txt" + end)
-        for other, shared in (("real.txt", False), ("a1.txt", True), ("./a1.txt", True)):
+        for name, exit_of in (("own.txt", "own.txt.real"), ("mix.txt", "a1.txt.exit")):     # only the `.exit` is shared
+            self.at(name, "x", "10:14")
+            (self.focus / (name + ".exit")).symlink_to(exit_of)
+        self.at("own.txt.real", "0", "10:15")
+        for other, shared in (("real.txt", False), ("a1.txt", True), ("./a1.txt", True), ("own.txt", False), ("mix.txt", True)):
             with self.subTest(other=other):
                 self.put_marker(agents=["agents:", "- agent a1: a1.txt", "- agent a2: " + other])
                 self.assertEqual(self.stop(), ("WAIT", [ask(a, NO_EXIT) for a in ("a1", "a2")]) if shared else ("YES", []))
@@ -1750,6 +1763,73 @@ class OnlyWhatIsProven(Base):
         self.assertEqual(self.stop()[0], "WAIT")
         self.put_marker(agents=["agents:", "- agent a1: link.txt", "- agent a2: a1.txt"])
         self.assertEqual(self.stop()[0], "YES")
+
+    def test_agents_of_two_hand_backs_never_share_a_file(self):
+        # Wrong versions: only agents of one marker are compared; HANDED-BACK is not, seen from an archived marker; the same
+        # agent in both markers is refused too.
+        for name in ("a1.txt", "own.txt", "mix.txt"):
+            self.at(name, "x", "10:14")
+        for name in ("a1.txt", "own.txt"):
+            self.at(name + ".exit", "0", "10:15")
+        (self.focus / "mix.txt.exit").symlink_to("a1.txt.exit")
+        for end in ("", ".exit"):
+            (self.focus / ("link.txt" + end)).symlink_to("a1.txt" + end)
+        self.put_marker(name="HANDED-BACK.11", agents=["agents:", "- agent a1: a1.txt"], number=11)
+        for agent, path, shared in (("a2", "a1.txt", True), ("a2", "link.txt", True), ("a2", "mix.txt", True),
+                                    ("a2", "own.txt", False), ("a1", "a1.txt", False), ("a1", "link.txt", False)):
+            self.put_marker(agents=["agents:", "- agent %s: %s" % (agent, path)])
+            for argv, one in (((), agent), (("--marker", "HANDED-BACK.11"), "a1")):
+                with self.subTest(agent=agent, path=path, argv=argv):
+                    self.assertEqual(self.stop(*argv), ("WAIT", [ask(one, NO_EXIT)]) if shared else ("YES", []))
+
+    def test_an_exit_that_an_older_stop_line_contradicts_stays_not_proven(self):
+        # Wrong versions: only the stop lines of the marker itself are read; those of a later marker count against it too.
+        runs, unknown = "unknown before, running after", "unknown before and after"
+        for older, later, clock, argv, want in (
+                (runs, "interrupted", "10:19", (), self.NONE), (runs, "interrupted", "10:25", (), self.COUNTS),
+                (unknown, "interrupted", "10:19", (), self.COUNTS),
+                ("interrupted", runs, "10:19", ("--marker", "HANDED-BACK.11"), self.COUNTS)):
+            with self.subTest(older=older, later=later, clock=clock):
+                self.one(clock=clock)
+                self.put_marker(name="HANDED-BACK.11", agents=["agents:", "- agent a1: a1.txt"], number=11)
+                self.write("inbox.md", "")
+                self.stop_line("a1 " + later)
+                self.write("inbox.md", self.inbox.read_text(encoding="utf-8").replace("10:20", "10:30"))
+                self.stop_line("a1 " + older, number=11)
+                name = argv[1] if argv else "HANDED-BACK"
+                view = lead_handover.View(mock.Mock(focus=str(self.focus), marker=name, tasks={}, saved=(COUNT, sha(LOG))))
+                kind = view.kind(view.marker, "a1")
+                self.assertEqual([line for _, line in view.settle_lines(view.marker, kind, "a1", 1)], [want])
+
+    def test_an_answer_link_that_leads_below_a_plain_file_is_exit_2(self):
+        # Wrong versions: it is taken for "no answer"; a link to nothing, or a run with no result, is an error too.
+        self.write("plain", "x", -60)
+        self.stop_line("a1 interrupted")
+        self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
+        failed = self.COUNTS.replace("its answer counts", "no valid review")
+        for to, code, want in (("plain/child", "0", (2, [])), ("plain/child", "words", (2, [])), ("nowhere", "0", (1, [failed])),
+                               ("plain/child", "124", (1, [self.NONE]))):
+            with self.subTest(to=to, code=code):
+                if os.path.islink(str(self.focus / "a1.txt")):
+                    (self.focus / "a1.txt").unlink()
+                (self.focus / "a1.txt").symlink_to(to)
+                self.at("a1.txt.exit", code, "10:15")
+                got, _, out, _ = self.check()
+                self.assertEqual((got, self.to_write(out)), want)
+
+    def test_a_line_in_an_entry_that_began_before_the_next_marker(self):
+        # Wrong versions: the entry counts by its first line, or by blank lines behind it.
+        wrapper, start = ["agents:", "- agent a1: a1.txt"], LOG + entry(13, "- Intent: x")
+        self.stop_line("a1 interrupted")
+        self.stop_line("a1 interrupted", number=13)
+        for before, after, still in ((self.NONE + "\n", "\n", ["HANDED-BACK"]),
+                                     ("", self.NONE + "\n", ["HANDED-BACK", "HANDED-BACK.12"])):
+            with self.subTest(after=after):
+                log = start + before
+                self.put_marker(name="HANDED-BACK.12", agents=wrapper)
+                self.put_marker(agents=wrapper, number=13, count=log.count("\n"), digest=sha(log))
+                self.write("log.md", log + after)
+                self.assertEqual([r.split(":")[0] for r in self.next()[1] if "not settled" in r], still)
 
     def test_a_failed_lookup_is_not_a_file_that_is_not_there(self):
         # Wrong version: NotADirectoryError is taken for "no file", and the run is settled as one with no result.
@@ -1814,7 +1894,7 @@ class OnlyWhatIsProven(Base):
                 real = os.open
 
                 def opening(path, *args, **kw):
-                    if swap and str(path).endswith("a1.txt.exit") and (self.focus / "new.txt").exists():
+                    if swap and str(path).endswith("a1.txt.exit") and there(self.focus / "new.txt"):
                         os.replace(str(self.focus / "new.txt"), str(self.focus / "a1.txt"))
                     return real(path, *args, **kw)
                 with mock.patch.object(os, "open", opening):
@@ -1859,7 +1939,7 @@ class OnlyWhatIsProven(Base):
                 self.write("a1.txt", "answer", -90)
                 if state == "running":
                     self.at("a1.txt.exit", "0", "10:25")
-                elif (self.focus / "a1.txt.exit").exists():
+                elif there(self.focus / "a1.txt.exit"):
                     (self.focus / "a1.txt.exit").unlink()
                 self.write("inbox.md", "")
                 self.stop_line("a1 " + state)
@@ -1959,7 +2039,8 @@ class TheLastLineSettles(Base):
     def test_a_state_that_goes_against_the_stop_lines_is_settled_by_nothing(self):
         # Wrong versions: only the last stop line, or only one that has to be settled, is held against the state; a line is
         # still printed for the log; the state of this call is held against an older marker; an `.exit` that counts does not
-        # show that a run went on to its end after the stop, or one that shows no end does; the first answer looks away.
+        # show that a run went on to its end after the stop, or one that shows no end does; the first answer looks away; a
+        # run that --task shows running is settled by an `.exit` that counts.
         ended, runs = lead_handover.ENDED, ("running", "unknown before, running after")
         unknown = ("running before, unknown after", "unknown before and after")
         lines = [self.NONE] + [self.COUNTS.replace("its answer counts", why) for why in lead_handover.WHY.values()]
@@ -1972,7 +2053,7 @@ class TheLastLineSettles(Base):
             inbox = self.inbox.read_text(encoding="utf-8")
             for state, code in itertools.product(("ended", "running", "unreadable"), (None, "", "words", "0", "124")):
                 old = len(stops) > 1        # the `.exit` is older than the line that shows the wrapper running
-                against = bool(state == "running" and set(stops) & set(ended)
+                against = bool(state == "running" and (set(stops) & set(ended) or code in ("0", "124"))
                                or state == "ended" and stops[-1] in runs and (old or code not in ("0", "124")))
                 self.at("a1.txt.exit", code or "", "10:15" if stops[-1] in ended or len(stops) > 1 else "10:25")
                 if code is None:

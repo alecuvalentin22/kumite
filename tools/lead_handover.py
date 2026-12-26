@@ -29,15 +29,17 @@ WAIT and never YES. A doubt alone is never STOP NOW: that is for no marker, late
 marker is not in that form) and newer files that nothing listed can have written. Each WAIT says what ends
 it; after the owner's word go on with stopline.
 The last line on an agent settles it, and only as `check` prints it for what is seen now, --task too: other words in an
-older log open it again. Only `not resumed` for an agent with no answer file may give its own reason, and not while --task
-says running or unreadable. Nothing settles a wrapper that --task says is running and any stop line shows ended, or that
---task says ended and the last stop line shows running, with no `.exit` that counts; the first answer is then no YES and
-no DONE: read its state again; if it stays so, tell the main session. If the spellings of a path lead to more than one
-file, the `.exit` is not beside the answer or is the same file, or two agents share a file, no answer counts and check
-says so; nor does one whose `.exit` is older than the time of a stop line that shows the wrapper running. What cannot be
-read or looked up, or an answer replaced meanwhile, gives exit 2, but the exit code of a run with no result comes first:
-its answer is not opened. A line after the next marker that lists the agent too is of that hand-back only; an earlier one
-that is still open then ends only with its `- Cancelled:` line. Not supported: an answer path that is the `.exit` name of another.
+older log open it again. Only `not resumed` for an agent with no answer file may give its own reason, and not while
+--task says running or unreadable. Nothing settles a wrapper that --task says is running while any stop line or an
+`.exit` that counts shows its end, or that --task says ended while the last stop line shows it running, with no `.exit`
+that counts; the first answer is then no YES and no DONE: read its state again; if it stays so, tell the main session.
+If the spellings of a path lead to more than one file, the `.exit` is not beside the answer or is the same file, or two
+agents share a file, also as agents of two hand-backs, no answer counts and check says so; nor does one whose `.exit` is
+older than the time of a stop line, of this or an older hand-back, that shows the wrapper running. What cannot be read
+or looked up, or an answer replaced meanwhile, gives exit 2, but the exit code of a run with no result comes first: its
+answer is not opened. A line after the next marker that lists the agent too is of that hand-back only, and one in an
+entry that began before it is of none; an earlier one that is still open then ends only with its `- Cancelled:` line.
+Not supported: an answer path that is the `.exit` name of another.
 A list that stopline cannot read ends in `stop failed`, outside this tool, and goes back to the owner.
 
 Exit 2: a usage error, or something could not be read, listed, run or written.
@@ -158,7 +160,7 @@ READ_MARKER = ("read HANDED-BACK yourself and wait for all that it names; if you
                "only the owner's word ends this wait")
 READ_STATE = ("read its state from the harness or the end of its transcript and call again with --task; "
               "if it cannot be read, only the owner can say that it ended (--task=%s=ended)")
-AGAINST = "goes against the stop lines: read its state again; if it stays so, tell the main session"
+AGAINST = "goes against the stop lines or the .exit file: read its state again; if it stays so, tell the main session"
 READ_PS = "ps cannot be read: try again, or tell the owner"
 # The kind of a reason -> what `handover.md` says to do.
 ACTIONS = {
@@ -604,12 +606,12 @@ def cut(state):
     return state == "interrupted" or "unknown" in state
 
 
-def stop_lines(text, number):
-    """The stop lines of one marker, in the order of the file."""
+def stop_lines(text, number, older=False):
+    """The stop lines of one marker, in the order of the file; with `older` also those of the markers before it."""
     found = []
     for line in plain(text).split("\n"):
         match = STOP_LINE.fullmatch(line.rstrip("\r"))
-        if match and int(match.group(2)) == number:
+        if match and (int(match.group(2)) == number or older and int(match.group(2)) < number):
             found.append(StopLine(match.group(1) == "old lead stopped", match.group(3)))
     return found
 
@@ -797,7 +799,7 @@ class View:
             found = list(map(opened, paths))
             links = any([present(p) for p, one in zip(paths, found) if not one])     # raises for a failed lookup
             exits, answers = [one and (one[0].st_dev, one[0].st_ino) for one in found], self.files(agent.answer)
-            mates = {a.answer for m in (self.marker, *self.others) if agent in m.agents for a in m.agents if a.id != agent.id}
+            mates = {a.answer for m in (self.marker, *self.others, *self.newest) for a in m.agents if a.id != agent.id}
             theirs = {file for answer in mates if answer for end in ("", ".exit") for file in self.files(answer + end)}
             split = (any(len({*files} - {None}) > 1 for files in (exits, answers)) or {*exits} & {*answers} - {None}
                      or {*exits, *answers} & theirs - {None}
@@ -805,6 +807,8 @@ class View:
                                         or any(answers) and not any(e and a for e, a in zip(exits, answers))))
             texts = {one[1].strip() for one in found if one}
             good = not split and len(texts) == 1 and re.fullmatch("[0-9]+", min(texts))
+            if not (good and NO_RESULT_EXIT.fullmatch(min(texts))):     # a link can lead below a plain file: that raises
+                [present(os.path.realpath(p)) for p in spellings(self.folder, agent.answer)]
             if good and first != answers and not NO_RESULT_EXIT.fullmatch(min(texts)):
                 raise Unreadable(agent.answer, "it was replaced while its .exit file was read")
             when = max((one[0].st_mtime_ns for one in found if one), default=None)
@@ -812,9 +816,11 @@ class View:
         return known[path]
 
     def code(self, marker, agent):
-        """The code of `record`; "" for a file older than the time of a stop line that shows the wrapper running."""
+        """The code of `record`; "" for a file older than the time of a stop line, of this or an older hand-back, that shows
+        the wrapper running."""
         wrote, code, _ = self.record(agent)
-        ran = [line.time for line in self.stops(marker) for i, state in line.agents if i == agent.id and state in RUNS]
+        ran = [line.time for line in self.stops(marker, True) for i, state in line.agents
+               if i == agent.id and state in RUNS]
         return "" if code and any(when is None or wrote < when for when in ran) else code
 
     def no_result(self, agent, marker=None):
@@ -831,8 +837,8 @@ class View:
             return []
         return [Reason("hash", "log.md: the first %d lines do not have the saved sha256" % count)]
 
-    def stops(self, marker):
-        return stop_lines(self.inbox, marker.number) if marker.number is not None else []
+    def stops(self, marker, older=False):
+        return stop_lines(self.inbox, marker.number, older) if marker.number is not None else []
 
     def late(self, marker):
         """The lines after the marker's count, less the resume entries for an agent of the marker or its stop lines."""
@@ -865,9 +871,10 @@ class View:
                     and m.count > marker.count and agent in m.ids()), default=None)
 
     def own(self, marker, agent):
-        """The entries that can settle this agent for this marker."""
+        """The entries that can settle this agent for this marker: none with a line after the next marker's count."""
         end = self.next_count(marker, agent)
-        return [e for e in self.log.after(marker.count) if end is None or e.first <= end] if marker.count is not None else []
+        return [e for e in self.log.after(marker.count)
+                if end is None or all(map(self.log.blank, range(end + 1, e.last + 1)))] if marker.count is not None else []
 
     def task(self, marker, agent):
         return self.tasks.get(agent) if self.next_count(marker, agent) is None else None
@@ -897,7 +904,7 @@ class View:
             return "unsettled"
         shown = [state for line in self.stops(marker) for i, state in line.agents if i == agent]
         state = self.tasks.get(agent) if shown and marker.name == self.marker.name else None
-        against = (set(shown) & set(ENDED) if state == "running"
+        against = (set(shown) & set(ENDED) or self.code(marker, listed) if state == "running"
                    else state == "ended" and shown[-1] in RUNS and not self.code(marker, listed))
         return "contrary" if against else self.left(marker, listed)
 
