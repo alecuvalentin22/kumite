@@ -1488,7 +1488,7 @@ class AcceptedResidualTests(unittest.TestCase):
 KIT_WORD_LIMIT = 22200                          # kit/skills and kit/agents together, as at the v0.1.10 tag
 KIT_LINE_LIMIT = 846                            # the same, in lines
 KIT_LOCATION_WORD_LIMIT, KIT_LOCATION_LINE_LIMIT = 622, 22     # harnesses/*/kit-location.md together, as at the v0.1.10 tag
-KIT_SKILL_COUNT, KIT_AGENT_COUNT = 11, 3        # the .md files in kit/skills and in kit/agents
+KIT_SKILL_COUNT, KIT_AGENT_COUNT = 12, 3        # the .md files in kit/skills and in kit/agents
 KIT_LOCATION_COUNT = 2                          # the harnesses/*/kit-location.md files (the Codex harness has none)
 
 

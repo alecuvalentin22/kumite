@@ -5,7 +5,7 @@ tool checks it against the real diff and then shows it. A tour that leaves out a
 or was written for another state of the change does not pass. The tool approves nothing, runs no command of a tour,
 opens no link and calls no model. It needs Python 3.9 or later and git, nothing else.
 
-`<kit>` is the kit root.
+The skill `kit/skills/walkthrough.md` tells an agent how to write a tour. `<kit>` is the kit root.
 
 ```
 python3 <kit>/tools/walkthrough.py hunks --worktree
