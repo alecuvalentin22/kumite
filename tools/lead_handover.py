@@ -760,7 +760,8 @@ class View:
         self.whole = self.marker.check_form()
         self.first = self.whole or self.marker      # what the first answer reads
         inbox = os.path.join(self.folder, "inbox.md")
-        self.inbox = read_text(inbox) if present(inbox) else ""
+        self.inbox_data = read_text(inbox).encode("utf-8") if present(inbox) else None
+        self.inbox = (self.inbox_data or b"").decode("utf-8")
         for path in named_files(self.first):
             self.look(path)
         scanned = scan_folder(self.folder)
@@ -1178,36 +1179,52 @@ def content(folder, name):
         return None
 
 
+class Note(str):
+    """A line that is advice only: if it cannot be printed, the exit code stays."""
+
+
 def next_note(folder):
     """The advice on the size of next.md; it changes no answer and no exit code."""
     data = content(folder, "next.md")
     if data is None:
-        return ["note: next.md: not readable, its size is not known"]
-    return ["note: next.md: %d bytes, over %d: shorten it" % (len(data), NEXT_LIMIT)] if len(data) > NEXT_LIMIT else []
+        return [Note("note: next.md: not readable, its size is not known")]
+    return [Note("note: next.md: %d bytes, over %d: shorten it" % (len(data), NEXT_LIMIT))] if len(data) > NEXT_LIMIT else []
 
 
-def start_list(folder, log, marker):
+def last_hand_back(view, inbox):
+    """The number of the last hand-back before the one judged; None if there is none, or if its newest stop line is no
+    success for all that its marker lists."""
+    judged = view.marker and view.marker.number
+    lines = [STOP_LINE.fullmatch(row.rstrip("\r")) for row in inbox.split("\n")]
+    names = [MARKER_FILE.fullmatch(name) for name in list_folder(view.folder)]
+    known = {int(found.group(2)) for found in lines if found} | {int(n.group(1)) for n in names if n and n.group(1)}
+    known = [n for n in known if (view.marker is None or judged is not None and n < judged)
+             and not view.cancelled("HANDED-BACK.%d" % n)]
+    if not known:
+        return None
+    try:
+        marker = open_marker(view.folder, "HANDED-BACK.%d" % max(known))
+    except Unreadable:
+        return None
+    stops, lists = stop_lines(inbox, max(known)), {marker.state["agents"], marker.state["processes"]}
+    good = marker.number == max(known) and stops and stops[-1].problem(marker) is None and "missing" not in lists
+    return marker.number if good else None
+
+
+def start_list(view):
     """What the next lead reads at its start, with the sizes. The log and the inbox start at the last hand-back before the
     one judged, since the old lead began there; what does not show such a hand-back is listed whole."""
-    inbox = content(folder, "inbox.md")
-    rows = inbox.decode("utf-8").split("\n") if inbox is not None else []
-    entries, line, starts = {e.number: e.first for e in reversed(log.entries)}, 1, {}
-    for at, row in enumerate(rows, 1):
-        found = STOP_LINE.fullmatch(row.rstrip("\r"))
-        number = int(found.group(2)) if found else None
-        if number in entries and any(s.success and s.lead_state == "stopped" for s in stop_lines(row, number)):
-            starts.setdefault(number, at)
-    if marker is not None:
-        starts = {n: at for n, at in starts.items() if marker.number is not None and n < marker.number}
-    log_name = "log.md from line 1 on (no earlier hand-back is shown)"
-    if starts:
-        number = max(starts)
-        line, rows = entries[number], rows[starts[number] - 1:]
+    folder, log = view.folder, view.log
+    inbox = content(folder, "inbox.md") if view.marker is None else view.inbox_data     # one reading for the whole brief
+    text = (inbox or b"").decode("utf-8")
+    number, entries = last_hand_back(view, text), {e.number: e.first for e in reversed(log.entries)}
+    line, at, log_name = 1, 1, "log.md from line 1 on (no earlier hand-back is shown)"
+    if number in entries:
+        line, at = entries[number], next(k for k, row in enumerate(text.split("\n"), 1) if stop_lines(row, number))
         log_name = "log.md from entry %d (line %d) on" % (number, line)
     parts = [("charter.md", content(folder, "charter.md")), ("next.md", content(folder, "next.md")),
              (log_name, b"".join(log.raw[line - 1:])),
-             ("inbox.md from line %d on" % (starts[max(starts)] if starts else 1),
-              None if inbox is None else "\n".join(rows).encode("utf-8"))]
+             ("inbox.md from line %d on" % at, None if inbox is None else b"\n".join(inbox.split(b"\n")[at - 1:]))]
     total = sum(len(data) for _, data in parts if data is not None)
     unread = [name.split(" ")[0] for name, data in parts if data is None]
     return (["Read at the start, and nothing else:"]
@@ -1357,7 +1374,9 @@ def advice(marker, reason):
 
 def once(lines):
     """The lines of `advice`, each action in full only once: one that comes again gets a number, later lines name that."""
-    split = [line.rpartition(" -> ") for line in lines]
+    said = [line.replace(READ_MARKER, "as above") if any(READ_MARKER in other for other in lines[:at]) else line
+            for at, line in enumerate(lines)]
+    split = [line.rpartition(" -> ") for line in said]
     given = [action for _, _, action in split]
     again = [action for action in dict.fromkeys(given) if given.count(action) > 1]
     return ["%s -> %s" % (text, action if action not in again else "as [%d]" % (again.index(action) + 1)
@@ -1381,7 +1400,7 @@ def brief(args, out, err):
               "model: " + (model if model is not None else "not set for lead")]
     if args.lead_session:
         lines.append("Old lead session: " + args.lead_session)
-    lines += start_list(args.focus, log, marker)
+    lines += start_list(view)
     lines += ["Only read until the latest stop line of the marker in inbox.md is `old lead stopped%s:`; "
               "write nothing, rename nothing and start no agent before it" % number]
     if marker is None:
@@ -1638,8 +1657,8 @@ def main(argv=None):
     written = True
     for stream, lines in ((sys.stderr, err), (sys.stdout, out)):
         for line in lines:
-            # with exit code 0 stderr holds advice only, and advice changes no exit code
-            written = put(stream, one_line(line)) and written or (stream is sys.stderr and code == 0)
+            if not put(stream, one_line(line)) and not isinstance(line, Note):
+                written = False
     return code if written else 2
 
 

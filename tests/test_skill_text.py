@@ -2299,11 +2299,13 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             self.assertIn(wanted[n][0], lines[line_at], n)
 
     def test_a_cheaper_take_over_is_held_in_its_step(self):
-        # Wrong versions: the wait is ended after the marker; the whole log is read; the size of next.md is checked by nothing.
+        # Wrong versions: the wait is ended after the last entry; the whole log is read; the size of next.md is checked by nothing.
         text = read_kit("kit/skills/handover.md")
         mark = self.hand_step("The old lead:", 3)
-        self.assertTrue(mark.startswith("3. First it ends every background wait it started, and names with `--process` what "
-                                        "it leaves running: no tool sees an unnamed wait. `<tool> mark` prints the marker"))
+        self.assertTrue(mark.startswith("3. `<tool> mark` prints the marker"))
+        last = self.hand_step("The old lead:", 2)       # before the last entry: ending a wait has an Intent of its own
+        self.assertTrue(last.startswith("2. It ends every background wait it started; what it leaves running goes to `mark` with "
+                                        "`--process`: no tool sees an unnamed wait. It writes `next.md`, then its last entry"))
         self.assertIn("A `note:` on stderr is not part.", mark)
         read = self.one_line(section(text, "### Each new generation"), "2. ")
         self.assertIn("Read `log.md` from the entry in the brief's list (no list: all). Never rewrite, shorten or summarise it. "

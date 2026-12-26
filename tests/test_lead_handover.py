@@ -354,6 +354,27 @@ class NextSize(Base):
                                   stdout=subprocess.PIPE, preexec_fn=lambda: os.close(2))
             self.assertEqual((done.returncode, done.stdout[:4]), (0, b"Kit:"))
 
+    def test_a_marker_that_cannot_be_printed_is_never_exit_0(self):
+        # Wrong version: with both streams gone the lost marker is taken for a lost note.
+        for closed, good in (((1,), False), ((1, 2), False), ((2,), True)):
+            with self.subTest(closed=closed):
+                done = subprocess.run([sys.executable, str(SOURCE), "mark", "--focus", str(self.focus), "--kit", "0.1.9"],
+                                      preexec_fn=lambda: [os.close(fd) for fd in closed], stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE)
+                self.assertEqual((done.returncode == 0, bool(done.stdout)), (good, good))
+
+    def test_only_a_lost_note_keeps_the_exit_code(self):
+        self.put("x" * 4097)
+        real = lead_handover.put
+        saved = "%d:%s" % (COUNT, sha(LOG))
+        good, refused = ("mark", "--focus", self.focus, "--kit", "0.1.9"), ("--undeclared", "a, b")
+        for argv in (good, good + refused, ("check", "--focus", self.focus, "--saved", saved)):
+            code = run_tool(*argv)[0]
+            for lost, want in ((lambda line: "next.md: " in line, code), (lambda line: "next.md: " not in line, 2)):
+                with self.subTest(argv=argv[0], want=want), \
+                        mock.patch.object(lead_handover, "put", lambda to, line: not lost(line) and real(to, line)):
+                    self.assertEqual(run_tool(*argv)[0], want)
+
     def test_check_says_it_and_answers_the_same(self):
         for put in (lambda: None, self.put_marker, self.stop_line, lambda: self.append("late\n")):
             put()
@@ -2985,12 +3006,17 @@ class Brief(Base):
         start = lines.index("Read at the start, and nothing else:")
         return lines[start + 1:start + 6]
 
+    def older(self, number=2, agents=("agents: none",), processes=("processes: none",)):
+        """The marker of an earlier hand-back, as its next lead renamed it."""
+        self.put_marker(self.mark_text(agents, processes, number=number), name="HANDED-BACK.%d" % number)
+
     def test_the_start_list_begins_at_the_hand_back_before_this_one(self):
         # Wrong versions: the whole log; the marker's own entry or stop line, which hides what came for the old lead.
         charter, note = "# Charter \u00e9\n", "note: read this\n"
         self.write("charter.md", charter)
         old = "old lead stopped 2: 2026-12-22 10:07 L0 stopped\n"
         self.write("inbox.md", note + old + note)
+        self.older()
         log_size = len(LOG[LOG.index("## 2 "):].encode("utf-8"))
         line = LOG[:LOG.index("## 2 ")].count("\n") + 1
         want = ["- charter.md: %d bytes" % len(charter.encode("utf-8")), "- next.md: %d bytes" % len(NEXT),
@@ -3011,6 +3037,7 @@ class Brief(Base):
     def test_a_hand_back_that_is_not_shown_shortens_no_list(self):
         # Wrong version: any line with a number, or the last `Kit:` or marker file, is taken for the start of the old lead.
         self.put_marker()
+        self.older()
         stopped = " 2026-12-22 10:07 L0 stopped"
         whole = "- log.md from line 1 on (no earlier hand-back is shown): %d bytes" % len(LOG)
         for line, shown in (("old lead stopped 2:" + stopped, False), ("stop failed 2:" + stopped, True),
@@ -3024,6 +3051,63 @@ class Brief(Base):
         self.write("inbox.md", "old lead stopped 2:" + stopped + "\n")
         self.put_marker(self.mark_text().replace("entry 12", "entry x"))       # the number of this hand-back is not known
         self.assertEqual(self.listed()[2], whole)
+
+    def test_the_list_starts_only_at_a_proven_hand_back(self):
+        # Wrong versions: the first success counts, not the newest line; the agents and pids of the marker are not compared; the
+        # marker is not looked for; a hand-back before the unproven one takes its place.
+        lead, bad = "old lead stopped 2: 2026-12-22 10:07 L0 stopped", "stop failed 2: 2026-12-22 10:08 L0 running"
+        agent, pid = "; a1 finished before the stop", "; pid 7 finished before the stop"
+        lists = dict(agents=("agents:", "- agent a1: no file"), processes=("processes:", "- pid 7: c | o"))
+        cases = [({}, [lead], True), ({}, [lead, bad], False), ({}, [bad, lead], True), (lists, [lead + agent + pid], True),
+                 (lists, [lead + agent], False), (lists, [lead + pid], False), (lists, [lead + agent + pid, lead], False),
+                 (dict(agents=()), [lead], False), (dict(agents=("agents: some",)), [lead], False), (None, [lead], False),
+                 ({}, [lead, "stop failed 11: 2026-12-22 10:09 L1 running"], False)]
+        for judged in (False, True):
+            for marker, lines, proven in cases:
+                with self.subTest(judged=judged, marker=marker, lines=lines):
+                    for path in self.focus.glob("HANDED-BACK*"):
+                        path.unlink()
+                    if judged:
+                        self.put_marker()
+                    if marker is not None:
+                        self.older(**marker)
+                    self.write("inbox.md", "note\n" + "\n".join(lines) + "\n")
+                    self.assertEqual([p.split(" on")[0] for p in self.listed()[2:4]],
+                                     ["- log.md from entry 2 (line 8)", "- inbox.md from line 2"] if proven
+                                     else ["- log.md from line 1", "- inbox.md from line 1"])
+        self.older()
+        self.write("inbox.md", lead + "\n")
+        self.older(11)      # a later hand-back with no stop line: not proven, unless it was cancelled
+        self.assertIn("from line 1 on", self.listed()[2])
+        self.append(entry(13, "- Cancelled: HANDED-BACK.11"))
+        self.assertIn("from entry 2 ", self.listed()[2])
+
+    def test_the_inbox_is_read_once(self):
+        # Wrong version: a line that comes between two readings is in the size and not in the answer.
+        real, seen = lead_handover.read_text, []
+
+        def reading(path):
+            text = real(path)
+            if str(path).endswith("inbox.md"):
+                seen.append(path)
+                self.write("inbox.md", text + "stop failed 12: 2026-12-22 10:30 L1 running\n")
+            return text
+        for marker in (False, True):
+            if marker:
+                self.put_marker()
+            self.write("inbox.md", "old lead stopped 12: 2026-12-22 10:20 L1 stopped\n")
+            size = self.inbox.stat().st_size
+            with self.subTest(marker=marker), mock.patch.object(lead_handover, "read_text", reading):
+                self.assertEqual(self.listed()[3], "- inbox.md from line 1 on: %d bytes" % size)
+                self.assertEqual(len(seen), 1)
+            seen.clear()
+
+    def test_the_words_on_a_marker_that_cannot_be_read_are_said_once(self):
+        self.put_marker("Kit: 0.1.9\n")
+        self.brief()
+        lines = [line for line in self.raw if line.startswith("marker: field ")]
+        self.assertEqual([lead_handover.READ_MARKER in line for line in lines], [True, False, False])
+        self.assertEqual([line.split(":")[1] for line in lines], [" field %s missing" % name for name in WAITS])
 
     def test_a_size_that_cannot_be_read_is_said(self):
         # Wrong versions: the line left out, 0 bytes, or a total that hides it.
