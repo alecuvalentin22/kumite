@@ -5,8 +5,8 @@ whole of it. It is text for people and agents: no tool checks it.
 
 ## Part 1: what holds a merge
 
-A reviewer who is asked an open question nearly always finds a few new small points. Without a limit, a unit whose code
-nobody faults waits for the wording of its tests. So what can hold the merge is written down before anyone reads.
+A reviewer who is asked an open question may find new small points each time. Without a limit, a unit whose code nobody
+faults could wait for the wording of its tests. So what can hold the merge is written down before anyone reads.
 
 ### The list
 
@@ -30,8 +30,8 @@ An example, for a unit that adds a checker:
 ### A blocker that is not on the list
 
 A fault that causes a false pass or a loss of data is never dropped in silence because nobody thought of it before. The
-reviewer labels it `blocker` and starts its text with `outside the list:`. The verdict is then `VERDICT: ISSUES`. The
-lead takes it to whoever decides about the merge, and logs the answer. Until then it holds the merge. The answer is a
+reviewer labels it `blocker`, gives file and place, and starts the text after that with `outside the list:`. In round 2
+of a spar those words come behind `Pn agree:` or `Pn keep:` (`spar.md`). The verdict is then `VERDICT: ISSUES`. The lead takes it to whoever decides about the merge, and logs the answer. Until then it holds the merge. The answer is a
 fix, or the owner's `accepted-residual` (`quick-lane.md`, "Rounds"). The list itself stays as it was.
 
 The lead changes no label. If a finding seems to be labelled against the list, the lead asks its reviewer.
@@ -54,9 +54,9 @@ A mend is a fix after a review. Its review covers the open findings and the line
 the readers of each field, file format or exit code that the mend changed: search for every place that reads it, and
 check what that place now does with the new value and with a missing one.
 
-The case behind this rule: a mend changed when an exit file is written. A reader elsewhere took the missing exit file
-for "no valid answer", although the answer was complete. The changed lines were right, so a review of those lines alone
-did not see it.
+For example, if a mend changes when an exit file is written, a reader elsewhere may take the missing exit file for
+"no valid answer", although the answer is complete. The changed lines can be right, so a review of those lines alone
+would not show it.
 
 ### Text that speaks to the reviewer
 
@@ -96,13 +96,15 @@ The count is the number of open blocker and important findings of the unit after
 
 1. Go on, with a named aim and a number of readings. When they are used and a blocker or important finding is still
    open, the next choice is due.
-2. Smaller: cut the unit, or narrow what it promises.
+2. Smaller: cut the unit, or narrow what it promises. To narrow it is a change of scope: the owner decides that, also
+   when the choice on rounds was handed over (`handover.md`, "Never covered").
 3. Later: the unit is put aside, and its findings stay open in the log.
 
 Merge is not among the choices. The choice closes no finding and is no `PASS`. Until it is made, no new fix or reading
 of the unit starts.
 
-The `Decides:` line of the charter (`handover.md`) says who chooses. With no such line, or no charter, the owner does.
+The `Decides:` line of the charter (`handover.md`) says who chooses, if its words cover the choice on rounds. If
+they do not, or with no such line or no charter, the owner chooses.
 Whoever chooses gets all open findings as one table: number, label, reach, file, the finding in one sentence, and the
 reading that first named it. The counts stand above the table.
 

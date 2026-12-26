@@ -13,12 +13,12 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ROOT / "kit" / "skills"
 LINE = 'Decides: "you decide the rounds and the design, ask me about money" | 2026-12-26 | main session'
 # What the line can never hand over, each part as the one list names it.
-NEVER = ("goal and scope", "caps on tokens, money or time", "`accepted-residual`",
+NEVER = ("goal and scope", "spend", "caps on tokens, money or time", "acceptance", "`accepted-residual`",
          "a merge with a blocker or important finding open", "a push", "a merge into another branch",
          "anything that leaves the machine", "credentials", "permissions", "the `approved` mark",
          "removing what others made", "the line itself")
 # The files that the scans must find: one that shows fewer fails instead of passing on less text.
-SKILL_COUNT, AGENT_COUNT, TOOL_COUNT = 11, 3, 17
+SKILL_COUNT, AGENT_COUNT, TOOL_COUNT, DOC_COUNT = 11, 3, 17, 11
 COPY_AT = 3                 # this many of the limits in one other section are a second list; today the most is 2
 CAN = ("rounds", "readings", "gates", "counts", "design", "order", "splitting", "retries")
 
@@ -181,7 +181,8 @@ class NoToolReadsTheLineTests(unittest.TestCase):
             self.assertNotIn("Decides:", tool.read_text(encoding="utf-8"), tool.name)
 
     def test_no_text_says_that_a_tool_checks_the_line(self):
-        for name, text in kit_texts().items():
+        texts = dict(kit_texts(), **{"docs/" + p.name: p.read_text(encoding="utf-8") for p in listing(ROOT / "docs", ".md", DOC_COUNT)})
+        for name, text in texts.items():
             with self.subTest(file=name):
                 self.assertEqual(tool_claims(text), [])
         # Wrong versions: a claim in another skill, and one in the bullet itself that does not name the line.
