@@ -757,8 +757,11 @@ class LeftTests(Case):
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "/proc is on Linux only")
     def test_the_real_proc_shows_a_command_line_and_nothing_for_a_pid_that_is_gone(self):
-        proc = self.start(["-c", "import time; time.sleep(60)", RUN])
-        self.assertIn(RUN, run_limited.linux_command(proc.pid))
+        proc = self.start(["-c", IDLE, RUN])
+        end = time.monotonic() + 20                          # while it starts, its command line is empty for a moment
+        while run_limited.linux_command(proc.pid) is None and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertIn(RUN, run_limited.linux_command(proc.pid) or "")
         self.assertEqual(run_limited.linux_command(2 ** 22 + 5), "")
 
     def test_tmp_and_private_tmp_are_the_same_on_macos_only(self):
