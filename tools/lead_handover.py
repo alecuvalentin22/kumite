@@ -48,7 +48,7 @@ A list that stopline cannot read ends in `stop failed`, outside this tool, and g
 
 Exit 2: a usage error, or something could not be read, listed, run or written. mark: 0 printed, 1 refused.
 check: 0 when the answers are YES or DONE, then YES; else 1 (NO STOP too). stopline: 0 written, 1 no marker.
-brief: 0 normal, 1 recovery. A next.md over 4096 bytes, or one that cannot be read, is a note only.
+brief: 0 normal, 1 recovery. A next.md over 4096 bytes, or one that cannot be read, is a note only; mark refuses one over 6144.
 """
 import argparse
 import copy
@@ -79,6 +79,7 @@ from oversee_check import AGORA_LINE  # noqa: E402
 sys.dont_write_bytecode = _KEEP
 
 NEXT_LIMIT = 4096        # bytes of next.md; over it `mark` and `check` give advice
+NEXT_MOST = 6144         # bytes of next.md; over it `mark` refuses
 MARKER_FILE = re.compile(r"HANDED-BACK(?:\.([0-9]+))?")
 FIELDS = ("Kit", "Time", "entry number", "line count", "sha256", "agents", "processes", "Result")
 TASK_STATES = ("ended", "running", "unreadable")
@@ -1265,6 +1266,17 @@ def next_note(folder):
     return [Note("note: next.md: %d bytes, over %d: shorten it" % (len(data), NEXT_LIMIT))] if len(data) > NEXT_LIMIT else []
 
 
+def next_too_long(folder):
+    """Why `mark` refuses next.md; a file that cannot be read stays a note."""
+    data = content(folder, "next.md")
+    if data is None or len(data) <= NEXT_MOST:
+        return []
+    return ["next.md: %d bytes, over %d: keep the next step, its facts, the running agents and runs; move history and "
+            "results to an entry of log.md, work instructions to briefs/, and leave for each a reference to where it "
+            "stands (entry number, or file and lines). After a new log entry the one with the Intent to write HANDED-BACK "
+            "comes last again" % (len(data), NEXT_MOST)]
+
+
 def last_hand_back(view, inbox):
     """The number of the last hand-back before the one judged; None if there is none, if its marker
     does not hold against the log, or if its newest stop line is no success for all that the marker lists."""
@@ -1385,7 +1397,9 @@ def mark(args, out, err):
                 and back.processes == processes)
         if not same or focus_check.SAYS_LAST.search(text):
             why.append("a value given, or a command, cannot be read back from a marker")
-    err += ["refused: " + reason for reason in why] + next_note(args.focus)
+    too_long = next_too_long(args.focus)
+    why += too_long
+    err += ["refused: " + reason for reason in why] + ([] if too_long else next_note(args.focus))
     if why:
         return 1
     out += lines

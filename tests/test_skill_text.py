@@ -2362,7 +2362,10 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         self.assertIn('After a take-over also the plain line `Context after take-over: <size the harness shows, else '
                       '"not shown">`.', self.one_line(focus, "- `log.md`"))
         self.assertIn("the exit condition (stop even if the goal is unmet)", self.one_line(focus, "- `charter.md`"))
-        self.assertIn("`mark` and `check` note a longer `next.md`", self.one_line(focus, "- Size:"))
+        self.assertIn("`mark` and `check` note a longer `next.md`; `mark` refuses above 6 KB", self.one_line(focus, "- Size:"))
+        self.assertIn("what you cut leaves a reference", self.one_line(focus, "- Size:"))
+        self.assertIn("into each brief for an orchestrator. It names the files to read with line ranges, and allows to follow a "
+                      "reference.", section(text, HAND_BACK))
         self.assertNotIn("size", section(text, "## Not verified"))
         self.assertIn("or whether every running agent, process and wait was passed to `mark`", section(text, "## Not verified"))
 

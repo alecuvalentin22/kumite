@@ -7,7 +7,7 @@
 
 ## Template
 
-Fill every field and give it to the fresh session. `generation` goes up by one with each handover; `status` is `in-progress`, `blocked` or `done`.
+Fill every field; give it to the fresh session. `generation` goes up by one with each handover; `status` is `in-progress`, `blocked` or `done`.
 
 ```
 ---
@@ -17,7 +17,7 @@ completion_condition: <the observable state that means finished>
 ---
 
 ## Goal
-<what the work is for, in a few lines>
+<what the work is for>
 
 ## Done so far
 <what is finished: files, check results>
@@ -39,8 +39,8 @@ A feature of many sessions has a folder: `.kumite/focus/<feature>/`, in the main
 - **Before each question to the owner** read `Decides:`. Who it names decides and logs what it covers; that counts in every skill as the owner's decision, but closes no finding. Coverage unclear: decide and log when it can be undone, else ask once. Ask a question once, again only when a named fact changed.
 - `log.md`: append-only. The first entry of each lead generation holds `- Kit: <value>`; the last `Kit:` field counts. After a take-over also the plain line `Context after take-over: <size the harness shows, else "not shown">`. One entry per step: number, date, what was done, commit sha, each review verdict with its reviewer's model, budget line (`conduct.md`), result. A start entry holds the line `- Result: running - start <unit> (intent <n>)` and, on the next line, `- Id: <id>`: only the id the harness returned, with `agent`, `process`, `pid`, `session` or `job` before it or nothing. `- Intent:` and Result lines: `conduct.md`, "Around every action". Write a fail as a fail. Never edit an older entry; a fix is a new entry. Take every time from `date`, never from your own sense of time. In any other append-only notes file one writer gives every number, also to what others append without one.
 - `next.md`: only the next concrete step and the facts it was written against: number and commit sha of the last log entry, line count and sha256 of `log.md`, sha256 of `charter.md`. It also holds `Intent: <n> <the text of the latest "- Intent:" field>` and `Scratch: <path> (<repo path>, <branch>)`. It also lists each running agent, one line each (`conduct.md`, "While units run"). It restates no goal or constraint.
-- Size: keep `units.md` and `next.md` under about 4 KB each (`mark` and `check` note a longer `next.md`). Detail of closed rows goes to `log.md`.
-- What a resume needs (briefs, prepared scripts) lives here, not in scratch. Mark a prepared script "not run" until it has run. After a compaction, read the charter and `next.md` where they exist, the last log entries, and older ones the next action needs; write a fact you will need later (an id, an address, a decision) in the log when you learn it.
+- Size: keep `units.md` and `next.md` under about 4 KB each (`mark` and `check` note a longer `next.md`; `mark` refuses above 6 KB). Detail of closed rows goes to `log.md`; what you cut leaves a reference.
+- What a resume needs (briefs, prepared scripts) lives here, not in scratch. Mark a prepared script "not run" until run. After a compaction, read the charter and `next.md` where they exist, the last log entries, and older ones the next action needs; write a fact you will need later (an id, an address, a decision) in the log when you learn it.
 
 ### Each new generation
 
@@ -48,7 +48,7 @@ A feature of many sessions has a folder: `.kumite/focus/<feature>/`, in the main
 2. Read `log.md` from the entry in the brief's list (no list: all). Never rewrite, shorten or summarise it. Open the rest only at the step that needs it.
 3. Read `next.md` and compare its facts. The first lines of `log.md`, as many as it counts, must still have its sha256 (`head -n <count> log.md | shasum -a 256`); if not, or that entry has another sha, the log was edited: stop and tell the main session. Check the line count and sha256 in your brief ("Hand-back") the same way. Before you write anything, check for `HANDED-BACK` ("Hand-back"). With later log entries, or another sha256 of `charter.md`, `next.md` is stale: work from the log and charter, write a new one. Then compare the kit (`quick-lane.md`, "Roles"): the loaded `Kit:` value with the charter's `Kit:` line. If the loaded kit is not stale, not `unknown`, and equals the charter's `Kit:` value: continue. Not stale, not `unknown`, but different: run the loaded rules, log `Kit changed: <old> -> <new>` and ask the main session to change the charter. If it is stale: a chain (`split.md`) may be finished on the older kit only if it started on the version this lead loaded, shown by the last `Kit:` or `Kit changed:` log entry above the chain's first start entry; then log `Kit kept: <old> (installed <new>) until <unit>[, <unit>...]`, one line naming every open unit of every chain that stays on the older kit. When a named unit is split, or an arbiter (b) unit or a new delta comes off it, append a new `Kit kept:` line that repeats every unit still open and also names the children; log `Kit kept end: <units>` only when none remain. With no such entry ask the main session and log its answer. In every other case stop and tell the user to restart. After that compare, run `python3 <kit>/tools/kit_version_check.py --harness <name> --focus <focus folder>`; add `--kit-root <kit>` for a project copy, a `--plugin-dir` load, Codex and Copilot only; exit 1 or 2 goes to the main session.
 4. Run `python3 <kit>/tools/focus_doctor.py <focus folder> --harness <name>` (`--kit-root` as in step 3) and deal with each line. Compare the repository with the last log entry: the branch head and `git status`. A commit or change that no entry records is logged first, as `Result: unknown (found, not reviewed)`, naming no Intent. A step in `next.md` already done there (its commit exists or is merged) is not repeated: log that, rewrite `next.md`.
-5. Before each step read `charter.md` again. Do the step, append its log entry, then replace `next.md`.
+5. Before each step read `charter.md` again; after it append its log entry, then replace `next.md`.
 
 ### Hand-back
 
@@ -68,7 +68,7 @@ The next lead:
 6. A run that ended with no result (a wrapper that a stop line shows ended, with no single numeric `.exit` older than that line's time, with one of 124 or above 128, however old, or with more than one answer or `.exit` file, or a resumed agent that ended again before its answer) is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`. Its old file is never read, nothing is written under the old tag, and it starts again, its process group ended, by the usual rules (`spar.md`, step 2): a review or spar side under a fresh tag (`spar.md`, "Rules"), or as `spar.md` step 8 says once the spar's 6 sessions are used up; others under the next run number, an implementer from the unit's branch; the `wait` moves to the new file. The stopped session still counts, in the chain count (`split.md`; the 8th too, recorded as "no result") and in the spar's 6 sessions, and the start takes a new charge; what extends a chain is in `quick-lane.md`, "Rounds". It is no fail: no ladder step, no failed confirm.
 7. The output of a process counts only if every stop line of the marker shows it `finished before the stop`; else the step goes back in `next.md` and starts again once `ps -p <pid>` shows no process.
 
-The main session writes the log's line count and sha256 and the line `Kit: <value>` (never a versioned kit path) into each brief for an orchestrator. It keeps the latest pair that it saw in its own notes, outside the focus folder of that lead, and compares each log it reads with that, not `next.md`; on a mismatch it stops. With a focus folder too, the template holds the session note; its Goal names the charter path.
+The main session writes the log's line count and sha256 and the line `Kit: <value>` (never a versioned kit path) into each brief for an orchestrator. It names the files to read with line ranges, and allows to follow a reference. It keeps the latest pair that it saw in its own notes, outside the focus folder of that lead, and compares each log it reads with that, not `next.md`; on a mismatch it stops. With a focus folder too, the template holds the session note; its Goal names the charter path.
 
 ### Several features at once
 

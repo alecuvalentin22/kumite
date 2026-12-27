@@ -320,7 +320,8 @@ class Mark(Base):
 
 
 class NextSize(Base):
-    """The size of next.md is advice: the marker, the answers and the exit code stay what they are."""
+    """The size of next.md is advice up to 6144 bytes: the marker, the answers and the exit code stay what they are.
+    Above it `mark` refuses, and `check` still only says it."""
     GONE = "note: next.md: not readable, its size is not known"
 
     def sizes(self):
@@ -346,6 +347,28 @@ class NextSize(Base):
                     self.assertEqual(run_tool(*argv), (0, marker, note + "\n" if note else ""))
             code, out, err = run_tool(*argv, "--undeclared", "a, b")       # still refused, with the note
             self.assertEqual((code, out, err.splitlines()[-1]), (1, "", self.GONE))
+
+    def test_mark_refuses_a_next_md_above_the_hard_limit_and_says_what_goes_where(self):
+        # Wrong versions: characters for bytes; the limit itself is refused; the note stands beside the refusal; the other reasons are lost.
+        argv = ("mark", "--focus", self.focus, "--kit", "0.1.9")
+        for text, refused in (("x" * 6144, None), ("x" * 6145, 6145), ("\u00e9" * 3073, 6146)):
+            with self.subTest(size=len(text.encode("utf-8"))):
+                self.put(text)
+                code, out, err = run_tool(*argv)
+                self.assertEqual((code, bool(out), len(err.splitlines())), (1, False, 1) if refused else (0, True, 1))
+                self.assertTrue(err.startswith("refused: next.md: %d bytes, over 6144: " % refused if refused else "note: "), err)
+        for word in ("to an entry of log.md", "to briefs/", "leave for each a reference to where it stands"):
+            self.assertIn(word, err)
+        err = run_tool(*argv, "--undeclared", "a, b")[2].splitlines()
+        self.assertEqual([line[:9] for line in err], ["refused: "] * 2)
+
+    def test_check_only_notes_a_next_md_above_the_hard_limit(self):
+        # Wrong version: `check` takes the limit of `mark`, so an old lead can never be stopped.
+        argv = ("check", "--focus", self.focus, "--saved", "%d:%s" % (COUNT, sha(LOG)))
+        before = run_tool(*argv)
+        self.put("x" * 6145)
+        code, out, err = run_tool(*argv)
+        self.assertEqual((code, out, err), (before[0], before[1] + "note: next.md: 6145 bytes, over 4096: shorten it\n", before[2]))
 
     def test_a_note_that_cannot_be_written_does_not_stop_the_hand_back(self):
         # Wrong version: a closed stderr turns the exit code 0 into 2.
