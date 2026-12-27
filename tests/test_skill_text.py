@@ -425,9 +425,9 @@ class R019TextTests(unittest.TestCase):
     def test_a_stopped_run_shows_that_nothing_is_left(self):
         launch = section(read_kit("kit/skills/conduct.md"), "## Launch")
         self.assertEqual(missing_phrases(launch, [
-            "`python3 <kit>/tools/run_limited.py --left --mark <folder or id> --group <pgid>`, then with `--end`.",
-            '"Stopped" without its line `none left` in the log does not count.', "its pid, process group, command and output file"]), [])
-        self.assertIn("`next.md` names each run left running with its process group and mark (folder or id), not only a pid.",
+            "`python3 <kit>/tools/run_limited.py --left --mark <folder or id> --group <pgid>`: list first, then name what to end (`--end <pid>,<pid>`).",
+            '"Stopped" counts only with `none left`, or a reason for each one left, in the log.', "its pid, process group, command and output file"]), [])
+        self.assertIn("`next.md` names each run left running with its process group and mark, not only a pid.",
                       section(read_kit("kit/skills/handover.md"), HAND_BACK))
 
     def test_report_cites_the_commit(self):

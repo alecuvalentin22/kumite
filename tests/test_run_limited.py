@@ -642,8 +642,8 @@ class LeftTests(Case):
         self.assertEqual(code, 1)
         self.assertIn("left: carries the mark | pid %d | group %d | " % (kid, group), out)
         self.assertIn("1 left: mark %s, group %d\n" % (folder, group), out)
-        self.assertTrue(alive(kid))                          # without --end it only lists
-        code, out, err = self.left("--mark", folder, "--group", group, "--end")
+        self.assertTrue(alive(kid))                          # it only lists
+        code, out, err = self.left("--mark", folder, "--group", group, "--end", kid)
         self.assertEqual((code, err), (0, ""))
         self.assertIn("gone: pid %d\n" % kid, out)
         self.assertEqual(out.splitlines()[-1], "none left: mark %s, group %d" % (folder, group))
@@ -653,7 +653,7 @@ class LeftTests(Case):
 
     def test_a_process_that_left_the_group_is_found_by_the_folder(self):
         proc, folder = self.begin("run-0001", SLEEPER)
-        code, out, _ = self.left("--mark", folder, "--end")
+        code, out, _ = self.left("--mark", folder, "--end", proc.pid)
         self.assertEqual((code, proc.wait(timeout=5)), (0, -signal.SIGTERM), out)
 
     def test_an_id_and_a_folder_match_whole_names_only(self):
@@ -663,9 +663,40 @@ class LeftTests(Case):
             with self.subTest(mark=mark):
                 code, out, _ = self.left("--mark", mark)
                 self.assertEqual((code, re.findall("left: .*pid ([0-9]+)", out)), (1, [str(ours.pid)]))
-        self.assertEqual(self.left("--mark", "run-0001", "--end")[0], 0)
+        # Wrong version: --end takes what it is given, also when another run holds that id.
+        code, out, _ = self.left("--mark", "run-0001", "--end", ",".join(str(proc.pid) for proc in [ours] + others))
+        self.assertEqual((code, out.count("left: not ended, it does not carry the mark | ")), (1, 4))
         self.assertEqual([proc.poll() for proc in others], [None] * 4)
-        self.assertIsNotNone(ours.poll() if ours.poll() is not None else ours.wait(timeout=5))
+        self.assertEqual(ours.wait(timeout=5), -signal.SIGTERM)
+
+    def test_what_only_names_the_folder_is_listed_and_lives_when_it_is_not_named(self):
+        # Wrong version: --end ends all that match, an editor on a file of the run too.
+        proc, folder = self.begin("run-0001", SLEEPER)
+        editor = subprocess.Popen([sys.executable, "-S", "-c", "import signal, time; signal.alarm(60); time.sleep(60)",
+                                   str(folder / "notes.md")], start_new_session=True)
+        self.addCleanup(editor.wait)
+        self.addCleanup(editor.kill)
+        code, out, _ = self.left("--mark", folder)
+        self.assertEqual((code, set(re.findall("left: carries the mark . pid ([0-9]+)", out))),
+                         (1, {str(proc.pid), str(editor.pid)}))
+        code, out, _ = self.left("--mark", folder, "--end", proc.pid)
+        self.assertEqual((code, proc.wait(timeout=5), editor.poll()), (1, -signal.SIGTERM, None))
+        self.assertIn("left: carries the mark | pid %d | " % editor.pid, out)
+        self.assertEqual(out.splitlines()[-1], "1 left: mark %s" % folder)
+
+    def test_a_named_process_of_another_user_is_not_ended(self):
+        proc, folder = self.begin("run-0001", SLEEPER)
+        code, out, _ = self.left("--mark", "run-0001", "--end", proc.pid,
+                                 patch="import os; real = os.getuid(); os.getuid = lambda: real + 1")
+        self.assertEqual((code, proc.poll()), (1, None))
+        self.assertIn("left: not ended, it belongs to another user | pid %d | " % proc.pid, out)
+
+    def test_a_named_process_that_is_gone_is_said_and_does_not_count(self):
+        proc, folder = self.begin("run-0001", SLEEPER)
+        proc.kill()
+        proc.wait()
+        self.assertEqual(self.left("--mark", folder, "--end", proc.pid)[:2],
+                         (0, "not there: pid %d\nnone left: mark %s\n" % (proc.pid, folder)))
 
     def test_a_member_without_the_mark_is_ended_only_beside_one_that_holds_it(self):
         plain = "import signal, time; signal.alarm(60); time.sleep(60)"
@@ -674,26 +705,28 @@ class LeftTests(Case):
         proc, folder = self.begin("run-0001", code)
         kid = int((folder / "pid-kid").read_text())
         self.addCleanup(lambda: alive(kid) and os.kill(kid, signal.SIGKILL))
-        code, out, _ = self.left("--mark", "other-run-0002", "--group", proc.pid, "--end")
+        code, out, _ = self.left("--mark", "other-run-0002", "--group", proc.pid, "--end", "%d,%d" % (proc.pid, kid))
         self.assertEqual(code, 1)
         self.assertEqual(out.count("left: in the group, but nothing there holds a mark | "), 2)
         self.assertEqual((alive(kid), proc.poll()), (True, None))
-        self.assertEqual(self.left("--mark", folder, "--group", proc.pid, "--end")[0], 0)
+        self.assertEqual(self.left("--mark", folder, "--group", proc.pid, "--end", "%d,%d" % (proc.pid, kid))[0], 0)
         self.assertFalse(alive(kid))
 
-    def test_the_tool_and_its_parents_do_not_count_and_its_own_group_is_named_and_never_ended(self):
-        sibling = "import signal, time; signal.alarm(60); time.sleep(60)"
-        script = ('"$1" -S -c "$2" run-0001 & kid=$!; "$1" "$3" --left --mark run-0001 --end; code=$?; '
+    def test_the_parent_of_the_call_is_refused_and_a_neighbour_in_its_group_is_only_listed(self):
+        # The shell holds the mark in its own command line, as the shell of an agent does.
+        neighbour = "import signal, time; signal.alarm(60); time.sleep(60)"
+        script = ('"$1" -S -c "$2" run-0001 & kid=$!; "$1" "$3" --left --mark run-0001 --end $$; code=$?; '
                   'kill -0 $kid && echo lives; kill -9 $kid; exit $code')
-        tool = subprocess.run(["sh", "-c", script, "sh", sys.executable, sibling, str(TOOL)], timeout=60,
+        tool = subprocess.run(["sh", "-c", script, "sh", sys.executable, neighbour, str(TOOL)], timeout=60,
                               start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               universal_newlines=True)
         lines = tool.stdout.splitlines()
-        self.assertEqual((tool.returncode, lines[-2:]), (1, ["1 left: mark run-0001", "lives"]), tool.stderr)
-        self.assertTrue(lines[0].startswith("left: in the process group of this call | "), lines)
+        self.assertEqual((tool.returncode, lines[-2:]), (1, ["2 left: mark run-0001", "lives"]), tool.stderr)
+        self.assertEqual(sorted(line.split(" | ")[0] for line in lines[:-2]),
+                         ["left: carries the mark", "left: not ended, it is this call or one of its parents"])
 
     def test_a_call_from_inside_the_group_is_a_usage_error(self):
-        script = '"$1" "$2" --left --mark run-0001 --group $$ --end; exit $?'
+        script = '"$1" "$2" --left --mark run-0001 --group $$ --end $$; exit $?'
         done = subprocess.run(["sh", "-c", script, "sh", sys.executable, str(TOOL)], timeout=60, start_new_session=True,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
         self.assertEqual((done.returncode, done.stdout), (2, ""))
@@ -709,7 +742,7 @@ class LeftTests(Case):
             (folder / "ps").chmod(0o755)
         for path in [str(Path(self.dir) / name) for name in fakes] + [str(Path(self.dir) / "nothing-here")]:
             with self.subTest(path=path):
-                code, out, err = self.left("--mark", "run-0001", "--end", patch="import os; os.environ['PATH'] = %r" % path)
+                code, out, err = self.left("--mark", "run-0001", "--end", "12345", patch="import os; os.environ['PATH'] = %r" % path)
                 self.assertEqual((code, out), (2, ""))
                 self.assertIn("the process list cannot be read, so it is not known what is left", err)
 
@@ -717,7 +750,7 @@ class LeftTests(Case):
         proc, folder = self.begin("run-0001", SLEEPER)
         patch = ("import os\ndef no(*a): raise PermissionError(1, 'Operation not permitted')\n"
                  "os.kill = no; run_limited.AFTER_KILL = 0.5")
-        code, out, _ = self.left("--mark", folder, "--end", patch=patch)
+        code, out, _ = self.left("--mark", folder, "--end", proc.pid, patch=patch)
         self.assertEqual(code, 1)
         self.assertIn("left: no signal can be sent: Operation not permitted | pid %d | " % proc.pid, out)
 
@@ -736,7 +769,8 @@ class LeftTests(Case):
                 self.assertEqual((code, out, err.count("\n")), (2, "", 1), err)
                 self.assertIn("usage error", err)
         for argv in ([], ["--mark", "run-0001", "--group", "1"], ["--mark", "run-0001", "--group", "0"],
-                     ["--mark", "run-0001", "--", "true"]):
+                     ["--mark", "run-0001", "--", "true"], ["--mark", "run-0001", "--end"],
+                     ["--mark", "run-0001", "--end", "all"], ["--mark", "run-0001", "--end", "12,"]):
             with self.subTest(argv=argv):
                 self.assertEqual(self.left(*argv)[:2], (2, ""))
 
