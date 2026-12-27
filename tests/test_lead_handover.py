@@ -356,11 +356,49 @@ class NextSize(Base):
                 self.put(text)
                 code, out, err = run_tool(*argv)
                 self.assertEqual((code, bool(out), len(err.splitlines())), (1, False, 1) if refused else (0, True, 1))
-                self.assertTrue(err.startswith("refused: next.md: %d bytes, over 6144: " % refused if refused else "note: "), err)
-        for word in ("to an entry of log.md", "to briefs/", "leave for each a reference to where it stands"):
+                self.assertTrue(err.startswith("refused: next.md: %d bytes, over 6144. " % refused if refused else "note: "), err)
+        for word in ("First close the open Intent to `write HANDED-BACK`", "to an entry of log.md", "to briefs/", "leave for each a reference to where it stands"):
             self.assertIn(word, err)
         err = run_tool(*argv, "--undeclared", "a, b")[2].splitlines()
         self.assertEqual([line[:9] for line in err], ["refused: "] * 2)
+
+    def test_the_size_is_counted_in_raw_bytes_also_of_a_file_that_is_no_utf_8(self):
+        # Wrong version: a file that is no UTF-8 has no size and passes the hard limit.
+        argv = ("mark", "--focus", self.focus, "--kit", "0.1.9")
+        for size, code, first in ((6145, 1, "refused: next.md: 6145 bytes, over 6144. "), (6144, 0, "note: next.md: 6144 bytes, over 4096: "),
+                                  (9, 0, "note: next.md: not readable as UTF-8")):
+            with self.subTest(size=size):
+                (self.focus / "next.md").write_bytes(b"\xff" * size)
+                done, out, err = run_tool(*argv)
+                self.assertEqual((done, bool(out)), (code, not code), err)
+                self.assertTrue(err.startswith(first), err)
+
+    def test_a_refused_hand_back_is_closed_shortened_and_handed_back_again(self):
+        # Wrong version: the first Intent stays open, and K5 fails for the next lead.
+        def failures():
+            checker = focus_check.Checker(self.focus)
+            checker.run()
+            return checker.failures
+        argv = ("mark", "--focus", self.focus, "--kit", "0.1.9")
+        self.put("x" * 6145)
+        code, out, err = run_tool(*argv)
+        self.assertEqual((code, out), (1, ""))
+        result = re.search(r"`(- Result: [^`]*)`", err).group(1).replace("<its number>", "12")
+        again = "\n" + entry(14, HAND_BACK)
+        for closing, good in (("- Done: next.md shortened", False), (result, True)):
+            with self.subTest(closing=closing):
+                self.put("x" * 6145)
+                self.write("log.md", LOG + "\n" + entry(13, closing), -90)
+                self.put("# Next\n\nHistory: log.md, entry 13\n")
+                self.append(again)
+                code, out, err = run_tool(*argv)
+                self.assertEqual((code, err), (0, ""))
+                self.put_marker(out)
+                self.assertEqual(failures(), [] if good else ["K5 Intent 12: is open at hand-back and has no `- Id:` entry"])
+                if good:
+                    text = self.log.read_text(encoding="utf-8")
+                    saved = "%d:%s" % (text.count("\n"), sha(text))
+                    self.assertEqual(self.check(saved=saved)[1][0], "YES")
 
     def test_check_only_notes_a_next_md_above_the_hard_limit(self):
         # Wrong version: `check` takes the limit of `mark`, so an old lead can never be stopped.

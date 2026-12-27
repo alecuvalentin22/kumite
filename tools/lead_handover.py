@@ -1254,27 +1254,42 @@ def content(folder, name):
         return None
 
 
+def byte_size(folder, name):
+    """The size of a regular file of the folder in bytes, whatever they are; None if it cannot be opened."""
+    try:
+        fd = os.open(os.path.join(folder, name), focus_check.OPEN_FLAGS)
+    except (OSError, ValueError):
+        return None
+    try:
+        seen = os.fstat(fd)
+        return seen.st_size if stat.S_ISREG(seen.st_mode) else None
+    finally:
+        os.close(fd)
+
+
 class Note(str):
     """A line that is advice only: if it cannot be printed, the exit code stays."""
 
 
 def next_note(folder):
     """The advice on the size of next.md; it changes no answer and no exit code."""
-    data = content(folder, "next.md")
-    if data is None:
+    size = byte_size(folder, "next.md")
+    if size is None:
         return [Note("note: next.md: not readable, its size is not known")]
-    return [Note("note: next.md: %d bytes, over %d: shorten it" % (len(data), NEXT_LIMIT))] if len(data) > NEXT_LIMIT else []
+    notes = [Note("note: next.md: %d bytes, over %d: shorten it" % (size, NEXT_LIMIT))] if size > NEXT_LIMIT else []
+    return notes + ([Note("note: next.md: not readable as UTF-8")] if content(folder, "next.md") is None else [])
 
 
 def next_too_long(folder):
-    """Why `mark` refuses next.md; a file that cannot be read stays a note."""
-    data = content(folder, "next.md")
-    if data is None or len(data) <= NEXT_MOST:
+    """Why `mark` refuses next.md; a file whose size is not known stays a note."""
+    size = byte_size(folder, "next.md")
+    if size is None or size <= NEXT_MOST:
         return []
-    return ["next.md: %d bytes, over %d: keep the next step, its facts, the running agents and runs; move history and "
-            "results to an entry of log.md, work instructions to briefs/, and leave for each a reference to where it "
-            "stands (entry number, or file and lines). After a new log entry the one with the Intent to write HANDED-BACK "
-            "comes last again" % (len(data), NEXT_MOST)]
+    return ["next.md: %d bytes, over %d. First close the open Intent to `write HANDED-BACK` in a new log entry: `- Result: "
+            "fail - mark refused | new files: as listed (intent <its number>)`. Then shorten next.md: keep the next step, its "
+            "facts, the running agents and runs; move history and results to an entry of log.md, work instructions to "
+            "briefs/, and leave for each a reference to where it stands (entry number, or file and lines). Last, write a "
+            "new entry with the Intent to `write HANDED-BACK` and run mark again" % (size, NEXT_MOST)]
 
 
 def last_hand_back(view, inbox):
