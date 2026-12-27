@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_git  # noqa: E402,F401
 
 import ast
+import io
 import os
 import re
 import select
@@ -26,6 +27,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / "tools" / "run_limited.py"
@@ -602,182 +604,221 @@ class CleanupTests(Case):
                 self.assertEqual(status, -signal.SIGALRM)
 
 
-class LeftTests(Case):
-    """--left: what is left of a stopped run. Every process has the alarm of HEAD and ends with the test."""
+# --left finds a run by this id; the pid in it keeps two suites on one machine apart
+RUN = "run-%d-0001" % os.getpid()
+IDLE = "import signal, time; signal.alarm(60); time.sleep(60)"
 
-    def begin(self, name, code, session=True, folder=None, wait="pid-a"):
-        """(process, its folder): `code` runs with its folder as its argument, by default in a group of its own."""
-        folder = Path(folder or self.dir) / name
+
+class LeftTests(Case):
+    """--left: what is left of a stopped run. Every process has an alarm of 60 seconds and ends with the test."""
+
+    def begin(self, name, code=SLEEPER):
+        """(process, its folder): `code` runs in a group of its own, with its folder as its argument."""
+        folder = Path(self.dir) / name
         folder.mkdir()
-        proc = subprocess.Popen([sys.executable, "-S", "-c", code, str(folder)], stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=session)
-        self.addCleanup(proc.wait)
-        self.addCleanup(proc.kill)
-        self.until(lambda: (folder / wait).exists())
+        proc = self.start(["-c", code, str(folder)])
+        end = time.monotonic() + 20
+        while not (folder / "pid-a").exists():
+            self.assertLess(time.monotonic(), end, "the process did not come up")
+            time.sleep(0.02)
         return proc, folder
 
-    def until(self, true, seconds=20):
-        end = time.monotonic() + seconds
-        while not true():
-            if time.monotonic() > end:
-                self.fail("it did not come within %s seconds" % seconds)
-            time.sleep(0.02)
+    def start(self, argv):
+        proc = subprocess.Popen([sys.executable, "-S"] + argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, start_new_session=True)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        return proc
 
-    def left(self, *argv, patch=""):
-        tool = Tool(self, ["--left"] + [str(a) for a in argv], fast=True, patch=patch).wait(40)
-        return tool.code, tool.stdout, tool.stderr
-
-    def orphan(self, name, kid):
-        """(group, pid of the kid, folder) of a run whose first process has ended and whose kid lives on."""
-        proc, folder = self.begin(name, with_kid(kid, "mark('pid-a')"), wait="pid-a")
+    def with_a_kid(self, kid, then):
+        """(process, pid of the kid, folder) of a run with a kid in its group."""
+        proc, folder = self.begin(RUN, with_kid(kid, "mark('pid-a')" + then))
         pid = int((folder / "pid-kid").read_text())
         self.addCleanup(lambda: alive(pid) and os.kill(pid, signal.SIGKILL))
-        proc.wait(timeout=20)
-        return proc.pid, pid, folder
+        return proc, pid, folder
+
+    def left(self, *argv, patch=""):
+        tool = Tool(self, ["--left"] + [str(a) for a in argv], fast=True, patch=patch).wait(60)
+        return tool.code, tool.stdout, tool.stderr
+
+    def entries(self, out):
+        """{pid: why} of the `left:` lines."""
+        return {int(pid): why for why, pid in re.findall(r"^left: (.*?) \| pid ([0-9]+) \| ", out, re.M)}
+
+    def shows(self, rows, *argv, patch="", system="darwin"):
+        """The answer when ps shows ROWS, (pid, parent, group, state, command), and the tool itself, on SYSTEM."""
+        lines = ["%s %s %s %s %s" % row for row in rows]
+        fake = Path(self.dir) / "ps"
+        fake.write_text("#!/bin/sh\necho \"$PPID 1 $PPID S tool\"\ncat <<'EOF'\n%s\nEOF\n" % "\n".join(lines))
+        fake.chmod(0o755)
+        return self.left(*argv, patch="import sys; sys.platform = %r; run_limited.PS_PLACES = (%r,)\n%s" % (system, str(fake), patch))
 
     def test_a_child_that_ignores_the_stop_is_found_and_no_is_the_answer_until_it_is_gone(self):
-        group, kid, folder = self.orphan("run-0001", STUBBORN_KID)
-        os.killpg(group, signal.SIGTERM)                     # the stop that the child ignores
-        code, out, _ = self.left("--mark", folder, "--group", group)
-        self.assertEqual(code, 1)
-        self.assertIn("left: carries the mark | pid %d | group %d | " % (kid, group), out)
-        self.assertIn("1 left: mark %s, group %d\n" % (folder, group), out)
-        self.assertTrue(alive(kid))                          # it only lists
-        code, out, err = self.left("--mark", folder, "--group", group, "--end", kid)
-        self.assertEqual((code, err), (0, ""))
-        self.assertIn("gone: pid %d\n" % kid, out)
-        self.assertEqual(out.splitlines()[-1], "none left: mark %s, group %d" % (folder, group))
-        self.assertFalse(alive(kid))
-        self.assertEqual(self.left("--mark", folder, "--group", group)[:2],
-                         (0, "none left: mark %s, group %d\n" % (folder, group)))
+        proc, kid, folder = self.with_a_kid(STUBBORN_KID, "")
+        proc.wait(timeout=20)
+        os.killpg(proc.pid, signal.SIGTERM)                  # the stop that the child ignores
+        argv = ("--mark", folder, "--group", proc.pid)
+        code, out, err = self.left(*argv)
+        self.assertEqual((code, err, self.entries(out)), (1, "", {kid: "carries the mark"}))
+        self.assertEqual(out.splitlines()[-1], "1 left: mark %s, group %d" % (folder, proc.pid))
+        self.assertTrue(alive(kid))
+        os.kill(kid, signal.SIGKILL)                         # by hand
+        end = time.monotonic() + 20
+        while alive(kid) and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertEqual(self.left(*argv), (0, "none left: mark %s, group %d\n" % (folder, proc.pid), ""))
 
-    def test_a_process_that_left_the_group_is_found_by_the_folder(self):
-        proc, folder = self.begin("run-0001", SLEEPER)
-        code, out, _ = self.left("--mark", folder, "--end", proc.pid)
-        self.assertEqual((code, proc.wait(timeout=5)), (0, -signal.SIGTERM), out)
+    def test_no_signal_is_ever_sent_and_end_is_gone(self):
+        proc, folder = self.begin(RUN)
+        patch = "import os\ndef no(*a): raise SystemExit(77)\nos.kill = os.killpg = no"
+        self.assertEqual(self.left("--mark", folder, "--group", proc.pid, patch=patch)[0], 1)
+        self.assertEqual(self.left("--mark", folder, "--end", proc.pid)[:2], (2, ""))
+        self.assertIsNone(proc.poll())
 
-    def test_an_id_and_a_folder_match_whole_names_only(self):
-        ours, folder = self.begin("run-0001", SLEEPER)
-        others = [self.begin(name, SLEEPER)[0] for name in ("run-00012", "a-run-0001", "run-0001.2", "run-0001-b")]
-        for mark in ("run-0001", folder):
+    def test_a_longer_name_and_an_editor_on_a_file_of_the_run_are_listed_too(self):
+        # Wrong version: a list that leaves out what may be of the run.
+        ours, folder = self.begin(RUN)
+        others = [self.begin(name)[0] for name in (RUN + "2", "a-" + RUN, RUN + ".bak", RUN + " 2")]
+        editor = self.start(["-c", IDLE, str(folder / "notes.md")])
+        stranger = self.begin("run-%d-0002" % os.getpid())[0]
+        for mark in (RUN, str(folder), str(folder) + "/"):
             with self.subTest(mark=mark):
-                code, out, _ = self.left("--mark", mark)
-                self.assertEqual((code, re.findall("left: .*pid ([0-9]+)", out)), (1, [str(ours.pid)]))
-        # Wrong version: --end takes what it is given, also when another run holds that id.
-        code, out, _ = self.left("--mark", "run-0001", "--end", ",".join(str(proc.pid) for proc in [ours] + others))
-        self.assertEqual((code, out.count("left: not ended, it does not carry the mark | ")), (1, 4))
-        self.assertEqual([proc.poll() for proc in others], [None] * 4)
-        self.assertEqual(ours.wait(timeout=5), -signal.SIGTERM)
+                found = self.entries(self.left("--mark", mark)[1])
+                expected = {proc.pid for proc in [ours, editor] + others}
+                if mark != RUN:
+                    expected.remove(others[1].pid)           # its folder has another name from the start
+                self.assertEqual(found, dict.fromkeys(expected, "carries the mark"))
+                self.assertNotIn(stranger.pid, found)
 
-    def test_what_only_names_the_folder_is_listed_and_lives_when_it_is_not_named(self):
-        # Wrong version: --end ends all that match, an editor on a file of the run too.
-        proc, folder = self.begin("run-0001", SLEEPER)
-        editor = subprocess.Popen([sys.executable, "-S", "-c", "import signal, time; signal.alarm(60); time.sleep(60)",
-                                   str(folder / "notes.md")], start_new_session=True)
-        self.addCleanup(editor.wait)
-        self.addCleanup(editor.kill)
-        code, out, _ = self.left("--mark", folder)
-        self.assertEqual((code, set(re.findall("left: carries the mark . pid ([0-9]+)", out))),
-                         (1, {str(proc.pid), str(editor.pid)}))
-        code, out, _ = self.left("--mark", folder, "--end", proc.pid)
-        self.assertEqual((code, proc.wait(timeout=5), editor.poll()), (1, -signal.SIGTERM, None))
-        self.assertIn("left: carries the mark | pid %d | " % editor.pid, out)
-        self.assertEqual(out.splitlines()[-1], "1 left: mark %s" % folder)
-
-    def test_a_named_process_of_another_user_is_not_ended(self):
-        proc, folder = self.begin("run-0001", SLEEPER)
-        code, out, _ = self.left("--mark", "run-0001", "--end", proc.pid,
-                                 patch="import os; real = os.getuid(); os.getuid = lambda: real + 1")
-        self.assertEqual((code, proc.poll()), (1, None))
-        self.assertIn("left: not ended, it belongs to another user | pid %d | " % proc.pid, out)
-
-    def test_a_named_process_that_is_gone_is_said_and_does_not_count(self):
-        proc, folder = self.begin("run-0001", SLEEPER)
-        proc.kill()
-        proc.wait()
-        self.assertEqual(self.left("--mark", folder, "--end", proc.pid)[:2],
-                         (0, "not there: pid %d\nnone left: mark %s\n" % (proc.pid, folder)))
-
-    def test_a_member_without_the_mark_is_ended_only_beside_one_that_holds_it(self):
-        plain = "import signal, time; signal.alarm(60); time.sleep(60)"
-        code = HEAD + ("kid = subprocess.Popen([sys.executable, '-S', '-c', %r])\nmark('pid-kid', str(kid.pid))\n"
-                       "mark('pid-a'); time.sleep(60)" % plain)
-        proc, folder = self.begin("run-0001", code)
+    def test_group_and_mark_are_both_looked_at_and_each_entry_says_why(self):
+        # Wrong versions: the group only while one in it holds the mark; one word for both.
+        plain = HEAD + "kid = subprocess.Popen([sys.executable, '-S', '-c', %r])\nmark('pid-kid', str(kid.pid))\nmark('pid-a'); time.sleep(60)" % IDLE
+        proc, folder = self.begin(RUN, plain)
         kid = int((folder / "pid-kid").read_text())
         self.addCleanup(lambda: alive(kid) and os.kill(kid, signal.SIGKILL))
-        code, out, _ = self.left("--mark", "other-run-0002", "--group", proc.pid, "--end", "%d,%d" % (proc.pid, kid))
-        self.assertEqual(code, 1)
-        self.assertEqual(out.count("left: in the group, but nothing there holds a mark | "), 2)
-        self.assertEqual((alive(kid), proc.poll()), (True, None))
-        self.assertEqual(self.left("--mark", folder, "--group", proc.pid, "--end", "%d,%d" % (proc.pid, kid))[0], 0)
-        self.assertFalse(alive(kid))
+        outside = self.start(["-c", IDLE, str(folder)])
+        shares, carries = "only shares the group", "carries the mark"
+        for argv, found in ((("--mark", folder), {proc.pid: carries, outside.pid: carries}),
+                            (("--mark", folder, "--group", proc.pid), {proc.pid: carries, outside.pid: carries, kid: shares}),
+                            (("--mark", "other-" + RUN, "--group", proc.pid), {proc.pid: shares, kid: shares})):
+            with self.subTest(argv=argv):
+                code, out, _ = self.left(*argv)
+                self.assertEqual((code, self.entries(out)), (1, found))
 
-    def test_the_parent_of_the_call_is_refused_and_a_neighbour_in_its_group_is_only_listed(self):
+    def test_a_parent_of_the_call_is_shown_and_not_counted_and_its_other_child_is(self):
         # The shell holds the mark in its own command line, as the shell of an agent does.
-        neighbour = "import signal, time; signal.alarm(60); time.sleep(60)"
-        script = ('"$1" -S -c "$2" run-0001 & kid=$!; "$1" "$3" --left --mark run-0001 --end $$; code=$?; '
-                  'kill -0 $kid && echo lives; kill -9 $kid; exit $code')
-        tool = subprocess.run(["sh", "-c", script, "sh", sys.executable, neighbour, str(TOOL)], timeout=60,
-                              start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              universal_newlines=True)
-        lines = tool.stdout.splitlines()
-        self.assertEqual((tool.returncode, lines[-2:]), (1, ["2 left: mark run-0001", "lives"]), tool.stderr)
-        self.assertEqual(sorted(line.split(" | ")[0] for line in lines[:-2]),
-                         ["left: carries the mark", "left: not ended, it is this call or one of its parents"])
+        script = '"$1" -S -c "$2" %s & kid=$!; "$1" "$3" --left --mark %s; code=$?; kill -9 $kid; exit $code' % (RUN, RUN)
+        done = subprocess.run(["sh", "-c", script, "sh", sys.executable, IDLE, str(TOOL)], timeout=60, start_new_session=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        lines = done.stdout.splitlines()
+        self.assertEqual((done.returncode, len(lines), lines[-1]), (1, 3, "1 left: mark " + RUN), done.stderr)
+        self.assertTrue(lines[0].startswith("not counted: a parent of this call | pid "), lines)
+        self.assertTrue(lines[1].startswith("left: carries the mark | pid "), lines)
 
     def test_a_call_from_inside_the_group_is_a_usage_error(self):
-        script = '"$1" "$2" --left --mark run-0001 --group $$ --end $$; exit $?'
-        done = subprocess.run(["sh", "-c", script, "sh", sys.executable, str(TOOL)], timeout=60, start_new_session=True,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        done = subprocess.run(["sh", "-c", '"$1" "$2" --left --mark %s --group $$; exit $?' % RUN, "sh", sys.executable, str(TOOL)],
+                              timeout=60, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
         self.assertEqual((done.returncode, done.stdout), (2, ""))
         self.assertIn("inside --group", done.stderr)
 
+    def test_a_folder_that_is_not_there_gets_a_note(self):
+        gone = os.path.join(self.dir, RUN)
+        code, out, err = self.left("--mark", gone)
+        self.assertEqual((code, out), (0, "none left: mark %s\n" % gone))
+        self.assertEqual(err, "run_limited: note: the folder of a --mark is not there; look for a typing error: %s\n" % gone)
+
+    def test_a_command_line_that_is_not_readable_is_listed_and_never_none_left(self):
+        # Wrong versions: an empty command line holds no mark, so nothing is left; the answer is 1, as if it were known.
+        for text in ("", "(python3.14)"):
+            with self.subTest(text=text):
+                code, out, _ = self.shows([(7001, 1, 7001, "S", text), (7002, 1, 7002, "S", "other"), (7003, 1, 7003, "Z", "(gone)")],
+                                          "--mark", RUN)
+                self.assertEqual((code, self.entries(out)), (2, {7001: "not readable, look yourself"}))
+                self.assertEqual(out.splitlines()[-1], "1 left, 1 of them not readable: mark " + RUN)
+        code, out, _ = self.shows([(7001, 1, 7001, "S", ""), (7002, 1, 7002, "S", RUN)], "--mark", RUN)
+        self.assertEqual((code, out.splitlines()[-1]), (2, "2 left, 1 of them not readable: mark " + RUN))
+
+    def test_linux_reads_the_whole_command_line_from_proc(self):
+        # Wrong versions: the text of ps, which can be cut; a thread of the kernel, or one that ended, as not readable.
+        def stat(state, flags):
+            return b"7 (a) b) %s 1 1 1 0 -1 %d 0 0" % (state, flags)
+        zero = b"\0"
+        cases = (((b"sh" + zero + b"x" * 200000 + RUN.encode() + zero, stat(b"S", 0)), "sh " + "x" * 200000 + RUN),
+                 ((b"", stat(b"S", 0x400000)), None), ((b"", stat(b"S", 0x208040)), ""), ((b"", stat(b"Z", 0)), ""),
+                 ((FileNotFoundError(), None), ""), ((ProcessLookupError(), None), ""), ((PermissionError(), None), None), ((b"", b"odd"), None))
+        for (command, state), expected in cases:
+            def opened(path, mode):
+                data = command if path == "/proc/7/cmdline" else state
+                if isinstance(data, Exception):
+                    raise data
+                return io.BytesIO(data)
+            with self.subTest(command=repr(command)[:40], state=state), mock.patch("builtins.open", opened):
+                self.assertEqual(run_limited.linux_command(7), expected)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "/proc is on Linux only")
+    def test_the_real_proc_shows_a_command_line_and_nothing_for_a_pid_that_is_gone(self):
+        proc = self.start(["-c", "import time; time.sleep(60)", RUN])
+        self.assertIn(RUN, run_limited.linux_command(proc.pid))
+        self.assertEqual(run_limited.linux_command(2 ** 22 + 5), "")
+
+    def test_tmp_and_private_tmp_are_the_same_on_macos_only(self):
+        name = "/tmp/" + RUN
+        for system, same in (("darwin", True), ("linux", False)):
+            with self.subTest(system=system), mock.patch.object(sys, "platform", system), mock.patch.object(run_limited, "put"):
+                self.assertEqual(name in run_limited.mark_names("/private" + name), same)
+
+    def test_a_line_cannot_be_forged_by_a_command_line(self):
+        out = self.shows([(7001, 1, 7001, "S", RUN + "\rnone left: \x1b[1m")], "--mark", RUN)[1]
+        self.assertIn("| %s?none left: ?[1m\n" % RUN, out)
+
     def test_a_process_list_that_cannot_be_read_is_never_none_left(self):
-        fakes = {"fails": "exit 1", "empty": "exit 0", "odd": "echo nonsense", "half": "echo '1 0 1 S'",
-                 "not the tool": "echo '1 0 1 S Sun Dec 27 10:00:00 2026 init'"}
+        fakes = {"fails": "exit 1", "empty": "exit 0", "odd": "echo nonsense", "half": "echo '1 0 S'",
+                 "not the tool": "echo '1 0 1 S init'"}
+        places = [str(Path(self.dir) / "nothing-here")]
         for name, body in fakes.items():
-            folder = Path(self.dir) / name
-            folder.mkdir()
-            (folder / "ps").write_text("#!/bin/sh\n%s\n" % body)
-            (folder / "ps").chmod(0o755)
-        for path in [str(Path(self.dir) / name) for name in fakes] + [str(Path(self.dir) / "nothing-here")]:
-            with self.subTest(path=path):
-                code, out, err = self.left("--mark", "run-0001", "--end", "12345", patch="import os; os.environ['PATH'] = %r" % path)
+            path = Path(self.dir) / name
+            path.write_text("#!/bin/sh\n%s\n" % body)
+            path.chmod(0o755)
+            places.append(str(path))
+        for place in places:
+            with self.subTest(place=place):
+                # a name with no slash in it is looked up in PATH, and is not there
+                last = "no-such-ps" if place == places[0] else place
+                code, out, err = self.left("--mark", RUN, patch="run_limited.PS_PLACES = (%r, %r)" % (places[0], last))
                 self.assertEqual((code, out), (2, ""))
                 self.assertIn("the process list cannot be read, so it is not known what is left", err)
 
-    def test_a_user_with_a_negative_number_does_not_make_the_list_unreadable(self):
-        # macOS shows `nobody` as -2.
-        row = run_limited.ROW.fullmatch("  412     1   412    -2 Ss   Sun Dec 27 10:00:00 2026     /usr/sbin/some -d")
-        self.assertEqual(row.groups()[3:5] + row.groups()[6:], ("-2", "Ss", "    /usr/sbin/some -d"))
-
-    def test_a_process_that_cannot_be_ended_is_left(self):
-        proc, folder = self.begin("run-0001", SLEEPER)
-        patch = ("import os\ndef no(*a): raise PermissionError(1, 'Operation not permitted')\n"
-                 "os.kill = no; run_limited.AFTER_KILL = 0.5")
-        code, out, _ = self.left("--mark", folder, "--end", proc.pid, patch=patch)
-        self.assertEqual(code, 1)
-        self.assertIn("left: no signal can be sent: Operation not permitted | pid %d | " % proc.pid, out)
+    def test_the_ps_of_the_system_comes_before_one_in_path(self):
+        self.assertEqual(run_limited.PS_PLACES, ("/bin/ps", "/usr/bin/ps", "ps"))
+        fake = Path(self.dir) / "ps"
+        fake.write_text("#!/bin/sh\nexit 1\n")
+        fake.chmod(0o755)
+        self.assertEqual(self.left("--mark", RUN, patch="import os; os.environ['PATH'] = %r" % str(self.dir))[0], 0)
 
     def test_an_answer_that_cannot_be_written_is_not_0(self):
-        done = subprocess.run([sys.executable, str(TOOL), "--left", "--mark", "run-0001"], stderr=subprocess.PIPE,
+        done = subprocess.run([sys.executable, str(TOOL), "--left", "--mark", RUN], stderr=subprocess.PIPE,
                               preexec_fn=lambda: os.close(1), timeout=60)
         self.assertEqual(done.returncode, 2)
 
-    def test_marks_that_others_hold_too_are_refused(self):
+    def test_marks_that_are_too_wide_are_refused(self):
         home, temp = os.path.expanduser("~"), tempfile.gettempdir()
-        marks = ["", " ", "run-1", "python-worker", "/", home, os.path.dirname(home), temp, "a/run-0001", "/x/../run-0001",
-                 "/x//run-0001", "run-0001\\", "run-0001\n", "run-\u00e9-0001"] + (["/usr/bin"] if os.getuid() else [])
-        for mark in marks:
+        for mark in ("", " ", "run-1", "python-worker", "/", home, os.path.dirname(home), temp, "a/run-0001", "/x/../run-0001",
+                     "/x//run-0001", "run-0001\\", "run-0001\n", "run-\u00e9-0001"):
             with self.subTest(mark=mark):
                 code, out, err = self.left("--mark", mark)
                 self.assertEqual((code, out, err.count("\n")), (2, "", 1), err)
                 self.assertIn("usage error", err)
-        for argv in ([], ["--mark", "run-0001", "--group", "1"], ["--mark", "run-0001", "--group", "0"],
-                     ["--mark", "run-0001", "--", "true"], ["--mark", "run-0001", "--end"],
-                     ["--mark", "run-0001", "--end", "all"], ["--mark", "run-0001", "--end", "12,"]):
+        for argv in ([], ["--mark", RUN, "--group", "1"], ["--mark", RUN, "--group", "0"], ["--mark", RUN, "--", "true"]):
             with self.subTest(argv=argv):
                 self.assertEqual(self.left(*argv)[:2], (2, ""))
+
+    def test_the_help_says_what_the_list_cannot_see(self):
+        code, out, _ = self.left("--help")
+        text = " ".join(out.split())
+        self.assertEqual(code, 0)
+        for words in ("It sends no signal", "A process that changed its title is not seen; a longer name that holds the mark is listed too."):
+            self.assertIn(words, text)
+        self.assertNotIn("--end", text + run_limited.__doc__)
 
 
 class TextTests(Case):

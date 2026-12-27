@@ -2,8 +2,11 @@
 
 All notable changes are listed here, in the keep-a-changelog style.
 
-## Unreleased
+## 0.1.14 - not released yet
 
+- A stopped run shows what is left of it (#18): `tools/run_limited.py --left --mark <folder or id> [--group <pgid>]` lists each process that carries the mark or only shares the group, and says which. It sends no signal. `conduct.md`: a run counts as stopped only with an empty list, or with each entry named that is not the run's.
+- `tools/lead_handover.py mark` refuses a `next.md` over 6,144 bytes and says what to move where (#20); `check` still only notes it.
+- `kit/skills` and `kit/agents` without the walkthrough hold 22,200 words, against 22,148 in 0.1.13.
 - README: a short front page with an example, what you get, when to use it and the status. Its details moved whole to the new page `docs/reference.md`, and its "Not verified" list to `docs/not-verified.md`.
 - Corrected: README, `docs/oversee.md`, `docs/not-verified.md` and the oversee picture said that `oversee` has not run with Agora. Since 2026-12-24 one project has been run with it through Agora, by a small command-line client and not through the MCP tools; no record of a run is published.
 

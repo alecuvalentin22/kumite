@@ -39,9 +39,9 @@ def latest(text=None):
     return text.split("## [0.1.11]", 1)[1].split("## [0.1.10]", 1)[0]
 
 
-def newest():
-    """The first entry of the CHANGELOG, whatever its number is."""
-    return re.split(r"## \[", flat("CHANGELOG.md"), maxsplit=2)[1]
+def newest(text=None):
+    """The first entry of the CHANGELOG, whatever its number is: a release, `## [x.y.z]`, or `## x.y.z - not released yet`."""
+    return re.split(r"## (?=\[|\d+\.\d+\.\d+ - not released yet)", text or flat("CHANGELOG.md"), maxsplit=2)[1]
 
 
 def kit_without_walkthrough():
@@ -523,6 +523,13 @@ class NewestEntryTests(unittest.TestCase):
     def test_the_word_count_of_the_newest_entry_is_the_count_of_the_kit(self):
         kit = kit_without_walkthrough()
         self.assertIn("hold {:,} words".format(sum(len(p.read_text(encoding="utf-8").split()) for p in kit)), newest())
+
+    def test_an_entry_that_is_not_released_yet_is_the_newest_one(self):
+        # Wrong versions: the count of the last release is compared with a later text; a heading in other words hides the release.
+        old = "## [0.1.13] - 2026-12-26 - b "
+        self.assertEqual(newest("# C ## 0.1.14 - not released yet - a " + old), "0.1.14 - not released yet - a ")
+        self.assertEqual(newest("# C ## [0.1.14] - 2026-12-28 - a " + old), "[0.1.14] - 2026-12-28 - a ")
+        self.assertEqual(newest("# C ## 0.1.14 - soon - a " + old), "[0.1.13] - 2026-12-26 - b ")
 
 
 class CommandLineSideFixTests(unittest.TestCase):

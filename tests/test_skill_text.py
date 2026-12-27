@@ -425,10 +425,10 @@ class R019TextTests(unittest.TestCase):
     def test_a_stopped_run_shows_that_nothing_is_left(self):
         launch = section(read_kit("kit/skills/conduct.md"), "## Launch")
         self.assertEqual(missing_phrases(launch, [
-            "`python3 <kit>/tools/run_limited.py --left --mark <folder or id> --group <pgid>`: list first, then name what to end (`--end <pid>,<pid>`).",
-            '"Stopped" counts only with `none left`, or a reason for each one left, in the log.', "its pid, process group, command and output file"]), [])
-        self.assertIn("`next.md` names each run left running with its process group and mark, not only a pid.",
-                      section(read_kit("kit/skills/handover.md"), HAND_BACK))
+            "After a stop, list what is left (`run_limited.py --left`), look at each, end the run's by hand, list again:",
+            '"Stopped" counts only with an empty list or every other entry named (editor, agent).',
+            "its pid, its process group, its command and its output file"]), [])
+        self.assertNotIn("--end", launch)
 
     def test_report_cites_the_commit(self):
         body = section(read_kit("kit/skills/conduct.md"), "## Questions for the owner")
@@ -2262,7 +2262,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             "`tools/lead_handover.py` checks forms, hashes, task states it is told and pids, not whether an entry or an answer is true",
             "`ps -p` cannot tell a pid that another process took",
             "Not run live: `WAIT` and a hand-back with agents or processes running (resume, wrapper restart, `no-file`, late files)",
-            "Checked by nothing: whether every running agent, process and wait was passed to `mark`. `mark` and `check` note a `next.md` over 4,096 bytes or one that cannot be read; the note is advice and stops nothing.",
+            "Checked by nothing: whether every running agent, process and wait was passed to `mark`. `mark` and `check` note a `next.md` over 4,096 bytes or one that cannot be read; the note is advice and stops nothing. Over 6,144 bytes `mark` refuses, and `check` still only notes it.",
             "Neither judges truth; the main session decides."]), [])
         # Wrong version: the list of what no harness has shown is taken out.
         untested = body.split("Not tested on any harness: ")[1].split(". ")[0]
@@ -2363,9 +2363,8 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
                       '"not shown">`.', self.one_line(focus, "- `log.md`"))
         self.assertIn("the exit condition (stop even if the goal is unmet)", self.one_line(focus, "- `charter.md`"))
         self.assertIn("`mark` and `check` note a longer `next.md`; `mark` refuses above 6 KB", self.one_line(focus, "- Size:"))
-        self.assertIn("what you cut leaves a reference", self.one_line(focus, "- Size:"))
-        self.assertIn("into each brief for an orchestrator. It names the files to read with line ranges, and allows to follow a "
-                      "reference.", section(text, HAND_BACK))
+        self.assertIn("Detail of closed rows goes to `log.md`; leave references.", self.one_line(focus, "- Size:"))
+        self.assertIn("into each brief for an orchestrator, names files with line ranges and allows following references.", section(text, HAND_BACK))
         self.assertNotIn("size", section(text, "## Not verified"))
         self.assertIn("or whether every running agent, process and wait was passed to `mark`", section(text, "## Not verified"))
 

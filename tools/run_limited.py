@@ -3,7 +3,7 @@
 
   run_limited.py --minutes <n> [--files <n>] [--stdin <file>] [--exit-file <file>]
                  -- <command> [<argument> ...]
-  run_limited.py --left --mark <folder or id>... [--group <pgid>] [--end <pid>,<pid>]      what is left of a stopped run
+  run_limited.py --left --mark <folder or id>... [--group <pgid>]      list what is left of a stopped run
 
 Standard library only, Python 3.9, macOS and Linux. The command sees the file named by
 --stdin as its stdin, or an empty one (/dev/null); never the caller's. Its stdout and stderr
@@ -35,24 +35,20 @@ made in the meantime stays as it is, and the exit code is 2.
 Outside the promise: a process that starts a new session of its own leaves the group and is
 not ended; and KILL sent to the tool itself ends it with nothing done to the group. For both: --left.
 
---left (the first argument) starts nothing. It lists what `ps` shows of a run: each process whose
-command line holds a --mark as a whole name (`run-7` is not in `run-71`), and each process of
---group while one that holds a mark is in it, since a group number can belong to others later.
-It ends nothing by itself: an
-editor or an agent that names the folder in its command line holds the mark too. So list first, then
-name what to end. --end takes process ids from that list. A new look comes before each signal, and
-one gets TERM, after 10 seconds KILL, for at most 5 seconds, only if it still carries the mark then,
-belongs to this user and is not the tool or one of its parents. Then it looks again. Printed on
-stdout: `ending:` and `gone:` for the named ones, `not there:` for one that ended before, `left:` what
-carries the mark or was named and is still there, with the reason, and `none left: ...` or `<n> left`.
-A process of --group with nothing in it that holds a mark is left too, and never ended. The tool and
-its parents count only when they are named, and a zombie never (it has ended). A --mark is a folder
-(absolute, not one that holds the home or the temp folder, nor one of another user) or an id (8
-characters or more, one a digit), in printable ASCII without a backslash. Exit code: 0 none left;
-1 something is there; 2 a usage error, or a process list that cannot be read, then it is not known
-what is left.
-Not seen: a process outside the group that names no mark (a folder it only works in, a relative
-path), one on another machine or in a container, and one that `ps` does not show to this user.
+--left (the first argument) starts nothing and sends no signal: it lists what `ps` shows of a run. Look at
+each entry, end the run's own by hand, list again. An entry is `left: carries the mark` (its command
+line holds a --mark), `left: only shares the group` (it is in --group, and a group number can belong to
+others later) or `left: not readable, look yourself` (its command line is missing or cut, so it may be
+of the run or not). The list errs to too much: an editor or an agent that names the folder is in it, and a
+longer name that holds the mark is too (`run-00012` for `run-0001`). A parent of this call that holds the
+mark is shown as `not counted`; a zombie is not shown, it has ended. The last line is `none left: ...` or
+`<n> left: ...`. A --mark is a folder (absolute, not one that holds the home or the temp folder) or an id
+(8 characters or more, one a digit), in printable ASCII without a backslash. A folder that does not exist
+gets a note on stderr: look for a typing error. Exit code: 0 none left; 1 something is there; 2 a usage
+error, a process list that cannot be read, or an entry that is not readable: then it is not known.
+Not seen: a process outside the group that names no mark (a folder it only works in, a relative path or
+another path to it), one that changed its title, one on another machine or in a container, and one that
+`ps` does not show to this user.
 """
 import argparse
 import math
@@ -73,6 +69,8 @@ AFTER_KILL = 5             # seconds to wait for the group to be gone after KILL
 PUT_WAIT = 0.5             # seconds a line may wait for room in a full stderr before the tool goes on
 TICK = 0.02
 LOOK = 0.2                 # seconds between two looks at the process list
+LOOKS = 3                  # looks before an entry counts as not readable: one that just starts or ends is so for a moment
+PS_PLACES = ("/bin/ps", "/usr/bin/ps", "ps")      # the first that is there; the last one is looked up in PATH
 SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 
 
@@ -321,9 +319,9 @@ def run(args, command, stdin_fd):
 
 # -- what is left of a stopped run -------------------------------------------------
 
-Row = namedtuple("Row", "pid parent group user state start command")
-# macOS shows the user `nobody` as -2
-ROW = re.compile(r"\s*([0-9]+)\s+([0-9]+)\s+([0-9]+)\s+(-?[0-9]+)\s+(\S+)\s+([A-Z][a-z]{2} +[A-Z][a-z]{2} +[0-9]+ [0-9:]{8} [0-9]{4})(?:\s(.*))?")
+Row = namedtuple("Row", "pid parent group state command")      # command: None when it is not readable
+ROW = re.compile(r"\s*([0-9]+)\s+([0-9]+)\s+([0-9]+)\s+(\S+)(?:\s(.*))?")
+KERNEL_THREAD = 0x00200000                                     # PF_KTHREAD in the flags of /proc/<pid>/stat
 
 
 def group_number(text):
@@ -332,20 +330,14 @@ def group_number(text):
     return int(text)
 
 
-def process_ids(text):
-    if not re.fullmatch(r"[1-9][0-9]{0,9}(?:,[1-9][0-9]{0,9})*", text):
-        raise argparse.ArgumentTypeError("not process ids with a comma between them")
-    return {int(pid) for pid in text.split(",")}
-
-
-def mark_pattern(text):
-    """The pattern that finds one --mark in a command line, or a usage error for a mark that others can hold too."""
+def mark_names(text):
+    """The texts that show one --mark in a command line, or a usage error for a mark that is too wide to tell anything."""
     if not re.fullmatch(r"[!-\[\]-~](?:[ -\[\]-~]*[!-\[\]-~])?", text):
         raise Usage("a --mark is printable ASCII without a backslash or a space at its ends")
     if "/" not in text:
         if len(text) < 8 or not re.search("[0-9]", text):
             raise Usage("a --mark that is an id has 8 characters or more, one of them a digit")
-        return r"(?<![A-Za-z0-9_-])%s(?![A-Za-z0-9_-]|\.[0-9])" % re.escape(text)
+        return {text}
     folder = text.rstrip("/")
     if not text.startswith("/") or not folder or os.path.normpath(folder) != folder:
         raise Usage("a --mark that is a folder is an absolute path with no `.`, `..` or empty part")
@@ -353,23 +345,43 @@ def mark_pattern(text):
     for wide in (os.path.expanduser("~"), tempfile.gettempdir()):
         if (os.path.realpath(wide) + "/").startswith(real.rstrip("/") + "/"):
             raise Usage("the --mark folder holds the home or the temp folder: other programs name it too")
-    try:
-        foreign = os.stat(real).st_uid != os.getuid()
-    except FileNotFoundError:              # removed already: its name is still in the command lines
-        foreign = False
-    except OSError as err:
-        raise Usage("the --mark folder cannot be looked up: %s" % (err.strerror or "error"))
-    if foreign:
-        raise Usage("the --mark folder belongs to another user")
+    if not os.path.isdir(folder):          # removed already, or a typing error
+        put("run_limited: note: the folder of a --mark is not there; look for a typing error: %s" % folder)
     names = {folder, real}
-    names |= {name[len("/private"):] for name in names if re.match("/private/(?:tmp|var)/", name)}      # macOS
-    return r"(?<![A-Za-z0-9_.~+@-])(?:%s)(?![A-Za-z0-9_.~+@-])" % "|".join(re.escape(name) for name in sorted(names))
+    if sys.platform == "darwin":           # /tmp and /var are links into /private there
+        names |= {name[len("/private"):] for name in names if re.match("/private/(?:tmp|var)/", name)}
+    return names
+
+
+def linux_command(pid):
+    """The whole command line from /proc (`ps` can cut it), None when it is not readable, "" for what has none to
+    read: a process that ended in the meantime, or a thread of the kernel."""
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as file:
+            data = file.read().rstrip(b"\0")
+        if data:
+            return data.replace(b"\0", b" ").decode("ascii", "backslashreplace")
+        with open("/proc/%d/stat" % pid, "rb") as file:
+            fields = file.read().rpartition(b")")[2].split()
+        return "" if fields[0] in (b"Z", b"X") or int(fields[6]) & KERNEL_THREAD else None
+    except (FileNotFoundError, ProcessLookupError):
+        return ""
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def command_line(pid, text):
+    """The command line of a process that `ps` shows as `text`; None when it is not readable."""
+    if sys.platform.startswith("linux"):
+        return linux_command(pid)
+    # macOS: `(name)` stands for a command line that ps cannot read
+    return None if not text or re.fullmatch(r"\(.*\)", text) else text
 
 
 def process_list():
     """{pid: Row} of every process that `ps` shows. A line that cannot be read makes the whole list unreadable."""
-    command = ["ps", "-A", "-ww"]
-    for name in ("pid", "ppid", "pgid", "uid", "stat", "lstart", "command"):
+    command = [next(place for place in PS_PLACES if "/" not in place or os.path.exists(place)), "-A", "-ww"]
+    for name in ("pid", "ppid", "pgid", "stat", "command"):
         command += ["-o", name + "="]
     try:
         done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -382,12 +394,9 @@ def process_list():
     for line in done.stdout.decode("ascii", "backslashreplace").split("\n"):
         found = ROW.fullmatch(line)
         if found:
-            pid, parent, group, user, state, start, text = found.groups()
-            try:
-                start = time.mktime(time.strptime(start, "%a %b %d %H:%M:%S %Y"))
-            except (ValueError, OverflowError):
-                raise Unreadable("ps shows a start time that is none")
-            rows[int(pid)] = Row(int(pid), int(parent), int(group), int(user), state, start, (text or "").strip())
+            pid, parent, group = map(int, found.groups()[:3])
+            state, text = found.group(4), (found.group(5) or "").strip()
+            rows[pid] = Row(pid, parent, group, state, "" if state.startswith("Z") else command_line(pid, text))
         elif line.strip():
             raise Unreadable("ps shows a line in another form")
     if os.getpid() not in rows:
@@ -395,89 +404,75 @@ def process_list():
     return rows
 
 
-def look(pattern, group, known):
-    """One look: (every process that has not ended, the pids of the tool and its parents, the pids that carry the mark, the
-    pids in the group while nothing there holds one). `known` holds what carried it at an earlier look: such a process
-    still does under another command line, and shows whose the group is."""
+def look(names, group):
+    """One look: ([(why, Row)] of what is left, [Row] of the parents of this call that would be in it, how many are not readable)."""
     rows, callers, pid = process_list(), set(), os.getpid()
     while pid in rows and pid not in callers:
         callers.add(pid)
         pid = rows[pid].parent
     if group in {rows[pid].group for pid in callers}:
         raise Usage("the call comes from inside --group %d" % group)
-    alive = {row.pid: row for row in rows.values() if not row.state.startswith("Z")}
-    live = [row for row in alive.values() if row.pid > 1 and row.pid not in callers]
-    # the start time on Linux can differ by a second between two looks
-    sure = {row.pid for row in live if pattern.search(row.command) or row.pid in known
-            and known[row.pid].group == row.group and abs(known[row.pid].start - row.start) <= 2}
-    if any(row.group == group for row in live if row.pid in sure):
-        sure |= {row.pid for row in live if row.group == group}
-    return alive, callers, sure, {row.pid for row in live if row.group == group} - sure
+    entries, parents, dark = [], [], 0
+    for pid, row in sorted(rows.items()):
+        if row.state.startswith("Z") or pid == os.getpid():
+            continue
+        if row.command is None:
+            why = "not readable, look yourself"
+        elif any(name in row.command for name in names):
+            why = "carries the mark"
+        elif row.group == group:
+            why = "only shares the group"
+        else:
+            continue
+        if pid in callers and row.command is not None:
+            parents.append(row)
+        else:
+            entries.append((why, row))
+            dark += row.command is None
+    return entries, parents, dark
 
 
 def say(line):
     """One line on stdout, past the buffer; an answer that cannot be written is an error, not a yes."""
-    data = (line + "\n").encode("ascii", "backslashreplace")
+    data = (re.sub(r"[\0-\x1f\x7f]", "?", line) + "\n").encode("ascii", "backslashreplace")
     while data:
         data = data[os.write(1, data):]
 
 
 def shown(row):
-    return "pid %d | group %d | %.160s" % (row.pid, row.group, row.command)
+    return "pid %d | group %d | %.160s" % (row.pid, row.group, "" if row.command is None else row.command)
 
 
 def left(argv):
     parser = Parser(prog="run_limited.py --left", allow_abbrev=False,
-                    description="List what is left of a stopped run; --end ends the ones of that list that it names.",
-                    epilog="Exit code: 0 none left; 1 something is there; 2 a usage error, or a process list that cannot "
-                           "be read. List first, then name what to end. The limits stand at the top of the tool's file.")
+                    description="List what is left of a stopped run. It sends no signal: look at each entry, end the run's own by "
+                                "hand, list again.",
+                    epilog="Exit code: 0 none left; 1 something is there; 2 a usage error, or a process list or an entry that is "
+                           "not readable. A process that changed its title is not seen; a longer name that holds the mark is "
+                           "listed too. The other limits stand at the top of the tool's file.")
     parser.add_argument("--left", action="store_true", required=True, help="the first argument: this form")
     parser.add_argument("--mark", action="append", required=True, metavar="<folder or id>",
-                        help="a folder or an id that only the command lines of this run hold; repeatable")
-    parser.add_argument("--group", type=group_number, metavar="<pgid>", help="the process group of the run")
-    parser.add_argument("--end", type=process_ids, default=set(), metavar="<pid>,<pid>",
-                        help="end these processes of the list, each only while it carries the mark; then look again")
+                        help="a folder or an id that the command lines of this run hold; repeatable")
+    parser.add_argument("--group", type=group_number, metavar="<pgid>",
+                        help="the process group of the run; its members are listed too")
     args = parser.parse_args(argv)
-    pattern = re.compile("|".join(mark_pattern(text) for text in args.mark))
-    known, told, refused, idle, start = {}, {}, {}, 0, time.monotonic()
-    while True:
-        alive, callers, sure, unsure = look(pattern, args.group, known)
-        known.update({pid: alive[pid] for pid in sure})
-        targets = [alive[pid] for pid in sorted(sure & args.end) if alive[pid].user == os.getuid()]
-        idle = 0 if targets else idle + 1
-        spent = time.monotonic() - start
-        if idle == 2 or targets and spent >= GRACE + AFTER_KILL:
+    names = set().union(*[mark_names(text) for text in args.mark])
+    for turn in range(LOOKS):
+        if turn:
+            time.sleep(LOOK)
+        entries, parents, dark = look(names, args.group)
+        if not dark:
             break
-        for row in targets:
-            number_ = signal.SIGKILL if spent >= GRACE else signal.SIGTERM
-            if row.pid not in told:
-                say("ending: " + shown(row))
-            if told.get(row.pid) != number_:
-                told[row.pid] = number_
-                try:
-                    os.kill(row.pid, number_)
-                except ProcessLookupError:
-                    pass
-                except OSError as err:
-                    refused[row.pid] = "no signal can be sent: %s" % (err.strerror or "error")
-        time.sleep(LOOK)
-    for word, pids in (("gone", set(told) - set(alive)), ("not there", args.end - set(told) - set(alive))):
-        if pids:
-            say("%s: %s" % (word, ", ".join("pid %d" % pid for pid in sorted(pids))))
-    count = 0
-    for pid in sorted(sure | unsure | args.end & set(alive)):
-        named = pid in args.end
-        why = ("not ended, it is this call or one of its parents" if pid in callers else
-               "in the group, but nothing there holds a mark" if pid in unsure else
-               "not ended, it does not carry the mark" if pid not in sure else
-               "carries the mark" if not named else
-               "not ended, it belongs to another user" if alive[pid].user != os.getuid() else
-               refused.get(pid, "still there after KILL"))
-        say("left: %s | %s" % (why, shown(alive[pid])))
-        count += 1
+    for row in parents:
+        say("not counted: a parent of this call | " + shown(row))
+    for why, row in entries:
+        say("left: %s | %s" % (why, shown(row)))
     where = "mark %s%s" % (", ".join(args.mark), "" if args.group is None else ", group %d" % args.group)
-    say("%d left: %s" % (count, where) if count else "none left: " + where)
-    return 1 if count else 0
+    if not entries:
+        say("none left: " + where)
+        return 0
+    say("%d left%s: %s" % (len(entries), ", %d of them not readable" % dark if dark else "", where))
+    return 2 if dark else 1
 
 
 def main_left(argv):
