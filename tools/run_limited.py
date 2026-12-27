@@ -322,7 +322,8 @@ def run(args, command, stdin_fd):
 # -- what is left of a stopped run -------------------------------------------------
 
 Row = namedtuple("Row", "pid parent group user state start command")
-ROW = re.compile(r"\s*([0-9]+)\s+([0-9]+)\s+([0-9]+)\s+([0-9]+)\s+(\S+)\s+([A-Z][a-z]{2} +[A-Z][a-z]{2} +[0-9]+ [0-9:]{8} [0-9]{4})(?:\s(.*))?")
+# macOS shows the user `nobody` as -2
+ROW = re.compile(r"\s*([0-9]+)\s+([0-9]+)\s+([0-9]+)\s+(-?[0-9]+)\s+(\S+)\s+([A-Z][a-z]{2} +[A-Z][a-z]{2} +[0-9]+ [0-9:]{8} [0-9]{4})(?:\s(.*))?")
 
 
 def group_number(text):

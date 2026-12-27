@@ -746,6 +746,11 @@ class LeftTests(Case):
                 self.assertEqual((code, out), (2, ""))
                 self.assertIn("the process list cannot be read, so it is not known what is left", err)
 
+    def test_a_user_with_a_negative_number_does_not_make_the_list_unreadable(self):
+        # macOS shows `nobody` as -2.
+        row = run_limited.ROW.fullmatch("  412     1   412    -2 Ss   Sun Dec 27 10:00:00 2026     /usr/sbin/some -d")
+        self.assertEqual(row.groups()[3:5] + row.groups()[6:], ("-2", "Ss", "    /usr/sbin/some -d"))
+
     def test_a_process_that_cannot_be_ended_is_left(self):
         proc, folder = self.begin("run-0001", SLEEPER)
         patch = ("import os\ndef no(*a): raise PermissionError(1, 'Operation not permitted')\n"
