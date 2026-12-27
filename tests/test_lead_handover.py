@@ -366,12 +366,37 @@ class NextSize(Base):
         # Wrong version: a file that is no UTF-8 has no size and passes the hard limit.
         argv = ("mark", "--focus", self.focus, "--kit", "0.1.9")
         for size, code, first in ((6145, 1, "refused: next.md: 6145 bytes, over 6144. "), (6144, 0, "note: next.md: 6144 bytes, over 4096: "),
-                                  (9, 0, "note: next.md: not readable as UTF-8")):
+                                  (9, 0, "note: next.md: cannot be read as text")):
             with self.subTest(size=size):
                 (self.focus / "next.md").write_bytes(b"\xff" * size)
                 done, out, err = run_tool(*argv)
                 self.assertEqual((done, bool(out)), (code, not code), err)
                 self.assertTrue(err.startswith(first), err)
+
+    def test_a_next_md_that_cannot_be_read_is_refused_by_its_size_too(self):
+        # Wrong version: the size comes from an open file, so one with no read permission passes the hard limit.
+        argv = ("mark", "--focus", self.focus, "--kit", "0.1.9")
+        for size, code, first in ((6145, 1, "refused: next.md: 6145 bytes, over 6144. "), (9, 0, "note: next.md: cannot be read as text")):
+            with self.subTest(size=size):
+                self.put("x" * size)
+                real = os.open
+
+                def closed(path, *rest, **kw):
+                    if str(path).endswith("next.md"):
+                        raise PermissionError(13, "Permission denied")
+                    return real(path, *rest, **kw)
+                with mock.patch("os.open", closed):
+                    done, out, err = run_tool(*argv)
+                self.assertEqual((done, bool(out)), (code, not code), err)
+                self.assertTrue(err.startswith(first), err)
+
+    def test_the_refusal_names_the_undeclared_paths_in_the_result_to_write(self):
+        # Wrong version: always `as listed`, so the paths are lost from the log.
+        self.put("x" * 6145)
+        for argv, files in (((), "as listed"), (("--undeclared", "a.md", "b c.md"), "undeclared: a.md, b c.md")):
+            with self.subTest(argv=argv):
+                err = run_tool("mark", "--focus", self.focus, "--kit", "0.1.9", *argv)[2]
+                self.assertIn("`- Result: fail - mark refused | new files: %s (intent <its number>)`" % files, err)
 
     def test_a_refused_hand_back_is_closed_shortened_and_handed_back_again(self):
         # Wrong version: the first Intent stays open, and K5 fails for the next lead.
@@ -380,6 +405,7 @@ class NextSize(Base):
             checker.run()
             return checker.failures
         argv = ("mark", "--focus", self.focus, "--kit", "0.1.9")
+        self.write("charter.md", "# Charter\n", -100)
         self.put("x" * 6145)
         code, out, err = run_tool(*argv)
         self.assertEqual((code, out), (1, ""))
@@ -389,7 +415,7 @@ class NextSize(Base):
             with self.subTest(closing=closing):
                 self.put("x" * 6145)
                 self.write("log.md", LOG + "\n" + entry(13, closing), -90)
-                self.put("# Next\n\nHistory: log.md, entry 13\n")
+                self.put("# Next\n\nIntent: 14 %s\nHistory: log.md, entry 13\n" % HAND_BACK[len("- Intent: "):])
                 self.append(again)
                 code, out, err = run_tool(*argv)
                 self.assertEqual((code, err), (0, ""))
@@ -399,11 +425,16 @@ class NextSize(Base):
                     text = self.log.read_text(encoding="utf-8")
                     saved = "%d:%s" % (text.count("\n"), sha(text))
                     self.assertEqual(self.check(saved=saved)[1][0], "YES")
+                    self.stop_line(number=14)
+                    self.assertEqual(self.check(saved=saved)[:2], (0, ("DONE", "YES")))
 
     def test_check_only_notes_a_next_md_above_the_hard_limit(self):
         # Wrong version: `check` takes the limit of `mark`, so an old lead can never be stopped.
         argv = ("check", "--focus", self.focus, "--saved", "%d:%s" % (COUNT, sha(LOG)))
+        self.put_marker()
+        self.stop_line()
         before = run_tool(*argv)
+        self.assertEqual((before[0], self.answers(before[1])), (0, ("DONE", "YES")))
         self.put("x" * 6145)
         code, out, err = run_tool(*argv)
         self.assertEqual((code, out, err), (before[0], before[1] + "note: next.md: 6145 bytes, over 4096: shorten it\n", before[2]))

@@ -15,7 +15,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_git  # noqa: E402,F401
 
 import ast
-import io
 import os
 import re
 import select
@@ -645,13 +644,23 @@ class LeftTests(Case):
         """{pid: why} of the `left:` lines."""
         return {int(pid): why for why, pid in re.findall(r"^left: (.*?) \| pid ([0-9]+) \| ", out, re.M)}
 
+    def proc(self, pid, cmdline, state="S", flags=0, threads=1):
+        """The folder of a made-up /proc with this process in it."""
+        folder = Path(self.dir) / "proc" / str(pid)
+        for n in range(threads):
+            (folder / "task" / str(pid + n)).mkdir(parents=True)
+        (folder / "cmdline").write_bytes(cmdline)
+        (folder / "stat").write_text("%d (a) b) %s 1 1 1 0 -1 %d 0 0" % (pid, state, flags))
+        return str(folder.parent)
+
     def shows(self, rows, *argv, patch="", system="darwin"):
         """The answer when ps shows ROWS, (pid, parent, group, state, command), and the tool itself, on SYSTEM."""
         lines = ["%s %s %s %s %s" % row for row in rows]
         fake = Path(self.dir) / "ps"
         fake.write_text("#!/bin/sh\necho \"$PPID 1 $PPID S tool\"\ncat <<'EOF'\n%s\nEOF\n" % "\n".join(lines))
         fake.chmod(0o755)
-        return self.left(*argv, patch="import sys; sys.platform = %r; run_limited.PS_PLACES = (%r,)\n%s" % (system, str(fake), patch))
+        return self.left(*argv, patch="import sys; sys.platform = %r; run_limited.PS_PLACES = (%r,); run_limited.PROC = %r\n%s"
+                         % (system, str(fake), str(Path(self.dir) / "proc"), patch))
 
     def test_a_child_that_ignores_the_stop_is_found_and_no_is_the_answer_until_it_is_gone(self):
         proc, kid, folder = self.with_a_kid(STUBBORN_KID, "")
@@ -739,21 +748,82 @@ class LeftTests(Case):
         self.assertEqual((code, out.splitlines()[-1]), (2, "2 left, 1 of them not readable: mark " + RUN))
 
     def test_linux_reads_the_whole_command_line_from_proc(self):
-        # Wrong versions: the text of ps, which can be cut; a thread of the kernel, or one that ended, as not readable.
-        def stat(state, flags):
-            return b"7 (a) b) %s 1 1 1 0 -1 %d 0 0" % (state, flags)
-        zero = b"\0"
-        cases = (((b"sh" + zero + b"x" * 200000 + RUN.encode() + zero, stat(b"S", 0)), "sh " + "x" * 200000 + RUN),
-                 ((b"", stat(b"S", 0x400000)), None), ((b"", stat(b"S", 0x208040)), ""), ((b"", stat(b"Z", 0)), ""),
-                 ((FileNotFoundError(), None), ""), ((ProcessLookupError(), None), ""), ((PermissionError(), None), None), ((b"", b"odd"), None))
-        for (command, state), expected in cases:
-            def opened(path, mode):
-                data = command if path == "/proc/7/cmdline" else state
-                if isinstance(data, Exception):
-                    raise data
-                return io.BytesIO(data)
-            with self.subTest(command=repr(command)[:40], state=state), mock.patch("builtins.open", opened):
-                self.assertEqual(run_limited.linux_command(7), expected)
+        # Wrong versions: the text of ps, which can be cut; a thread of the kernel, or one that ended, as not readable;
+        # a command line with no NUL at its end as a whole one.
+        long = b"sh\0" + b"x" * 200000 + RUN.encode()
+        cases = (((long + b"\0",), "sh " + "x" * 200000 + RUN), ((long,), None), ((b"",), None), ((b"\0\0",), None),
+                 ((b"", "S", 0x208040), ""), ((b"", "X"), ""), ((b"", "Z"), ""), ((b"", "Z", 0, 2), None))
+        for n, (what, expected) in enumerate(cases):
+            with self.subTest(n=n), mock.patch.object(run_limited, "PROC", self.proc(7000 + 10 * n, *what)):
+                self.assertEqual(run_limited.linux_command(7000 + 10 * n), expected)
+        with mock.patch.object(run_limited, "PROC", str(Path(self.dir) / "proc")):
+            self.assertEqual(run_limited.linux_command(6999), "")
+            for error, expected in ((PermissionError(), None), (ProcessLookupError(), "")):
+                with self.subTest(error=error), mock.patch("builtins.open", side_effect=error):
+                    self.assertEqual(run_limited.linux_command(7000), expected)
+
+    def test_on_linux_a_first_thread_that_ended_or_a_cut_command_line_is_never_none_left(self):
+        # Wrong version: each row with Z is skipped, so a run whose other threads still work is not there.
+        self.proc(7001, b"", "Z", 0, 3)
+        self.proc(7011, b"", "Z")
+        self.proc(7021, b"python3\0/w/ru")
+        self.proc(7031, b"python3\0" + RUN.encode() + b"\0")
+        rows = [(7001, 1, 7001, "Zl", "[a] <defunct>"), (7011, 1, 7011, "Z", "[b] <defunct>"), (7021, 1, 7021, "S", "python3"),
+                (7031, 1, 7031, "S", "python3")]
+        dark = "not readable, look yourself"
+        for shown, code, found in ((rows, 2, {7001: dark, 7021: dark, 7031: "carries the mark"}), (rows[:1], 2, {7001: dark}),
+                                   (rows[2:3], 2, {7021: dark}), (rows[1:2], 0, {})):
+            with self.subTest(rows=shown):
+                got, out, _ = self.shows(shown, "--mark", RUN, system="linux")
+                self.assertEqual((got, self.entries(out)), (code, found))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "/proc is on Linux only")
+    def test_a_real_process_whose_first_thread_ended_is_not_readable(self):
+        code = ("import ctypes\nc = ctypes.CDLL(None); t = ctypes.c_ulong()\n"
+                "c.pthread_create(ctypes.byref(t), None, ctypes.cast(c.sleep, ctypes.c_void_p), ctypes.c_void_p(60))\n"
+                "c.pthread_exit(None)")
+        proc = self.start(["-c", code, RUN])
+        stat_file, end = Path("/proc/%d/stat" % proc.pid), time.monotonic() + 20
+        while stat_file.read_text().rpartition(")")[2].split()[0] != "Z":
+            self.assertLess(time.monotonic(), end, "its first thread did not end")
+            time.sleep(0.02)
+        code, out, _ = self.left("--mark", RUN, "--group", proc.pid)
+        self.assertEqual((code, self.entries(out).get(proc.pid)), (2, "not readable, look yourself"), out)
+
+    def test_what_only_one_of_the_two_looks_shows_is_listed(self):
+        # Wrong versions: one look; the second look alone. A parent can fork and go between two reads.
+        row, dark = "run_limited.Row(%d, 1, 7001, 'S', %r)", "not readable, look yourself"
+        for first, second, code, found in (
+                ([(7001, RUN)], [], 1, {7001: "carries the mark"}), ([], [(7002, RUN)], 1, {7002: "carries the mark"}),
+                ([(7001, RUN)], [(7002, RUN)], 1, {7001: "carries the mark", 7002: "carries the mark"}),
+                ([(7001, None)], [(7001, "other")], 2, {7001: dark}), ([(7001, "sh")], [(7001, RUN)], 1, {7001: "carries the mark"}), ([], [], 0, {})):
+            looks = ["{%s}" % ", ".join("%d: %s" % (pid, row % (pid, text)) for pid, text in look) for look in (first, second)]
+            patch = ("import os, time\nlooks = [%s]; slept = []; time.sleep = slept.append\n"
+                     "def shown():\n    assert len(slept) == 2 - len(looks) and slept in ([], [0.5])\n"
+                     "    return {**looks.pop(0), os.getpid(): run_limited.Row(os.getpid(), 1, 5, 'S', 'tool')}\n"
+                     "run_limited.settled_list = shown" % ", ".join(looks))
+            with self.subTest(first=first, second=second):
+                got, out, err = self.left("--mark", RUN, "--group", "7001", patch=patch)
+                self.assertEqual((got, self.entries(out), err), (code, found, ""))
+
+    def test_a_command_line_that_is_not_readable_for_a_moment_is_read_again(self):
+        # Wrong versions: a process that starts or ends makes the answer 2; one that stays unreadable is dropped.
+        def row(pid, text):
+            return run_limited.Row(pid, 1, pid, "S", text)
+        first = {pid: row(pid, None) for pid in (7001, 7002, 7003)}
+        first[7004] = row(7004, RUN)
+        newer = {7001: row(7001, RUN), 7003: row(7003, None), 7005: row(7005, "new")}
+        with mock.patch.object(run_limited, "process_list", side_effect=[first] + [newer] * 4) as lists, \
+                mock.patch.object(run_limited.time, "sleep"):
+            self.assertEqual(run_limited.settled_list(), {7001: row(7001, RUN), 7003: row(7003, None), 7004: row(7004, RUN)})
+        self.assertEqual(lists.call_count, 5)
+
+    def test_the_entry_shows_the_part_around_the_mark(self):
+        # Wrong version: the first 160 characters, where the mark is not in sight.
+        for text, part in (("a" * 300 + RUN + "b" * 300, "..." + "a" * 60 + RUN + "b" * (100 - len(RUN)) + "..."),
+                           ("a" * 300 + RUN, "..." + "a" * (160 - len(RUN)) + RUN), ("sh " + RUN, "sh " + RUN)):
+            with self.subTest(text=text):
+                self.assertIn("| %s\n1 left" % part, self.shows([(7001, 1, 7001, "S", text)], "--mark", RUN)[1])
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "/proc is on Linux only")
     def test_the_real_proc_shows_a_command_line_and_nothing_for_a_pid_that_is_gone(self):
@@ -776,7 +846,8 @@ class LeftTests(Case):
 
     def test_a_process_list_that_cannot_be_read_is_never_none_left(self):
         fakes = {"fails": "exit 1", "empty": "exit 0", "odd": "echo nonsense", "half": "echo '1 0 S'",
-                 "not the tool": "echo '1 0 1 S init'"}
+                 "not the tool": "echo '1 0 1 S init'",
+                 "cut": "echo \"$PPID 1 $PPID S tool\"; printf '7001 1 7001 S oth'"}
         places = [str(Path(self.dir) / "nothing-here")]
         for name, body in fakes.items():
             path = Path(self.dir) / name
@@ -811,7 +882,8 @@ class LeftTests(Case):
                 code, out, err = self.left("--mark", mark)
                 self.assertEqual((code, out, err.count("\n")), (2, "", 1), err)
                 self.assertIn("usage error", err)
-        for argv in ([], ["--mark", RUN, "--group", "1"], ["--mark", RUN, "--group", "0"], ["--mark", RUN, "--", "true"]):
+        for argv in ([], ["--mark", RUN, "--group", "1"], ["--mark", RUN, "--group", "0"], ["--mark", RUN, "--", "true"],
+                     ["--mark", RUN, "--mark", RUN + "2"], ["--mark", RUN, "--group", "12345", "--group", "12346"]):
             with self.subTest(argv=argv):
                 self.assertEqual(self.left(*argv)[:2], (2, ""))
 
@@ -819,7 +891,9 @@ class LeftTests(Case):
         code, out, _ = self.left("--help")
         text = " ".join(out.split())
         self.assertEqual(code, 0)
-        for words in ("It sends no signal", "A process that changed its title is not seen; a longer name that holds the mark is listed too."):
+        for words in ("The list is a help for the one who looks, no proof.",
+                      "No process of the run gets a signal (only its own ps is ended, after 20 seconds).",
+                      "A process that changed its title is not seen; a longer name that holds the mark is listed too."):
             self.assertIn(words, text)
         self.assertNotIn("--end", text + run_limited.__doc__)
 
