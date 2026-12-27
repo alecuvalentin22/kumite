@@ -39,8 +39,8 @@ not ended; and KILL sent to the tool itself ends it with nothing done to the gro
 each entry, end the run's own by hand, list again. The list is a help for the one who looks, no proof. No
 process of the run gets a signal (only its own `ps` is ended, after 20 seconds). An entry is `left: carries
 the mark` (its command line holds a --mark), `left: only shares the group` (it is in --group, and a group
-number can belong to others later) or `left: not readable, look yourself` (its command line is missing or cut,
-or its first thread has ended and others run, so it may be of the run or not). It looks twice, half a second
+number can belong to others later) or `left: not readable, look yourself` (its command line is missing or keeps
+changing, or its first thread has ended and others run, so it may be of the run or not). It looks twice, half a second
 apart, and lists what either look shows. The list errs to too much: an editor or an agent that names the
 folder is in it, and a longer name that holds the mark is too (`run-00012` for `run-0001`). A parent of this
 call that holds the mark is shown as `not counted`; a zombie is not shown, it has ended. The last line is
@@ -363,11 +363,14 @@ def linux_command(pid):
     read: a process that has ended, all its threads too, or a thread of the kernel."""
     base = "%s/%d/" % (PROC, pid)
     try:
-        with open(base + "cmdline", "rb") as file:
-            data = file.read()
-        if data:                           # with no NUL at its end it is cut, or a title that the process wrote
-            whole = data.endswith(b"\0") and data.rstrip(b"\0").replace(b"\0", b" ").decode("ascii", "backslashreplace")
-            return whole or None
+        def read():
+            with open(base + "cmdline", "rb") as file:
+                return file.read()
+
+        data = read()
+        if data:                           # no NUL at its end: a title that the process wrote, or cut; then not twice the same
+            whole = data.endswith(b"\0") or read() == data
+            return whole and data.rstrip(b"\0").replace(b"\0", b" ").decode("ascii", "backslashreplace") or None
         with open(base + "stat", "rb") as file:
             fields = file.read().rpartition(b")")[2].split()
         if fields[0] == b"X" or int(fields[6]) & KERNEL_THREAD:

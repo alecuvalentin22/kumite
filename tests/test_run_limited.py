@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_git  # noqa: E402,F401
 
 import ast
+import io
 import os
 import re
 import select
@@ -749,9 +750,9 @@ class LeftTests(Case):
 
     def test_linux_reads_the_whole_command_line_from_proc(self):
         # Wrong versions: the text of ps, which can be cut; a thread of the kernel, or one that ended, as not readable;
-        # a command line with no NUL at its end as a whole one.
+        # a title with no NUL at its end, as sshd and nginx write it, as not readable.
         long = b"sh\0" + b"x" * 200000 + RUN.encode()
-        cases = (((long + b"\0",), "sh " + "x" * 200000 + RUN), ((long,), None), ((b"",), None), ((b"\0\0",), None),
+        cases = (((long + b"\0",), "sh " + "x" * 200000 + RUN), ((long,), "sh " + "x" * 200000 + RUN), ((b"",), None), ((b"\0\0",), None),
                  ((b"", "S", 0x208040), ""), ((b"", "X"), ""), ((b"", "Z"), ""), ((b"", "Z", 0, 2), None))
         for n, (what, expected) in enumerate(cases):
             with self.subTest(n=n), mock.patch.object(run_limited, "PROC", self.proc(7000 + 10 * n, *what)):
@@ -762,11 +763,11 @@ class LeftTests(Case):
                 with self.subTest(error=error), mock.patch("builtins.open", side_effect=error):
                     self.assertEqual(run_limited.linux_command(7000), expected)
 
-    def test_on_linux_a_first_thread_that_ended_or_a_cut_command_line_is_never_none_left(self):
+    def test_on_linux_a_first_thread_that_ended_is_never_none_left(self):
         # Wrong version: each row with Z is skipped, so a run whose other threads still work is not there.
         self.proc(7001, b"", "Z", 0, 3)
         self.proc(7011, b"", "Z")
-        self.proc(7021, b"python3\0/w/ru")
+        self.proc(7021, b"")
         self.proc(7031, b"python3\0" + RUN.encode() + b"\0")
         rows = [(7001, 1, 7001, "Zl", "[a] <defunct>"), (7011, 1, 7011, "Z", "[b] <defunct>"), (7021, 1, 7021, "S", "python3"),
                 (7031, 1, 7031, "S", "python3")]
@@ -776,6 +777,19 @@ class LeftTests(Case):
             with self.subTest(rows=shown):
                 got, out, _ = self.shows(shown, "--mark", RUN, system="linux")
                 self.assertEqual((got, self.entries(out)), (code, found))
+
+    def test_on_linux_a_title_with_no_nul_at_its_end_is_read_twice(self):
+        # Wrong versions: each one is not readable, so a server with sshd never gets `none left`; one that keeps changing is.
+        self.proc(7001, b"sshd: lab@pts/0")
+        self.proc(7011, b"worker of " + RUN.encode())
+        rows = [(7001, 1, 7001, "S", "sshd"), (7011, 1, 7011, "S", "worker")]
+        for shown, code, found in ((rows[:1], 0, {}), (rows, 1, {7011: "carries the mark"})):
+            with self.subTest(rows=shown):
+                got, out, _ = self.shows(shown, "--mark", RUN, system="linux")
+                self.assertEqual((got, self.entries(out)), (code, found))
+        reads = [io.BytesIO(b"title 1"), io.BytesIO(b"title 2")]
+        with mock.patch("builtins.open", side_effect=reads):
+            self.assertIsNone(run_limited.linux_command(7001))
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "/proc is on Linux only")
     def test_a_real_process_whose_first_thread_ended_is_not_readable(self):
