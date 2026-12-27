@@ -602,6 +602,145 @@ class CleanupTests(Case):
                 self.assertEqual(status, -signal.SIGALRM)
 
 
+class LeftTests(Case):
+    """--left: what is left of a stopped run. Every process has the alarm of HEAD and ends with the test."""
+
+    def begin(self, name, code, session=True, folder=None, wait="pid-a"):
+        """(process, its folder): `code` runs with its folder as its argument, by default in a group of its own."""
+        folder = Path(folder or self.dir) / name
+        folder.mkdir()
+        proc = subprocess.Popen([sys.executable, "-S", "-c", code, str(folder)], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=session)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        self.until(lambda: (folder / wait).exists())
+        return proc, folder
+
+    def until(self, true, seconds=20):
+        end = time.monotonic() + seconds
+        while not true():
+            if time.monotonic() > end:
+                self.fail("it did not come within %s seconds" % seconds)
+            time.sleep(0.02)
+
+    def left(self, *argv, patch=""):
+        tool = Tool(self, ["--left"] + [str(a) for a in argv], fast=True, patch=patch).wait(40)
+        return tool.code, tool.stdout, tool.stderr
+
+    def orphan(self, name, kid):
+        """(group, pid of the kid, folder) of a run whose first process has ended and whose kid lives on."""
+        proc, folder = self.begin(name, with_kid(kid, "mark('pid-a')"), wait="pid-a")
+        pid = int((folder / "pid-kid").read_text())
+        self.addCleanup(lambda: alive(pid) and os.kill(pid, signal.SIGKILL))
+        proc.wait(timeout=20)
+        return proc.pid, pid, folder
+
+    def test_a_child_that_ignores_the_stop_is_found_and_no_is_the_answer_until_it_is_gone(self):
+        group, kid, folder = self.orphan("run-0001", STUBBORN_KID)
+        os.killpg(group, signal.SIGTERM)                     # the stop that the child ignores
+        code, out, _ = self.left("--mark", folder, "--group", group)
+        self.assertEqual(code, 1)
+        self.assertIn("left: carries the mark | pid %d | group %d | " % (kid, group), out)
+        self.assertIn("1 left: mark %s, group %d\n" % (folder, group), out)
+        self.assertTrue(alive(kid))                          # without --end it only lists
+        code, out, err = self.left("--mark", folder, "--group", group, "--end")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("gone: pid %d\n" % kid, out)
+        self.assertEqual(out.splitlines()[-1], "none left: mark %s, group %d" % (folder, group))
+        self.assertFalse(alive(kid))
+        self.assertEqual(self.left("--mark", folder, "--group", group)[:2],
+                         (0, "none left: mark %s, group %d\n" % (folder, group)))
+
+    def test_a_process_that_left_the_group_is_found_by_the_folder(self):
+        proc, folder = self.begin("run-0001", SLEEPER)
+        code, out, _ = self.left("--mark", folder, "--end")
+        self.assertEqual((code, proc.wait(timeout=5)), (0, -signal.SIGTERM), out)
+
+    def test_an_id_and_a_folder_match_whole_names_only(self):
+        ours, folder = self.begin("run-0001", SLEEPER)
+        others = [self.begin(name, SLEEPER)[0] for name in ("run-00012", "a-run-0001", "run-0001.2", "run-0001-b")]
+        for mark in ("run-0001", folder):
+            with self.subTest(mark=mark):
+                code, out, _ = self.left("--mark", mark)
+                self.assertEqual((code, re.findall("left: .*pid ([0-9]+)", out)), (1, [str(ours.pid)]))
+        self.assertEqual(self.left("--mark", "run-0001", "--end")[0], 0)
+        self.assertEqual([proc.poll() for proc in others], [None] * 4)
+        self.assertIsNotNone(ours.poll() if ours.poll() is not None else ours.wait(timeout=5))
+
+    def test_a_member_without_the_mark_is_ended_only_beside_one_that_holds_it(self):
+        plain = "import signal, time; signal.alarm(60); time.sleep(60)"
+        code = HEAD + ("kid = subprocess.Popen([sys.executable, '-S', '-c', %r])\nmark('pid-kid', str(kid.pid))\n"
+                       "mark('pid-a'); time.sleep(60)" % plain)
+        proc, folder = self.begin("run-0001", code)
+        kid = int((folder / "pid-kid").read_text())
+        self.addCleanup(lambda: alive(kid) and os.kill(kid, signal.SIGKILL))
+        code, out, _ = self.left("--mark", "other-run-0002", "--group", proc.pid, "--end")
+        self.assertEqual(code, 1)
+        self.assertEqual(out.count("left: in the group, but nothing there holds a mark | "), 2)
+        self.assertEqual((alive(kid), proc.poll()), (True, None))
+        self.assertEqual(self.left("--mark", folder, "--group", proc.pid, "--end")[0], 0)
+        self.assertFalse(alive(kid))
+
+    def test_the_tool_and_its_parents_do_not_count_and_its_own_group_is_named_and_never_ended(self):
+        sibling = "import signal, time; signal.alarm(60); time.sleep(60)"
+        script = ('"$1" -S -c "$2" run-0001 & kid=$!; "$1" "$3" --left --mark run-0001 --end; code=$?; '
+                  'kill -0 $kid && echo lives; kill -9 $kid; exit $code')
+        tool = subprocess.run(["sh", "-c", script, "sh", sys.executable, sibling, str(TOOL)], timeout=60,
+                              start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              universal_newlines=True)
+        lines = tool.stdout.splitlines()
+        self.assertEqual((tool.returncode, lines[-2:]), (1, ["1 left: mark run-0001", "lives"]), tool.stderr)
+        self.assertTrue(lines[0].startswith("left: in the process group of this call | "), lines)
+
+    def test_a_call_from_inside_the_group_is_a_usage_error(self):
+        script = '"$1" "$2" --left --mark run-0001 --group $$ --end; exit $?'
+        done = subprocess.run(["sh", "-c", script, "sh", sys.executable, str(TOOL)], timeout=60, start_new_session=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        self.assertEqual((done.returncode, done.stdout), (2, ""))
+        self.assertIn("inside --group", done.stderr)
+
+    def test_a_process_list_that_cannot_be_read_is_never_none_left(self):
+        fakes = {"fails": "exit 1", "empty": "exit 0", "odd": "echo nonsense", "half": "echo '1 0 1 S'",
+                 "not the tool": "echo '1 0 1 S Sun Dec 27 10:00:00 2026 init'"}
+        for name, body in fakes.items():
+            folder = Path(self.dir) / name
+            folder.mkdir()
+            (folder / "ps").write_text("#!/bin/sh\n%s\n" % body)
+            (folder / "ps").chmod(0o755)
+        for path in [str(Path(self.dir) / name) for name in fakes] + [str(Path(self.dir) / "nothing-here")]:
+            with self.subTest(path=path):
+                code, out, err = self.left("--mark", "run-0001", "--end", patch="import os; os.environ['PATH'] = %r" % path)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("the process list cannot be read, so it is not known what is left", err)
+
+    def test_a_process_that_cannot_be_ended_is_left(self):
+        proc, folder = self.begin("run-0001", SLEEPER)
+        patch = ("import os\ndef no(*a): raise PermissionError(1, 'Operation not permitted')\n"
+                 "os.kill = no; run_limited.AFTER_KILL = 0.5")
+        code, out, _ = self.left("--mark", folder, "--end", patch=patch)
+        self.assertEqual(code, 1)
+        self.assertIn("left: no signal can be sent: Operation not permitted | pid %d | " % proc.pid, out)
+
+    def test_an_answer_that_cannot_be_written_is_not_0(self):
+        done = subprocess.run([sys.executable, str(TOOL), "--left", "--mark", "run-0001"], stderr=subprocess.PIPE,
+                              preexec_fn=lambda: os.close(1), timeout=60)
+        self.assertEqual(done.returncode, 2)
+
+    def test_marks_that_others_hold_too_are_refused(self):
+        home, temp = os.path.expanduser("~"), tempfile.gettempdir()
+        marks = ["", " ", "run-1", "python-worker", "/", home, os.path.dirname(home), temp, "a/run-0001", "/x/../run-0001",
+                 "/x//run-0001", "run-0001\\", "run-0001\n", "run-\u00e9-0001"] + (["/usr/bin"] if os.getuid() else [])
+        for mark in marks:
+            with self.subTest(mark=mark):
+                code, out, err = self.left("--mark", mark)
+                self.assertEqual((code, out, err.count("\n")), (2, "", 1), err)
+                self.assertIn("usage error", err)
+        for argv in ([], ["--mark", "run-0001", "--group", "1"], ["--mark", "run-0001", "--group", "0"],
+                     ["--mark", "run-0001", "--", "true"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.left(*argv)[:2], (2, ""))
+
+
 class TextTests(Case):
     def test_help_is_under_60_lines_and_exits_0(self):
         tool = Tool(self, ["--help"]).wait()
@@ -618,7 +757,7 @@ class TextTests(Case):
         tree = ast.parse(TOOL.read_text(encoding="utf-8"), feature_version=(3, 9))
         imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         imported |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-        self.assertEqual(imported - {"argparse", "math", "os", "resource", "signal", "stat", "subprocess", "sys",
+        self.assertEqual(imported - {"argparse", "collections", "math", "os", "re", "resource", "signal", "stat", "subprocess", "sys",
                                      "tempfile", "threading", "time"}, set())
 
 

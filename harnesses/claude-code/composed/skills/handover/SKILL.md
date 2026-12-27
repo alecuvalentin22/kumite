@@ -9,7 +9,7 @@ Loaded kit: 0.1.13
 
 ## When to use
 
-- The guard reports that the session is filling up: write it before it is full.
+- The guard reports a filling session: write it before it is full.
 - You stop unfinished; someone else continues.
 
 ## Template
@@ -38,7 +38,7 @@ completion_condition: <the observable state that means finished>
 
 ## Focus folder
 
-A feature of many sessions has a folder: `.kumite/focus/<feature>/`, in the main checkout, not in a lane's worktree (under kumite, in the lead's worktree: `kumite.md`). Give its full path in every brief. Never commit `.kumite/` unless the team wants it shared (never under kumite): stage by explicit path, never `git add -A` or `git add .`. To ignore it, add `.kumite/` to `.gitignore` in a reviewed change. Templates: the kit's `examples/focus/`.
+A feature of many sessions has a folder: `.kumite/focus/<feature>/`, in the main checkout, not in a lane's worktree (under kumite, in the lead's worktree: `kumite.md`). Give its full path in every brief. Never commit `.kumite/` unless the team wants it shared (never under kumite): stage by explicit path, never `git add -A` or `git add .`. Ignore it with a reviewed change of `.gitignore`. Templates: the kit's `examples/focus/`.
 
 - `charter.md`: the goal, completion condition, the exit condition (stop even if the goal is unmet), hard constraints, limits (`conduct.md`, "Before each launch"), files in scope and any line `Decides:`. Only the main session changes it, except the owner's mark `approved <date> <endpoint>` on the `Agora:` line (`oversee.md`). It holds one line `Kit: <value>` at line start, with no kit path; a change edits it (a charter older than 0.1.9 gets it), and a `## Changes` line alone is not the field. Each change gets a dated `## Changes` line: what, why, who decided. A ruling that changes how agents run goes here. It names a limit outside the repo and this folder, and how to check it without printing its value. A change by someone else that you cannot check: log it as "owner fact, not verified"; the gate's own check is then the proof.
 - **Who decides.** A charter may hold one line `Decides: "<the owner's words, verbatim>" | <YYYY-MM-DD> | <who decides>`. Only the owner's own recorded words make or change it. With no line all stays as the other skills say: what they leave to the lead, what goes to the owner. No tool checks it. It can hand over rounds, readings, gates, counts, design, order, splitting, retries, also where the owner had set that limit before.
@@ -54,7 +54,7 @@ A feature of many sessions has a folder: `.kumite/focus/<feature>/`, in the main
 1. Read `charter.md` first, in full.
 2. Read `log.md` from the entry in the brief's list (no list: all). Never rewrite, shorten or summarise it. Open the rest only at the step that needs it.
 3. Read `next.md` and compare its facts. The first lines of `log.md`, as many as it counts, must still have its sha256 (`head -n <count> log.md | shasum -a 256`); if not, or that entry has another sha, the log was edited: stop and tell the main session. Check the line count and sha256 in your brief ("Hand-back") the same way. Before you write anything, check for `HANDED-BACK` ("Hand-back"). With later log entries, or another sha256 of `charter.md`, `next.md` is stale: work from the log and charter, write a new one. Then compare the kit (`quick-lane.md`, "Roles"): the loaded `Kit:` value with the charter's `Kit:` line. If the loaded kit is not stale, not `unknown`, and equals the charter's `Kit:` value: continue. Not stale, not `unknown`, but different: run the loaded rules, log `Kit changed: <old> -> <new>` and ask the main session to change the charter. If it is stale: a chain (`split.md`) may be finished on the older kit only if it started on the version this lead loaded, shown by the last `Kit:` or `Kit changed:` log entry above the chain's first start entry; then log `Kit kept: <old> (installed <new>) until <unit>[, <unit>...]`, one line naming every open unit of every chain that stays on the older kit. When a named unit is split, or an arbiter (b) unit or a new delta comes off it, append a new `Kit kept:` line that repeats every unit still open and also names the children; log `Kit kept end: <units>` only when none remain. With no such entry ask the main session and log its answer. In every other case stop and tell the user to restart. After that compare, run `python3 <kit>/tools/kit_version_check.py --harness <name> --focus <focus folder>`; add `--kit-root <kit>` for a project copy, a `--plugin-dir` load, Codex and Copilot only; exit 1 or 2 goes to the main session.
-4. Run `python3 <kit>/tools/focus_doctor.py <focus folder> --harness <name>` (`--kit-root` as in step 3) and deal with each line. Compare the repository with the last log entry: the branch head and `git status`. A commit or change that no entry records is logged first, as `Result: unknown (found, not reviewed)`, naming no Intent. A step in `next.md` already done there (its commit exists or is merged) is not repeated: log that, write a new `next.md`.
+4. Run `python3 <kit>/tools/focus_doctor.py <focus folder> --harness <name>` (`--kit-root` as in step 3) and deal with each line. Compare the repository with the last log entry: the branch head and `git status`. A commit or change that no entry records is logged first, as `Result: unknown (found, not reviewed)`, naming no Intent. A step in `next.md` already done there (its commit exists or is merged) is not repeated: log that, rewrite `next.md`.
 5. Before each step read `charter.md` again. Do the step, append its log entry, then replace `next.md`.
 
 ### Hand-back
@@ -63,7 +63,7 @@ A feature of many sessions has a folder: `.kumite/focus/<feature>/`, in the main
 
 The old lead:
 1. It hands back only while every agent still running saves its own answer (a CLI side whose wrapper writes the answer and `<whole answer file name>.exit`, as `x-3.json.exit`: `spar.md`, step 2). It waits for every other agent and saves its result; one it cannot wait for goes to `mark` as `no-file`. It always waits for its runners. It starts no long background step (a gate, a bench) any more: that step goes in `next.md`, and the next lead runs it from its own shell.
-2. It ends every background wait it started; what it leaves running goes to `mark` with `--process`: no tool sees an unnamed wait. It writes `next.md`, then its last entry, with `- Intent: lead | run: write HANDED-BACK | at: <focus folder>@<sha> | files: HANDED-BACK | stop: marker written` (`<sha>` from `git -C <focus folder> rev-parse HEAD`), then runs the compare (`conduct.md`, "Around every action").
+2. It ends every background wait it started; what it leaves running goes to `mark` with `--process`: no tool sees an unnamed wait. It writes `next.md`, then its last entry, with `- Intent: lead | run: write HANDED-BACK | at: <focus folder>@<sha> | files: HANDED-BACK | stop: marker written` (`<sha>` from `git -C <focus folder> rev-parse HEAD`), then runs the compare (`conduct.md`, "Around every action"). `next.md` names each run left running with its process group and mark (folder or id), not only a pid.
 3. `<tool> mark` prints the marker; the lead writes it to `HANDED-BACK`. A `note:` on stderr is not part. It passes every agent still running, with its answer file or `no-file`; every OS process still running in the background that one of its commands left or a runner's `PARTIAL` report lists, with its output file (an agent's wrapper is listed once, as the agent); and every undeclared path of the compare. No entry follows the marker. It stops.
 
 The next lead:
@@ -79,7 +79,7 @@ The main session writes the log's line count and sha256 and the line `Kit: <valu
 
 ### Several features at once
 
-- Each orchestrator owns one folder. It reads that charter and log, and writes only log entries, `next.md`, `intents/`, `HANDED-BACK`, and working files that `split.md`, `conduct.md` and `integrate.md` name there. If a charter looks wrong, it logs a question and stops; the main session decides.
+- Each orchestrator owns one folder. It writes only log entries, `next.md`, `intents/`, `HANDED-BACK`, and working files that `split.md`, `conduct.md` and `integrate.md` name there. If a charter looks wrong, it logs a question and stops; the main session decides.
 - Before a lead messages another lead, it reads that lead's `lead` cell in `.kumite/portfolio.md` (no portfolio: the main session's `next.md`). It writes to no lead that is not there or that handed back.
 - The main session follows each feature as `oversee.md`, "What the main session reads", says.
 
