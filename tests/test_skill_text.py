@@ -2545,8 +2545,8 @@ class FinishedReviewRuleTests(unittest.TestCase):
         body = not_verified_page("oversee")      # moved: the run history stands on the page
         self.assertEqual(missing_phrases(body, [
             "Run live once, without Agora, before the last changes of this text: two small features, one lead replaced after a hand-back, "
-            "one killed and its feature recovered.",
-            "Since 2026-12-24 one project has been run with `oversee` through Agora over several days: hand-overs, accepts, progress notes and "
+            "one killed and its feature recovered from the folder.",
+            "Since 2026-12-24 one project has been run with `oversee` through Agora: hand-overs, accepts, progress notes and "
             "releases, sent by a small command-line client and not through the MCP tools. Decision requests and rulings went mostly outside "
             "Agora. No record of a run is published."]), [])
         self.assertNotIn("Nothing with Agora was run live", body)      # false since 2026-12-24

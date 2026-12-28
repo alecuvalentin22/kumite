@@ -8,9 +8,9 @@
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 ![version 0.1.13](https://img.shields.io/badge/version-0.1.13-informational.svg)
 
-kumite is a multi-agent workflow for AI coding agents such as Claude Code. A lead plans, an implementer writes the change in its own git worktree, and a separate reviewer does the code review before you merge. A context guard warns you before a long session fills its context window.
+kumite is a multi-agent workflow for AI coding agents such as Claude Code. A lead plans, an implementer writes the change in its own git worktree, and a separate reviewer does the code review before you merge. A context guard warns the agent as a long session fills its context window: the warning goes into the session, as a line that the agent reads.
 
-It is for work where an agent changes files in a git repo and someone reviews or merges the result. It works with Claude Code; support for GitHub Copilot CLI and Codex is experimental ([status](#status)).
+It is for work where an agent changes files in a git repo and someone reviews or merges the result. Claude Code is where kumite has been used; support for GitHub Copilot CLI and Codex is experimental ([status](#status)).
 
 Install in Claude Code:
 
@@ -23,7 +23,7 @@ claude plugin marketplace add alecuvalentin22/kumite && claude plugin install ku
 A shortened illustration, not a recording:
 
 ```
-you          use kumite: add rate limiting to the login route
+you          use kumite: add a --json flag to the export command
 
 lead         worktree: a new one, on its own branch
 lead         brief: the task, the files that may change, one check, what done means
@@ -37,24 +37,24 @@ lead         stops before push: the branch is ready, the next step is yours
 guard        [fillguard] context at 100,000 tokens (Claude Code transcript, input+cache of the latest response). Consider finishing the step and starting a fresh session. Silence for this session: <command>
 ```
 
-The guard warns when the session reaches its limit, 100,000 tokens by default. A reviewer can also answer `VERDICT: ISSUES`; then the findings go back for a fix.
+By default, the guard warns at 100,000 tokens, whatever the size of the model's context window. A reviewer can also answer `VERDICT: ISSUES`; then the findings go back for a fix.
 
 ## What you get
 
-- **A brief before the work**: a hard list of files, one check, and what done means.
+- **A brief before the work**: the files that may change, how to verify the change, and what counts as done.
 - **A review by another agent**: read-only, with labelled findings and one verdict line.
-- **Separate worktrees**: the lead and each implementer work outside your own checkout.
+- **Separate worktrees**: each implementer works outside your own checkout, and so does the lead when you start with `use kumite`. A quick lane started by its own name keeps its log in `.kumite/` in your checkout.
 - **A context guard**: a hook that adds a warning line; it refuses a prompt only if you set that limit.
 - **A way to go on later**: a handover note, and for long work a focus folder with goal, log and next step.
-- **Your choice of model** for the lead, the implementer, the reviewer and the researcher, who reads the public web for a documented fact.
+- **Your choice of model** for the lead, the implementer, the reviewer and the researcher, who reads the public web for a documented fact. Two limits: in Claude Code the lead runs on the model of your session, and with Copilot's Auto model one model runs every role ([models](docs/models.md)).
 
 The tools are Python standard library only.
 
 ## When to use it, and when not
 
-Use it for work that comes in small units: each with a hard list of files, one check run before and after the change, and a review. The repo-pattern question (the reviewer asks how the repo already does the same thing) and the design choices that go to the owner serve maintenance and rewrites as well as new features.
+Use it for work that comes in small units: each with a hard list of files, one check run before and after the change, and a review. Reviewers check how the repository already solves similar problems and flag design changes for the owner. That serves maintenance and rewrites as well as new features.
 
-Do not use it for work that changes no file in a git repo (design talk, a lookup, the setup of an account or a service), for work you want in your own checkout, or for a small change that is not risky, in a repo whose PRs already get CI and a person's review: that needs no lane. kumite steps aside there with one line; "kumite full" runs it anyway. A risky change to files (hard to undo, or one that touches security or data) still comes under kumite in such a repo, unless you want it in your own checkout.
+Do not use it for work that changes no file in a git repo (design talk, a lookup, the setup of an account or a service), for work you want in your own checkout, or for a small change that is not risky, in a repo whose PRs already get CI and a person's review: that needs no lane. kumite steps aside there with one line; "kumite full" runs it anyway. A risky change to files (hard to undo, one that touches security or data, or one that a single reviewer could easily miss) still comes under kumite in such a repo, unless you want it in your own checkout.
 
 kumite is not a merge bot: it stops before any push, apply or deploy, and the owner merges into any other branch. It is not a CI: nothing runs on its own except the guard hook. It is not a sandbox: a read-only role is enforced only where the tool allows it, and by instruction otherwise.
 
@@ -79,13 +79,14 @@ Both are a dry run; add `--apply` to write. What it does with your existing file
 
 ## First run
 
-1. Install as above. Nothing else needs configuring; the defaults are in `kit/models.default.json`.
+1. Install as above. The defaults are in `kit/models.default.json`. Claude Code needs no other setting; Copilot and Codex have a trust step (4 and 5).
 2. In your project, run `/kumite:quick-lane` (Claude Code) and describe one bounded piece of work.
 3. The lead briefs an implementer, one check runs, a reviewer answers `VERDICT: PASS` or `VERDICT: ISSUES`. Clean means the required checks and reviews passed on that commit with no known blocker or important finding open, not that none exists.
 4. Copilot only: skills and hooks load only in a trusted folder (seen with `--plugin-dir` and with `.github/`; not checked for an installed plugin). Add the project to `trustedFolders` in
    `~/.copilot/config.json`, or pass `--trust-folder` for one session. The guard warns from the second tool call on.
-5. Add `.kumite/` to your project's `.gitignore`. To choose models or guard limits, see [docs/models.md](docs/models.md) and [docs/context-guard.md](docs/context-guard.md).
-6. To remove an install, take the dry run of kit 0.1.13 or later (an older one marks nothing) and delete the paths that it lists without a mark. A marked one may be your own
+5. Codex only: a new hook starts as untrusted (seen in Codex CLI 0.177.4), and kumite does not change Codex's trust settings; see [docs/harnesses.md](docs/harnesses.md#codex).
+6. Add `.kumite/` to your project's `.gitignore`. To choose models or guard limits, see [docs/models.md](docs/models.md) and [docs/context-guard.md](docs/context-guard.md).
+7. To remove an install, take the dry run of kit 0.1.13 or later (an older one marks nothing) and delete the paths that it lists without a mark. A marked one may be your own
    file: keep a copy of it elsewhere first, and only then restore a `.kumite-bak` over it (`docs/harnesses.md`, "Uninstall"). A plugin install: run
    `claude plugin uninstall kumite@kumite` (Claude Code) or `copilot plugin uninstall kumite` (Copilot).
 
@@ -104,7 +105,7 @@ and stops before push, apply or deploy. When it does not fit, one line says that
 | `spar` | a risky change: two reviewers from two model families |
 | `handover` | a session fills up, or work spans sessions |
 | `correct` | a repeated mistake that a script or test can detect |
-| `arbiter` | a spar ended `merge: no` with a serious finding open |
+| `arbiter` | two reviewers left a serious problem open; a third agent sorts what is open |
 | `budget` | what each agent run of a feature cost |
 | `oversee` | two or more features at once, one lead each |
 | `walkthrough` | reading a change step by step |
@@ -142,7 +143,7 @@ Attach the steps that show the problem and a few lines of output. Read the draft
 | Tool | Reader | Hook wiring | Can block | Level for v0.1 |
 |---|---|---|---|---|
 | Claude Code | yes | `harnesses/claude-code/hooks.json` | yes, on prompt events | supported once the plugin check passes |
-| Copilot CLI | yes | `harnesses/copilot/hooks.json` | no | experimental |
+| Copilot CLI | yes | project install: `harnesses/copilot/hooks.json`; plugin: `harnesses/copilot/plugin-hooks.json` | no | experimental |
 | Codex | yes | `harnesses/codex/hooks.json` | yes, on prompt events, opt-in | experimental |
 
 What "experimental" means is under Status and in [docs/harnesses.md](docs/harnesses.md).

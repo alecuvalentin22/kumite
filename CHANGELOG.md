@@ -5,7 +5,7 @@ All notable changes are listed here, in the keep-a-changelog style.
 ## Unreleased
 
 - README: a short front page with an example, what you get, when to use it and the status. Its details moved whole to the new page `docs/reference.md`, and its "Not verified" list to `docs/not-verified.md`.
-- Corrected: README, `docs/oversee.md`, `docs/not-verified.md` and the oversee picture said that `oversee` has not run with Agora. Since 2026-12-24 one project has been run with it through Agora over several days, by a small command-line client and not through the MCP tools; no record of a run is published.
+- Corrected: README, `docs/oversee.md`, `docs/not-verified.md` and the oversee picture said that `oversee` has not run with Agora. Since 2026-12-24 one project has been run with it through Agora, by a small command-line client and not through the MCP tools; no record of a run is published.
 
 ## [0.1.13] - 2026-12-26
 

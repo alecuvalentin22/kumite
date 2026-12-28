@@ -6,7 +6,7 @@ ships. Kumite builds none of them. This page is for the person who sets it up.
 
 Pinned to data-olympus 0.13.0rc14, a release candidate. One trial on that version tried each call in the table below
 over REST, except the events stream. The skill ran live once on 2026-12-23, on one harness and without Agora.
-Since 2026-12-24 one project has been run with the skill through Agora over several days: hand-overs, accepts,
+Since 2026-12-24 one project has been run with the skill through Agora: hand-overs, accepts,
 progress notes and releases, sent by a small command-line client and not through the MCP tools. Decision requests and
 rulings went mostly outside Agora. No record of a run is published.
 

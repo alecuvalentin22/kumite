@@ -187,7 +187,7 @@ path, or when the tool itself belongs to a kit older than the installed one. It 
 The `oversee` skill uses Agora, part of Data Olympus (https://github.com/knaisoma/data-olympus), as it ships, for its
 inbox, decisions, approvals and hand-overs. Kumite builds none of these. It is pinned to data-olympus 0.13.0rc14, a
 release candidate. One trial on that version tried each call the skill uses, one by one. `oversee` ran live once on
-2026-12-23, without Agora. Since 2026-12-24 one project has been run with it through Agora over several days: hand-overs, accepts,
+2026-12-23, without Agora. Since 2026-12-24 one project has been run with it through Agora: hand-overs, accepts,
 progress notes and releases, sent by a small command-line client and not through the MCP tools. Decision requests and
 rulings went mostly outside Agora. No record of a run is published. Use page: `docs/oversee.md`.
 

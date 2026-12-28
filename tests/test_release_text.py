@@ -276,6 +276,7 @@ class AgoraAndSizeTests(unittest.TestCase):
                 text = (ROOT / rel).read_text(encoding="utf-8")
                 self.assertIn("0.13.0rc14", text)
                 self.assertNotIn("rc12", text)
+        self.assertNotIn("rc12", flat("README.md"))      # it names no version of Agora, so no old one either
         self.assertIn("data-olympus 0.13.0rc14", unreleased())
         self.assertIn("One trial on that version tried each call in the table below over REST, except the events stream", flat("docs/oversee.md"))
 

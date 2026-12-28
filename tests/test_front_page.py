@@ -14,10 +14,16 @@ from guard import claude, config  # noqa: E402
 
 SIZE_CAP = 13 * 1000
 ILLUSTRATION = "A shortened illustration, not a recording:"
-REQUEST = "use kumite: add rate limiting to the login route"
+REQUEST = "use kumite: add a --json flag to the export command"
 PAGES = ("README.md", "docs/reference.md")
-AGORA_RUN = ("over several days: hand-overs, accepts, progress notes and releases, sent by a small command-line client and not "
+AGORA_RUN = ("Since 2026-12-24 one project has been run with %s through Agora: hand-overs, accepts, progress notes and releases, sent by a small command-line client and not "
              "through the MCP tools. Decision requests and rulings went mostly outside Agora. No record of a run is published.")
+STATUS = (
+    "- **Claude Code** is where kumite has been used. Not every skill has run live, and the recorded runs used earlier texts.",
+    "- **Copilot CLI** is experimental: it was seen live only in prompt mode, not in an interactive session, and the guard can only warn there.",
+    "- **Codex** is experimental: kumite installs only its context guard there; the hook file was checked against the CLI's own schemas, "
+    "and no Codex session ran with the hook.",
+    "- What ran live, and what nobody checks: [docs/not-verified.md](docs/not-verified.md).")
 
 
 def read(rel):
@@ -79,12 +85,29 @@ class FrontPageTests(unittest.TestCase):
                                             "VERDICT: PASS", "stops before push", "[fillguard]")]
         self.assertNotIn(-1, at)
         self.assertEqual(at, sorted(at))
+        # Wrong version: "check before: the check is skipped".
+        self.assertIn("\nlead         check before: the check runs on the unchanged base\n", block)
+        self.assertIn("\nlead         check after: the same check runs on the change\n", block)
 
     def test_the_words_of_the_guard_are_those_of_the_code(self):
         # Wrong version: a warning in other words than the guard prints, or at a figure where it prints none.
         block = example(read("README.md"))[0]
         said = config.DEFAULT_WARN_TEXT.format(figure="{:,}".format(config.SPECS["warn_tokens"].default), source=claude.SOURCE, command="<command>")
         self.assertEqual([line.split("guard", 1)[1].strip() for line in block.splitlines() if "[fillguard]" in line], [said])
+
+    def test_the_sentence_below_the_example_names_the_limit_of_the_code(self):
+        # Wrong version: another figure than the one in the block, or a warning that is said to reach the user.
+        below = read("README.md").split(REQUEST, 1)[1].split("```", 1)[1].strip().splitlines()[0]
+        self.assertTrue(below.startswith("By default, the guard warns at {:,} tokens, ".format(config.SPECS["warn_tokens"].default)), below)
+        self.assertEqual(len(re.findall(r"\d[\d,]*", below)), 1)
+        self.assertIn("the warning goes into the session, as a line that the agent reads", flat("README.md"))
+
+    def test_the_status_says_what_experimental_means_and_links_the_page(self):
+        # Wrong version: "**Codex** is experimental." with no explanation, or the page named without a link.
+        status = read("README.md").split("\n## Status\n", 1)[1].split("\n## ", 1)[0].splitlines()
+        for line in STATUS:
+            with self.subTest(line=line[:20]):
+                self.assertIn(line, status)
 
     def test_what_a_user_must_know_before_an_install_stands_on_the_front_page(self):
         text = flat("README.md")
@@ -115,10 +138,12 @@ class LinkTests(unittest.TestCase):
 class OverseeRunTests(unittest.TestCase):
     def test_each_page_says_what_was_run_with_agora(self):
         # Wrong version: "it has not run with Agora", false since 2026-12-24.
-        for rel in ("docs/reference.md", "docs/oversee.md", "docs/not-verified.md"):
+        # Wrong version: "run with it through something else"; each page names the skill, Agora and the project in one sentence.
+        for rel, skill in (("docs/reference.md", "it"), ("docs/oversee.md", "the skill"), ("docs/not-verified.md", "`oversee`")):
             with self.subTest(page=rel):
-                self.assertIn("Since 2026-12-24 one project has been run with ", flat(rel))
-                self.assertIn(AGORA_RUN, flat(rel))
+                self.assertIn(AGORA_RUN % skill, flat(rel))
+        self.assertIn("`oversee` ran live once on 2026-12-23, without Agora. " + AGORA_RUN % "it", flat("docs/reference.md"))
+        self.assertIn("since 2026-12-24 one project with Agora.", flat("docs/images/oversee.svg"))
         for path in [ROOT / "README.md"] + sorted((ROOT / "docs").rglob("*.md")) + sorted((ROOT / "docs").rglob("*.svg")):
             with self.subTest(page=path.name):
                 self.assertNotRegex(" ".join(path.read_text(encoding="utf-8").split()), r"(?i)not run with Agora|No run with Agora|Nothing with Agora was run")

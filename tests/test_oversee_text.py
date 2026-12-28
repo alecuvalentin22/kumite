@@ -438,6 +438,10 @@ class DocsAndTemplateTests(Base):
         for name, text in (("docs/reference.md", REFERENCE), ("docs/oversee.md", USE_PAGE)):
             self.assertIn(LINK, text, name)
             self.assertIn(PIN, text, name)
+
+    def test_no_page_claims_an_endorsement_shows_agora_in_a_picture_or_names_another_version(self):
+        # Wrong version: "the official Agora partner", an Agora logo, or another data-olympus version, on the README or on the pages with the section.
+        for name, text in (("README.md", README), ("docs/reference.md", REFERENCE), ("docs/oversee.md", USE_PAGE)):
             self.assertEqual(text.count("0.13"), text.count(PIN), name)
             for image in re.findall(r"<img[^>]*>|!\[[^\]]*\]\([^)]*\)", text):
                 self.assertNotRegex(image.lower(), r"agora|olympus", name)
