@@ -1,7 +1,8 @@
 # Not verified
 
 This page says what was run live and when, and what nobody checks, for each skill.
-Each part holds the whole "Not verified" text of that skill at v0.1.10.
+Each part holds the whole "Not verified" text of that skill at v0.1.10; the part `oversee` was corrected and added to later.
+The part "The kit as a whole" holds what belongs to no single skill.
 The skills keep only the limits a lead needs while working, and point here.
 The part `walkthrough` is new in 0.1.13; the part "New in 0.1.13" says what was not run of the other changes.
 Version 0.1.11 changed most skill texts after that; the part "New in 0.1.11" says what was not run since.
@@ -22,6 +23,30 @@ Version 0.1.12 added two settings for command-line sides; the part "spar" says w
 - `tools/save_answer.py`, `tools/repo_word.py`, `tools/describe.py` and `tools/evidence_table.py` were tested by their unit tests; no live run of them is recorded. No skill calls the last three.
 - The rule that a project's `fillguard.json` can only lower the warning limit was tested through `hooks/guard_hook.py` with made-up session records, not in a live session of any of the three tools.
 - No comparison of kumite with a plain session was made for this version. The comparison of a cheaper and a stronger implementer model was stopped early; no result of it is published, and there is no evidence page.
+
+### The kit as a whole
+
+These lines stood on the front page (`README.md`) up to 0.1.13. What a part below already says is not repeated here.
+
+- Plugin hook registration on the installed Claude Code version.
+- Copilot in an interactive session (checked live in prompt mode only).
+- The GitHub install `copilot plugin install alecuvalentin22/kumite` and a session with an installed plugin were not run.
+- A live Codex session with the hook: that Codex runs it after you trust it, and how the warning shows on screen.
+- That the model aliases resolve for every user.
+- The lead skills hold by instruction only. `kumite` ran live once, with one unit. `split`, `spar` and `handover` ran
+  live once on a scratch clone, before later fixes. The live run of 2026-12-23 (the part `oversee`) used the texts of `oversee`, `handover`,
+  `conduct`, `quick-lane` and `budget`: implementers, reviews, a fix pass, merges into the lead's branch and cost files. It did not exercise a spar,
+  the arbiter, `integrate`, `correct`, the researcher route, an accepted residual, the apply paths or a hand-back with agents running.
+  The one earlier live run of `spar`, on the scratch clone above, came before later fixes. No live run is recorded for the arbiter, `integrate`, `correct`, the researcher route, an accepted residual, the apply paths or a hand-back with agents running. `arbiter` was used by hand in one trial; the written text has not run.
+- The live runs in the line above used texts from before the changes of 0.1.11.
+- The two settings that 0.1.12 adds hold for each command-line reviewer, spar side and arbiter; no tool checks that a lead sets them. The part `spar` has the versions and the limits.
+- The researcher route has not run live. `research_check.py` proves that a fetched quote is on the page and that its version is in the page text or the URL path (or the claim says `undated`), not that the quote supports the claim.
+- `run_limited.py` was not used in the live run of 2026-12-23; `run_usage.py` was run on its transcripts afterwards. Neither has run in a live release.
+- `focus_check.py` and `kit_version_check.py` have not run in a live release. `focus_check.py` reads files only: it cannot
+  see that an Intent was written before its action or that a path in `new files:` is true, and it accepts one stated form of
+  `git merge` (it does not see an alias, a script, `eval`, `git pull`, or `git` written with quotes or held in a variable).
+  `kit_version_check.py` prints a `Kit kept:` line as a note that clears no warning, and does not read `units.md`.
+  A stop of a lead's task was seen once to stop its running agents.
 
 ## arbiter
 
@@ -55,7 +80,7 @@ This skill ran live once (2026-12-22, `use kumite:` on a scratch clone, one unit
 
 ## oversee
 
-Run live once, without Agora, before the last changes of this text: two small features, one lead replaced after a hand-back, one killed and its feature recovered. Nothing with Agora was run live. Tried call by call over REST, not as a run of this skill: a release keeps the thread's `progress` messages; one participant can end an older session of its own; `holding_session` and `offered_at` (decimal epoch seconds); a main session can close its own discussion with an outcome line; `states=["open"]` on `agora_threads` returns discussions. Not tried: that the harness lists a lead's task after a resume. The holder check narrows the two-leads case but does not close it. A read-only observer can accept an invitation. Whether `install.py` installs `tools/` is not checked.
+Run live once, without Agora, before the last changes of this text: two small features, one lead replaced after a hand-back, one killed and its feature recovered. That run was on 2026-12-23, on one harness, with one lead for each feature. The hand-back was planned, had nothing running, and was carried through by the brief that `tools/lead_handover.py` printed. The other lead was killed while a child and a process ran; this was detected (`STOP NOW`, `NO`, a recovery brief). Since 2026-12-24 one project has been run with `oversee` through Agora over several days: hand-overs, accepts, progress notes and releases, sent by a small command-line client and not through the MCP tools. Decision requests and rulings went mostly outside Agora. No record of a run is published. Tried call by call over REST, not as a run of this skill: a release keeps the thread's `progress` messages; one participant can end an older session of its own; `holding_session` and `offered_at` (decimal epoch seconds); a main session can close its own discussion with an outcome line; `states=["open"]` on `agora_threads` returns discussions. Not tried: that the harness lists a lead's task after a resume. The holder check narrows the two-leads case but does not close it. A read-only observer can accept an invitation. Whether `install.py` installs `tools/` is not checked.
 
 ## quick-lane
 
@@ -73,4 +98,4 @@ The lead follows this by hand. Run live on 2026-12-22, before the later fixes. N
 
 ## walkthrough
 
-An earlier text ran live once, on 2026-12-26: a fresh agent wrote a tour of one commit with 33 hunks from the skill alone, and `format`, `hunks`, `check`, `render` and `view` each ended with 0. The HTML page was not opened in a browser in that run. The words changed after it, and the skill's lines on `approval`, `demo`, `--auto` and `--speak`, were not run by an agent. Nobody has tried speech by ear. The check cannot tell whether a story is true, whether a risk is right, or whether every finding and command was copied. Masking is a net, not a proof. Nothing enforces the rules of the skill. More limits of the tool: `docs/walkthrough.md`, "Not verified".
+An earlier text ran live once, on 2026-12-26: a fresh agent, on one harness, wrote a tour of one commit with 33 hunks from the skill alone, and `format`, `hunks`, `check`, `render` and `view` each ended with 0. The HTML page was not opened in a browser in that run. The words changed after it, and the skill's lines on `approval`, `demo`, `--auto` and `--speak`, were not run by an agent. Nobody has tried speech by ear. The check cannot tell whether a story is true, whether a risk is right, or whether every finding and command was copied. Masking is a net, not a proof. Nothing enforces the rules of the skill. More limits of the tool: `docs/walkthrough.md`, "Not verified".

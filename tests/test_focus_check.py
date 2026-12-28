@@ -1462,11 +1462,11 @@ class K6Evidence(Base):
         self.assertEqual(self.checker.first, 3)
 
     def test_the_texts_say_what_k6_reads(self):
-        for name in (("README.md",), ("docs", "parts.md")):
+        for name in (("docs", "reference.md"), ("docs", "parts.md")):
             self.assertIn("for each merge Intent of `log.md`", " ".join(kit_text(*name).split()))
             self.assertNotIn("each merged sha", kit_text(*name))
         self.assertIn("K6 does not check that the owner's word names every open finding, and does not see a merge that failed "
-                      "with a conflict and that a later `git commit` lands.", " ".join(kit_text("README.md").split()))
+                      "with a conflict and that a later `git commit` lands.", " ".join(kit_text("docs", "reference.md").split()))
         for name, says, count in ((("docs", "not-verified.md"), "K6 of `tools/focus_check.py`, when run, looks only for a logged PASS or owner's "
                             "word on a merge's sha; under `Kit:` 0.1.12 or older it only notes a miss.", 2),
                            (("docs", "images", "focus-check.svg"), "K6, merge evidence, has no box: ", 2),
@@ -1476,7 +1476,7 @@ class K6Evidence(Base):
             self.assertIn(says, text)
             self.assertEqual(text.count("K6"), count, name)       # and no other claim
         # Not every merge Intent has evidence: see the tests of a failed merge and of an old kit.
-        for name in (("README.md",), ("docs", "images", "focus-check.svg")):
+        for name in (("docs", "reference.md"), ("docs", "images", "focus-check.svg")):
             self.assertIn("each merge Intent of log.md has a passing review or the owner's word in an earlier entry; a single merge "
                           "whose Result says that it failed needs none, and under kit 0.1.12 or older a miss is only noted.",
                           " ".join(kit_text(*name).split()))

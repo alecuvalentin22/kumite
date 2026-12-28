@@ -5,8 +5,10 @@ approvals and hand-overs come from Agora, part of Data Olympus (https://github.c
 ships. Kumite builds none of them. This page is for the person who sets it up.
 
 Pinned to data-olympus 0.13.0rc14, a release candidate. One trial on that version tried each call in the table below
-over REST, except the events stream. The skill ran live once, on 2026-12-23, on one harness and without Agora; it has not
-run with Agora.
+over REST, except the events stream. The skill ran live once on 2026-12-23, on one harness and without Agora.
+Since 2026-12-24 one project has been run with the skill through Agora over several days: hand-overs, accepts,
+progress notes and releases, sent by a small command-line client and not through the MCP tools. Decision requests and
+rulings went mostly outside Agora. No record of a run is published.
 
 ## Set up
 
@@ -99,5 +101,6 @@ The next lead starts no new work before the second answer is `YES`; what it does
   the rule for a new kit, and whether the `lead` cell names the right lead. `oversee_check.py` sees only whether the
   `lead` and `hand-over` cells of a row are empty, and only if its charter has an `Agora:` line; it accepts `none`,
   but not in the `hand-over` cell at `--start`.
-- The skill ran live once, on 2026-12-23, without Agora (see the top of this page). No run with Agora. What was tried call
+- What ran live, without Agora and with it, is at the top of this page. No record of the run with Agora is published, and
+  the MCP tools were not used in it. What was tried call
   by call is in `docs/not-verified.md`, part `oversee`.

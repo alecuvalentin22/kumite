@@ -1,6 +1,7 @@
 # Parts
 
 Start here to find the file to read first. "Works alone" says whether the part is useful without the others.
+The details of the front page (what the kit needs, the installer, the skills in full, the pictures) are in `docs/reference.md`.
 
 | Part | What it is | Read first | Works alone |
 |---|---|---|---|

@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SKILL = (ROOT / "kit" / "skills" / "kumite.md").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
+REFERENCE = (ROOT / "docs" / "reference.md").read_text(encoding="utf-8")
 STEP_ASIDE_LINE = 'kumite steps aside: <reason>; say "kumite full" to run it anyway'
 DESCRIPTION_SENTENCE = "It steps aside when the work does not fit."
 HARNESSES = ("claude-code", "copilot")
@@ -148,7 +149,7 @@ class DescriptionTests(unittest.TestCase):
 class ReadmeTests(unittest.TestCase):
     def test_the_first_lines_say_who_it_is_for(self):
         # Wrong version: the old opening, which does not say what work kumite is for.
-        opening = " ".join(README.split("## What you need")[0].split())
+        opening = " ".join(README.split("\n## ")[0].split())
         self.assertIn("It is for work where an agent changes files in a git repo and someone reviews or merges the result.", opening)
 
     def test_do_not_use_it_matches_the_part(self):
@@ -184,11 +185,12 @@ class ReadmeTests(unittest.TestCase):
     def test_the_call_promises_a_worktree_and_a_review_only_when_the_work_fits(self):
         # Wrong version: the old text under `use kumite: <task>`, which says the lead works in a new worktree and has every
         # change reviewed, for every request, with no word on a step aside.
-        start = section(README, "What a lead can do")
-        text = " ".join(start.split("| Skill |")[0].split())
-        self.assertIn("When the work fits, the lead picks the route, works in a new worktree on its own branch, has every change reviewed,", text)
-        self.assertIn("When it does not fit, one line says that kumite steps aside.", text)
-        self.assertNotIn(" The lead picks the route, works in a new worktree", text)
+        for page in (README, REFERENCE):
+            start = section(page, "What a lead can do")
+            text = " ".join(start.split("| Skill |")[0].split())
+            self.assertIn("When the work fits, the lead picks the route, works in a new worktree on its own branch, has every change reviewed,", text)
+            self.assertIn("When it does not fit, one line says that kumite steps aside.", text)
+            self.assertNotIn(" The lead picks the route, works in a new worktree", text)
 
 
 class RouteTableTests(unittest.TestCase):

@@ -854,7 +854,7 @@ class PatternQuestionTests(unittest.TestCase):
         self.assertEqual(missing_phrases(step, phrases), [])
 
     def test_readme_docs_and_picture_say_four_questions_not_three(self):
-        readme = read_kit("README.md")
+        readme = read_kit("docs/reference.md")      # the README's part on the reviewer stands there
         svg = read_kit("docs/images/reviewer.svg")
         named = ("The read-only reviewer asks four questions: inputs, callers, behaviour and "
                  "the repo's own pattern.")
@@ -869,7 +869,7 @@ class PatternQuestionTests(unittest.TestCase):
         self.assertIn("asks four questions", "\n".join(texts.get("text", [])))
         for label in ("1. Inputs", "2. Callers", "3. Behaviour", "4. Repo pattern"):
             self.assertIn(label, texts.get("text", []))
-        files = {"README.md": readme, "docs/images/reviewer.svg": svg}
+        files = {"README.md": read_kit("README.md"), "docs/images/reviewer.svg": svg}
         for path in sorted((ROOT / "docs").glob("*.md")):
             files["docs/" + path.name] = path.read_text(encoding="utf-8")
         for rel, text in files.items():
@@ -881,7 +881,7 @@ class PatternQuestionTests(unittest.TestCase):
 
 
 
-STOP_FILES = ["README.md", "docs/quick-lane.md", "docs/images/route.svg", "docs/images/spar.svg"]
+STOP_FILES = ["README.md", "docs/reference.md", "docs/quick-lane.md", "docs/images/route.svg", "docs/images/spar.svg"]
 # The old stop rules: none of these may stay in a skill, the README, a doc or a picture.
 OLD_STOPS = ["At most 2 rounds per piece of work", "Do not start a third round", "two-round rule",
              "A chain gets at most 8 reviews", "At the 8th, nothing more is started", "if it was the 8th, nothing is started",
@@ -1467,7 +1467,7 @@ class StartCommandTests(unittest.TestCase):
 
     def test_the_scan_covers_every_part_and_fails_on_a_file_it_cannot_read(self):
         names = {p.relative_to(ROOT).as_posix() for p in start_command_files()}
-        for name in ("README.md", "kit/skills/spar.md", "kit/agents/reviewer.md", "docs/models.md",
+        for name in ("README.md", "docs/reference.md", "kit/skills/spar.md", "kit/agents/reviewer.md", "docs/models.md",
                      "docs/images/spar.svg", "examples/focus/log.md"):
             self.assertIn(name, names)
         with tempfile.TemporaryDirectory() as folder:
@@ -2404,13 +2404,13 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
     def test_the_readme_and_both_pictures_name_every_first_answer_of_check(self):
         # Wrong version: the list in the text, a picture, its description or its alt text without `NO STOP`.
         answers = "WAIT, STOP NOW, NO STOP, YES, DONE"
-        readme = read_kit("README.md")
+        readme = read_kit("docs/reference.md")      # the README's part on the hand-back stands there
         prose = [line for line in readme.splitlines() if "may the old lead be stopped (" in line and "<img " not in line]
         self.assertEqual(len(prose), 1)
         self.assertIn("(%s)" % answers, prose[0].replace("`", ""))
         for name in ("lead-handover.svg", "hand-back.svg"):
             with self.subTest(name=name):
-                alt = readme.split('<img src="docs/images/%s" alt="' % name, 1)[1].split('"', 1)[0]
+                alt = readme.split('<img src="images/%s" alt="' % name, 1)[1].split('"', 1)[0]
                 parts = {"alt": alt, "desc": "", "text": ""}
                 for el in ET.fromstring(read_kit("docs/images/" + name)).iter():
                     tag = el.tag.split("}")[-1]
@@ -2541,11 +2541,15 @@ class FinishedReviewRuleTests(unittest.TestCase):
         for gone in ("not yet tested live", "ran only in its tests", "Done by hand once, on one harness: the stop of the old lead"):
             self.assertNotIn(gone, body)
 
-    def test_oversee_not_verified_says_what_ran_live_and_that_agora_did_not(self):
+    def test_oversee_not_verified_says_what_ran_live_without_agora_and_with_it(self):
         body = not_verified_page("oversee")      # moved: the run history stands on the page
         self.assertEqual(missing_phrases(body, [
             "Run live once, without Agora, before the last changes of this text: two small features, one lead replaced after a hand-back, "
-            "one killed and its feature recovered. Nothing with Agora was run live."]), [])
+            "one killed and its feature recovered.",
+            "Since 2026-12-24 one project has been run with `oversee` through Agora over several days: hand-overs, accepts, progress notes and "
+            "releases, sent by a small command-line client and not through the MCP tools. Decision requests and rulings went mostly outside "
+            "Agora. No record of a run is published."]), [])
+        self.assertNotIn("Nothing with Agora was run live", body)      # false since 2026-12-24
         self.assertNotIn("Nothing here was run live", body)
         self.assertNotIn("A dead lead was replaced from its folder once, live", body)
 

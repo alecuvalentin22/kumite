@@ -790,7 +790,7 @@ class InstallTests(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "the mode of a folder stops nobody")
     def test_a_later_folder_that_takes_no_file_leaves_the_earlier_ones_written_and_loses_nothing(self):
-        # The limit that README.md and docs/harnesses.md state.
+        # The limit that docs/reference.md and docs/harnesses.md state.
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(run("install.py", "--harness", "claude-code", "--target", tmp, "--apply").returncode, 0)
             first, last = Path(tmp) / CLAUDE[0], Path(tmp) / CLAUDE[-1]
@@ -803,7 +803,7 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(r.returncode, 1)
             self.assertEqual(first.read_bytes(), self.kit_bytes("claude-code", tmp)[CLAUDE[0]])
             self.assertEqual((Path(str(first) + ".kumite-bak").read_bytes(), last.read_bytes()), (b"own\n", b"own\n"))
-        for name in ("README.md", "docs/harnesses.md"):
+        for name in ("docs/reference.md", "docs/harnesses.md"):
             text = " ".join((ROOT / name).read_text(encoding="utf-8").split())
             self.assertIn("files are looked at before the first write", text)
             self.assertIn("the files before it stay written", text)

@@ -76,10 +76,11 @@ class ReadmeTests(unittest.TestCase):
             with self.subTest(image=rel):
                 self.assertTrue((ROOT / rel).is_file())
 
-    def test_every_svg_is_used_in_the_readme(self):
-        text = (ROOT / "README.md").read_text(encoding="utf-8")
+    def test_every_svg_is_used_in_the_readme_or_the_reference_page(self):
+        readme, reference = ((ROOT / rel).read_text(encoding="utf-8") for rel in ("README.md", "docs/reference.md"))
         for path in IMAGES:
-            self.assertIn("docs/images/" + path.name, text)
+            with self.subTest(image=path.name):
+                self.assertTrue('src="docs/images/%s"' % path.name in readme or 'src="images/%s"' % path.name in reference)
 
 
 if __name__ == "__main__":

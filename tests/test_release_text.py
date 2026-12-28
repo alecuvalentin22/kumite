@@ -69,19 +69,26 @@ def described(rel):
 
 
 def alt_of(image):
-    """The alt text of one README image, entities read."""
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
-    return " ".join(html.unescape(text.split("docs/images/%s" % image, 1)[1].split('alt="', 1)[1].split('"', 1)[0]).split())
+    """The alt text of one image of docs/reference.md, entities read."""
+    text = (ROOT / "docs/reference.md").read_text(encoding="utf-8")
+    return " ".join(html.unescape(text.split('src="images/%s"' % image, 1)[1].split('alt="', 1)[1].split('"', 1)[0]).split())
 
 
 def hand_back_paragraph():
-    """The README text on the hand-back stop, up to its first picture."""
-    return "The hand-back stop" + flat("README.md").split("The hand-back stop", 1)[1].split("<p align", 1)[0]
+    """The text of docs/reference.md on the hand-back stop, up to its first picture."""
+    return "The hand-back stop" + flat("docs/reference.md").split("The hand-back stop", 1)[1].split("<p align", 1)[0]
 
 
-def readme_section(title):
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
+def reference_section(title):
+    """One "## " section of docs/reference.md, where the details of the README stand."""
+    text = (ROOT / "docs/reference.md").read_text(encoding="utf-8")
     return " ".join(text.split("\n## " + title, 1)[1].split("\n## ", 1)[0].split())
+
+
+def kit_as_a_whole():
+    """The part of docs/not-verified.md that holds the README's earlier list "Not verified"."""
+    text = (ROOT / "docs/not-verified.md").read_text(encoding="utf-8")
+    return " ".join(text.split("\n### The kit as a whole\n", 1)[1].split("\n## ", 1)[0].split())
 
 
 def missing(text, phrases):
@@ -91,7 +98,7 @@ def missing(text, phrases):
 class LiveRunTests(unittest.TestCase):
     def test_not_verified_names_the_skills_the_live_run_used(self):
         # Wrong version: "No live run is recorded for `integrate`, `correct`, `budget` ... and the revised `quick-lane` steps".
-        text = readme_section("Not verified")
+        text = kit_as_a_whole()
         self.assertEqual(missing(text, [
             "used the texts of `oversee`, `handover`, `conduct`, `quick-lane` and `budget`",
             "It did not exercise a spar, the arbiter, `integrate`, `correct`, the researcher route, an accepted residual, "
@@ -127,12 +134,12 @@ class HandBackTests(unittest.TestCase):
             'The next lead starts no new work before the second answer is `YES`; what it does before that is in `kit/skills/handover.md`, "Hand-back".',
             "The tool judges no result and stops, starts and messages nothing."]), [])
         self.assertLessEqual(len(para.split()), 205)
-        self.assertEqual(missing(readme_section("Kit version"), [
+        self.assertEqual(missing(reference_section("Kit version"), [
             "| `current`: a known kit other than a copy passes all comparisons that apply |",
             "| `stale`: a loaded version or folder fails a comparison that applies |",
             "| the lead starts no new chain and the user restarts |",
             'The exact comparison is in `kit/skills/quick-lane.md`, "Roles", and `harnesses/<name>/kit-location.md`.']), [])
-        places = {"README": para, "docs/oversee.md": flat("docs/oversee.md").split("## Replacing a lead after a hand-back", 1)[1].split(" ## ", 1)[0]}
+        places = {"docs/reference.md": para, "docs/oversee.md": flat("docs/oversee.md").split("## Replacing a lead after a hand-back", 1)[1].split(" ## ", 1)[0]}
         for image in ("lead-handover.svg", "hand-back.svg"):
             places.update({image: visible("docs/images/" + image), image + " description": described("docs/images/" + image), image + " alt": alt_of(image)})
         for name, text in places.items():
@@ -151,7 +158,7 @@ class HandBackTests(unittest.TestCase):
 class EarlierTrialTests(unittest.TestCase):
     def test_not_verified_keeps_the_earlier_spar_run_apart_from_the_latest_run(self):
         # Wrong version: "No other live run is recorded for those", two lines after a live run of `spar` on a scratch clone.
-        text = readme_section("Not verified")
+        text = kit_as_a_whole()
         self.assertIn("`split`, `spar` and `handover` ran live once on a scratch clone, before later fixes", text)
         self.assertNotIn("No other live run is recorded for those", text)
         self.assertIn("The one earlier live run of `spar`, on the scratch clone above, came before later fixes. No live run is recorded for the arbiter, `integrate`, `correct`, the researcher route, an accepted residual, the apply paths or a hand-back with agents running", text)
@@ -183,12 +190,12 @@ class VersionTests(unittest.TestCase):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         named = re.findall(r'"([\d.]+)"', re.search(r"python-version: \[(.*)\]", ci).group(1))
         phrase = "Python " + ", ".join(named[:-1]) + " and " + named[-1]
-        self.assertIn("in CI on ubuntu-24.04 with " + phrase, readme_section("What you need"))
+        self.assertIn("in CI on ubuntu-24.04 with " + phrase, reference_section("What you need"))
         self.assertIn("CI runs the tests with " + phrase, latest())
 
     def test_readme_and_changelog_say_the_same_of_windows_and_wsl(self):
         # Wrong version: "WSL is not tested.", or the one run by hand named a second time as a run on Linux.
-        for name, text in (("README", readme_section("What you need")), ("CHANGELOG", unreleased())):
+        for name, text in (("README", reference_section("What you need")), ("CHANGELOG", unreleased())):
             with self.subTest(place=name):
                 self.assertIn("Windows is not supported and not tested. The test suite passes on Ubuntu 24.04 under WSL 2 (run by hand, Python 3.13 and 3.14); using the kit there is not tested.", text)
                 self.assertNotIn("WSL is not tested", text)
@@ -198,14 +205,14 @@ class VersionTests(unittest.TestCase):
 class FocusDoctorTests(unittest.TestCase):
     def test_every_text_gives_the_doctor_its_harness_and_the_readme_names_lsof_for_it(self):
         # Wrong version: the command with the focus folder only, or `lsof` for the clean-up only.
-        readme = readme_section("Intent line and hand-back")
+        readme = reference_section("Intent line and hand-back")
         self.assertIn("`python3 <kit>/tools/focus_doctor.py <focus folder> --harness <name>` at its start", readme)
         self.assertIn("`<kit>` is the folder that holds `tools/` and `kit/`", readme)
         self.assertIn("with `--kit-root <kit>` as for `kit_version_check.py`", readme)
         self.assertIn("`tools/focus_doctor.py <focus folder> --harness <name>` (`--kit-root` as for `kit_version_check.py`)", unreleased())
         self.assertIn("focus_doctor.py <focus folder> --harness <name>", visible("docs/images/focus-doctor.svg"))
-        self.assertIn("Three steps also read the machine: ", readme_section("What you need"))
-        self.assertIn("`lsof` for the clean-up after a merge (`integrate.md`) and for the focus doctor", readme_section("What you need"))
+        self.assertIn("Three steps also read the machine: ", reference_section("What you need"))
+        self.assertIn("`lsof` for the clean-up after a merge (`integrate.md`) and for the focus doctor", reference_section("What you need"))
 
     def test_the_picture_gives_the_doctor_its_kit_root_as_the_kit_version_picture_does(self):
         # Wrong version: the command with no `--kit-root`, or a text that does not say when it is left out.
@@ -227,7 +234,7 @@ class FocusDoctorTests(unittest.TestCase):
 
     def test_every_text_says_that_the_doctor_changes_nothing(self):
         # Wrong version: a text that lets the reader think the doctor repairs a state.
-        for name, text in (("README", readme_section("Intent line and hand-back").split("A new lead runs `python3 <kit>/tools/focus_doctor.py <focus folder> --harness <name>` at its start", 1)[1].split("<p align", 1)[0]),
+        for name, text in (("README", reference_section("Intent line and hand-back").split("A new lead runs `python3 <kit>/tools/focus_doctor.py <focus folder> --harness <name>` at its start", 1)[1].split("<p align", 1)[0]),
                            ("CHANGELOG", unreleased()), ("alt", alt_of("focus-doctor.svg")),
                            ("picture", visible("docs/images/focus-doctor.svg")), ("description", described("docs/images/focus-doctor.svg"))):
             with self.subTest(place=name):
@@ -248,7 +255,7 @@ class FocusDoctorTests(unittest.TestCase):
 class LoadedKitTests(unittest.TestCase):
     def test_the_texts_say_where_the_version_comes_from_and_that_an_installed_folder_is_not_enough(self):
         # Wrong version: the section and the picture say the folder decides, and name no manifest that stops the build.
-        section = readme_section("Kit version")
+        section = reference_section("Kit version")
         self.assertIn("`python3 tools/build_harness.py` reads the version from `version` in `.claude-plugin/plugin.json`; a manifest it cannot read, or one with no version of the form `<n>.<n>.<n>` (a suffix such as `-rc.1` may follow), stops the build (exit 2) and nothing is written", section)
         self.assertIn("An installed folder alone does not show that the loaded kit is current", section)
         harnesses = flat("docs/harnesses.md")
@@ -264,7 +271,7 @@ class LoadedKitTests(unittest.TestCase):
 class AgoraAndSizeTests(unittest.TestCase):
     def test_every_text_that_names_the_tried_agora_version_names_rc14(self):
         # Wrong version: the README or the use page still names 0.13.0rc12.
-        for rel in ("README.md", "docs/oversee.md", "tests/test_oversee_text.py"):
+        for rel in ("docs/reference.md", "docs/oversee.md", "tests/test_oversee_text.py"):
             with self.subTest(file=rel):
                 text = (ROOT / rel).read_text(encoding="utf-8")
                 self.assertIn("0.13.0rc14", text)
@@ -312,14 +319,14 @@ class SparPictureTests(unittest.TestCase):
 class SummaryScopeTests(unittest.TestCase):
     def test_blocked_reasons_are_scoped_to_the_review_rounds(self):
         # Wrong version: "A piece is blocked only for ..." with no scope.
-        readme = readme_section("Rounds, repeated findings and accepted residuals")
+        readme = reference_section("Rounds, repeated findings and accepted residuals")
         self.assertIn("In the review rounds a piece is blocked only for", readme)
         self.assertIn("`conduct.md` and `oversee.md` block for their own reasons (a second agent failure, a stall sign, an orphaned or stopped unit)", readme)
         self.assertIn("In the review rounds a piece is `blocked` only for", unreleased())
         self.assertIn("`conduct.md` and `oversee.md` block for their own reasons", unreleased())
 
     def test_accepted_residual_and_wrong_version_summaries_keep_their_conditions(self):
-        readme = readme_section("Rounds, repeated findings and accepted residuals")
+        readme = reference_section("Rounds, repeated findings and accepted residuals")
         self.assertIn("and only when the check passes and the review or spar is finished", readme)
         self.assertIn("A text-only unit is exempt.", readme)
         self.assertIn("(a text-only unit is exempt)", flat("docs/quick-lane.md"))
@@ -351,7 +358,7 @@ class SummaryScopeTests(unittest.TestCase):
 class ToolSummaryTests(unittest.TestCase):
     def test_research_check_texts_list_every_value_and_the_real_evidence(self):
         # Wrong version: "pass, not verified or not checked for each claim"; "proves that the quote and the version are on the page".
-        readme = readme_section("How the researcher works")
+        readme = reference_section("How the researcher works")
         self.assertIn("prints `pass`, `not verified`, `not checked` or `lead only` for each claim", readme)
         self.assertIn("`--help` and `CHANGELOG.md` say when", readme)
         self.assertIn("`--help` and `CHANGELOG.md` have the conditions of each answer", flat("docs/parts.md"))
@@ -360,13 +367,13 @@ class ToolSummaryTests(unittest.TestCase):
                       "12 characters after each run of white space is made one space, is `not verified`; a `snippet` claim is `lead only`; "
                       "a `fetched` claim whose URL the rules refuse is `not checked`. None of these reads a page.", unreleased())
         self.assertIn("once for each URL in an answer", unreleased())
-        for rel in ("README.md", "CHANGELOG.md", "docs/parts.md"):
+        for rel in ("README.md", "docs/reference.md", "CHANGELOG.md", "docs/parts.md"):
             with self.subTest(file=rel):
                 self.assertNotRegex(flat(rel), r"snippet is only `lead only`|reads (each source|again the sources?)")
         self.assertIn("the version is in the page text or in the URL path, or that the claim says `undated`", readme)
         self.assertIn("only where the harness holds it to its web tools", readme)
         self.assertIn("not verified: read-only unavailable", readme)
-        row = (ROOT / "README.md").read_text(encoding="utf-8").split("| `kumite` |", 1)[1].split("\n", 1)[0]
+        row = (ROOT / "docs/reference.md").read_text(encoding="utf-8").split("| `kumite` |", 1)[1].split("\n", 1)[0]
         self.assertIn("only where the harness holds it to its web tools", row)
         self.assertIn("only with the owner's word", row)
         for rel in ("CHANGELOG.md", "docs/parts.md"):
@@ -376,13 +383,13 @@ class ToolSummaryTests(unittest.TestCase):
 
     def test_run_usage_summaries_name_the_codex_limit(self):
         # Wrong version: a row that promises the real model from `codex exec --json` output with no condition.
-        self.assertIn("a `codex exec --json` file names no model, so it prints `not_shown`", flat("README.md"))
+        self.assertIn("a `codex exec --json` file names no model, so it prints `not_shown`", flat("docs/reference.md"))
         row = next(line for line in (ROOT / "docs/parts.md").read_text(encoding="utf-8").splitlines() if line.startswith("| Run usage"))
         self.assertIn("`codex exec --json` output (a Codex file names no model, so it prints `not_shown`)", row)
 
     def test_reviewer_section_names_the_apply_paths_question(self):
         # Wrong version: the section stops after the pattern question.
-        readme = readme_section("How the reviewer works")
+        readme = reference_section("How the reviewer works")
         self.assertIn("which paths apply it to the same target", readme)
         self.assertIn("a brief that names no CI or deploy file, and gives no search that shows there are none, is an `important` finding", readme)
         self.assertIn("names the CI and deploy files that apply it, or the search that shows there are none", flat("docs/quick-lane.md"))
@@ -485,19 +492,19 @@ class Release0111Tests(unittest.TestCase):
             with self.subTest(tool=tool):
                 self.assertNotIn(tool, kit)
                 self.assertIn("tools/" + tool, latest().split("no skill calls them", 1)[1])
-                self.assertIn("tools/" + tool, readme_section("What a lead can do").split("no skill calls them", 1)[1])
+                self.assertIn("tools/" + tool, reference_section("What a lead can do").split("no skill calls them", 1)[1])
                 self.assertIn("tools/" + tool, flat("docs/not-verified.md"))
 
     def test_nothing_that_is_not_in_this_version_is_named(self):
         # Wrong version: the pull-request checker, or a Windows job of the CI, in the text of 0.1.11.
-        for rel in ("README.md", "docs/not-verified.md"):
+        for rel in ("README.md", "docs/reference.md", "docs/not-verified.md"):
             self.assertNotIn("pr_check", flat(rel))
         self.assertNotIn("pr_check", latest())
         # Wrong version: "CI runs the tests with Python 3.9, 3.13 and 3.14, also on Windows."
         self.assertIn("Windows is still not supported and not tested.", latest())
-        self.assertEqual([latest().count("Windows"), readme_section("What you need").count("Windows"), flat("docs/not-verified.md").count("Windows")], [1, 1, 0])
+        self.assertEqual([latest().count("Windows"), reference_section("What you need").count("Windows"), flat("docs/not-verified.md").count("Windows")], [1, 1, 0])
         self.assertEqual(re.findall(r"runs-on: (\S+)", (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")), ["ubuntu-24.04"])
-        self.assertIn("Windows is not supported and not tested.", readme_section("What you need"))
+        self.assertIn("Windows is not supported and not tested.", reference_section("What you need"))
         for text in (latest(), flat("docs/not-verified.md")):
             self.assertIn("No comparison of kumite with a plain session was made for this version.", text)
 
@@ -508,7 +515,7 @@ class Release0111Tests(unittest.TestCase):
         self.assertIn("Does the work fit? If not, one line says that kumite steps aside.", visible("docs/images/route.svg"))
 
     def test_the_fourth_reason_to_block_stands_in_the_readme(self):
-        self.assertIn("or for a review that nobody gave", readme_section("Rounds, repeated findings and accepted residuals"))
+        self.assertIn("or for a review that nobody gave", reference_section("Rounds, repeated findings and accepted residuals"))
 
 
 class NewestEntryTests(unittest.TestCase):

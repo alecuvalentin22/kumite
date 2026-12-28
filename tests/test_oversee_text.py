@@ -17,6 +17,7 @@ NOT_VERIFIED_URL = "https://github.com/alecuvalentin22/kumite/blob/main/docs/not
 SKILL = (ROOT / "kit" / "skills" / "oversee.md").read_text(encoding="utf-8")
 USE_PAGE = (ROOT / "docs" / "oversee.md").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
+REFERENCE = (ROOT / "docs" / "reference.md").read_text(encoding="utf-8")      # holds the Agora section of the README
 PIN = "data-olympus 0.13.0rc14"
 LINK = "https://github.com/knaisoma/data-olympus"
 
@@ -103,6 +104,7 @@ class LeadAndAgoraTests(Base):
             for name in [name for name in os.listdir(str(folder)) if name.endswith(".md")]:
                 self.assertNotIn("agora_call", (folder / name).read_text(encoding="utf-8"), name)
         self.assertNotIn("agora_call", README)
+        self.assertNotIn("agora_call", REFERENCE)
 
     def test_next_md_is_renewed_before_the_note_is_posted(self):
         # Wrong version: the note is posted first, so it carries the step of an old next.md.
@@ -432,8 +434,8 @@ class DocsAndTemplateTests(Base):
         self.has(" ".join(USE_PAGE.split()), "is in `docs/not-verified.md`, part `oversee`.")
         self.assertNotRegex(" ".join(USE_PAGE.split()), r"under \"Not verified\" in `kit/skills/oversee\.md`")
 
-    def test_readme_pins_data_olympus_version(self):
-        for name, text in (("README.md", README), ("docs/oversee.md", USE_PAGE)):
+    def test_reference_page_pins_data_olympus_version(self):
+        for name, text in (("docs/reference.md", REFERENCE), ("docs/oversee.md", USE_PAGE)):
             self.assertIn(LINK, text, name)
             self.assertIn(PIN, text, name)
             self.assertEqual(text.count("0.13"), text.count(PIN), name)
@@ -441,8 +443,8 @@ class DocsAndTemplateTests(Base):
                 self.assertNotRegex(image.lower(), r"agora|olympus", name)
             self.assertIsNone(re.search(r"\b(endorsed|official|partner|certified)\b", text, re.I), name)
 
-    def test_readme_copy_in_the_report_matches(self):
-        section_text = README.split("## Agora\n", 1)[1].split("\n## ", 1)[0].strip()
+    def test_the_agora_section_is_short_and_pinned(self):
+        section_text = REFERENCE.split("## Agora\n", 1)[1].split("\n## ", 1)[0].strip()
         self.assertIn(PIN, section_text)
         self.assertLess(len(section_text.splitlines()), 8)
 

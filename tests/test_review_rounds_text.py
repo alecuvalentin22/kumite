@@ -218,7 +218,7 @@ class ChoiceTests(TextCase):
         self.has(line("kit/skills/arbiter.md", "4. **Confirm.**"), "4. **Confirm.** A due choice is made first.")
 
     def test_the_two_short_pages_name_the_choice(self):
-        for text in (part("README.md", "## Rounds, repeated findings and accepted residuals"), part("docs/quick-lane.md", "## Rounds")):
+        for text in (part("docs/reference.md", "## Rounds, repeated findings and accepted residuals"), part("docs/quick-lane.md", "## Rounds")):
             self.has(text, "First, when three complete readings bring the open findings no lower, or three in a row fault one module's "
                      "design, whoever the charter names, if its words cover this choice, else the owner, chooses: go on, smaller or later (`%s`)." % PAGE)
 
