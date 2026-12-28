@@ -8,9 +8,9 @@
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 ![version 0.1.13](https://img.shields.io/badge/version-0.1.13-informational.svg)
 
-kumite is a small kit of skills for AI coding agents. It works with Claude Code. Support for GitHub Copilot CLI is experimental; for Codex, kumite installs only its context guard, also experimental. It is for work where an agent changes files in a git repo and someone reviews or merges the result.
+kumite is a multi-agent workflow for AI coding agents such as Claude Code. A lead plans, an implementer writes the change in its own git worktree, and a separate reviewer does the code review before you merge. A context guard warns you before a long session fills its context window.
 
-One agent that plans, writes and approves its own change has nobody to check it, and a long session fills its context window. kumite splits the work between several agents (multi-agent): a lead plans, an implementer writes the change in its own git worktree, and a separate reviewer does the code review. A guard warns early, before the session runs out of room.
+It is for work where an agent changes files in a git repo and someone reviews or merges the result. It works with Claude Code; support for GitHub Copilot CLI and Codex is experimental ([status](#status)).
 
 Install in Claude Code:
 
@@ -115,7 +115,7 @@ These are written skills that the lead follows. No command enforces or checks th
 
 - **Claude Code** is where kumite has been used. Not every skill has run live, and the recorded runs used earlier texts.
 - **Copilot CLI** is experimental: it was seen live only in prompt mode, not in an interactive session, and the guard can only warn there.
-- **Codex** is experimental: the hook file was checked against the CLI's own schemas, and no Codex session ran with the hook.
+- **Codex** is experimental: kumite installs only its context guard there; the hook file was checked against the CLI's own schemas, and no Codex session ran with the hook.
 - **Cost**: one live run on 2026-12-23 built two features of 13 and 24 lines with a focus folder and one lead each, for about 9.45 dollars at that day's list prices ([details](docs/reference.md#what-one-live-run-cost)). For small work use one quick lane.
 - What ran live, and what nobody checks: [docs/not-verified.md](docs/not-verified.md).
 
