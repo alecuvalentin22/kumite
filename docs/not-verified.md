@@ -18,7 +18,7 @@ Version 0.1.12 added two settings for command-line sides; the part "spar" says w
 - Automatic updates of the plugin (README): the steps were read on the official Claude Code pages on 2026-12-26 and not tried here.
 - The rule of `spar` on a disputed fact stands in `docs/review-rounds.md`, part 3, since this version, word for word. Whether a live lead opens the page there was not tried.
 - A newer kumite in a running chat. Seen on 2026-12-29 (toy plugin by `--plugin-dir`, Claude Code 2.1.358): after `/reload-plugins` a skill read again, a new agent and the hook were of the new version; before it all were of the old. Seen on 2026-12-29 with kumite installed from a git marketplace: the same, from the new version's folder; an agent running during the reload finished on the old version; both skill texts then stand in the chat, the newer counts. Not seen: automatic updates, the `/plugin` menu.
-- A pause and a going on (`move`): no run is recorded yet.
+- A pause and a going on (`move`) were run once, on 2026-12-29, in Claude Code 2.1.358, on a toy repository of two small units, with one lead session and no portfolio. One chat merged the first unit and paused with nothing running. A new chat got the line, found everything as recorded, asked again for the go, and built and merged the second unit. The kit's text was an earlier one of this version. Not tried: a pause while an agent or a lead runs, `now`, a portfolio, a log that was changed, another harness.
 - No live run of these rules is recorded, and no tool checks them: the spec read before the code, the promise as a fixed list, the process group in the log, the stop of a run by its group, and the size of the context after a take-over and at a hand-back.
 - `tools/run_limited.py --left` lists what is left of a stopped run when a person or a lead calls it; its list is a help, no proof. No tool calls it at a hand-back, and `lead_handover.py mark` and `check` do not look at a process group.
 
@@ -94,7 +94,7 @@ This skill ran live once (2026-12-22, `use kumite:` on a scratch clone, one unit
 
 ## move
 
-No live run of this skill is recorded. No tool looks at an open pause, at a start file or at a going on: a person or the session reads by hand. What was seen of the reload alone stands in "New in 0.1.14". What is not promised: `docs/move.md`.
+Run once, on 2026-12-29, on a toy repository: what was seen and what was not tried stands in "New in 0.1.14". No tool looks at an open pause, at a start file or at a going on: a person or the session reads by hand. What was seen of the reload alone stands in "New in 0.1.14". What is not promised: `docs/move.md`.
 
 ## oversee
 
