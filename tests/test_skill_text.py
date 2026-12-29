@@ -2246,7 +2246,7 @@ COMPOSED = {      # where the built text of a skill or an agent stands, for each
     "skill": ("harnesses/claude-code/composed/skills/%s/SKILL.md", "harnesses/copilot/composed/.github/skills/%s/SKILL.md"),
     "agent": ("harnesses/claude-code/composed/agents/%s.md", "harnesses/copilot/composed/.github/agents/%s.agent.md")}
 AGENT_DEADLINE = "` - deadline: <YYYY-MM-DD HH:MM>`"
-WAIT_LINE = "`- Wait: <what> - since: <YYYY-MM-DD HH:MM> - deadline: <YYYY-MM-DD HH:MM> - then: <what is proposed>`"
+WAIT_LINE = "`- Wait: <what> - since: <YYYY-MM-DD HH:MM> - deadline: <YYYY-MM-DD HH:MM> - then: <proposal>`"
 
 
 class RulesOf0114Tests(unittest.TestCase):
@@ -2315,15 +2315,15 @@ class RulesOf0114Tests(unittest.TestCase):
 
     def test_every_wait_has_a_deadline_in_its_exact_form(self):      # 19
         self.on_line("skill", "conduct", "- The lead writes each agent's result",
-                     "Every wait has a deadline, in local time from `date`.", "the line of each running agent ends with " + AGENT_DEADLINE + ".",
-                     "is a line " + WAIT_LINE + ".",
+                     "Every wait has a deadline, in local time from `date`.", "In `next.md` each running agent's line ends with " + AGENT_DEADLINE + ".",
+                     "Any other wait (the load, a free place, an answer) is a line " + WAIT_LINE + ".",
                      "report at once what is waited for, since when, and the proposal; a passed deadline by itself stops and kills nothing.",
                      "`python3 <kit>/tools/waits.py <focus folder>`: exit 0 none passed, 1 a wait with no readable deadline, "
-                     "2 cannot read, 3 a deadline passed.")
+                     "or no `Running agents` part in `next.md`, 2 cannot read, 3 a deadline passed.")
         self.on_line("skill", "handover", "- `next.md`:", "each running agent and each other wait, one line each, with its deadline")
         self.on_line("skill", "oversee", "- The main session and a lead wait for registered runs",
                      "The main session keeps a `- Wait:` line with a deadline (`conduct.md`, \"While units run\") in its own `next.md` for each open question to a lead.",
-                     "`oversee_check.py` prints what `waits.py` finds, for every feature.")
+                     "`oversee_check.py` prints what `waits.py` finds, for every open feature.")
         self.on_line("skill", "oversee", "  3. While the first answer is `WAIT`",
                      "when the deadline of this wait passes, report it, never stop anything for it")
         for path in _files("skills"):
@@ -2441,11 +2441,11 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         self.assertEqual(bullet[0], "- The lead writes each agent's result into the focus folder when it arrives. "
                          "`next.md` lists every running agent: its address (agent id, session id, or the shell job and its "
                          "answer file) and what it waits on. A hand-back: `handover.md`, \"Hand-back\". "
-                         "Every wait has a deadline, in local time from `date`. In `next.md` the line of each running agent ends with "
-                         + AGENT_DEADLINE + ". A wait for anything else (the load, a free place, an answer) is a line " + WAIT_LINE + ". "
+                         "Every wait has a deadline, in local time from `date`. In `next.md` each running agent's line ends with "
+                         + AGENT_DEADLINE + ". Any other wait (the load, a free place, an answer) is a line " + WAIT_LINE + ". "
                          "When a deadline passes, report at once what is waited for, since when, and the proposal; a passed deadline by itself "
-                         "stops and kills nothing. The check is `python3 <kit>/tools/waits.py <focus folder>`: exit 0 none passed, 1 a wait "
-                         "with no readable deadline, 2 cannot read, 3 a deadline passed.")
+                         "stops and kills nothing. Check: `python3 <kit>/tools/waits.py <focus folder>`: exit 0 none passed, 1 a wait "
+                         "with no readable deadline, or no `Running agents` part in `next.md`, 2 cannot read, 3 a deadline passed.")
         exception = "needs no approval, except with an accepted residual (`quick-lane.md`, \"Rounds\")"
         # Wrong version: the exception stands in another step, or one of the three places has none.
         self.assertIn("Merging into the lead's own branch " + exception + ".", self.one_line(conduct, "- Merge rule"))
