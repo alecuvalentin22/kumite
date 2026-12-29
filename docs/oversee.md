@@ -67,7 +67,9 @@ holds, the order is 2, 1, 3. Exit 0: each wait in the two forms has a deadline a
 charter that can be read and neither `next.md` nor `log.md` has not begun: exit 0. Where a `Running agents` part ends is
 in the tool's `--help`.
 
-For a portfolio give it the folder of every row that is not `done` or `dead`, and `focus/main/`.
+For a portfolio give it the folder of every row that is not `done` or `dead`, and the main session's, as paths from the
+folder where the command runs, not from the portfolio's folder as in the cells; from the repo root:
+`.kumite/focus/<feature>/`, `.kumite/focus/main/`.
 
 ## The progress note and the cost line
 
@@ -114,7 +116,8 @@ The next lead starts no new work before the second answer is `YES`; what it does
 
 ## Not verified
 
-- Not run live, and checked by no tool: the main session's own folder, the message to a running agent after a hand-over,
+- Not run live: the main session's own folder; `tools/waits.py` can read its `next.md`.
+- Not run live, and checked by no tool: the message to a running agent after a hand-over,
   the rule for a new kit, and whether the `lead` cell names the right lead. `oversee_check.py` sees only whether the
   `lead` and `hand-over` cells of a row are empty, and only if its charter has an `Agora:` line; it accepts `none`,
   but not in the `hand-over` cell at `--start`.
