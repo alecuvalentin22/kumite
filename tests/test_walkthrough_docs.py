@@ -84,10 +84,25 @@ class PageTests(unittest.TestCase):
                        "by its full path", "refuses a path with a backslash", "are cut with `~`", "the first stays written"):
             self.assertIn(phrase, " ".join(PAGE.split()))
 
+    def test_the_page_says_the_parts_of_a_document_in_their_order(self):
+        # Wrong version: the parts of the old document, where the approval stood before the stops.
+        wanted = ["the title", "the summary", "the diagram", "a list of the stops", "the stops", '"Approval"', '"Details"']
+
+        def order(page):
+            said, = re.findall(r"A document has (.*?\.) ", " ".join(page.split()))
+            return re.findall("a list of the stops|the (?:title|summary|diagram|stops)|\"Approval\"|\"Details\"", said)
+        self.assertEqual(order(PAGE), wanted)
+        moved = PAGE.replace('each, the stops, "Approval", and', 'each, "Approval", the stops, and')
+        self.assertNotEqual(moved, PAGE)
+        self.assertNotEqual(order(moved), wanted)
+
     def test_the_page_says_the_order_and_the_status_of_a_document(self):
         page = " ".join(PAGE.split())
         for phrase in ("`Complete: every piece of the change is explained`", "a line that says that this approves nothing",
-                       "`goal` is the question that the reader can answer after the stop", "the errors stand under \"Details\""):
+                       "`goal` is the question that the reader can answer after the stop", "the errors stand under \"Details\"",
+                       "The one line is the `goal` of the stop, always whole.", "a line end (`\\n` or `\\r\\n`), with the spaces around it, becomes one space", "It ends with `…` whenever anything of the story is left out",
+                       "`Complete` needs a passed check and no open `blocker` or `important` finding.", "When both hold and git was told not to look at a file",
+                       "each counted once, however often it is shown. The number is a hint: a line break other than `\\n` is not counted apart."):
             self.assertIn(phrase, page)
         self.assertNotIn("the same text as the part \"Approval\"", page)
 

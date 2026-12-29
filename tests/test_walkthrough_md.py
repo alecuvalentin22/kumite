@@ -86,6 +86,18 @@ def outside(page):
     return text, inside
 
 
+def table_holds(case, page, heading):
+    """The approval table is a head, a rule and one row of five cells, and the heading reads as the same text in the second."""
+    rows = [x for x in outside(page)[0] if x.startswith("|")]
+    case.assertEqual(rows[:2], ["| stop | heading | risk | files | open findings |", "|" + " --- |" * 5])
+    case.assertEqual(len(rows), 3)
+    bare = re.sub(r"\\.", "x", rows[2])
+    case.assertEqual(bare.count("|"), 6, rows[2])
+    case.assertNotRegex(bare, r"[`*_\[\]<>~$&\\]|://|www\.")
+    cell = rows[2].split(" | ")[1]
+    case.assertEqual(re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", cell), heading.strip(" "))
+
+
 class MarkdownTests(unittest.TestCase):
     def page(self, before, after, **more):
         repo, got = change(self, before, after)
@@ -165,6 +177,12 @@ class MarkdownTests(unittest.TestCase):
                 # title; Not covered and its hunk; Stops; S1 and its 9 parts; its 2 hunks; approval 4; Details and Problems
                 self.assertEqual(len([x for x in kept if re.match("#+ ", x)]), 1 + 2 + 1 + 10 + 2 + 4 + 2)
 
+    def test_a_hostile_heading_stays_one_cell_of_the_approval_table(self):
+        for text, result in hostile(self, {"a.md": "y\n", "b.md": "z\n"}):
+            with self.subTest(text):
+                heading = term.show(result.tour["stops"][0]["heading"], "line")[0]
+                table_holds(self, render_md.render_approval(result), heading)
+
     def test_a_line_break_in_a_finding_is_a_space_and_adds_no_markup(self):
         shapes = set()
         for text, seen, result in finding_texts(self):
@@ -205,9 +223,10 @@ class MarkdownTests(unittest.TestCase):
         tour["stops"][0]["hunks"].append("no.py#1")
         page = render_md.render(check(repo, tour))
         rest, problems = page.split("## Not covered\n")[1].split("### Problems\n")
+        uncovered, _ = rest.split("\n## Stops\n")
         self.assertIn("no.py#1", problems)
         self.assertNotIn("no.py#1", rest)
-        self.assertIn("### b.py#1\n\n```diff\n@@ -1 +1 @@\n-1\n+2\n```\n", rest.split("## Stops")[0])
+        self.assertIn("### b.py#1\n\n```diff\n@@ -1 +1 @@\n-1\n+2\n```\n", uncovered)
 
     def test_a_hunk_claimed_twice_is_shown_once(self):
         repo, got = change(self, {"a.py": "1\n"}, {"a.py": "2\n"})
@@ -215,7 +234,8 @@ class MarkdownTests(unittest.TestCase):
         tour["stops"].append(dict(tour["stops"][0], id="S2", finding_ids=[]))
         one, two = render_md.render(check(repo, tour)).split("## S2: ")
         self.assertIn("### a.py#1\n\n```diff\n", one)
-        self.assertIn("\n### a.py#1\n\nalready shown in S1\n", two)
+        stop, _ = two.split("\n## Approval\n")
+        self.assertIn("\n### a.py#1\n\nalready shown in S1\n", stop)
         self.assertNotIn("```diff", two)
 
     def test_what_git_did_not_look_at_is_a_notice_without_errors(self):

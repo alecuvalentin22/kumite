@@ -8,23 +8,28 @@ from kumite_walkthrough import Problem, mask
 NO_TERMINAL = "view needs a terminal; use render --md or --html"
 # control characters, bidi controls (they reorder what a person reads), line separators, lone surrogates
 _UNSAFE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]")
-_BREAKS = {"\n": "\\n", "\r": "\\r", "\u2028": "\\u2028", "\u2029": "\\u2029"}
-_BREAK = re.compile("[" + "".join(_BREAKS) + "]")
-_BREAK_RUN = re.compile(_BREAK.pattern + "+")
 COLORS = {"add": 32, "remove": 31, "hunk": 36, "comment": 90, "string": 33, "number": 35, "keyword": 34, "strong": 1}
+
+
+def pieces(value):
+    """Tour text cut at its line breaks: a line, a break, a line and so on. Only for what is shown, after the mask: a finer
+    cut than \\n could tear a secret apart, so mask.py cuts at \\n alone and counts so too."""
+    return re.split("(\r\n|[\n\r\u2028\u2029])", value)
 
 
 def clean(text, one_line=False):
     """Text safe to write to a terminal: a tab becomes four spaces, every character of _UNSAFE becomes ?, so no
     escape sequence gets through. A newline stays, but in a one-line field a line break is shown as its escape."""
     if one_line:
-        text = _BREAK.sub(lambda m: _BREAKS[m.group(0)], text)
+        parts = pieces(text)
+        parts[1::2] = [gap.encode("unicode_escape").decode("ascii") for gap in parts[1::2]]
+        text = "".join(parts)
     return _UNSAFE.sub("?", text.replace("\t", "    "))
 
 
 def show(value, kind):
     """The one way of outside text to a terminal: mask first, then clean. Gives (what to show, how much was masked).
-    kind: "line" a one-line tour field, a link's title or address; "story" tour text with newlines;
+    kind: "line" a one-line tour field, a link's title or address; "story" tour text with newlines, \\r\\n is one;
     "joined" a one-line tour field too, but each run of line breaks is shown as one space;
     "command" an after_merge run; "hunk" and "block" a list of diff lines, as mask.hunk and mask.block take it;
     "name" a path, ref or id: cleaned, never masked, like the header lines of a diff."""
@@ -36,8 +41,10 @@ def show(value, kind):
     if kind not in ("line", "joined", "story", "command"):
         raise ValueError("unknown kind of text: %r" % (kind,))
     text, hidden = (mask.command if kind == "command" else mask.text)(value)
-    if kind == "joined":  # after the mask, which goes line by line
-        text = _BREAK_RUN.sub(" ", text)
+    if kind == "joined":  # after the mask, which looks for a key before any finer cut
+        text = re.sub("\n+", " ", "\n".join(pieces(text)[::2]))
+    elif kind == "story":
+        text = text.replace("\r\n", "\n")
     return clean(text, kind != "story"), hidden
 
 

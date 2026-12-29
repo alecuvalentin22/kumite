@@ -25,7 +25,12 @@ def _approval(v, result):
     out += [("head", "Approval"), ("status", v.status), ("text", approval.NOT_A_GO), ("items", v.header)]
     out.append(("table", [("stop", "heading", "risk", "files", "open findings")] + [
         (s.id, s.heading, s.risk, str(len(s.files)), ", ".join("%s %s" % f for f in s.findings) or "none") for s in v.stops]))
-    return out + _to_do(v)
+    return out + _loose(v) + _to_do(v)
+
+
+def _loose(v):
+    """What no stop shows, for no finding may vanish."""
+    return [("sub", approval.LOOSE), ("items", [line for *_, line in v.loose])] if v.loose else []
 
 
 def _to_do(v):
@@ -37,18 +42,21 @@ def _to_do(v):
 def _ending(v, result):
     """The last two parts of a document: what to do before approving, then the facts for machines."""
     found = ["%s, %s, in %s" % (fid, level, s.id) for s in v.stops for fid, level in s.findings]
+    found += ["%s, %s, in no stop" % (fid, level) for fid, level, state, _ in v.loose if state == "open"]
     out = [("part", "approval"), ("head", "Approval"), ("status", approval.complete(result)), ("text", approval.NOT_A_GO),
-           ("sub", "Open findings"), ("items", found or ["none"])] + _to_do(v)
+           ("sub", "Open findings"), ("items", found or ["none"])] + _loose(v) + _to_do(v)
     out += [("part", "details"), ("head", "Details"), ("items", v.header), ("table", [("stop", "files")] + [(s.id, str(len(s.files))) for s in v.stops])]
     problems = [row.text for row in v.gaps if row.kind == "error"]
     return out + ([("sub", "Problems"), ("items", problems)] if problems else [])
 
 
 def _first(text):
-    """The first sentence of a shown text, on one line."""
-    line = text.strip().split("\n")[0]
-    line = re.match(r".*?[.!?](?=\s+[^\sa-z]|\s*$)|.*", line).group()  # not at "e.g. this"
-    return line if len(line) <= 160 else line[:157] + "..."
+    """The first sentence of a shown text, on one line: a line end, with the spaces around it, is one space. It may go over
+    line ends, but not over an empty line. Where a sentence ends is a guess, so whatever is left out leaves a … at the end."""
+    part, *more = re.split(r"\n\s*\n", text.strip(), maxsplit=1)
+    part = " ".join(line.strip(" ") for line in part.split("\n"))
+    line = re.match(r".*?[.!?](?=\s+[^\sa-z]|\s*$)|.*", part).group()  # not at "e.g. this"
+    return line if line == part and not more and len(line) <= 160 else line[:159].rstrip() + "…"
 
 
 def _masked(hidden, found):
@@ -70,12 +78,12 @@ def blocks(result):
     diagram. active: (part ids to highlight, title), the diagram again for one stop, without its notes; markdown leaves it out."""
     v, tour = approval.view(result), result.tour
     hunks, same = {h.id: h for h in result.source.hunks}, gaps.same_content(result.source)
-    hidden, out = v.hidden, []
+    hidden, out = v.hidden, []  # it has counted the headings, the check items, the commands, the gaps and the reasons of a high risk
 
-    def show(value, kind="line"):
+    def show(value, kind="line", counted=False):
         nonlocal hidden
         text, count = term.show(value, kind)
-        hidden += count
+        hidden += 0 if counted else count
         return text
 
     def put(kind, value):
@@ -85,14 +93,6 @@ def blocks(result):
     def under(name, kind, value):
         if value:
             out.extend([("sub", name), (kind, value)])
-
-    def finding(f):
-        where = ""
-        if "path" in f:
-            where = " (%s%s%s)" % (gaps.name(f["path"]), ":%d" % f["line"] if "line" in f else "",
-                                   ", before the change" if f.get("side") == "old" else "")
-        report = "; report: " + gaps.name(f["report"]) if "report" in f else ""
-        return "%s, %s, %s%s: %s%s" % (f["id"], f["level"], f["state"], where, show(f["text"], "joined"), report)
 
     def link(entry):  # a masked address leads nowhere, so it is shown and is no link
         title, address = show(entry["title"]), show(entry["href"])
@@ -110,10 +110,11 @@ def blocks(result):
         row for row in v.gaps if row.kind == "note"])
     out += [("head", "Stops"), ("stops", [(row.id, row.heading, row.risk, term.show(s["goal"], "line")[0] if "goal" in s else _first(
         term.show(s["story"], "story")[0])) for row, s in zip(v.stops, tour["stops"])])]  # counted where the stop itself shows it
-    findings = {f["id"]: f for f in tour["findings"]}
-    for i, s in enumerate(tour["stops"]):
-        out += [("stop", s["id"]), ("head", "%s: %s" % (s["id"], show(s["heading"])))]
-        out.append(("risk", (s["risk"], show(s["risk_reason"]) if "risk_reason" in s else "")))
+    loose = {fid for fid, *_ in v.loose}  # counted in the view
+    findings = {f["id"]: gaps.finding(f, show) for f in tour["findings"] if f["id"] not in loose}  # each once, however many stops name it
+    for i, (row, s) in enumerate(zip(v.stops, tour["stops"])):
+        out += [("stop", s["id"]), ("head", "%s: %s" % (s["id"], row.heading))]
+        out.append(("risk", (s["risk"], show(s["risk_reason"], counted=s["risk"] == "high") if "risk_reason" in s else "")))
         put("text", "After this stop you can answer: " + show(s["goal"]) if "goal" in s else "")
         put("text", show(s["story"], "story"))
         hot = list(dict.fromkeys(s.get("part_ids", ())))
@@ -135,12 +136,12 @@ def blocks(result):
             else:
                 rows += [gaps.Line("hunk", gaps.name(hid), None),
                          gaps.Line("note", "already shown in " + tour["stops"][first]["id"], None)]
-        put("sub", "The code" if rows else "")
+        put("sub", "The code" if rows or s.get("focus") else "")
         put("items", [gaps.look_at(f) for f in s.get("focus", ())])
         put("lines", rows)
         under("See also", "links", [link(x) for x in s.get("see_also", ())])
-        under("Findings", "items", [finding(findings[f]) for f in dict.fromkeys(s["finding_ids"])])
-        under("Check by hand", "items", [show(x) for x in s["check_by_hand"]])
+        under("Findings", "items", [findings[f] for f in dict.fromkeys(s["finding_ids"])])
+        under("Check by hand", "items", [show(x, counted=True) for x in s["check_by_hand"]])
         under("After merge", "run", _runs(v, s["id"]))
     out += _ending(v, result)
     return top + _masked(hidden, out) + out

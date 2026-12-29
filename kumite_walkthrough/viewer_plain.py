@@ -31,11 +31,12 @@ class Silent:
 
 class Pages:
     """Every screen as a list of lines, made once from a cover.Result that may be shown. hidden: how many lines
-    or fields were masked in all of them, each counted once however many screens show it."""
+    or fields were masked in all of them, each counted once however many screens or stops show it."""
 
     def __init__(self, result, width=80, boxes=False):
         self.result, self.tour, self.view = result, result.tour, approval.view(result)
-        self.hidden = self.view.hidden  # it has counted the headings, the check items, the commands and the gaps
+        self.seen = set()  # the findings that are counted
+        self.hidden = self.view.hidden  # it has counted the headings, the check items, the commands, the gaps and the findings of no stop
         self.by_id = {h.id: h for h in result.source.hunks}
         self.same, self.findings = gaps.same_content(result.source), {f["id"]: f for f in self.tour["findings"]}
         rows = [row.text for row in self.view.gaps]
@@ -57,8 +58,8 @@ class Pages:
         self.hidden += 0 if counted else count
         return text
 
-    def _text(self, value):
-        return ["  " + line for line in self._show(value, "story").split("\n")]
+    def _text(self, value, counted=False):
+        return ["  " + line for line in self._show(value, "story", counted).split("\n")]
 
     def _hunk(self, i, hid):
         first = self.result.coverage.claims[hid][0]
@@ -75,7 +76,9 @@ class Pages:
             if "line" in f:
                 where += " line %d" % f["line"] + (" (%s side)" % f["side"] if "side" in f else "")
         report = ", report " + gaps.name(f["report"]) if "report" in f else ""
-        return ["%s %s %s%s%s" % (f["id"], f["state"], f["level"], where, report)] + self._text(f["text"])
+        counted = f["id"] in self.seen
+        self.seen.add(f["id"])
+        return ["%s %s %s%s%s" % (f["id"], f["state"], f["level"], where, report)] + self._text(f["text"], counted)
 
     def _code(self, i, stop):
         """Where to look, then the hunks."""

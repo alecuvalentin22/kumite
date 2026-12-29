@@ -28,6 +28,15 @@ def look_at(focus):
     return "Look at %s, %s, %s side" % (name(focus["path"]), "line %d" % first if first == last else "lines %d-%d" % (first, last), focus["side"])
 
 
+def finding(f, show):
+    """A finding as one line. show: masks its text, and counts what it masked."""
+    where = ""
+    if "path" in f:
+        where = " (%s%s%s)" % (name(f["path"]), ":%d" % f["line"] if "line" in f else "", ", before the change" if f.get("side") == "old" else "")
+    report = "; report: " + name(f["report"]) if "report" in f else ""
+    return "%s, %s, %s%s: %s%s" % (f["id"], f["level"], f["state"], where, show(f["text"], "joined"), report)
+
+
 def need_shown(result):
     """No view is made after an error of stage 1 to 4 (4.6)."""
     if not result.may_show:
