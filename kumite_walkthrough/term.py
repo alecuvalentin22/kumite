@@ -11,11 +11,17 @@ _UNSAFE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202
 COLORS = {"add": 32, "remove": 31, "hunk": 36, "comment": 90, "string": 33, "number": 35, "keyword": 34, "strong": 1}
 
 
+def pieces(value):
+    """Tour text cut at its line breaks: a line, a break, a line and so on. Only for what is shown, after the mask: a finer
+    cut than \\n could tear a secret apart, so mask.py cuts at \\n alone and counts so too."""
+    return re.split("(\r\n|[\n\r\u2028\u2029])", value)
+
+
 def clean(text, one_line=False):
     """Text safe to write to a terminal: a tab becomes four spaces, every character of _UNSAFE becomes ?, so no
     escape sequence gets through. A newline stays, but in a one-line field a line break is shown as its escape."""
     if one_line:
-        parts = mask.pieces(text)
+        parts = pieces(text)
         parts[1::2] = [gap.encode("unicode_escape").decode("ascii") for gap in parts[1::2]]
         text = "".join(parts)
     return _UNSAFE.sub("?", text.replace("\t", "    "))
@@ -36,7 +42,7 @@ def show(value, kind):
         raise ValueError("unknown kind of text: %r" % (kind,))
     text, hidden = (mask.command if kind == "command" else mask.text)(value)
     if kind == "joined":  # after the mask, which looks for a key before any finer cut
-        text = re.sub("\n+", " ", "\n".join(mask.pieces(text)[::2]))
+        text = re.sub("\n+", " ", "\n".join(pieces(text)[::2]))
     elif kind == "story":
         text = text.replace("\r\n", "\n")
     return clean(text, kind != "story"), hidden

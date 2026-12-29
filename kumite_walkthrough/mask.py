@@ -76,9 +76,9 @@ def _spans(text, diff):
     return merged
 
 
-def _edit(text, edits, stars=lambda part: "***"):
+def _edit(text, edits):
     for s, e, lead in sorted(edits, reverse=True):
-        text = text[:s] + lead + stars(text[s:e]) + text[e:]
+        text = text[:s] + lead + "***" + text[e:]
     return text
 
 
@@ -144,39 +144,19 @@ def _key_blocks(lines):
     return out
 
 
-def pieces(value):
-    """Tour text cut at its line breaks: a line, a break, a line and so on. For what is shown and for the count of masked
-    lines; never to look for a secret, which a finer cut could tear apart (text looks for key blocks over \\n only)."""
-    return re.split("(\r\n|[\n\r\u2028\u2029])", value)
-
-
-def _stars(value):
-    """A hidden text with *** for each of its lines and with its breaks: for the count, never shown."""
-    parts = pieces(value)
-    last = parts[-1] if len(parts) > 1 else "***"  # nothing after a last break is no line
-    parts[::2] = ["***"] * (len(parts) // 2) + [last and "***"]
-    return "".join(parts)
-
-
-def _changed(old, new):
-    """How many lines of old are masked in new, which has the same breaks: the one count for tour text and commands."""
-    return sum(a != b for a, b in zip(pieces(old)[::2], pieces(new)[::2]))
-
-
 def command(run):
-    """An after_merge run: (masked text, lines changed). Keeps the operation and target."""
-    if _key_blocks([run]) != [run]:
-        return "***", _changed(run, _stars(run))
-    out = _simple(run)
-    edits = [(s, e, "") for s, e, _ in _spans(out, False)]  # a value in quotes may go over a break
-    return _tokens(_edit(out, edits), True), _changed(run, _tokens(_edit(out, edits, _stars), True))
+    """An after_merge run: (masked text, number of values hidden 0 or 1). Keeps the operation and target."""
+    out = _simple(_key_blocks([run])[0])
+    out = _edit(out, [(s, e, "") for s, e, _ in _spans(out, False)])
+    out = _tokens(out, True)
+    return out, int(out != run)
 
 
 def text(value):
-    """Tour text: rules 1, 2, 3 and 6 only (rules 4 and 5 would eat ordinary sentences). (masked text, lines changed)."""
+    """Tour text: rules 1, 2, 3 and 6 only (rules 4 and 5 would eat ordinary sentences)."""
     old = value.split("\n")
     new = [_tokens(_simple(line), False) if line != "***" else line for line in _key_blocks(old)]
-    return "\n".join(new), _changed(value, "\n".join(_stars(a) if b == "***" else b for a, b in zip(old, new)))
+    return "\n".join(new), sum(a != b for a, b in zip(old, new))
 
 
 def hunk(lines):

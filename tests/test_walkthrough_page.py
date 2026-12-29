@@ -238,7 +238,7 @@ S2 | 1 |
 '''
 
 TOKENS = ("Ab1" * 14, "Xy2" * 14)
-# What b7dbaa0, the version before the count by every line break, showed of these texts, written down from a run of it.
+# What b7dbaa0 showed of these texts, written down from a run of it: what is shown must stay the same.
 # The stand-ins keep the leak scan of the repository quiet.
 STANDS_FOR = {"TOKEN1": TOKENS[0], "TOKEN2": TOKENS[1], "DASHES": "-" * 5, "(at)": "@"}
 SHOWN_BEFORE = (
@@ -439,15 +439,19 @@ class WholePageTests(unittest.TestCase):
                 "plain": "\n".join(plain.top + sum(plain.stops, [])) + "\n", "plain approval": "\n".join(plain.approval) + "\n",
                 "full": text(sum(full.diff + full.text, [])), "full approval": text(full.on_approval), "full gaps": text(full.on_gaps)}
 
-    def approval_part(self, name, page):
-        """The section Approval of a document, from its heading to that of Details; all of an output that is only that."""
-        if name not in ("markdown", "page"):
-            self.assertIn("approval", name)
-            return page
-        mark = "## " if name == "markdown" else ""
-        parts = re.split("(?m)^%s(Approval|Details)$" % mark, page)
-        self.assertEqual(parts[1::2], ["Approval", "Details"], name)
-        return parts[2]
+    def approval_part(self, name, result):
+        """(what stands before the part Approval, that part up to Details), cut at the real headings of the output."""
+        page = self.outputs(result)[name]
+        if name in ("plain approval", "full approval"):  # a screen of its own, with no heading Approval by design: its known parts in their order
+            known = [approval.status(result), "stop | heading | risk | files | open findings", approval.LOOSE, "Check before approving", "After merge"]
+            rows = page.split("\n")
+            self.assertNotIn("Approval", rows)
+            self.assertEqual([row for row in rows if row in known], known, name)
+            return page.split(known[1] + "\n")
+        heading = "<h2>(Approval|Details)</h2>" if name == "page" else "(?m)^## (Approval|Details)$"
+        parts = re.split(heading, render_html.render(result) if name == "page" else page)
+        self.assertEqual(parts[1::2], ["Approval"] if name == "approval" else ["Approval", "Details"], name)
+        return ["\n".join(Words(part).rows) + "\n" if name == "page" else part for part in (parts[0], parts[2])]
 
     def statuses(self, result, want):
         """The status of both documents, at each place where it stands."""
@@ -462,30 +466,34 @@ class WholePageTests(unittest.TestCase):
         result = check(self.repo, self.tour)
         self.assertEqual({e.code for e in result.errors}, {"E-FINDING"})
         lines = ["F1, nit, open (a.py:1): A long name.", "F2, important, open (b.py:1): Lost one.", "F3, nit, closed: Old one."]
-        for name, page in self.outputs(result).items():
+        for name in self.outputs(result):
             if name in ("plain", "full", "full gaps"):  # the approval part has a screen of its own there
                 continue
             with self.subTest(name):
                 mark = "" if name == "page" else "- "
-                part = self.approval_part(name, page).replace("\n\n", "\n")
+                before, part = (text.replace("\n\n", "\n") for text in self.approval_part(name, result))
+                for line in [approval.LOOSE] + lines:
+                    self.assertNotIn(line, before)
                 self.assertIn("Findings that belong to no stop\n" + "".join(mark + line + "\n" for line in lines), part)
-        self.assertIn("\n### Open findings\n\n- F1, nit, in no stop\n- F2, important, in no stop\n\n", self.approval_part("markdown", render_md.render(result)))
-        self.assertIn("\nOpen findings\nF1, nit, in no stop\nF2, important, in no stop\n", self.approval_part("page", self.words(result)))
+        self.assertIn("\n### Open findings\n\n- F1, nit, in no stop\n- F2, important, in no stop\n\n", self.approval_part("markdown", result)[1])
+        self.assertIn("\nOpen findings\nF1, nit, in no stop\nF2, important, in no stop\n", self.approval_part("page", result)[1])
         for page in self.outputs(self.small()).values():
             self.assertNotIn("no stop", page)
 
     def test_a_masked_line_is_counted_once_in_every_output(self):
         secret, other = TOKENS
         found = {"id": "F1", "level": "nit", "state": "open", "text": secret}
-        # (the change to the tour, the lines masked in documents and viewers, those in the output of approval)
+        # (the change to the tour, the lines masked in documents and viewers, those in the output of approval); None: no count is
+        # asked for, for a break other than \n is not counted apart, but no token may show
         cases = (("heading", dict(heading=secret), 1, 1), ("goal", dict(goal=secret), 1, 0), ("risk_reason", dict(risk_reason=secret), 1, 1),
                  ("a low risk", dict(risk="low", risk_reason=secret), 1, 0), ("check_by_hand", dict(check_by_hand=[secret]), 1, 1),
-                 ("story", dict(story=secret + ".\n" + other), 2, 0),
-                 *(("a finding over %a" % gap, dict(gap=gap), 2, 0) for gap in ("\n", "\r", "\r\n", "\u2028", "\u2029")),
-                 *(("a heading over %a" % gap, dict(heading=secret + gap + other), 2, 2) for gap in ("\u2028", "\u2029")),
-                 *(("a command over %a" % gap, dict(run="count " + secret + gap + other), 2, 2) for gap in ("\u2028", "\u2029")),
-                 ("a command", dict(run="count " + secret), 1, 1), ("a command with a value over a break", dict(run='count --token "%s\u2028%s"' % TOKENS), 2, 2),
-                 ("heading and goal", dict(heading=secret, goal=other), 2, 1),
+                 ("story", dict(story=secret + ".\n" + other), 2, 0), ("the same token twice", dict(story=secret + ".\n" + secret), 2, 0),
+                 ("a finding over '\\n'", dict(gap="\n"), 2, 0),
+                 *(("a finding over %a" % gap, dict(gap=gap), None, None) for gap in ("\r", "\r\n", "\u2028", "\u2029")),
+                 *(("a heading over %a" % gap, dict(heading=secret + gap + other), None, None) for gap in ("\u2028", "\u2029")),
+                 *(("a command over %a" % gap, dict(run="count " + secret + gap + other), None, None) for gap in ("\u2028", "\u2029")),
+                 ("a command", dict(run="count " + secret), 1, 1), ("a command with a value over a break", dict(run='count --token "%s\u2028%s"' % TOKENS), None, None),
+                 ("heading and goal", dict(heading=secret, goal=other), 2, 1), ("heading and the same goal", dict(heading=secret, goal=secret), 2, 1),
                  ("a finding", dict(), 1, 0), ("a finding of two stops", dict(), 1, 0), ("a finding of no stop", dict(finding_ids=[]), 1, 1))
         for name, more, whole, short in cases:
             with self.subTest(name):
@@ -504,6 +512,8 @@ class WholePageTests(unittest.TestCase):
                 for key, page in pages.items():
                     for token in TOKENS:
                         self.assertNotIn(token, page, key)
+                if whole is None:
+                    continue
                 want = dict.fromkeys(("markdown", "page", "plain", "full", "full gaps"), [str(whole)])
                 want.update(dict.fromkeys(("approval", "plain approval", "full approval"), [str(short)] * bool(short)))
                 self.assertEqual(said, want)  # every output that there is
