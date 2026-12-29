@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
-from kumite_walkthrough import approval, render_html, render_md, viewer_curses, viewer_plain  # noqa: E402
+from kumite_walkthrough import approval, mask, render_html, render_md, viewer_curses, viewer_plain  # noqa: E402
 from test_walkthrough_gaps import change, check, tour_of  # noqa: E402
 
 MARKDOWN = '''\
@@ -237,6 +237,59 @@ S1 | 1 |
 S2 | 1 | 
 '''
 
+TOKENS = ("Ab1" * 14, "Xy2" * 14)
+# What b7dbaa0, the version before the count by every line break, showed of these texts, written down from a run of it.
+# The stand-ins keep the leak scan of the repository quiet.
+STANDS_FOR = {"TOKEN1": TOKENS[0], "TOKEN2": TOKENS[1], "DASHES": "-" * 5, "(at)": "@"}
+SHOWN_BEFORE = (
+    ('text', 'One.\nDASHESBEGIN PRIVATE KEYDASHES\nMIIabc\nDASHESEND PRIVATE KEYDASHES\nLast.',
+     'One.\n***\n***\n***\nLast.'),
+    ('text', 'One.\nDASHESBEGIN\rPRIVATE KEYDASHES\nMIIabc\nDASHESEND PRIVATE KEYDASHES\nLast.',
+     'One.\n***\n***\n***\nLast.'),
+    ('text', 'One.\nDASHESBEGIN\u2028PRIVATE KEYDASHES\nMIIabc\nDASHESEND PRIVATE KEYDASHES\nLast.',
+     'One.\n***\n***\n***\nLast.'),
+    ('text', 'One.\nDASHESBEGIN\u2029PRIVATE KEYDASHES\nMIIabc\nDASHESEND PRIVATE KEYDASHES\nLast.',
+     'One.\n***\n***\n***\nLast.'),
+    ('text', 'One.\nDASHESBEGIN\r\nPRIVATE KEYDASHES\nMIIabc\nDASHESEND PRIVATE KEYDASHES\nLast.',
+     'One.\nDASHESBEGIN\r\nPRIVATE KEYDASHES\nMIIabc\nDASHESEND PRIVATE KEYDASHES\nLast.'),
+    ('text', 'One.\nDASHESBEGIN\nPRIVATE KEYDASHES\nMIIabc\nDASHESEND PRIVATE KEYDASHES\nLast.',
+     'One.\nDASHESBEGIN\nPRIVATE KEYDASHES\nMIIabc\nDASHESEND PRIVATE KEYDASHES\nLast.'),
+    ('text', 'DASHESBEGIN RSA PRIVATE KEYDASHES\nMIIabc\nDASHESEND RSA PRIVATE KEYDASHES\nLast.',
+     '***\n***\n***\nLast.'),
+    ('text', 'DASHESBEGIN RSA PRIVATE KEYDASHES\rMIIabc\rDASHESEND RSA PRIVATE KEYDASHES\rLast.',
+     '***'),
+    ('text', 'DASHESBEGIN RSA PRIVATE KEYDASHES\r\nMIIabc\r\nDASHESEND RSA PRIVATE KEYDASHES\r\nLast.',
+     '***\n***\n***\nLast.'),
+    ('text', 'DASHESBEGIN RSA PRIVATE KEYDASHES\u2028MIIabc\u2028DASHESEND RSA PRIVATE KEYDASHES\u2028Last.',
+     '***'),
+    ('text', 'DASHESBEGIN RSA PRIVATE KEYDASHES\u2029MIIabc\u2029DASHESEND RSA PRIVATE KEYDASHES\u2029Last.',
+     '***'),
+    ('text', 'DASHESBEGIN PRIVATE KEYDASHES\nMIIabc\u2028DASHESEND\nLast.',
+     '***\n***\nLast.'),
+    ('text', 'DASHESBEGIN PRIVATE KEYDASHES\nMIIabc\n\nMIIdef',
+     '***\n***\n***\n***'),
+    ('text', 'send Bearer abcdefgh1\u2028and basic abcdefgh1\rnow',
+     'send Bearer ***\u2028and basic ***\rnow'),
+    ('text', 'see https://me:pass(at)e.test/\u2029and https://me:p/w(at)e.test/',
+     'see https://me:***(at)e.test/\u2029and https://me:***(at)e.test/'),
+    ('text', 'a TOKEN1\u2028TOKEN2\rTOKEN1\r\nTOKEN2\nb',
+     'a ***\u2028***\r***\r\n***\nb'),
+    ('text', 'the password: is checked first',
+     'the password: is checked first'),
+    ('command', 'DASHESBEGIN\u2028PRIVATE KEYDASHES\u2029MIIabc',
+     '***'),
+    ('command', 'tool --password "one\u2028two" next',
+     'tool --password *** next'),
+    ('command', 'tool --password\u2028pass-one next',
+     'tool --password\u2028*** next'),
+    ('command', "PASSWORD='one\u2029two\u2028three' tool TOKEN1\u2028TOKEN2",
+     'PASSWORD=*** tool ***\u2028***'),
+    ('command', 'tool --password $PASSWORD --at=TOKEN1',
+     'tool --password $PASSWORD --at=***'),
+    ('command', 'get https://me:pass(at)e.test/\u2028Bearer abcdefgh1',
+     'get https://me:***(at)e.test/\u2028Bearer ***'),
+)
+
 
 class Words(HTMLParser):
     """The text of a page, a line for each heading, paragraph, row, item and line of code; and its tags."""
@@ -344,6 +397,16 @@ class WholePageTests(unittest.TestCase):
             with self.subTest(story):
                 self.in_the_list(want, story=story)
 
+    def test_a_line_end_of_two_characters_is_one_line_end_of_a_story(self):
+        self.small()
+        for gap in ("\n", "\r\n"):
+            with self.subTest(ascii(gap)):
+                self.in_the_list("Allow writes only in staging.", story="Allow writes%sonly in staging." % gap)
+                for name, page in self.outputs(check(self.repo, self.tour)).items():
+                    if name in ("markdown", "page", "plain", "full"):
+                        self.assertRegex(page, r"(?m)^ *Allow writes\n *only in staging\.$", name)
+                self.in_the_list("Allow writes…", story="Allow writes%sOnly in staging." % (gap * 2))
+
     def test_a_first_sentence_that_is_not_the_whole_story_says_so(self):
         self.small()
         for story, want in (("Allow writes in the U.S.\nVirgin Islands only.", "Allow writes in the U.S.…"), ("One sentence, no more.", "One sentence, no more."),
@@ -374,12 +437,17 @@ class WholePageTests(unittest.TestCase):
         text = lambda rows: "\n".join(row.text for row in rows) + "\n"  # noqa: E731
         return {"markdown": render_md.render(result), "page": self.words(result), "approval": render_md.render_approval(result),
                 "plain": "\n".join(plain.top + sum(plain.stops, [])) + "\n", "plain approval": "\n".join(plain.approval) + "\n",
-                "full": text(sum(full.diff + full.text, [])), "full approval": text(full.on_approval)}
+                "full": text(sum(full.diff + full.text, [])), "full approval": text(full.on_approval), "full gaps": text(full.on_gaps)}
 
-    @staticmethod
-    def approval_part(page):
-        """The section Approval of an output, without what comes after it; all of a screen that is only that."""
-        return re.split(r"(?m)^(?:## )?Details$", re.split(r"(?m)^(?:## )?Approval$", page)[-1])[0]
+    def approval_part(self, name, page):
+        """The section Approval of a document, from its heading to that of Details; all of an output that is only that."""
+        if name not in ("markdown", "page"):
+            self.assertIn("approval", name)
+            return page
+        mark = "## " if name == "markdown" else ""
+        parts = re.split("(?m)^%s(Approval|Details)$" % mark, page)
+        self.assertEqual(parts[1::2], ["Approval", "Details"], name)
+        return parts[2]
 
     def statuses(self, result, want):
         """The status of both documents, at each place where it stands."""
@@ -395,39 +463,69 @@ class WholePageTests(unittest.TestCase):
         self.assertEqual({e.code for e in result.errors}, {"E-FINDING"})
         lines = ["F1, nit, open (a.py:1): A long name.", "F2, important, open (b.py:1): Lost one.", "F3, nit, closed: Old one."]
         for name, page in self.outputs(result).items():
-            if name in ("plain", "full"):  # the approval part has a screen of its own there
+            if name in ("plain", "full", "full gaps"):  # the approval part has a screen of its own there
                 continue
             with self.subTest(name):
                 mark = "" if name == "page" else "- "
-                part = self.approval_part(page).replace("\n\n", "\n")
+                part = self.approval_part(name, page).replace("\n\n", "\n")
                 self.assertIn("Findings that belong to no stop\n" + "".join(mark + line + "\n" for line in lines), part)
-        self.assertIn("\n### Open findings\n\n- F1, nit, in no stop\n- F2, important, in no stop\n\n", render_md.render(result))
-        self.assertIn("\nOpen findings\nF1, nit, in no stop\nF2, important, in no stop\n", self.words(result))
+        self.assertIn("\n### Open findings\n\n- F1, nit, in no stop\n- F2, important, in no stop\n\n", self.approval_part("markdown", render_md.render(result)))
+        self.assertIn("\nOpen findings\nF1, nit, in no stop\nF2, important, in no stop\n", self.approval_part("page", self.words(result)))
         for page in self.outputs(self.small()).values():
             self.assertNotIn("no stop", page)
 
     def test_a_masked_line_is_counted_once_in_every_output(self):
-        secret = "Ab1" * 14
+        secret, other = TOKENS
         found = {"id": "F1", "level": "nit", "state": "open", "text": secret}
         # (the change to the tour, the lines masked in documents and viewers, those in the output of approval)
         cases = (("heading", dict(heading=secret), 1, 1), ("goal", dict(goal=secret), 1, 0), ("risk_reason", dict(risk_reason=secret), 1, 1),
                  ("a low risk", dict(risk="low", risk_reason=secret), 1, 0), ("check_by_hand", dict(check_by_hand=[secret]), 1, 1),
-                 ("story", dict(story=secret + ".\n" + secret), 2, 0), *(("a finding over %a" % gap, dict(gap=gap), 2, 0) for gap in ("\n", "\r", "\r\n", "\u2028", "\u2029")), ("heading and goal", dict(heading=secret, goal=secret), 2, 1),
+                 ("story", dict(story=secret + ".\n" + other), 2, 0),
+                 *(("a finding over %a" % gap, dict(gap=gap), 2, 0) for gap in ("\n", "\r", "\r\n", "\u2028", "\u2029")),
+                 *(("a heading over %a" % gap, dict(heading=secret + gap + other), 2, 2) for gap in ("\u2028", "\u2029")),
+                 *(("a command over %a" % gap, dict(run="count " + secret + gap + other), 2, 2) for gap in ("\u2028", "\u2029")),
+                 ("a command", dict(run="count " + secret), 1, 1), ("a command with a value over a break", dict(run='count --token "%s\u2028%s"' % TOKENS), 2, 2),
+                 ("heading and goal", dict(heading=secret, goal=other), 2, 1),
                  ("a finding", dict(), 1, 0), ("a finding of two stops", dict(), 1, 0), ("a finding of no stop", dict(finding_ids=[]), 1, 1))
         for name, more, whole, short in cases:
             with self.subTest(name):
                 self.small()
-                gap = more.pop("gap", None)
+                gap, run = more.pop("gap", None), more.pop("run", None)
                 self.tour["stops"][0].update(more)
                 if "finding" in name:
-                    self.tour["findings"] = [dict(found, text=secret + gap + secret) if gap else found]
+                    self.tour["findings"] = [dict(found, text=secret + gap + other) if gap else found]
+                if run:
+                    self.tour["after_merge"][0]["run"] = run
                 if "two" in name:
                     self.tour["stops"][1]["finding_ids"] = ["F1"]
                 result = check(self.repo, self.tour)
-                said = {key: re.findall(r"(?m)^([0-9]+) lines hold masked values$", page) for key, page in self.outputs(result).items()}
-                want = dict.fromkeys(("markdown", "page", "plain", "full"), [str(whole)])
+                pages = self.outputs(result)
+                said = {key: re.findall(r"(?m)^([0-9]+) lines hold masked values$", page) for key, page in pages.items()}
+                for key, page in pages.items():
+                    for token in TOKENS:
+                        self.assertNotIn(token, page, key)
+                want = dict.fromkeys(("markdown", "page", "plain", "full", "full gaps"), [str(whole)])
                 want.update(dict.fromkeys(("approval", "plain approval", "full approval"), [str(short)] * bool(short)))
                 self.assertEqual(said, want)  # every output that there is
+
+    def test_what_was_masked_before_is_masked_the_same_now(self):
+        for kind, value, want in SHOWN_BEFORE:
+            with self.subTest(kind + " " + ascii(value)):
+                for word, meant in STANDS_FOR.items():
+                    value, want = value.replace(word, meant), want.replace(word, meant)
+                self.assertEqual({"text": mask.text, "command": mask.command}[kind](value)[0], want)
+
+    def test_a_key_whose_first_line_is_broken_shows_in_no_output(self):
+        for gap in (" ", "\r", "\u2028", "\u2029"):
+            key = "-----BEGIN%sPRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----" % gap
+            with self.subTest(ascii(gap)):
+                self.small()
+                self.tour["stops"][0].update(story=key, risk_reason=key, check_by_hand=[key], example={"given": key, "yields": key})
+                self.tour.update(summary=key, findings=[dict(self.tour["findings"][0], text=key), {"id": "F2", "level": "nit", "state": "open", "text": key}])
+                result = check(self.repo, self.tour)
+                self.assertEqual({e.code for e in result.errors}, {"E-FINDING"})
+                for name, page in self.outputs(result).items():
+                    self.assertNotRegex(page, "MIIabc|BEGIN|PRIVATE KEY", name)
 
     def test_more_problems_than_the_list_holds_are_said_as_they_are_shown(self):
         self.small()
@@ -460,7 +558,7 @@ class WholePageTests(unittest.TestCase):
         result = check(self.repo, self.tour)
         self.assertTrue(result.ok)
         for name, page in self.outputs(result).items():
-            if "approval" in name:
+            if "approval" in name or "gaps" in name:
                 continue
             with self.subTest(name):
                 self.assertRegex(page, r"\n(### )?Before\n+ *it was\n+(### )?Now\n+ *it is\n")

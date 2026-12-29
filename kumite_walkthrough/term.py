@@ -23,7 +23,7 @@ def clean(text, one_line=False):
 
 def show(value, kind):
     """The one way of outside text to a terminal: mask first, then clean. Gives (what to show, how much was masked).
-    kind: "line" a one-line tour field, a link's title or address; "story" tour text with newlines;
+    kind: "line" a one-line tour field, a link's title or address; "story" tour text with newlines, \\r\\n is one;
     "joined" a one-line tour field too, but each run of line breaks is shown as one space;
     "command" an after_merge run; "hunk" and "block" a list of diff lines, as mask.hunk and mask.block take it;
     "name" a path, ref or id: cleaned, never masked, like the header lines of a diff."""
@@ -35,8 +35,10 @@ def show(value, kind):
     if kind not in ("line", "joined", "story", "command"):
         raise ValueError("unknown kind of text: %r" % (kind,))
     text, hidden = (mask.command if kind == "command" else mask.text)(value)
-    if kind == "joined":  # after the mask, which goes line by line
+    if kind == "joined":  # after the mask, which looks for a key before any finer cut
         text = re.sub("\n+", " ", "\n".join(mask.pieces(text)[::2]))
+    elif kind == "story":
+        text = text.replace("\r\n", "\n")
     return clean(text, kind != "story"), hidden
 
 

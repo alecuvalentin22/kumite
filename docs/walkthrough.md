@@ -71,9 +71,9 @@ exist.
 
 A document has the title, the summary and the diagram, then a list of the stops as links with their risk and one line
 each, the stops, "Approval", and at the end "Details": the source, the commit ids and the counts. The one line is the
-`goal` of the stop, always whole. Without a goal it is the first sentence of the story, in which a line end becomes one
-space, cut to 160 characters. It ends with `…` whenever anything of the story is left out, be it by the end of the
-sentence or by the 160 characters.
+`goal` of the stop, always whole. Without a goal it is the first sentence of the story, in which a line end, with the
+spaces around it, becomes one space, cut to 160 characters. It ends with `…` whenever anything of the story is left out,
+be it by the end of the sentence or by the 160 characters.
 
 A stop says what changed and why, then shows the example and the code, then the findings and what to check by hand. A
 risk has a colour beside its word in the page and, unless colours are off, in the full screen; markdown and the plain

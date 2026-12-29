@@ -223,9 +223,10 @@ class MarkdownTests(unittest.TestCase):
         tour["stops"][0]["hunks"].append("no.py#1")
         page = render_md.render(check(repo, tour))
         rest, problems = page.split("## Not covered\n")[1].split("### Problems\n")
+        uncovered, _ = rest.split("\n## Stops\n")
         self.assertIn("no.py#1", problems)
         self.assertNotIn("no.py#1", rest)
-        self.assertIn("### b.py#1\n\n```diff\n@@ -1 +1 @@\n-1\n+2\n```\n", rest.split("## Stops")[0])
+        self.assertIn("### b.py#1\n\n```diff\n@@ -1 +1 @@\n-1\n+2\n```\n", uncovered)
 
     def test_a_hunk_claimed_twice_is_shown_once(self):
         repo, got = change(self, {"a.py": "1\n"}, {"a.py": "2\n"})
@@ -233,7 +234,8 @@ class MarkdownTests(unittest.TestCase):
         tour["stops"].append(dict(tour["stops"][0], id="S2", finding_ids=[]))
         one, two = render_md.render(check(repo, tour)).split("## S2: ")
         self.assertIn("### a.py#1\n\n```diff\n", one)
-        self.assertIn("\n### a.py#1\n\nalready shown in S1\n", two.split("\n## Approval\n")[0])
+        stop, _ = two.split("\n## Approval\n")
+        self.assertIn("\n### a.py#1\n\nalready shown in S1\n", stop)
         self.assertNotIn("```diff", two)
 
     def test_what_git_did_not_look_at_is_a_notice_without_errors(self):
