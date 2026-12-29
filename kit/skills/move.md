@@ -17,4 +17,4 @@ Read `<kit>/docs/move.md` (`<kit>`: `budget.md`) before a pause and before going
 
 ## Not verified
 
-Not run live. More: https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md
+Run live once. More: https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md
