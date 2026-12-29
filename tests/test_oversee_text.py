@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_git  # noqa: E402,F401
 
 import hashlib
+import json
 import re
 import unittest
 from pathlib import Path
@@ -434,6 +435,25 @@ class OptionalAgoraTests(Base):
                  "Where you use it, the inbox, decisions, approvals and hand-overs come from Agora")
         self.has(README, "kumite never installs Agora and never needs it.", LINK, PIN, PIN_LATER)
         self.has(section(SKILL, "When to use"), "Agora is optional")
+
+    def test_no_list_entry_or_picture_makes_agora_look_required(self):
+        # Wrong version: "needs a running Agora", or a lead followed "through Agora" with no other way named.
+        read = lambda rel: (ROOT / rel).read_text(encoding="utf-8")
+        row = [ln for ln in read("docs/parts.md").splitlines() if ln.startswith("| Skill: oversee |")]
+        self.assertEqual(len(row), 1)
+        with self.subTest("docs/parts.md"):
+            self.has(row[0], "one lead each, by files or through Agora, with a portfolio", "| needs focus folders; Agora is optional; `tools/oversee_check.py`")
+            self.assertNotIn("needs a running Agora", row[0])
+        for harness in ("claude-code", "copilot"):
+            with self.subTest(harness):
+                self.assertEqual(json.loads(read("harnesses/%s/frontmatter.json" % harness))["skills"]["oversee"]["description"],
+                                 "Run several features at once, one lead each, by files or through Agora, with a portfolio, a cap on leads and "
+                                 "units, a load rule, rulings and stops, and one owner inbox.")
+        with self.subTest("docs/reference.md"):
+            self.has(section(REFERENCE, "Agora"), "The `oversee` skill can use Agora, part of Data Olympus")
+        with self.subTest("docs/images/oversee.svg"):
+            self.has(read("docs/images/oversee.svg"), ">Through Agora (optional), without reading their work.",
+                     "follows several features through Agora (optional) without reading their work.")
 
     def test_each_of_the_three_calls_has_its_way_without_agora_in_the_same_line(self):
         for heading, call in (("What the main session reads", "agora_status_request"), ("What the main session reads", "kb agora watch"),
