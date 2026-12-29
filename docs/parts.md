@@ -40,5 +40,5 @@ The details of the front page (what the kit needs, the installer, the skills in 
 | Installer | puts the kit into a project | `install.py` | no, it needs the other parts |
 | Not verified | what each skill's text was run live and when, and what nobody checks | `docs/not-verified.md` | yes |
 
-How to use the quick lane: `docs/quick-lane.md`. The whole rule on review rounds: `docs/review-rounds.md`. Steps 3, 5 and 6 of the next lead after a hand-back: `docs/hand-back.md`. Example inputs: `examples/lane-brief.md`,
+How to use the quick lane: `docs/quick-lane.md`. The whole rule on review rounds: `docs/review-rounds.md`. Steps 3, 5 and 6 of the next lead after a hand-back: `docs/hand-back.md`. The clean-up after a merge, step 12 of `integrate`: `docs/clean-up.md`. Example inputs: `examples/lane-brief.md`,
 `examples/transcript-claude.jsonl`, `examples/evidence.json`. A filled standing word: `examples/remote.md`. Focus folder templates: `examples/focus/`.

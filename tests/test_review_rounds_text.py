@@ -132,7 +132,7 @@ class CleanUpProofTests(TextCase):
     # What the tool prints is tested in tests/test_focus_doctor.py, class Left.
 
     def test_step_12_asks_for_the_line_after_the_records_and_before_the_removal(self):
-        step = line("kit/skills/integrate.md", "12. **Clean up.**")
+        step = line("docs/clean-up.md", "12. **Clean up.**")      # the skill's step 12 points there
         proof = ("Then `focus_doctor.py` (`handover.md`) must print the worktree as `merged and clean`: unused, head in "
                  "the focus folder's branch or local `main` (else `master`), nothing changed, untracked or ignored that git "
                  "shows (it hides edits marked `assume-unchanged`). For another target, also run `git merge-base --is-ancestor <head> <target>`.")

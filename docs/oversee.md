@@ -114,6 +114,13 @@ Not proven: whether leads and hand-overs with the new kit's tools work safely be
 Before a start the main session adds `; next: dispatching` to the `lead` cell of the portfolio, and then the id of that lead. After the success line, or the answer `DONE`, the cell names only the next lead, or `none` when no next lead starts. Read it before you message a lead.
 The next lead starts no new work before the second answer is `YES`; what it does before that is in `kit/skills/handover.md`, "Hand-back".
 
+## Units of a lead that ended
+
+`kit/skills/oversee.md`, "Start or replace a lead", points here from its line "Units". The rule stands here whole, for the
+new lead; no tool checks that it was followed.
+
+- Units: a `planned (dispatching)` row with a start entry that carries an id is set to `running` first. For each `running` or `review` unit the new lead runs the `wait` command. Met: go on. If a tool writes the result, the unit keeps its state and its wait; it is lost only when its logged pid is gone (`ps -p`) and the wait, checked once more, is still unmet; then it becomes `blocked (orphaned)`. With no pid, only an `ended <unit> <run>` ruling marks it lost. The new lead closes the open Intent of a lost run with a Result that begins `interrupted:`. For each background step of the dead lead (no wrapper) with an open Intent, it waits until `ps -p <pid>` shows no process (no pid: the main session says it ended), takes no result from its output, closes the Intent the same way and, unless a ruling says otherwise, starts the step again under a new one. If only the dead lead could write the result, or the row is `planned (dispatching)` with no start entry, the unit is `blocked (orphaned)` at once. An orphaned unit keeps its slot until its `ended` ruling; then a `restart` ruling relaunches it.
+
 ## Not verified
 
 - Not run live: the main session's own folder; `tools/waits.py` can read its `next.md`.

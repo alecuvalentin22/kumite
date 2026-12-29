@@ -215,6 +215,7 @@ def missing_phrases(text, phrases):
 HAND_BACK = "### Hand-back"
 WHILE_RUNNING = "## While units run"
 HAND_BACK_PAGE = "docs/hand-back.md"
+CLEAN_UP_PAGE = "docs/clean-up.md"
 MOVED_STEPS = (3, 5, 6)      # of "The next lead": they stand whole on HAND_BACK_PAGE, the skill says when to read them
 
 
@@ -2160,9 +2161,23 @@ class CleanUpAndLimitsTests(unittest.TestCase):
     """Clean-up after a merge (integrate.md step 12), limits for experiments (conduct.md), temp folders of the tests."""
 
     def clean_up(self):
-        found = [ln for ln in read_kit("kit/skills/integrate.md").splitlines() if ln.startswith("12. **Clean up.**")]
+        found = [ln for ln in read_kit(CLEAN_UP_PAGE).splitlines() if ln.startswith("12. **Clean up.**")]      # the step stands whole there
         self.assertEqual(len(found), 1)
         return found[0]
+
+    def test_the_step_lost_no_word_when_it_moved_to_the_page(self):
+        # The line of the step in kit/skills/integrate.md before the move, without its newline.
+        self.assertEqual(hashlib.sha256(self.clean_up().encode("utf-8")).hexdigest(),
+                         "30ad82ff41547558fa3d5f6c306e145c5a736ff7d2171122eaf50d804ec3f24e")
+
+    def test_the_skill_keeps_the_number_and_says_when_to_read_the_page(self):
+        # Wrong version: a pointer with no "before", so the page is opened after the first removal; or the lock, log and output rule gone.
+        steps = section(read_kit("kit/skills/integrate.md"), "## Steps").strip().splitlines()
+        self.assertEqual([ln.split(". ")[0] for ln in steps], [str(n) for n in range(1, 13)])
+        self.assertEqual(steps[-1], "12. **Clean up.** Once the merge is confirmed in the target, read `<kit>/docs/clean-up.md` before removing "
+                                    "anything a unit made, and never delete a lock, a log or raw output.")
+        self.assertIn("## Once the merge is confirmed in the target: read before removing anything a unit made", read_kit(CLEAN_UP_PAGE))
+        self.assertIn("`docs/clean-up.md`", read_kit("docs/parts.md"))
 
     def conduct_step(self, start):
         found = [ln for ln in read_kit("kit/skills/conduct.md").splitlines() if ln.startswith(start)]

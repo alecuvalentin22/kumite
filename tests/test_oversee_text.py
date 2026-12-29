@@ -8,6 +8,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_git  # noqa: E402,F401
 
+import hashlib
 import re
 import unittest
 from pathlib import Path
@@ -309,6 +310,7 @@ class QuestionTests(Base):
 class ReplaceTests(Base):
     def setUp(self):
         self.replace = section(SKILL, "Start or replace a lead")
+        self.units = section(USE_PAGE, "Units of a lead that ended")      # the line "Units" stands whole there
 
     def test_halt_is_checked_first(self):
         order = [self.replace.index(p) for p in ("`test -f HALT`", "Hand-over `done`", "`offered` with the row's `offered_at` unchanged")]
@@ -342,20 +344,28 @@ class ReplaceTests(Base):
                  "A second accept on an `in_progress` hand-over is refused by Agora")
 
     def test_lost_tool_run_is_orphaned(self):
-        self.has(self.replace, "its logged pid is gone (`ps -p`)", "the wait, checked once more, is still unmet", "then it becomes `blocked (orphaned)`",
+        self.has(self.units, "its logged pid is gone (`ps -p`)", "the wait, checked once more, is still unmet", "then it becomes `blocked (orphaned)`",
                  "the unit is `blocked (orphaned)` at once", "keeps its slot until its `ended` ruling")
 
     def test_units_bullet_closes_a_lost_run_and_waits_on_dead_background_steps(self):
-        bullets = [ln for ln in self.replace.splitlines() if ln.startswith("- Units:")]
+        bullets = [ln for ln in self.units.splitlines() if ln.startswith("- Units:")]
         self.assertEqual(len(bullets), 1)
         units = bullets[0]
+        # The line of kit/skills/oversee.md before the move, without its newline: no word was lost.
+        self.assertEqual(hashlib.sha256(units.encode("utf-8")).hexdigest(), "b84cc5b5adb315d72045c5c8e631d69ccb8efecc624439d70e6d884f38664540")
         self.has(units,
                  "With no pid, only an `ended <unit> <run>` ruling marks it lost. The new lead closes the open Intent of a lost run with a Result that begins `interrupted:`.",
                  "For each background step of the dead lead (no wrapper) with an open Intent, it waits until `ps -p <pid>` shows no process (no pid: the main session says it ended), "
                  "takes no result from its output, closes the Intent the same way and, unless a ruling says otherwise, starts the step again under a new one.")
 
+    def test_the_units_line_says_when_to_read_the_page(self):
+        # Wrong version: a pointer for a lost unit only, so a new lead never reads the rule for a unit whose wait is met.
+        self.assertIn("- Units: before the new lead settles a unit that is `planned (dispatching)`, `running` or `review`, or a background step of the "
+                      "dead lead, it reads `<kit>/docs/oversee.md`, \"Units of a lead that ended\".", self.replace.splitlines())
+
     def test_ended_ruling_carries_a_run(self):
-        self.has(self.replace, "`ended <unit> <run>`", "`<run>` is `r<n>`, or for a spar side that side's answer file name")
+        self.has(self.units, "`ended <unit> <run>`")
+        self.has(self.replace, "`<run>` is `r<n>`, or for a spar side that side's answer file name")
 
     def test_lost_side_waits_for_ended(self):
         self.has(self.replace, "it is rerun only after its own `ended` ruling, within the 6 sessions of `spar.md`",

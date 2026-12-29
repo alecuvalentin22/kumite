@@ -13,6 +13,7 @@ Version 0.1.12 added two settings for command-line sides; the part "spar" says w
 - No live run of these rules is recorded: which kit's tools a stale main session runs, the scratch files of an implementer, a test unit for a disputed fact in a spar, a deadline for every wait, and the gate's own forms before a gate. They hold by instruction.
 - That a newer tool can refuse a file which an older kit allows was reported once (`oversee_check.py` of 0.1.13, a `units.md` that 0.1.11 accepted). It was not run again for this text.
 - Steps 3, 5 and 6 of the next lead stand in `docs/hand-back.md` since this version, word for word. Whether a live lead opens that page at each of these steps was not tried.
+- Step 12 of `integrate` stands in `docs/clean-up.md`, and the line "Units" of `oversee` in `docs/oversee.md`, since this version, word for word. Whether a live lead opens the page there was not tried.
 
 ### New in 0.1.13
 

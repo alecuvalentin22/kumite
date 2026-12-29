@@ -1,0 +1,9 @@
+# Clean up after a merge
+
+`kit/skills/integrate.md` points here from its step 12. This page holds that step whole, with the same number.
+The other files that it names without a folder are in `kit/skills/` or, like `focus_doctor.py`, in `tools/`.
+It is text for people and agents: no tool checks that it was followed.
+
+## Once the merge is confirmed in the target: read before removing anything a unit made
+
+12. **Clean up.** Once the merge is confirmed in the target, for each unit that landed, the lead cleans up what this unit made, reading again before each removal; a failed check or an answer it cannot read means keep: `log.md` shows this feature's lead created the worktree or folder; the path is not a link; no row of `units.md` or `next.md` uses it; `lsof +D <path>` exits 1 with no output and no error text (any other failure counts as in use); for a worktree, its head is merged and only the unit's own records are untracked, changed or ignored, and, if a `restart` ruling reused it, the owner has also ruled its removal (`oversee.md`). For each run of the unit, mask the record as `conduct.md` says; remove the original only if the masked text has the sha256 of the archived copy in `intents/`. Then `focus_doctor.py` (`handover.md`) must print the worktree as `merged and clean`: unused, head in the focus folder's branch or local `main` (else `master`), nothing changed, untracked or ignored that git shows (it hides edits marked `assume-unchanged`). For another target, also run `git merge-base --is-ancestor <head> <target>`. Run `git worktree remove` without `--force`; the branch stays. Remove only this unit's temp folders; the feature's scratch folder stays until it is closed. Log what you keep and why. Never delete a lock, a log or raw output to make a tree look clean. Only list what another unit, lead or person made.
