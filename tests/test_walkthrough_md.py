@@ -233,7 +233,7 @@ class MarkdownTests(unittest.TestCase):
         tour["stops"].append(dict(tour["stops"][0], id="S2", finding_ids=[]))
         one, two = render_md.render(check(repo, tour)).split("## S2: ")
         self.assertIn("### a.py#1\n\n```diff\n", one)
-        self.assertIn("\n### a.py#1\n\nalready shown in S1\n", two)
+        self.assertIn("\n### a.py#1\n\nalready shown in S1\n", two.split("\n## Approval\n")[0])
         self.assertNotIn("```diff", two)
 
     def test_what_git_did_not_look_at_is_a_notice_without_errors(self):

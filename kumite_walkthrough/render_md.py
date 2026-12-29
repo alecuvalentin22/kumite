@@ -51,10 +51,12 @@ def _ending(v, result):
 
 
 def _first(text):
-    """The first sentence of a shown text, on one line. It may go over line ends, but not over an empty line."""
-    line = " ".join(re.split(r"\n\s*\n", text.strip())[0].split())
-    line = re.match(r".*?[.!?](?=\s+[^\sa-z]|\s*$)|.*", line).group()  # not at "e.g. this"
-    return line if len(line) <= 160 else line[:159].rstrip() + "…"
+    """The first sentence of a shown text, on one line: a line end, with the spaces around it, is one space. It may go over
+    line ends, but not over an empty line. Where a sentence ends is a guess, so whatever is left out leaves a … at the end."""
+    part, *more = re.split(r"\n\s*\n", text.strip(), maxsplit=1)
+    part = " ".join(line.strip(" ") for line in part.split("\n"))
+    line = re.match(r".*?[.!?](?=\s+[^\sa-z]|\s*$)|.*", part).group()  # not at "e.g. this"
+    return line if line == part and not more and len(line) <= 160 else line[:159].rstrip() + "…"
 
 
 def _masked(hidden, found):

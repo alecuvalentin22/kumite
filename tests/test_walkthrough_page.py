@@ -31,7 +31,7 @@ The count starts at two.
 ## Stops
 
 - [S1: The count](#s1), high risk: Where does the count start?
-- [S2: The rest](#s2), low risk: A name, e.g. x, is y.
+- [S2: The rest](#s2), low risk: A name, e.g. x, is y.…
 
 <a id="s1"></a>
 
@@ -164,7 +164,7 @@ Stops
 S1: The count high risk
 Where does the count start?
 S2: The rest low risk
-A name, e.g. x, is y.
+A name, e.g. x, is y.…
 [S1]
 S1: The count
 Risk: high. All read it.
@@ -330,16 +330,39 @@ class WholePageTests(unittest.TestCase):
         self.assertIn("(#s2), low risk: " + ("word " * 50)[:159] + "…\n", page)
         self.assertIn("\n" + "word " * 50 + "end. More.\n", page)
 
+    def in_the_list(self, want, **fields):
+        """The one line of the second stop in the list of both documents, when the stop has these fields."""
+        self.tour["stops"][1].update(fields)
+        result = check(self.repo, self.tour)
+        self.assertIn("(#s2), low risk: " + want + "\n", render_md.render(result))
+        self.assertIn("S2: The rest low risk\n" + want + "\n", self.words(result))
+
     def test_the_first_sentence_goes_over_a_line_end_and_not_over_an_empty_line(self):
         self.small()
-        for story, want in (("Allow writes\nonly in staging. More.", "Allow writes only in staging."), ("Allow writes\n  only\nin staging", "Allow writes only in staging"),
-                            ("No end here\n\nNext part.", "No end here"), ("word " * 31 + "last.", "word " * 31 + "last."),
-                            ("word\n" * 31 + "lasts.", ("word " * 31 + "last") + "…")):
+        for story, want in (("Allow writes\nonly in staging. More.", "Allow writes only in staging.…"), ("Allow writes\n  only\nin staging", "Allow writes only in staging"),
+                            ("No end here\n\nNext part.", "No end here…"), ("word\n" * 31 + "lasts.", ("word " * 31 + "last") + "…")):
             with self.subTest(story):
-                self.tour["stops"][1]["story"] = story
-                result = check(self.repo, self.tour)
-                self.assertIn("(#s2), low risk: " + want + "\n", render_md.render(result))
-                self.assertIn("S2: The rest low risk\n" + want + "\n", self.words(result))
+                self.in_the_list(want, story=story)
+
+    def test_a_first_sentence_that_is_not_the_whole_story_says_so(self):
+        self.small()
+        for story, want in (("Allow writes in the U.S.\nVirgin Islands only.", "Allow writes in the U.S.…"), ("One sentence, no more.", "One sentence, no more."),
+                            ("One sentence.\n", "One sentence."), ("One. Two.", "One.…"), ("One.\n\nTwo.", "One.…"),
+                            ("x" * 159 + ".", "x" * 159 + "."), ("x" * 160 + ".", "x" * 159 + "…"), ("x" * 159 + ". More.", "x" * 159 + "…")):
+            with self.subTest(story):
+                self.in_the_list(want, story=story)
+
+    def test_a_goal_stands_whole_in_the_list(self):
+        self.small()
+        for goal in ("x" * 160 + "?", "x" * 199 + "?", "Is it so in the U.S. Virgin Islands? And here?"):
+            with self.subTest(goal):
+                self.in_the_list(goal, goal=goal)
+
+    def test_spaces_inside_a_line_stay_in_the_first_sentence(self):
+        self.small()
+        for story, want in (('Replace "a  b" with "a b".', 'Replace "a  b" with "a b".'), ("Not a\tb\nbut c.", "Not a    b but c.")):
+            with self.subTest(story):
+                self.in_the_list(want, story=story)
 
     @staticmethod
     def words(result):
@@ -352,6 +375,11 @@ class WholePageTests(unittest.TestCase):
         return {"markdown": render_md.render(result), "page": self.words(result), "approval": render_md.render_approval(result),
                 "plain": "\n".join(plain.top + sum(plain.stops, [])) + "\n", "plain approval": "\n".join(plain.approval) + "\n",
                 "full": text(sum(full.diff + full.text, [])), "full approval": text(full.on_approval)}
+
+    @staticmethod
+    def approval_part(page):
+        """The section Approval of an output, without what comes after it; all of a screen that is only that."""
+        return re.split(r"(?m)^(?:## )?Details$", re.split(r"(?m)^(?:## )?Approval$", page)[-1])[0]
 
     def statuses(self, result, want):
         """The status of both documents, at each place where it stands."""
@@ -371,7 +399,7 @@ class WholePageTests(unittest.TestCase):
                 continue
             with self.subTest(name):
                 mark = "" if name == "page" else "- "
-                part = page[page.index("Approval\n") if "Approval\n" in page else 0:].replace("\n\n", "\n")
+                part = self.approval_part(page).replace("\n\n", "\n")
                 self.assertIn("Findings that belong to no stop\n" + "".join(mark + line + "\n" for line in lines), part)
         self.assertIn("\n### Open findings\n\n- F1, nit, in no stop\n- F2, important, in no stop\n\n", render_md.render(result))
         self.assertIn("\nOpen findings\nF1, nit, in no stop\nF2, important, in no stop\n", self.words(result))
@@ -384,20 +412,22 @@ class WholePageTests(unittest.TestCase):
         # (the change to the tour, the lines masked in documents and viewers, those in the output of approval)
         cases = (("heading", dict(heading=secret), 1, 1), ("goal", dict(goal=secret), 1, 0), ("risk_reason", dict(risk_reason=secret), 1, 1),
                  ("a low risk", dict(risk="low", risk_reason=secret), 1, 0), ("check_by_hand", dict(check_by_hand=[secret]), 1, 1),
-                 ("story", dict(story=secret + ".\n" + secret), 2, 0), ("heading and goal", dict(heading=secret, goal=secret), 2, 1),
+                 ("story", dict(story=secret + ".\n" + secret), 2, 0), *(("a finding over %a" % gap, dict(gap=gap), 2, 0) for gap in ("\n", "\r", "\r\n", "\u2028", "\u2029")), ("heading and goal", dict(heading=secret, goal=secret), 2, 1),
                  ("a finding", dict(), 1, 0), ("a finding of two stops", dict(), 1, 0), ("a finding of no stop", dict(finding_ids=[]), 1, 1))
         for name, more, whole, short in cases:
             with self.subTest(name):
                 self.small()
+                gap = more.pop("gap", None)
                 self.tour["stops"][0].update(more)
                 if "finding" in name:
-                    self.tour["findings"] = [found]
+                    self.tour["findings"] = [dict(found, text=secret + gap + secret) if gap else found]
                 if "two" in name:
                     self.tour["stops"][1]["finding_ids"] = ["F1"]
                 result = check(self.repo, self.tour)
                 said = {key: re.findall(r"(?m)^([0-9]+) lines hold masked values$", page) for key, page in self.outputs(result).items()}
-                self.assertEqual({key: said[key] for key in ("markdown", "page", "plain", "full")}, dict.fromkeys(("markdown", "page", "plain", "full"), [str(whole)]))
-                self.assertEqual({key: said[key] for key in ("approval", "plain approval")}, dict.fromkeys(("approval", "plain approval"), [str(short)] * bool(short)))
+                want = dict.fromkeys(("markdown", "page", "plain", "full"), [str(whole)])
+                want.update(dict.fromkeys(("approval", "plain approval", "full approval"), [str(short)] * bool(short)))
+                self.assertEqual(said, want)  # every output that there is
 
     def test_more_problems_than_the_list_holds_are_said_as_they_are_shown(self):
         self.small()

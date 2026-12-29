@@ -152,11 +152,18 @@ def command(run):
     return out, int(out != run)
 
 
+def pieces(value):
+    """Tour text cut at its line breaks: a line, a break, a line and so on. The one place that says what a line break is."""
+    return re.split("(\r\n|[\n\r\u2028\u2029])", value)
+
+
 def text(value):
-    """Tour text: rules 1, 2, 3 and 6 only (rules 4 and 5 would eat ordinary sentences)."""
-    old = value.split("\n")
+    """Tour text: rules 1, 2, 3 and 6 only (rules 4 and 5 would eat ordinary sentences). (masked text, lines changed)."""
+    parts = pieces(value)
+    old = parts[::2]
     new = [_tokens(_simple(line), False) if line != "***" else line for line in _key_blocks(old)]
-    return "\n".join(new), sum(a != b for a, b in zip(old, new))
+    parts[::2] = new
+    return "".join(parts), sum(a != b for a, b in zip(old, new))
 
 
 def hunk(lines):

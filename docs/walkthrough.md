@@ -71,16 +71,21 @@ exist.
 
 A document has the title, the summary and the diagram, then a list of the stops as links with their risk and one line
 each, the stops, "Approval", and at the end "Details": the source, the commit ids and the counts. The one line is the
-`goal` of the stop, else the first sentence of its story, also when that goes over a line end; one of more than 160
-characters is cut and ends with `…`. A stop says what changed and why, then shows the example and the code, then the findings and what
-to check by hand. A risk has a colour beside its word in the page and the full screen; markdown and the plain viewer have
-the word.
+`goal` of the stop, always whole. Without a goal it is the first sentence of the story, in which a line end becomes one
+space, cut to 160 characters. It ends with `…` whenever anything of the story is left out, be it by the end of the
+sentence or by the 160 characters.
 
-The status reads `Complete: every piece of the change is explained` or `Not complete:` with the reason, and not `READY`,
-which could pass for an approval. When git was told not to look at a file, it reads `Complete: every compared piece of
-the change is explained; 1 file was not compared`. After a failed check the status and the hunks that no stop claims come
-before the list of the stops, and the errors stand under "Details": the first 200, then how many more there are. A
-finding that belongs to no stop fails the check; it stands under "Approval", as it does in `approval` and in both viewers.
+A stop says what changed and why, then shows the example and the code, then the findings and what to check by hand. A
+risk has a colour beside its word in the page and, unless colours are off, in the full screen; markdown and the plain
+viewer have the word.
+
+The status reads `Complete: every piece of the change is explained` or `Not complete:` with the reason, and not
+`READY`, which could pass for an approval. `Complete` needs a passed check and no open `blocker` or `important`
+finding. When both hold and git was told not to look at a file, it reads `Complete: every compared piece of the change
+is explained; 1 file was not compared`; such a file alone never makes it `Not complete`. After a failed check the
+status and the hunks that no stop claims come before the list of the stops, and the errors stand under "Details": the
+first 200, then how many more there are. A finding that belongs to no stop fails the check; it stands under
+"Approval", as it does in `approval` and in both viewers.
 
 On Windows an existing file is never replaced; when the second output is refused, the first stays written. Run
 on Windows itself: not verified.
@@ -89,8 +94,8 @@ on Windows itself: not verified.
 
 `approval [FILE]` checks, then prints as markdown what a person needs before approving. It holds the line `READY` or
 `NOT READY`, a line that says that this approves nothing, the size of the change, the stops with their risk and open
-findings, what to check by hand, and the commands for after the merge in the order of the tour. The problems, the hunks that no stop claims and the notice of masked values come first, when there are any.
-The errors are also on standard error.
+findings, what to check by hand, and the commands for after the merge in the order of the tour. The problems, the hunks
+that no stop claims and the notice of masked values come first, when there are any. The errors are also on standard error.
 
 ```
 python3 <kit>/tools/walkthrough.py approval tour.json > approval.md
