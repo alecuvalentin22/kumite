@@ -117,8 +117,17 @@ These are written skills that the lead follows. No command enforces or checks th
 
 - `kumite pause`: the session stops, reads by hand what is open, and gives you one line to type later, in a new chat too.
 - A newer kumite is installed: restart, or in Claude Code type `/reload-plugins`, then `use kumite`, while no agent runs and no chain is open on the old version.
+- Automatic updates in Claude Code are off for kumite until you turn them on, once: `/plugin`, Marketplaces, `kumite`,
+  turn on auto-update. New files load at the next start or by `/reload-plugins`.
+  A running chat keeps the version it loaded; [docs/move.md](docs/move.md) says how to go to the new one.
 
 No tool looks at an open pause. What is read and what is not promised: [docs/move.md](docs/move.md).
+
+## Agora is optional
+
+kumite never installs Agora and never needs it. Without it the focus folders, the portfolio and the chat do the work: less comfortable, not less safe. The files are always the record.
+
+If you use [Agora (Data Olympus)](https://github.com/knaisoma/data-olympus), a separate project, `oversee` can send hand-overs, questions and alerts through it. Tried: data-olympus 0.13.0rc14, and a few calls on data-olympus 0.13.0rc19 ([docs/oversee.md](docs/oversee.md)).
 
 ## Status
 

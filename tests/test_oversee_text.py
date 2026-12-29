@@ -20,6 +20,7 @@ USE_PAGE = (ROOT / "docs" / "oversee.md").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 REFERENCE = (ROOT / "docs" / "reference.md").read_text(encoding="utf-8")      # holds the Agora section of the README
 PIN = "data-olympus 0.13.0rc14"
+PIN_LATER = "data-olympus 0.13.0rc19"      # only for the calls that were tried on it
 LINK = "https://github.com/knaisoma/data-olympus"
 
 
@@ -253,6 +254,16 @@ class ReadSetTests(Base):
 class RulingTests(Base):
     def setUp(self):
         self.rulings = section(SKILL, "Rulings and stops")
+        self.restart = section(USE_PAGE, "Restart a unit")      # the line on a restart stands whole there
+
+    def test_the_line_on_a_restart_lost_no_word_when_it_moved_to_the_page(self):
+        # The line of kit/skills/oversee.md before the move, without its newline.
+        lines = [ln for ln in self.restart.splitlines() if ln.startswith("- On a restart the unit")]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(hashlib.sha256(lines[0].encode("utf-8")).hexdigest(), "391b39c415cc8e63630c077a63863231c32e68f52fc84372b1968d27bf8fee42")
+        # Wrong version: a pointer with no "first", so the unit is relaunched before the page is read.
+        self.assertIn('- On a restart the unit (`blocked (orphaned)`: "Units" below first) goes to `planned`: first read '
+                      '`<kit>/docs/oversee.md`, "Restart a unit".', self.rulings.splitlines())
 
     def test_oversee_names_no_file_inbox(self):
         self.assertNotIn("inbox.md", SKILL)
@@ -278,13 +289,13 @@ class RulingTests(Base):
                  "becomes `blocked (stopped)` only after its `ended <unit> <run>` ruling", "`HALT` still stops the whole feature and needs no service")
 
     def test_restart_reuses_worktree_and_relaunches_by_the_cap(self):
-        self.has(self.rulings, "goes to `planned` and relaunches through \"Before each launch\"", "so the cap and load apply",
+        self.has(self.restart, "goes to `planned` and relaunches through \"Before each launch\"", "so the cap and load apply",
                  "no `git worktree add` runs once the old agent has ended", "removed only by owner ruling",
                  "resumes at the step after its last logged result", "No branch: a new start")
 
     def test_restart_after_spar_names_arbiter_and_rerun(self):
         # Wrong version: the two conditions change places, so an open blocker is rerun and a missing answer goes to the arbiter.
-        self.has(self.rulings, "A spar that ended `merge: no` with a blocker or important finding open: the arbiter route (`spar.md`, step 8).",
+        self.has(self.restart, "A spar that ended `merge: no` with a blocker or important finding open: the arbiter route (`spar.md`, step 8).",
                  "One that ended so only because an answer is missing or invalid: that side is rerun (`spar.md`, \"Reading answers\"), never the arbiter.",
                  "A quick-lane review with `ISSUES`: the fix")
 
@@ -415,6 +426,37 @@ class WithoutAgoraTests(Base):
         self.has(self.text, "`oversee_check.py` then skips the scope, hand-over, budget and report checks for that row")
 
 
+class OptionalAgoraTests(Base):
+    def test_the_pages_say_that_agora_is_optional(self):
+        # Wrong version: "The inbox, decisions, approvals and hand-overs come from Agora", as if it were needed.
+        page = " ".join(USE_PAGE.split("\n## ")[0].split())
+        self.has(page, "Agora is optional. Kumite never installs it and never needs it.", "The files are always the record",
+                 "Where you use it, the inbox, decisions, approvals and hand-overs come from Agora")
+        self.has(README, "kumite never installs Agora and never needs it.", LINK, PIN, PIN_LATER)
+        self.has(section(SKILL, "When to use"), "Agora is optional")
+
+    def test_each_of_the_three_calls_has_its_way_without_agora_in_the_same_line(self):
+        for heading, call in (("What the main session reads", "agora_status_request"), ("What the main session reads", "kb agora watch"),
+                              ("Questions", "agora_withdraw")):
+            lines = [ln for ln in section(SKILL, heading).splitlines() if call in ln]
+            self.assertEqual(len(lines), 1, call)
+            self.assertIn("Without Agora: ", lines[0], call)
+            rows = [ln for ln in USE_PAGE.splitlines() if ln.startswith("| ") and call in ln]
+            self.assertEqual(len(rows), 1, call)
+            self.assertIn("Without Agora: ", rows[0], call)
+
+    def test_a_wait_has_a_deadline_and_reads_the_state_after_it_began(self):
+        # Wrong version: the state read before the wait, so an answer between the two is never seen.
+        self.has(SKILL, "begin one wait with a deadline (events stream or `kb agora watch`), then read the state once: an earlier answer is not announced")
+        self.has(" ".join(USE_PAGE.split()), "Neither way has one, so the caller sets it and ends the wait. Begin the wait, then read the state once")
+
+    def test_the_owners_alert_needs_both_filters(self):
+        # Wrong version: `needs_me=true` alone, which does not announce a decision to `everyone`.
+        row = [ln for ln in USE_PAGE.splitlines() if ln.startswith("| Live alert to the owner")]
+        self.assertEqual(len(row), 1)
+        self.has(row[0], "`needs_me=true&actionable=true`", "With `needs_me=true` alone a decision to `everyone` is not announced")
+
+
 class DocsAndTemplateTests(Base):
     def test_charter_template_has_agora_line(self):
         text = (ROOT / "examples" / "focus" / "charter.md").read_text(encoding="utf-8")
@@ -452,7 +494,8 @@ class DocsAndTemplateTests(Base):
     def test_no_page_claims_an_endorsement_shows_agora_in_a_picture_or_names_another_version(self):
         # Wrong version: "the official Agora partner", an Agora logo, or another data-olympus version, on the README or on the pages with the section.
         for name, text in (("README.md", README), ("docs/reference.md", REFERENCE), ("docs/oversee.md", USE_PAGE)):
-            self.assertEqual(text.count("0.13"), text.count(PIN), name)
+            self.assertEqual(text.count("0.13.0"), text.count(PIN) + text.count(PIN_LATER), name)
+            self.assertEqual(text.count(PIN_LATER), 0 if name == "docs/reference.md" else 1, name)
             for image in re.findall(r"<img[^>]*>|!\[[^\]]*\]\([^)]*\)", text):
                 self.assertNotRegex(image.lower(), r"agora|olympus", name)
             self.assertIsNone(re.search(r"\b(endorsed|official|partner|certified)\b", text, re.I), name)
