@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 from kumite_walkthrough import approval, mask, render_html, render_md, viewer_curses, viewer_plain  # noqa: E402
 from test_walkthrough_gaps import change, check, tour_of  # noqa: E402
+from test_walkthrough_md import outside  # noqa: E402
 
 MARKDOWN = '''\
 # Two is the new one
@@ -448,10 +449,34 @@ class WholePageTests(unittest.TestCase):
             self.assertNotIn("Approval", rows)
             self.assertEqual([row for row in rows if row in known], known, name)
             return page.split(known[1] + "\n")
-        heading = "<h2>(Approval|Details)</h2>" if name == "page" else "(?m)^## (Approval|Details)$"
-        parts = re.split(heading, render_html.render(result) if name == "page" else page)
-        self.assertEqual(parts[1::2], ["Approval"] if name == "approval" else ["Approval", "Details"], name)
-        return ["\n".join(Words(part).rows) + "\n" if name == "page" else part for part in (parts[0], parts[2])]
+        want = ["Approval"] if name == "approval" else ["Approval", "Details"]
+        if name == "page":
+            opened, found = [], []  # where an h2 begins in the rows; (where it begins, its rows)
+
+            class Headings(Words):  # only a tag that the parser sees counts, not the same text in a comment
+                def handle_starttag(self, tag, attrs):
+                    super().handle_starttag(tag, attrs)
+                    if tag == "h2":
+                        self.end()
+                        opened.append(len(self.rows))
+
+                def handle_endtag(self, tag):
+                    super().handle_endtag(tag)
+                    if tag == "h2" and opened:
+                        at = opened.pop()
+                        found.append((at, self.rows[at:]))
+
+            rows = Headings(render_html.render(result)).rows
+            found = [(at, text[0]) for at, text in found if text in (["Approval"], ["Details"])]
+            self.assertEqual([text for _, text in found], want, name)
+            cuts = [at for at, _ in found] + [len(rows)]
+            return ["\n".join(part) + "\n" for part in (rows[:cuts[0]], rows[cuts[0] + 1:cuts[1]])]
+        heading, text = "(?m)^## (Approval|Details)$", "\n".join(outside(page)[0])
+        self.assertNotRegex(text, "(?m)^ {0,3}(```|~~~|<!--)")  # a fence or a comment that `outside` does not take out
+        self.assertEqual(re.findall(heading, text), want, name)
+        parts = re.split(heading, page)
+        self.assertEqual(parts[1::2], want, name)
+        return parts[0], parts[2]
 
     def statuses(self, result, want):
         """The status of both documents, at each place where it stands."""
@@ -474,6 +499,7 @@ class WholePageTests(unittest.TestCase):
                 before, part = (text.replace("\n\n", "\n") for text in self.approval_part(name, result))
                 for line in [approval.LOOSE] + lines:
                     self.assertNotIn(line, before)
+                self.assertNotRegex(before, r"(?m)^\W*F[123]\b")  # also not in its short form, with or without the mark of a list
                 self.assertIn("Findings that belong to no stop\n" + "".join(mark + line + "\n" for line in lines), part)
         self.assertIn("\n### Open findings\n\n- F1, nit, in no stop\n- F2, important, in no stop\n\n", self.approval_part("markdown", result)[1])
         self.assertIn("\nOpen findings\nF1, nit, in no stop\nF2, important, in no stop\n", self.approval_part("page", result)[1])
