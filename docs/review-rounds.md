@@ -112,9 +112,10 @@ reading that first named it. The counts stand above the table.
 
 ### The promise
 
-A promise with no end finds a new gap in each reading. So the brief or the spec says what is promised as a finite list,
-with a test for each entry, and it says what is not promised. In a text unit, which has no check, the review looks at
-each entry. The list is fixed before the review.
+With a promise that has no end, each reading can find a new gap. So the brief or the spec says what is promised as a
+finite list, with a test for each entry, and it says what is not promised. In a spec unit, whose check is its review
+(`split.md`, "Spec units"), the review looks at each entry. A text-only unit that has a check keeps that check. The list is
+fixed before the review.
 
 | A missed case | What it does |
 |---|---|
@@ -177,7 +178,7 @@ Which reading holds when:
 | The spec | What reads it |
 |---|---|
 | is a spec unit of its own, reviewed by a spar | that spar is the reading; its brief names the three things of step 2; there is no second one |
-| is a spec unit of its own, with one plain review | that review is one of the two readings; the other reviewer reads it once |
+| is a spec unit of its own, with one plain review | with two model families, that review is one of the two readings, and the other reviewer reads it once; with one family, that review is the reading and nothing is added |
 | is no unit of its own: it stands in a brief or a draft | the reading above |
 
 A spec unit keeps its own rules for fixes, new reviews and its merge (`split.md`, "Spec units"; `spar.md`, step 8). There

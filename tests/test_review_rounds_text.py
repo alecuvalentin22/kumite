@@ -142,19 +142,24 @@ class CleanUpProofTests(TextCase):
 
 class PromiseTests(TextCase):
     def test_the_promise_is_a_finite_list_with_a_test_for_each_entry(self):
-        # Wrong version: a missed case inside the list that may wait, or one outside it that drops a fault that always holds.
+        # Wrong versions: a missed case inside the list that may wait; one outside it that drops a fault that always holds,
+        # or that keeps only one of the two exceptions; a text-only unit that loses its check.
         self.has(line("kit/skills/quick-lane.md", "1. **Brief.**"), "List what is promised, with a test for each entry, and what is not "
                  '(`<kit>/%s`, "The promise").' % PAGE)
         text = part(PAGE, "### The promise")
         self.has(text, "| inside the list | always holds the merge |", "| outside the list | is written down and does not hold the merge |",
-                 "or a blocker that is not on the list of part 1 | holds the merge as part 1 says |", "The list is fixed before the review.",
+                 "| outside the list, but one of the things that part 1 says always hold a merge, or a blocker that is not on the "
+                 "list of part 1 | holds the merge as part 1 says |", "The list is fixed before the review.",
+                 'In a spec unit, whose check is its review (`split.md`, "Spec units"), the review looks at each entry. '
+                 "A text-only unit that has a check keeps that check.",
                  "is named to the owner, with what must not be done until it is closed.")
 
     def test_the_spec_is_read_before_the_code_and_a_spar_is_not_doubled(self):
-        # Wrong version: a second spar for a spec unit that had one.
+        # Wrong versions: a second spar for a spec unit that had one; a second reviewer where only one family is there.
         self.has(line("kit/skills/split.md", "**The spec first.**"), "read it once before any code: contradictions, points with no test, words such as",
                  "It is no review of the change. A spec unit's own spar is this reading. Not for small quick lane work.", "`<kit>/%s`, part 4." % PAGE)
-        self.has(part(PAGE, "## Part 4: the spec is read before the code"), "there is no second one", "it replaces none")
+        self.has(part(PAGE, "## Part 4: the spec is read before the code"), "there is no second one", "it replaces none",
+                 "with one family, that review is the reading and nothing is added |")
 
 
 class PageTests(TextCase):

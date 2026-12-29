@@ -37,8 +37,13 @@ A background run has a pid and a process group. The lead logs both, at the lates
    own shell, end only the ids of the run, one by one.
 3. List what is left by a mark of the run, its folder or its id:
    `python3 <kit>/tools/run_limited.py --left --mark <folder or id> --group <pgid>`. It sends no signal.
-4. Log the list. "Stopped" counts only with an empty list, or with each other entry named (`conduct.md`, "Launch",
-   step 5). Without the list in the log the run does not count as stopped.
+   Leave `--group` out if the group also holds your own shell: the tool refuses a call from inside that group (exit 2,
+   no list). The list then shows only what names the mark.
+4. Log the list. An empty list, or one with each other entry named, is needed (`conduct.md`, "Launch", step 5), but it
+   is not enough. It does not show a worker that runs in a session of its own, so outside the group, and does not name
+   the mark. What else it does not show stands at "Not seen", at the top of the file `tools/run_limited.py`. So the log
+   says "nothing found", not "stopped", unless you know from the run itself (its end line, its exit file) that it has
+   ended and started no such worker. Without the list in the log the run does not count as stopped.
 
 ## The size of the context
 
