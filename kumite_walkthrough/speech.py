@@ -7,6 +7,8 @@ import subprocess
 import sys
 import threading
 
+from kumite_walkthrough import gitrun
+
 WAIT = 2  # seconds stop() gives each of its steps (the reaping, the writer)
 MISSING = "speech: the say command did not start; the tour goes on without speech"
 
@@ -72,8 +74,9 @@ class Speaker:
         text = re.sub(r"\[(?=\[)", "[ ", text)
         data = text.encode("utf-8", "replace")  # a lone surrogate from a JSON escape becomes ?
         try:
-            self.child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                          stderr=subprocess.DEVNULL, start_new_session=True)
+            with gitrun.starting():  # a signal is raised once stop() can find the child
+                self.child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                              stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError:
             return self._warn()
         writer = threading.Thread(target=self._write, args=(self.child, data), daemon=True)

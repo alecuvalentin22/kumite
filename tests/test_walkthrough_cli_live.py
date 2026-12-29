@@ -40,11 +40,26 @@ popup.TOOL = os.path.abspath(__file__)
 sys.exit(cli.main(sys.argv[1:]))
 """ % str(ROOT)
 SAY = '#!/bin/sh\necho $$ >> "%s"\ncat >> "%s"\nexec sleep 300\n'
-# A popup whose server has other settings than the caller; q comes after a second.
-TMUX = """#!/bin/sh
-[ "$1" = -V ] && { echo "tmux 3.4"; exit 0; }
-for last; do :; done
-{ sleep 1; echo q; } | env -i PATH=/nonexistent /bin/sh -c "$last"
+# A popup whose server has other settings than the caller. q comes once a text is in a file: in what the popup shows, or
+# in what was heard. After 30 seconds it comes in any case, so that a test that waits for nothing ends, and is red.
+TMUX = """#!%s
+import subprocess, sys, time
+if sys.argv[1:] == ["-V"]:
+    print("tmux 3.4")
+    sys.exit(0)
+seen, place, text = %r
+with open(seen, "wb") as out:
+    run = subprocess.Popen(["/bin/sh", "-c", sys.argv[-1]], stdin=subprocess.PIPE, stdout=out, env={"PATH": "/nonexistent"})
+def there():
+    try:
+        with open(place, "rb") as file:
+            return text.encode("utf-8") in file.read()
+    except FileNotFoundError:
+        return False
+end = time.monotonic() + 30
+while run.poll() is None and time.monotonic() < end and not there():
+    time.sleep(0.05)
+run.communicate(b"q\\n")
 """
 AUTO = "walkthrough: --auto has no effect: it needs a terminal for the keys, and on Windows the full screen\n"
 REFUSED = "walkthrough: speech is not there on this system yet\n"
@@ -72,6 +87,11 @@ class LiveTests(Base):
         path = Path(self.bin, name)
         path.write_text(text, encoding="utf-8")
         path.chmod(0o755)
+
+    def popup(self, text, heard=False):
+        """The stand-in for tmux; q comes once the popup shows the text, or once it was heard."""
+        seen = os.path.join(self.repo.dir, "popup")
+        self.script("tmux", TMUX % (sys.executable, (seen, str(self.said) if heard else seen, text)))
 
     def heard(self):
         return self.said.read_text(encoding="utf-8") if self.said.exists() else ""
@@ -233,10 +253,10 @@ class LiveTests(Base):
         self.assertNotIn(word, self.heard())
 
     def test_a_popup_speaks_and_is_muted_as_the_caller_says(self):
-        self.script("tmux", TMUX)
         self.assertIn("KUMITE_NO_SPEECH", popup.CALLERS)
         for flags, env, heard in ((["--speak"], {}, True), (["--speak", "--no-speak"], {}, False), (["--speak"], {"KUMITE_NO_SPEECH": "1"}, False)):
             with self.subTest(flags=flags, env=env):
+                self.popup(self.story() if heard else "Stop 1 of", heard)
                 code, shown = self.run_it(self.args + ["--popup", "--plain"] + flags, env=dict(env, TMUX="x,1,0"))
                 self.assertEqual((code, self.story() in self.heard()), (0, heard), shown)
                 self.none_left(int(heard))
@@ -262,7 +282,7 @@ class LiveTests(Base):
         self.assertEqual(self.run_it(["demo", "--speak"], env={"FAKE_PLATFORM": "linux"}), (2, REFUSED))
 
     def test_demo_in_a_popup(self):
-        self.script("tmux", TMUX)
+        self.popup("Stop 1 of 3")
         code, shown = self.run_it(["demo", "--popup", "--plain"], env={"TMUX": "x,1,0"})
         self.assertEqual((code, shown.count("\n"), os.listdir(self.temp)), (0, 1, []), shown)
 

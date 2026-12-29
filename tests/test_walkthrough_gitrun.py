@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -20,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 import walkthrough_fixture as fixture  # noqa: E402
-from kumite_walkthrough import Problem, diff, gitrun  # noqa: E402
+from kumite_walkthrough import Problem, diff, gitrun, popup, speech  # noqa: E402
 
 ID = re.compile(r"^([0-9a-f]{40}|[0-9a-f]{64})$")
 LINES = "".join("line %d\n" % i for i in range(1, 31))
@@ -254,6 +255,84 @@ class GitRunTests(unittest.TestCase):
                     self.assertIs(err, stop)
                 else:
                     self.assertEqual((type(err), str(err)), (Problem, "git failed: no answer after 0.2 seconds"))
+
+    def signalled(self, place, numbers, work):
+        """work() under popup.signals(), with the signals sent at the end of a part of Popen: "_execute_child" is over once
+        the child runs, "__init__" when the caller is about to get it. Gives (the child, what was raised, the handlers right after that)."""
+        real, seen, after = getattr(subprocess.Popen, place), [], []
+
+        def part(child, *args, **kw):
+            real(child, *args, **kw)
+            seen.append(child)
+            self.addCleanup(self.kill, child.pid)
+            for number in numbers:
+                os.kill(os.getpid(), number)
+        before = [signal.getsignal(n) for n in popup.SIGNALS]
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, ())
+        with self.assertRaises(BaseException) as ctx, popup.signals(), mock.patch.object(subprocess.Popen, place, part):
+            try:
+                work()
+            finally:
+                after.extend(signal.getsignal(n) for n in popup.SIGNALS)
+        self.assertEqual([signal.getsignal(n) for n in popup.SIGNALS], before)
+        self.assertEqual(signal.pthread_sigmask(signal.SIG_BLOCK, ()), mask)
+        return seen[0], ctx.exception, after
+
+    def cases(self):
+        """(place, signals, what they raise): the first of two counts."""
+        for place in ("_execute_child", "__init__"):
+            for number in popup.SIGNALS:
+                yield place, (number,), KeyboardInterrupt if number == signal.SIGINT else popup.Ended
+            yield place, (signal.SIGTERM, signal.SIGINT), popup.Ended
+
+    @unittest.skipIf(os.name == "nt", "a signal to itself ends a process of Windows")
+    def test_a_signal_while_git_is_started_ends_that_git(self):
+        repo = fixture.make(self)
+        for place, numbers, want in self.cases():
+            with self.subTest(place=place, numbers=numbers), self.program("exec /bin/sleep 20\n"):
+                child, err, after = self.signalled(place, numbers, lambda: gitrun.run(repo.top, ["x"]))
+                self.assertTrue(self.gone(child.pid), "git still runs")
+                self.assertIs(type(err), want)
+                self.assertEqual(after, [popup._late] * len(popup.SIGNALS))  # no second signal cuts the way out short
+                self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    @unittest.skipIf(os.name == "nt", "a signal to itself ends a process of Windows")
+    def test_a_signal_while_say_is_started_leaves_it_to_stop(self):
+        with tempfile.TemporaryDirectory() as folder:
+            say = Path(folder, "say")
+            say.write_text("#!/bin/sh\nexec /bin/sleep 20\n", encoding="utf-8")
+            say.chmod(0o755)
+            for place, numbers, want in self.cases():
+                with self.subTest(place=place, numbers=numbers):
+                    speaker = speech.Speaker("darwin", lambda name: str(say))
+                    child, err, after = self.signalled(place, numbers, lambda: speaker.speak("hi"))
+                    self.assertTrue(speaker.stop())  # as every viewer does on its way out
+                    self.assertTrue(self.gone(child.pid), "say still runs")
+                    self.assertIs(type(err), want)
+                    self.assertEqual(after, [popup._late] * len(popup.SIGNALS))
+                    child.stdin.close()
+
+    @unittest.skipIf(os.name == "nt", "Windows has no signal mask")
+    def test_git_gets_the_signals_as_they_were(self):
+        repo = fixture.make(self)
+        code = ("import signal as s; print(sorted(map(int, s.pthread_sigmask(s.SIG_BLOCK, ()))), "
+                "[s.getsignal(n) in (s.SIG_DFL, s.default_int_handler) for n in (s.SIGHUP, s.SIGINT, s.SIGTERM)])")
+        self.addCleanup(signal.signal, signal.SIGHUP, signal.signal(signal.SIGHUP, signal.SIG_IGN))
+        with self.program("exec '%s' -c '%s'\n" % (sys.executable, code)), popup.signals():
+            self.assertEqual(gitrun.run(repo.top, ["x"]), b"[] [False, True, True]\n")
+            self.assertEqual([signal.getsignal(n) for n in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)],
+                             [signal.SIG_IGN, popup._stop, popup._stop])
+
+    def test_outside_the_main_thread_and_on_windows_no_signal_is_touched(self):
+        repo, got = fixture.make(self), []
+        touched = mock.patch.object(gitrun.signal, "signal", side_effect=AssertionError)
+        with touched:
+            thread = threading.Thread(target=lambda: got.append(gitrun.top(repo.top)))
+            thread.start()
+            thread.join()
+            with mock.patch.object(gitrun, "WINDOWS", True):
+                got.append(gitrun.top(repo.top))
+        self.assertEqual(got, [gitrun.top(repo.top)] * 2)
 
     @unittest.skipIf(os.name == "nt", "on Windows git itself is killed")
     def test_a_process_outside_the_group_does_not_hold_the_call(self):

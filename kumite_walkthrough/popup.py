@@ -23,7 +23,7 @@ from kumite_walkthrough.term import said
 
 NEEDS = "--popup needs a tmux session and tmux 3.2 or later"
 NO_RESULT = "popup ended without a result"
-SIGNALS = [getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name)]  # Windows has no SIGHUP
+SIGNALS = gitrun.SIGNALS
 LOOK = 0.2  # seconds between two looks into the folder
 TOOL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "walkthrough.py")
 # A popup has the environment of the tmux server, not of the caller. These change what the viewer reads or shows; the

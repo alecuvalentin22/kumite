@@ -1,9 +1,11 @@
 """Run git the pinned way (spec 3.3, 3.4): the top folder, the environment, names to ids, the range text."""
+import contextlib
 import hashlib
 import os
 import re
 import signal
 import subprocess
+import threading
 
 from kumite_walkthrough import Problem, diff
 from kumite_walkthrough.model import shown
@@ -26,6 +28,7 @@ PINS = ["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os
 WINDOWS = os.name == "nt"
 TIMEOUT = 600  # seconds for one call
 WAIT = 2  # seconds for the end of a git that was killed
+SIGNALS = [getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name)]  # Windows has no SIGHUP
 # The diff command of 3.4 up to the revisions; callers add them and the `--`.
 # With core.safecrlf git would complain about line ends it only might change one day.
 DIFF = ["-c", "core.quotepath=off", "-c", "core.safecrlf=false", "-c", "core.bigFileThreshold=512m",
@@ -73,6 +76,47 @@ def why(err):
     return "%s: %s" % (text, shown(os.fsdecode(name))) if isinstance(name, (str, bytes)) else text
 
 
+@contextlib.contextmanager
+def _blocked():
+    """SIGNALS wait until the end of the block. Start no process in it: that one would have them blocked for good."""
+    was = signal.pthread_sigmask(signal.SIG_BLOCK, ())
+    try:
+        signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, was)
+
+
+@contextlib.contextmanager
+def starting():
+    """For the start of a process, inside the `try` that ends it: a handler that raises before the caller knows the
+    process would leave it running. So SIGNALS are only noted here, and their handlers are called at the end of the
+    block. A signal without a handler in Python stays as it is. The process gets the signals as without this block:
+    no program takes over a handler, and nothing is blocked. Outside the main thread Python runs no handler, so there,
+    and on Windows, this does nothing."""
+    if WINDOWS or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    noted, old = [], {}
+
+    def note(*what):
+        noted.append(what)
+    try:
+        with _blocked():
+            for n in SIGNALS:
+                how = signal.getsignal(n)
+                if callable(how):  # not SIG_IGN, SIG_DFL or None
+                    old[n] = how
+                    signal.signal(n, note)
+        yield
+    finally:
+        with _blocked():  # so that each handler is back before one of them raises
+            for n, how in old.items():
+                signal.signal(n, how)
+            for what in noted:
+                old[what[0]](*what)
+
+
 def _end(child):
     """Kill git and, but for Windows, all it started that is still in its process group, and reap it. The pipes
     are closed and not read to their end: a process that left the group could still hold them."""
@@ -95,14 +139,17 @@ def _end(child):
 
 def _call(folder, args, env, stdin):
     """One git call: an argument list, no shell, in `folder`. Returns (stdout, stderr) bytes."""
+    child = None
     try:
-        child = subprocess.Popen(["git"] + PINS + list(args), cwd=folder, env=git_env() if env is None else env,
-                                 stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=not WINDOWS)
         try:
+            with starting():
+                child = subprocess.Popen(["git"] + PINS + list(args), cwd=folder, env=git_env() if env is None else env,
+                                         stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=not WINDOWS)
             out, err = child.communicate(stdin, TIMEOUT)
         except BaseException:  # Ctrl-C too: git is in a group of its own, so the terminal does not reach it
-            _end(child)
+            if child is not None:
+                _end(child)
             raise
     except subprocess.TimeoutExpired:
         raise Problem("git failed: no answer after %s seconds" % TIMEOUT)
