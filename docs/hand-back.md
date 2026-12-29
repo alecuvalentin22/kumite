@@ -1,7 +1,7 @@
 # Hand-back: agents, results and runs with no result
 
-`kit/skills/handover.md` ("Hand-back", "The next lead") points here from its steps 2, 3, 5 and 6. This page holds those three
-steps whole, with the same numbers. Steps 1, 2, 4 and 7 stand only in the skill, and "step 4" below means that one.
+`kit/skills/handover.md` ("Hand-back", "The next lead") points here from its steps 2, 3, 5 and 6. This page holds steps 3,
+5 and 6 whole, with the same numbers. Steps 1, 2, 4 and 7 stand only in the skill, and "step 4" below means that one.
 It is text for people and agents: no tool checks it.
 
 ## The next lead
