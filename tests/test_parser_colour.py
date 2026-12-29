@@ -67,6 +67,7 @@ COMMANDS = (
     ("tools/run_limited.py", "tools/run_limited.py", BAD),
     ("tools/run_usage.py", "tools/run_usage.py", BAD),
     ("tools/save_answer.py", "tools/save_answer.py", BAD),
+    ("tools/waits.py", "tools/waits.py", BAD),
 )
 # Not covered: this hook has no --help and exits 0 on a usage error. That error is still coloured.
 NOT_A_TOOL = "hooks/guard_hook.py"

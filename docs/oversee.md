@@ -52,6 +52,25 @@ Add `--start <feature> --offered-at <value>` before a lead starts; `--load <n>` 
 when the charter has an `Agora:` line and the `hand-over` cell is `none`: make the hand-over first. It
 reads files only and never writes the portfolio. For a feature whose charter has no `Agora:` line, pass `--offered-at none`; the state to write is then `starting (try <n>, offered_at none)`. Do not pass `none` for a feature that uses Agora. The template is `examples/portfolio.md`.
 
+## Waits and their deadlines
+
+`python3 <kit>/tools/waits.py <focus folder>...` reads `next.md` of each folder and lists each wait that has no deadline,
+one that it cannot read, or one that has passed. It works from files alone, also without Agora. Only these two forms are
+read; a wait written in free text is not seen. The times are local:
+
+- under `Running agents`: `- <address> - <unit> - waits on: <what> - result lands in: <file> - deadline: <YYYY-MM-DD HH:MM>`
+- anywhere: `- Wait: <what> - since: <YYYY-MM-DD HH:MM> - deadline: <YYYY-MM-DD HH:MM> - then: <proposal>`
+
+Exit 2: a usage error, a folder or a `next.md` that cannot be read, or a stdout that takes no text. Exit 1: a deadline is
+missing or cannot be read, or a `next.md` has no `Running agents` part. Exit 3: a deadline has passed. When more than one
+holds, the order is 2, 1, 3. Exit 0: each wait in the two forms has a deadline and none has passed. A folder with a
+charter that can be read and neither `next.md` nor `log.md` has not begun: exit 0. Where a `Running agents` part ends is
+in the tool's `--help`.
+
+For a portfolio give it the folder of every row that is not `done` or `dead`, and the main session's, as paths from the
+folder where the command runs, not from the portfolio's folder as in the cells; from the repo root:
+`.kumite/focus/<feature>/`, `.kumite/focus/main/`.
+
 ## The progress note and the cost line
 
 The short cost line of each `progress` note comes from `python3 <kit>/tools/cost_table.py --short --focus <focus>`. Its
@@ -97,7 +116,8 @@ The next lead starts no new work before the second answer is `YES`; what it does
 
 ## Not verified
 
-- Not run live, and checked by no tool: the main session's own folder, the message to a running agent after a hand-over,
+- Not run live: the main session's own folder; `tools/waits.py` can read its `next.md`.
+- Not run live, and checked by no tool: the message to a running agent after a hand-over,
   the rule for a new kit, and whether the `lead` cell names the right lead. `oversee_check.py` sees only whether the
   `lead` and `hand-over` cells of a row are empty, and only if its charter has an `Agora:` line; it accepts `none`,
   but not in the `hand-over` cell at `--start`.
