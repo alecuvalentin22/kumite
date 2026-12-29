@@ -8,6 +8,12 @@ The part `walkthrough` is new in 0.1.13; the part "New in 0.1.13" says what was 
 Version 0.1.11 changed most skill texts after that; the part "New in 0.1.11" says what was not run since.
 Version 0.1.12 added two settings for command-line sides; the part "spar" says what was measured of them.
 
+### New in 0.1.14
+
+- No live run of these rules is recorded: which kit's tools a stale main session runs, the scratch files of an implementer, a test unit for a disputed fact in a spar, a deadline for every wait, and the gate's own forms before a gate. They hold by instruction.
+- That a newer tool can refuse a file which an older kit allows was reported once (`oversee_check.py` of 0.1.13, a `units.md` that 0.1.11 accepted). It was not run again for this text.
+- Steps 3, 5 and 6 of the next lead stand in `docs/hand-back.md` since this version, word for word. Whether a live lead opens that page at each of these steps was not tried.
+
 ### New in 0.1.13
 
 - No live run of a skill text as 0.1.13 changed it is recorded, except one tour with an earlier text of `walkthrough` (see that part). The rules on who decides, on review rounds, on messages between leads, on a changed limit and on a new kit while leads run hold by instruction.

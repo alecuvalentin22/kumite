@@ -4,7 +4,7 @@ When a spar ends `merge: no`, one fresh agent sorts every open finding into four
 
 ## When to use
 
-- A spar (`spar.md`) ended `merge: no` because a blocker or important finding is open.
+- A spar (`spar.md`) ended `merge: no` because a blocker or important finding is open. A disputed fact that a safe run can decide goes through that run first (`spar.md`, "Rules").
 
 The owner is asked only for `accepted-residual`, for a design choice (kind c), for a choice that `<kit>/docs/review-rounds.md` calls due (asked of whoever it names) or when a cap of the charter is reached.
 

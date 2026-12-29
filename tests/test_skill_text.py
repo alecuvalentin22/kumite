@@ -281,8 +281,8 @@ class HandBackRuleTests(unittest.TestCase):
             "every agent still running saves its own answer", "It waits for every other agent and saves its result",
             "`finished before the stop`", "starts again once `ps -p <pid>` shows no process"]), [])
         self.assertEqual(missing_phrases(self.oversee_replace(), [
-            "While the first answer is `WAIT`, wait with no time limit, and stop none of the listed tasks itself: "
-            "the stop of a lead also interrupts its agents",
+            "While the first answer is `WAIT`, wait, and stop none of the listed tasks itself; when the deadline of this wait passes, "
+            "report it, never stop anything for it: the stop of a lead also interrupts its agents",
             "On `STOP NOW`, or if the old lead writes or sends anything, do not wait"]), [])
 
     def test_resume_rule_is_in_hand_back(self):
@@ -1109,8 +1109,9 @@ class TestAndLaunchTextTests(unittest.TestCase):
             "A text-only unit is exempt"]), [])
 
     def test_wrong_version_rule_reaches_the_implementer_and_the_reviewer(self):
-        self.assertIn("Unless the unit is text-only, include step 4's wrong-version rule, ask for its list and output, "
-                      "and name the scratch copy `<worktree>/.kumite/scratch/`, deleted at the end.",
+        self.assertIn("Name the unit's own scratch folder, `<worktree>/.kumite/scratch/`. Unless the unit is text-only, include step 4's "
+                      "wrong-version rule and ask for its list and output; the wrong-version copy may be deleted at the end, its cited "
+                      "output stays until the unit's review has ended.",
                       self.line("quick-lane", "1. **Brief.**"))
         self.assertIn("The lead gives the reviewer the change, the brief, the check output and step 4's list and output.",
                       self.line("quick-lane", "5. **Review.**"))
@@ -2241,6 +2242,71 @@ class CleanUpAndLimitsTests(unittest.TestCase):
         self.assertIn("Test helpers remove their temp folders on failure too.", self.conduct_step("5. Do not change tooling"))
 
 
+COMPOSED = {      # where the built text of a skill or an agent stands, for each harness that has composed files
+    "skill": ("harnesses/claude-code/composed/skills/%s/SKILL.md", "harnesses/copilot/composed/.github/skills/%s/SKILL.md"),
+    "agent": ("harnesses/claude-code/composed/agents/%s.md", "harnesses/copilot/composed/.github/agents/%s.agent.md")}
+AGENT_DEADLINE = "` - deadline: <YYYY-MM-DD HH:MM>`"
+WAIT_LINE = "`- Wait: <what> - since: <YYYY-MM-DD HH:MM> - deadline: <YYYY-MM-DD HH:MM> - then: <what is proposed>`"
+
+
+class RulesOf0114Tests(unittest.TestCase):
+    """Five rules that came with 0.1.14, each found on its one line of the composed text."""
+
+    def on_line(self, kind, name, start, *phrases):
+        for form in COMPOSED[kind]:
+            with self.subTest(file=form % name):
+                found = [ln for ln in read_kit(form % name).splitlines() if ln.startswith(start)]
+                self.assertEqual(len(found), 1, start)
+                self.assertEqual(missing_phrases(found[0], phrases), [])
+
+    def test_a_stale_main_session_runs_the_tools_of_its_own_loaded_kit(self):      # 14
+        self.on_line("skill", "oversee", "- A new kit makes the main session stale",
+                     "While the main session is stale, it runs the tools of its own loaded kit, by the loaded root; a lead runs those of its own.",
+                     "a refusal by another version's tool is reported with both versions and is no yes.",
+                     "If the loaded root is gone from the disk, it starts nothing and says so.")
+
+    def test_an_implementer_keeps_to_its_scratch_folder_and_keeps_its_evidence(self):      # 15
+        self.on_line("agent", "implementer", "- Write scratch files only",
+                     "only in your unit's own scratch folder, which the brief names.",
+                     "Delete only files that you made, each by its exact path, with no pattern outside that folder.",
+                     "Keep each log that your report cites until the review of the unit has ended.",
+                     "Delete a copy that holds secrets (state, a plan) right after use and say so in the report.")
+        self.on_line("skill", "quick-lane", "1. **Brief.**", "Name the unit's own scratch folder, `<worktree>/.kumite/scratch/`.")
+        for form in COMPOSED["skill"]:
+            self.assertNotIn("`<worktree>/.kumite/scratch/`, deleted at the end", read_kit(form % "quick-lane"))
+
+    def test_a_run_settles_a_disputed_fact_in_the_same_round(self):      # 16
+        self.on_line("skill", "spar", "- When the sides disagree on a fact",
+                     "that a safe run can decide (read-only, or on a copy), there is no further argument round.",
+                     "what runs, on which copy, which result means which side is right, and why it is safe (no remote write, copies deleted).",
+                     "An implementer or runner runs it.", "gives both sides the output in a recheck",
+                     "All this is part of the same round; the recheck's sessions count toward the 6.")
+        self.on_line("skill", "arbiter", "- A spar (`spar.md`) ended",
+                     "A disputed fact that a safe run can decide goes through that run first (`spar.md`, \"Rules\").")
+
+    def test_every_wait_has_a_deadline_in_its_exact_form(self):      # 19
+        self.on_line("skill", "conduct", "- The lead writes each agent's result",
+                     "Every wait has a deadline, in local time from `date`.", "the line of each running agent ends with " + AGENT_DEADLINE + ".",
+                     "is a line " + WAIT_LINE + ".",
+                     "report at once what is waited for, since when, and the proposal; a passed deadline by itself stops and kills nothing.",
+                     "`python3 <kit>/tools/waits.py <focus folder>`: exit 0 none passed, 1 a wait with no readable deadline, "
+                     "2 cannot read, 3 a deadline passed.")
+        self.on_line("skill", "handover", "- `next.md`:", "each running agent and each other wait, one line each, with its deadline")
+        self.on_line("skill", "oversee", "- The main session and a lead wait for registered runs",
+                     "The main session keeps a `- Wait:` line with a deadline (`conduct.md`, \"While units run\") in its own `next.md` for each open question to a lead.",
+                     "`oversee_check.py` prints what `waits.py` finds, for every feature.")
+        for path in _files("skills"):
+            self.assertNotIn("no time limit", path.read_text(encoding="utf-8"), path.name)
+
+    def test_a_gate_is_run_before_in_each_of_its_forms(self):      # 21
+        self.on_line("skill", "integrate", "7. **Run the full check once**",
+                     "The run before a gate executes the gate's own steps in every form that the gate uses (Python versions, temp folder, "
+                     "mounts), not a similar command; the gate's brief lists each form with its result from before the gate.",
+                     "The gate keeps the whole output of an ordinary check that fails.")
+        self.on_line("skill", "integrate", "8. **A failure**",
+                     "Before anyone calls a failure \"by chance\", they compare the environments of the green and the red run.")
+
+
 class HandBackPageTests(unittest.TestCase):
     """Steps 3, 5 and 6 of the next lead stand on docs/hand-back.md, word for word as they stood in handover.md before the move."""
 
@@ -2335,7 +2401,12 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         self.assertEqual(len(bullet), 1)
         self.assertEqual(bullet[0], "- The lead writes each agent's result into the focus folder when it arrives. "
                          "`next.md` lists every running agent: its address (agent id, session id, or the shell job and its "
-                         "answer file) and what it waits on. A hand-back: `handover.md`, \"Hand-back\".")
+                         "answer file) and what it waits on. A hand-back: `handover.md`, \"Hand-back\". "
+                         "Every wait has a deadline, in local time from `date`. In `next.md` the line of each running agent ends with "
+                         + AGENT_DEADLINE + ". A wait for anything else (the load, a free place, an answer) is a line " + WAIT_LINE + ". "
+                         "When a deadline passes, report at once what is waited for, since when, and the proposal; a passed deadline by itself "
+                         "stops and kills nothing. The check is `python3 <kit>/tools/waits.py <focus folder>`: exit 0 none passed, 1 a wait "
+                         "with no readable deadline, 2 cannot read, 3 a deadline passed.")
         exception = "needs no approval, except with an accepted residual (`quick-lane.md`, \"Rounds\")"
         # Wrong version: the exception stands in another step, or one of the three places has none.
         self.assertIn("Merging into the lead's own branch " + exception + ".", self.one_line(conduct, "- Merge rule"))
@@ -2359,7 +2430,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             2: ["With a `HALT` file start no lead. `<tool> brief`: its output is the next lead's brief "
                 "(exit 2: none, start no lead)", "unless it already runs",
                 "On `RECOVERY` (exit 1), where a line says `stop and tell the main session`, start no lead."],
-            3: ["While the first answer is `WAIT`, wait with no time limit", "the stop of a lead also interrupts its agents",
+            3: ["While the first answer is `WAIT`, wait, and stop none of the listed tasks itself", "the stop of a lead also interrupts its agents",
                 "or if the old lead writes or sends anything, do not wait (a message of a lead shown as ended does not count)."],
             4: ["`<tool> stopline --before`, stop the old lead's task",
                 "Both calls get each listed agent's state read just then (`--task`).",
