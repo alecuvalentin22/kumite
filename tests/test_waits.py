@@ -6,6 +6,7 @@ import own_git  # noqa: E402,F401
 import contextlib
 import datetime
 import io
+import re
 import subprocess
 import tempfile
 import unittest
@@ -21,7 +22,19 @@ AGENT = "- a1 - U1 - waits on: report - result lands in: r.md"
 GOOD = AGENT + " - deadline: 2026-03-04 12:01"
 LATE = AGENT + " - deadline: 2026-03-04 11:59"
 WAIT = "- Wait: the owner - since: 2026-03-01 09:00 - deadline: %s - then: ask again"
-OK = "ok: waits: %d; each has a deadline and none has passed\n"
+OK = "ok: waits: %d; each has a deadline and none has passed; only the two forms are read, a wait in free text is not seen\n"
+NONE = "Running agents: none"
+
+
+class Clock(datetime.datetime):
+    """It is 12:00 here and 10:00 UTC."""
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 3, 4, 12, 0) if tz is None else cls.utcnow().replace(tzinfo=tz)
+
+    @classmethod
+    def utcnow(cls):
+        return cls(2026, 3, 4, 10, 0)
 
 
 def run_tool(*argv, now=NOW):
@@ -62,7 +75,7 @@ class FormTests(Base):
         self.assertEqual(self.look("Running agents:", GOOD, LATE),
                          (3, self.line(3, "late since 2026-03-04 11:59", LATE[2:]), ""))
         wait = WAIT % "2026-03-03 10:00"
-        self.assertEqual(self.look("", wait), (3, self.line(2, "late since 2026-03-03 10:00", wait[2:]), ""))
+        self.assertEqual(self.look(NONE, wait), (3, self.line(2, "late since 2026-03-03 10:00", wait[2:]), ""))
 
     def test_a_deadline_exactly_now_has_passed(self):
         text = AGENT + " - deadline: 2026-03-04 12:00"
@@ -70,15 +83,10 @@ class FormTests(Base):
         self.assertEqual(run_tool(self.folder, now=NOW - datetime.timedelta(seconds=1))[0], 0)
 
     def test_the_local_clock_is_used_when_no_time_is_given(self):
-        self.look("Running agents:", GOOD)
-        for minute, want in ((0, 0), (2, 3)):
-            clock = mock.Mock(wraps=datetime.datetime)
-            clock.now.return_value = datetime.datetime(2026, 3, 4, 12, minute)
-            clock.strptime = datetime.datetime.strptime
-            with self.subTest(minute=minute), mock.patch.object(waits.datetime, "datetime", clock), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(waits.main([str(self.folder)]), want)
-                clock.now.assert_called_once_with()          # no time zone: local time
+        late = AGENT + " - deadline: 2026-03-04 11:00"            # late here, ahead in UTC
+        self.look("Running agents:", GOOD, late)
+        with mock.patch.object(waits.datetime, "datetime", Clock):
+            self.assertEqual(run_tool(self.folder, now=None), (3, self.line(3, "late since 2026-03-04 11:00", late[2:]), ""))
 
     def test_no_deadline_is_1(self):
         for text in (AGENT, "- a1", AGENT + " - deadline:", AGENT + " - deadline: <YYYY-MM-DD HH:MM>",
@@ -96,10 +104,11 @@ class FormTests(Base):
         self.assertEqual(self.look("Running agents:", two)[:2], (1, self.line(2, "deadline cannot be read (more than one)", two[2:])))
 
     def test_1_goes_before_3_and_both_lines_are_printed(self):
+        reasons = {LATE: "late since 2026-03-04 11:59", AGENT: "no deadline"}
         for lines in ((LATE, AGENT), (AGENT, LATE)):
             with self.subTest(lines=lines):
-                code, out, _ = self.look("Running agents:", *lines)
-                self.assertEqual((code, len(out.splitlines())), (1, 2))
+                want = "".join(self.line(number, reasons[text], text[2:]) for number, text in enumerate(lines, 2))
+                self.assertEqual(self.look("Running agents:", *lines), (1, want, ""))
 
     def test_the_text_is_cut_and_control_characters_are_escaped(self):
         head = "- a1\x1b[31m\u2028\u202e\x0b"
@@ -137,9 +146,57 @@ class PartTests(Base):
         self.assertEqual(self.count("**Running agents:**", "- a1"), [2])
         self.assertEqual(self.count("Running agents: a1 - U1"), [1])
 
+    def test_running_agents_counts_inside_markdown_marks_in_any_case(self):
+        for mark in ("__", "**", "_", "*", "`", "***", "**`"):
+            for words in ("Running agents", "RUNNING AGENTS", "running Agents"):
+                for line in ("## %s%s%s", "%s%s%s", "%s%s%s:", "%s%s:%s"):
+                    line = line % (mark, words, mark[::-1])
+                    with self.subTest(line=line):
+                        self.assertEqual(self.look(line, "- a1"), (1, self.line(2, "no deadline", "a1"), ""))
+                        self.assertEqual(self.look(line, "none"), (0, OK % 0, ""))
+        for line in ("**Running** agents:", "Running `agents`:"):
+            self.assertEqual(self.look(line, "- a1"), (1, self.line(2, "no deadline", "a1"), ""))
+        self.assertEqual(self.look("`Running agents:` none"), (0, OK % 0, ""))
+
+    def test_no_running_agents_part_is_1(self):
+        line = '%s: next.md: no "Running agents" part\n' % self.folder
+        for lines in ((), ("# Next: a", "", "Running: a1, a2"), ("Running agentsmith:", "- none"), ("The running agents: a1",),
+                      (WAIT % "2026-03-05 00:00",)):
+            with self.subTest(lines=lines):
+                self.assertEqual(self.look(*lines), (1, line, ""))
+        late = WAIT % "2026-03-03 10:00"
+        self.assertEqual(self.look(late), (1, line + self.line(1, "late since 2026-03-03 10:00", late[2:]), ""))
+
+    def test_a_wait_in_free_text_is_not_seen_and_the_answer_says_so(self):
+        self.assertEqual(self.look(NONE, "", "run45 (pid 1) waits for the slot", "- a wait on its next line"),
+                         (0, OK % 0, ""))
+
     def test_a_heading_holds_up_to_the_next_heading_of_its_level(self):
         self.assertEqual(self.count("## Running agents", "Two of them.", "", "- a1", "", "Also:", "", "1. a2", "### More", "- a3",
                                     "## Next", "- step"), [4, 8, 10])
+        self.assertEqual(self.count("## Running agents", "- a1", "# Next", "- step"), [2])
+
+    def test_a_plain_line_holds_up_to_a_heading_of_any_level(self):
+        for head in ("# Next", "###### Next"):
+            with self.subTest(head=head):
+                self.assertEqual(self.count("Running agents:", "- a1", head, "- step"), [2])
+                self.assertEqual(self.count("Running agents:", "Two:", "", "Here:", "- a1", head, "- step"), [5])
+
+    def test_behind_none_a_plain_line_holds_up_to_the_next_blank_line(self):
+        self.assertEqual(self.count("Running agents:", "- none", "- a1", "", "- a2", "", "Next:", "- step"), [3, 5])
+        self.assertEqual(self.count(NONE, "- Wait: x", "", "- step"), [2])
+        self.assertEqual(self.count(NONE, "", "  - step", "1. step"), [])
+
+    def test_behind_its_list_and_a_blank_line_only_indented_text_and_items_go_on(self):
+        self.assertEqual(self.count("Running agents:", "- a1", "", "  more of a1", "- a2"), [2, 5])
+        self.assertEqual(self.count("Running agents:", "- a1", "more of a1", "- a2"), [2, 4])
+        self.assertEqual(self.count("Running agents:", "- a1", "", "Next:", "", "- step"), [2])
+        self.assertEqual(self.count("Running agents:", "- Wait: x", "", "Next:", "- step"), [2])
+
+    def test_a_numbered_item_ends_bullets_and_goes_on_with_numbers(self):
+        self.assertEqual(self.count("Running agents:", "- a1", "", "1. step", "2. step"), [2])
+        self.assertEqual(self.count("Running agents:", "1. a1", "", "2. a2", "", "- a3"), [2, 4, 6])
+        self.assertEqual(self.count("Running agents:", "- a1", "1. a2"), [2, 3])
 
     def test_a_plain_line_holds_up_to_other_text_behind_its_list(self):
         self.assertEqual(self.count("Running agents:", "- a1", "", "1. first step", "- part of it"), [2])
@@ -160,9 +217,15 @@ class PartTests(Base):
 
     def test_the_template_has_a_deadline_field_and_is_not_taken_as_filled(self):
         text = (ROOT / "examples" / "focus" / "next.md").read_text(encoding="utf-8")
-        self.assertEqual(self.count(*text.splitlines()), [13, 14])
+        lines = text.splitlines()
+        self.assertEqual(self.count(*lines), [13, 14])
+        when = "<YYYY-MM-DD HH:MM>"
+        self.assertRegex(lines[12], "^- <address[^>]*> - <unit> - waits on: <[^>]+> - result lands in: <[^>]+> - deadline: %s$" % when)
+        self.assertRegex(lines[13], "^- Wait: <[^>]+> - since: %s - deadline: %s - then: <[^>]+>$" % (when, when))
+        self.assertEqual(self.count("Running agents:", lines[12], "", "Next:", lines[12], lines[13]), [2, 6])      # each by its own form
         filled = text.replace("deadline: <YYYY-MM-DD HH:MM>", "deadline: 2026-03-05 10:00")
         self.assertEqual(self.look(*filled.splitlines()), (0, OK % 2, ""))
+        self.assertEqual(len(re.findall("deadline: 2026-03-05 10:00", filled)), 2)
 
 
 class FolderTests(Base):
@@ -179,6 +242,39 @@ class FolderTests(Base):
         self.assertEqual((code, out), (2, ""))
         self.assertIn(missing, err)
 
+    def test_a_folder_that_has_not_begun_needs_a_charter_that_can_be_read(self):
+        charter = self.folder / "charter.md"
+        def refused():
+            code, out, err = run_tool(self.folder)
+            self.assertEqual((code, out), (2, ""))
+            self.assertTrue(err.startswith("waits: cannot read %s: " % charter), err)
+        charter.symlink_to(self.root / "gone.md")
+        refused()
+        charter.unlink()
+        charter.mkdir()
+        refused()
+        charter.rmdir()
+        charter.write_bytes(b"\xff")
+        refused()
+        charter.write_bytes(b"")
+        self.assertEqual(run_tool(self.folder)[0], 0)
+        if os.name != "nt" and os.geteuid() != 0:
+            charter.chmod(0)
+            refused()
+
+    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "the mode of a folder stops nobody")
+    def test_a_folder_that_cannot_be_listed_is_2(self):
+        self.look(NONE)
+        self.addCleanup(self.folder.chmod, 0o755)
+        for mode in (0o111, 0o444, 0):
+            with self.subTest(mode=oct(mode)):
+                self.folder.chmod(mode)
+                code, out, err = run_tool(self.folder)
+                self.assertEqual((code, out), (2, ""))
+                self.assertTrue(err.startswith("waits: cannot read %s" % self.folder), err)
+        self.folder.chmod(0o555)
+        self.assertEqual(run_tool(self.folder)[0], 0)
+
     def test_what_cannot_be_read_is_2(self):
         path = self.folder / "next.md"
         (self.folder / "charter.md").write_text("x", encoding="utf-8")
@@ -194,7 +290,7 @@ class FolderTests(Base):
         self.assertEqual(run_tool(self.folder)[:2], (2, ""))
 
     def test_every_folder_is_listed_and_2_goes_before_1(self):
-        bad, late = self.make("b", "Running agents:\n" + AGENT), self.make("c", LATE.replace("- a1", "- Wait: a1"))
+        bad, late = self.make("b", "Running agents:\n" + AGENT), self.make("c", NONE + "\n" + LATE.replace("- a1", "- Wait: a1"))
         good = self.make("d", "Running agents:\n" + GOOD)
         self.assertEqual(run_tool(good, late)[0], 3)
         self.assertEqual(run_tool(late, bad, good)[0], 1)
@@ -206,6 +302,12 @@ class FolderTests(Base):
     def test_usage_is_2(self):
         self.assertEqual(run_tool()[:2], (2, ""))
         self.assertEqual(run_tool("--all", self.folder)[:2], (2, ""))
+
+    def test_the_help_says_what_is_not_seen(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as end:
+            waits.main(["--help"])
+        self.assertEqual(end.exception.code, 0)
+        self.assertIn("Only these two forms are read: a wait written in free text is not seen.", out.getvalue())
 
     def test_a_stdout_that_takes_no_text_is_2(self):
         self.look("Running agents:", GOOD)

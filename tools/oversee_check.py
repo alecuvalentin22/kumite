@@ -18,12 +18,13 @@ now: the prospective count, the load, Agora being reachable, and a hand-over tha
 exit 0 it prints the state cell the main session writes.
 
 Once the rows are read it also prints, on stdout, one line `wait of <feature>: ...` for each
-wait in next.md that has no deadline or is late, or for a next.md that cannot be read, as
-waits.py finds them: for each row that is not `done` or `dead`, and for focus/main/ beside the
-portfolio, if it is there. These lines change no exit code and refuse nothing.
+wait in next.md that has no deadline or is late, for a next.md with no `Running agents` part, or
+for one that cannot be read, as waits.py finds them: for each row that is not `done` or `dead`,
+and for focus/main/ beside the portfolio, if it is there; a folder that two rows name is shown
+once. These lines change no exit code and refuse nothing.
 
 A bad row or table of a units.md is named with the full path and the line; all of them, of
-every feature, are printed in one run.
+every feature, are printed in one run, also when the feature's own row is bad.
 
 Exit codes: 0 ok, 1 a bad row or a count over its limit (one line per problem on
 stderr), 2 a usage error, a file or folder that cannot be read, a table of units.md with
@@ -71,6 +72,7 @@ AGORA_VALUE = re.compile(r"^\s*[-*]?\s*Agora:(.*)$", re.I)
 COMMENT = re.compile(r"<!--.*?(?:-->|$)")
 HASH_COMMENT = re.compile(r"(?:^|\s)#.*$")
 WHOLE = re.compile(r"^[0-9]+")
+DIGITS = 18                  # a longer number is refused: Python converts no text of any length to a number
 
 
 class Usage(Exception):
@@ -85,7 +87,7 @@ class Row:
         self.name = self.feature or "line %d" % number
         self.state = None            # (name, try or None, offered_at or None)
         self.cap = None
-        self.charter_cap = None
+        self.charter_cap = None      # also None: the charter's number is too long
         self.agora = True
         self.active = 0
 
@@ -95,6 +97,11 @@ def cell_text(raw):
     if len(text) >= 2 and text[0] == "`" and text[-1] == "`":
         text = text[1:-1].strip()
     return text
+
+
+def whole(digits):
+    """The number, or None if it has too many digits."""
+    return int(digits) if len(digits) <= DIGITS else None
 
 
 def read(path, what):
@@ -116,7 +123,7 @@ def parse_portfolio(text):
     """Return (heads, rows, problems)."""
     heads, rows, problems = {}, [], []
     header_seen = False
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(waits.lines_of(text), 1):
         s = line.strip()
         if s.startswith("|"):
             cells = split_row(s)
@@ -137,6 +144,8 @@ def parse_portfolio(text):
         pattern = r"^[0-9]+(\.[0-9]+)?$" if key == "load" else r"^[0-9]+$"
         if not re.match(pattern, value):
             problems.append("head line `%s:` is missing or is not a number" % key)
+        elif key != "load" and whole(value) is None:
+            problems.append("head line `%s:` has more than %d digits" % (key, DIGITS))
     if not header_seen:
         problems.append("no table")
     return heads, rows, problems
@@ -146,7 +155,9 @@ def parse_state(cell):
     for name, pattern in STATE_PATTERNS:
         m = pattern.match(cell)
         if m:
-            tries = int(m.group(1)) if m.groups() and m.group(1) else None
+            tries = whole(m.group(1)) if m.groups() and m.group(1) else None
+            if tries is None and m.groups() and m.group(1):
+                return None                    # too many digits
             offered_at = m.group(2) if name == "starting" else None
             return name, tries, offered_at
     return None
@@ -159,26 +170,28 @@ def no_value(value):
 
 
 def charter_facts(text, path):
-    cap, agora = None, False
-    for number, line in enumerate(text.splitlines(), 1):
+    """(cap, or None for a number that is too long; whether the charter has an `Agora:` line)"""
+    cap, named, agora = 1, False, False            # no number named: one unit at a time
+    for number, line in enumerate(waits.lines_of(text), 1):
         m = CAP_LINE.match(line)
-        if m and cap is None:
+        if m and not named:
+            named = True
             n = WHOLE.match(m.group(1))
-            cap = int(n.group(0)) if n else 1       # no number named: one unit at a time
+            cap = whole(n.group(0)) if n else 1
         m = AGORA_VALUE.match(line)
         if m and no_value(m.group(1)):
             raise Usage("cannot judge charter %s: line %d is an `Agora:` line with no value; fill it, or remove it"
                         " to run without Agora" % (path, number))
         if AGORA_LINE.match(line):
             agora = True
-    return (1 if cap is None else cap), agora
+    return cap, agora
 
 
 def count_active(text, path):
     """Active units of a units.md: running, review, planned (dispatching), blocked (orphaned).
     Raises Usage with a line for each table and row that cannot be judged."""
     names, active, bad = None, 0, []
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(waits.lines_of(text), 1):
         s = line.strip()
         if not s.startswith("|"):
             names = None                       # the next table has its own header
@@ -204,6 +217,23 @@ def count_active(text, path):
     return active
 
 
+def active_units(folder, unread):
+    """count_active of the folder's units.md, 0 without one; what cannot be read or judged goes to `unread`."""
+    units = folder / "units.md"
+    try:
+        os.lstat(units)
+    except FileNotFoundError:                  # only this is a zero; a link to nothing is there
+        return 0
+    except OSError as err:
+        unread.append("cannot read units file %s: %s" % (units, err.__class__.__name__))
+        return 0
+    try:
+        return count_active(read(units, "units file"), units)
+    except Usage as err:
+        unread.extend(err.args)
+        return 0
+
+
 def weight(row):
     state = row.state[0]
     if state in BIG:
@@ -220,6 +250,12 @@ def check_row(row, base, problems, unread):
 
     if len(row.cells) != len(COLUMNS):
         bad("has %d cells, expected %d" % (len(row.cells), len(COLUMNS)))
+        folder = base / row.cells[1] if len(row.cells) > 1 and row.cells[1] else None
+        try:
+            if folder and stat.S_ISDIR(os.stat(folder).st_mode):
+                active_units(folder, unread)       # its bad rows are named all the same
+        except (OSError, ValueError):
+            pass                                   # the cell may be another one: no more to say
         return False
     cells = dict(zip(COLUMNS, row.cells))
     if not cells["feature"]:
@@ -227,7 +263,9 @@ def check_row(row, base, problems, unread):
     if not re.fullmatch(r"[0-9]+", cells["cap"]):
         bad("cap is not a whole number")
     else:
-        row.cap = int(cells["cap"])
+        row.cap = whole(cells["cap"])
+        if row.cap is None:
+            bad("cap has more than %d digits" % DIGITS)
     row.state = parse_state(cells["state"])
     if row.state is None:
         bad("state `%s` is not one of the seven" % cells["state"])
@@ -253,21 +291,12 @@ def check_row(row, base, problems, unread):
         row.charter_cap, row.agora = charter_facts(read(path / "charter.md", "charter"), path / "charter.md")
     except Usage as err:                       # the units file is still looked at: one run names all
         unread.extend(err.args)
-    units = path / "units.md"
-    try:
-        os.lstat(units)
-    except FileNotFoundError:                  # only this is a zero; a link to nothing is there
-        row.active = 0
-    except OSError as err:
-        unread.append("cannot read units file %s: %s" % (units, err.__class__.__name__))
-    else:
-        try:
-            row.active = count_active(read(units, "units file"), units)
-        except Usage as err:
-            unread.extend(err.args)
+    row.active = active_units(path, unread)
     if len(unread) > before:
         return False
-    if row.cap is not None and row.cap != row.charter_cap:
+    if row.charter_cap is None:
+        bad("the charter's cap has more than %d digits" % DIGITS)
+    elif row.cap is not None and row.cap != row.charter_cap:
         bad("cap %d differs from the charter's %d" % (row.cap, row.charter_cap))
     if row.agora:
         if not cells["scope"].startswith("component:") or "/" not in cells["scope"][len("component:"):]:
@@ -278,20 +307,33 @@ def check_row(row, base, problems, unread):
     return True
 
 
+def same_folder(path):
+    """What two names of one folder have in common."""
+    try:
+        found = os.stat(path)
+        return found.st_dev, found.st_ino
+    except (OSError, ValueError):
+        return str(path)
+
+
 def wait_lines(portfolio, rows, now):
     """The lines of waits.py for the folder of each row that is not done or dead, and for focus/main/."""
-    folders, lines = [], []
+    folders, lines, shown = [], [], set()
     for row in rows:
         state = parse_state(row.cells[-1])
         if len(row.cells) > 1 and row.cells[1] and (state is None or state[0] not in ("done", "dead")):
             folders.append((row.name, portfolio.parent / row.cells[1]))
     own = portfolio.parent / "focus" / "main"
     try:
-        if own not in [folder for _, folder in folders] and present(own):
+        if present(own):
             folders.append(("main", own))
     except Unreadable as err:
         lines.append("wait of main: %s" % err)
     for name, folder in folders:
+        key = same_folder(folder)
+        if key in shown:                       # two rows, or a row and focus/main/
+            continue
+        shown.add(key)
         try:
             found = [line for _, line in waits.look(folder, now)[1]]
         except Unreadable as err:
@@ -315,7 +357,7 @@ def evaluate(portfolio, load_now, agora_down, start, offered_at, seen_rows):
         seen.add(row.feature)
         check_row(row, portfolio.parent, problems, unread)
     if unread:
-        raise Usage(*unread)
+        raise Usage(*unread, *problems)
     if problems:
         return 1, problems, []
     leads, units, load = int(heads["leads"]), int(heads["units"]), float(heads["load"])

@@ -10,30 +10,35 @@ It reads next.md of each folder. Two kinds of list item are a wait; times are lo
         also one with no `waits on:`
   - Wait: <what> - since: <YYYY-MM-DD HH:MM> - deadline: <YYYY-MM-DD HH:MM> - then: <proposal>
         anywhere in the file
-A heading `Running agents` holds up to the next heading of its level or above. A line `Running
-agents` holds up to the next heading, or, after its list or `none`, up to a blank line with other
-text or a numbered list behind it.
+Only these two forms are read: a wait written in free text is not seen.
+
+Where a part `Running agents` ends:
+  - a heading: at the next heading of its level or above
+  - a plain line: at the next heading of any level, and before that
+      after `none`: at the next blank line
+      after its list: at text behind a blank line, if the text is not indented and is no list item;
+      a numbered item there ends a list of bullets, but goes on with a numbered list
 
 Printed on stdout, one line for each wait that needs a look, with the folder and the line number:
   no deadline              none is given, or it is still the template's `<...>`
   deadline cannot be read  another form, no real date, or more than one
   late since <deadline>    it has passed; a deadline of this very minute has passed too
+and `no "Running agents" part` for a next.md without one: nothing says that no agent runs.
 The wait's text is cut at 120 characters; control and non-ASCII characters are escaped. The tool
 sees only what next.md says: not whether the agent runs, nor a wait that nobody wrote down.
 
 Exit codes:
-  0  each wait has a deadline and none has passed; also a folder with a charter.md that has
-     not begun: no next.md and no log.md
-  1  a wait has no deadline, or one that cannot be read (goes before 3)
+  0  each wait in the two forms has a deadline and none has passed; also a folder with a
+     charter.md that can be read and that has not begun: no next.md and no log.md
+  1  a wait has no deadline, or one that cannot be read, or a next.md has no `Running agents`
+     part (goes before 3)
   2  a usage error, or a folder or a next.md that cannot be read or is not there (goes before 1;
      the other folders are still listed), or a stdout that takes no text
   3  a deadline has passed
 """
 import argparse
 import datetime
-import os
 import re
-import stat
 import sys
 from pathlib import Path
 
@@ -42,14 +47,14 @@ sys.dont_write_bytecode = True      # the tool writes nothing
 _TOOLS = str(Path(__file__).resolve(strict=True).parent)
 if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
-from focus_check import Unreadable, present, read_text  # noqa: E402
+from focus_check import Unreadable, list_folder, present, read_text  # noqa: E402
 from run_usage import Parser, Usage, put  # noqa: E402
 sys.dont_write_bytecode = _KEEP
 
 CUT = 120                  # characters of a wait's text
 LATE, BAD = "late", "bad"
 HEADING = re.compile(r" {0,3}(#{1,6})(?:[ \t]|$)")
-AGENTS = re.compile(r" {0,3}(?:(#{1,6})[ \t]+)?[*_]{0,3}Running agents\b(.*)", re.I)
+AGENTS = re.compile(r" {0,3}(?:(#{1,6})[ \t]+)?[*_`]*Running[*_`]*[ \t]+[*_`]*agents(?![^\W_])(.*)", re.I)
 ITEM = re.compile(r"([ \t>]*)([-*+]|[0-9]{1,9}[.)])(?:[ \t]+(.*))?")
 WAIT = re.compile(r"Wait:", re.I)
 DEADLINE = re.compile(r"(?:^|[ \t])-[ \t]+deadline:[ \t]*(.*?)[ \t]*"
@@ -61,16 +66,22 @@ def is_none(text):
     return text.strip(" \t.*_`\"'").lower() == "none"
 
 
+def lines_of(text):
+    """The lines as an editor counts them: only \\r\\n, \\r and \\n end one. oversee_check.py uses it too."""
+    return re.split(r"\r\n|\r|\n", text.lstrip("\ufeff"))
+
+
 def find_waits(text):
-    """[(line number, text)] of each wait in a next.md."""
-    found = []
+    """([(line number, text)] of each wait in a next.md, whether it has a `Running agents` part)."""
+    found, part = [], False
     level = None               # of the open `Running agents` part: 0 for a plain line; None: no part is open
     listed = none = blank = False
-    for number, line in enumerate(re.split(r"\r\n|\r|\n", text.lstrip("\ufeff")), 1):
+    for number, line in enumerate(lines_of(text), 1):
         start = AGENTS.fullmatch(line)
         if start:
+            part = True
             level, listed, blank = len(start.group(1) or ""), "", False
-            after = re.sub(r"\([^)]*\)", "", start.group(2)).partition(":")[2].strip(" \t*_")
+            after = re.sub(r"\([^)]*\)", "", start.group(2)).partition(":")[2].strip(" \t*_`")
             none = is_none(after)
             if after and not none:         # an agent on the line itself
                 found.append((number, after))
@@ -87,20 +98,21 @@ def find_waits(text):
             continue
         item = ITEM.fullmatch(line)
         body = (item.group(3) or "").strip() if item else ""
+        bullet = bool(item) and item.group(2) in "-*+"
         if item and WAIT.match(body):
             found.append((number, body))
+            listed, blank = "bullet" if bullet else "number", False
             continue
         if level is None:
             continue
-        bullet = bool(item) and item.group(2) in "-*+"
         if level == 0 and listed and blank and not bullet and line[0] not in " \t" and not (item and listed == "number"):
             level = None                   # the text or the numbered steps behind the list
         elif is_none(body if item else line):
             none = True
         elif item:
             found.append((number, body))
-            listed, blank = "bullet" if bullet else "number", False
-    return found
+            listed, none, blank = "bullet" if bullet else "number", False, False
+    return found, part
 
 
 def judge(text, now):
@@ -122,19 +134,18 @@ def judge(text, now):
 def look(folder, now):
     """(number of waits or None for a folder that has not begun, [(kind, line)]); raises Unreadable."""
     folder = Path(folder)
-    try:
-        if not stat.S_ISDIR(os.stat(folder).st_mode):
-            raise Unreadable(folder, "not a folder")
-    except (OSError, ValueError) as err:
-        raise Unreadable(folder, err)
+    list_folder(folder)                        # raises for what is no folder or cannot be listed
     path = folder / "next.md"
     if not present(path):
         if present(folder / "log.md"):
             raise Unreadable(path, "it is not there, and log.md is: the work has begun")
         if not present(folder / "charter.md"):
             raise Unreadable(path, "it is not there, and no charter.md either")
+        read_text(folder / "charter.md")       # a link to nothing or a folder is no charter
         return None, []
-    found, lines = find_waits(read_text(path)), []
+    (found, part), lines = find_waits(read_text(path)), []
+    if not part:
+        lines.append((BAD, '%s: next.md: no "Running agents" part' % folder))
     for number, text in found:
         verdict = judge(text, now)
         if verdict:
@@ -165,7 +176,8 @@ def run(folders, now):
         return 1
     if LATE in kinds:
         return 3
-    return 0 if put(sys.stdout, "ok: waits: %d; each has a deadline and none has passed" % total) else 2
+    return 0 if put(sys.stdout, "ok: waits: %d; each has a deadline and none has passed; only the two forms are read,"
+                                " a wait in free text is not seen" % total) else 2
 
 
 def main(argv=None, now=None):

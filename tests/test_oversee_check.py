@@ -20,13 +20,25 @@ import oversee_check  # noqa: E402
 HEADER = ("| feature | focus folder | scope | hand-over | lead | session | cap | budget | reported | state |\n"
           "|---|---|---|---|---|---|---|---|---|---|\n")
 NOW = datetime.datetime(2026, 3, 4, 12, 0)
+LONG = "9" * 5000            # Python 3.14 converts no text of this length to a number
 BUDGET = "tokens=1; unknown 0, pending 0; usd=0.01; unknown 0, pending 0"
 
 
-def run_tool(*argv):
+class Clock(datetime.datetime):
+    """It is 12:00 here and 10:00 UTC."""
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 3, 4, 12, 0) if tz is None else cls.utcnow().replace(tzinfo=tz)
+
+    @classmethod
+    def utcnow(cls):
+        return cls(2026, 3, 4, 10, 0)
+
+
+def run_tool(*argv, now=NOW):
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = oversee_check.main(list(argv), now=NOW)
+        code = oversee_check.main(list(argv), now=now)
     return code, out.getvalue(), err.getvalue()
 
 
@@ -129,9 +141,9 @@ class CheckTests(unittest.TestCase):
         focus = w.root / "focus"
         self.addCleanup(focus.chmod, 0o755)
         focus.chmod(0)
-        code, out, err = w.check()
-        self.assertEqual((code, err), (2, "oversee_check: cannot read focus folder %s: PermissionError\n" % (focus.resolve() / "a")))
-        self.assertIn("wait of a: cannot read %s: " % (focus.resolve() / "a"), out)
+        waiting = "".join("wait of %s: cannot read %s: [Errno 13] Permission denied: '%s'\n" % (name, focus.resolve() / name, focus.resolve() / name)
+                          for name in ("main", "a"))
+        self.assertEqual(w.check(), (2, waiting, "oversee_check: cannot read focus folder %s: PermissionError\n" % (focus.resolve() / "a")))
         focus.chmod(0o755)
         self.assertEqual(w.check()[0], 0)
         w.rows = []
@@ -183,8 +195,8 @@ class CheckTests(unittest.TestCase):
         w.row("a")
         (w.root / "focus" / "a" / "charter.md").unlink()
         code, out, err = w.check()
-        self.assertEqual(code, 2)
-        self.assertNotIn("ok", out)
+        folder = w.root.resolve() / "focus" / "a"
+        self.assertEqual((code, out), (2, "wait of a: cannot read %s: it is not there, and no charter.md either\n" % (folder / "next.md")))
         self.assertIn("cannot read charter", err)
 
     def agora_world(self, *lines):
@@ -632,8 +644,9 @@ class BadUnitsTests(unittest.TestCase):
         (units["c"].parent / "charter.md").unlink()
         for name in "cd":
             units[name].write_text("| unit | state |\n|---|---|\n| U1 |\n", encoding="utf-8")
-        code, _, err = w.check()
-        self.assertEqual(code, 2)
+        code, out, err = w.check()
+        self.assertEqual((code, out), (2, "wait of c: cannot read %s: it is not there, and no charter.md either\n"
+                                       % (units["c"].parent / "next.md")))
         lines = err.splitlines()
         self.assertEqual(len(lines), 6, err)
         self.assertEqual(lines[0], "oversee_check: %s has a table with no state column (line 1)" % units["a"])
@@ -642,6 +655,70 @@ class BadUnitsTests(unittest.TestCase):
         self.assertIn("cannot read charter", lines[3])
         self.assertIn("line 3 of %s " % units["c"], lines[4])
         self.assertIn("line 3 of %s " % units["d"], lines[5])
+
+    def bad(self, path, *numbers):
+        return "".join("oversee_check: the row at line %d of %s is too short or has no state\n" % (n, path) for n in numbers)
+
+    def test_a_bad_row_of_the_portfolio_hides_no_bad_row_of_a_units_file(self):
+        w, units = self.world("a", "b")
+        whole = w.rows[0]
+        for name in "ab":
+            units[name].write_text("| unit | state |\n|---|---|\n| U1 |\n| U2 | |\n", encoding="utf-8")
+        for row, count in ((whole.replace("| offered |", "| x | offered |"), 11), ("| a | focus/a |", 2)):
+            with self.subTest(count=count):
+                w.rows[0] = row
+                self.assertEqual(w.check(), (2, "", self.bad(units["a"], 3, 4) + self.bad(units["b"], 3, 4)
+                                             + "oversee_check: row a: has %d cells, expected 10\n" % count))
+        for row, count in (("| a |", 1), ("| a | |", 2), ("| a | component:demo/a |", 2)):      # no folder to look at
+            with self.subTest(row=row):
+                w.rows[0] = row
+                code, _, err = w.check()
+                self.assertEqual((code, err), (2, self.bad(units["b"], 3, 4) + "oversee_check: row a: has %d cells, expected 10\n" % count))
+
+    def test_a_number_too_long_is_a_bad_row_and_loses_no_line(self):
+        w, units = self.world("a", "b")
+        cap = "oversee_check: row b: cap has more than 18 digits\n"
+        w.rows = []
+        w.row("a")
+        w.row("b", cap=LONG)
+        self.assertEqual((w.check()[0], w.check()[2]), (1, cap))
+        units["a"].write_text("| unit | state |\n|---|---|\n| U1 |\n", encoding="utf-8")
+        self.assertEqual(w.check(), (2, "", self.bad(units["a"], 3) + cap))
+        w.rows = []
+        w.row("a")
+        w.row("b", state="offered (try %s)" % LONG)
+        code, out, err = w.check()
+        self.assertEqual((code, out), (2, ""))
+        self.assertEqual(err, self.bad(units["a"], 3) + "oversee_check: row b: state `offered (try %s)` is not one of the seven\n" % LONG)
+
+    def test_a_number_too_long_in_the_charter_or_the_head_is_a_problem_too(self):
+        w = World(self)
+        w.feature("a", charter_cap=LONG)
+        w.row("a")
+        self.assertEqual(w.check(), (1, "", "oversee_check: row a: the charter's cap has more than 18 digits\n"))
+        w = World(self)
+        w.feature("a", cap="9" * 18)
+        w.row("a", cap="9" * 18)
+        self.assertEqual(w.check(leads=LONG, units=LONG),
+                         (1, "", "".join("oversee_check: head line `%s:` has more than 18 digits\n" % key for key in ("leads", "units"))))
+        self.assertEqual(w.check(units="9" * 18)[0], 0)
+
+    def test_line_numbers_are_those_of_an_editor(self):
+        w, units = self.world("a")
+        for end in ("\n", "\r\n", "\r"):
+            with self.subTest(end=end):
+                text = end.join(("a\x0cb\u2028c\x0b\x85\x1c", "", "| unit | state |", "|---|---|", "| U1 |", ""))
+                units["a"].write_bytes(text.encode("utf-8"))
+                self.assertEqual(w.check(), (2, "", self.bad(units["a"], 5)))
+        units["a"].unlink()
+        charter = units["a"].parent / "charter.md"
+        charter.write_bytes(b"a\x0cb\n- Agora:\n")
+        self.assertIn("charter.md: line 2 is", w.check()[2])
+        charter.write_bytes(b"- Most units running at once: 1\n")
+        w.rows = ["|" + row.split("|", 2)[0] + " |" + row.split("|", 2)[2] for row in w.rows]       # a row with no name
+        path = Path(w.write())
+        path.write_bytes(b"\x0cx\x0c" + path.read_bytes())
+        self.assertIn("row line 9: feature is empty", run_tool("--portfolio", str(path))[2])
 
 
 class WaitTests(unittest.TestCase):
@@ -680,13 +757,48 @@ class WaitTests(unittest.TestCase):
 
     def test_a_next_md_that_cannot_be_read_is_a_line_too(self):
         w = self.world("a", "b")
+        answer = w.check()[1]
         (w.root / "focus" / "a" / "next.md").mkdir()
         (w.root / "focus" / "b" / "log.md").write_text("x", encoding="utf-8")
-        code, out, err = w.check()
-        self.assertEqual((code, err), (0, ""))
-        first, second = self.waiting(out)
-        self.assertTrue(first.startswith("wait of a: cannot read "), first)
-        self.assertTrue(second.startswith("wait of b: cannot read "), second)
+        focus = w.root.resolve() / "focus"
+        self.assertEqual(w.check(), (0, answer + "wait of a: cannot read %s: not a regular file\n" % (focus / "a" / "next.md")
+                                     + "wait of b: cannot read %s: it is not there, and log.md is: the work has begun\n"
+                                     % (focus / "b" / "next.md"), ""))
+
+    def test_each_kind_of_line_and_the_other_form_are_shown(self):
+        w = self.world("a")
+        answer = w.check()[1]
+        path = w.root.resolve() / "focus" / "a" / "next.md"
+        wait = "Wait: the owner - since: 2026-03-01 09:00 - deadline: %s - then: ask"
+        head = "wait of a: %s: next.md" % path.parent
+        for text, want in ((self.AGENT + " - deadline: tomorrow", "deadline cannot be read"), (wait % "soon", "deadline cannot be read"),
+                           (wait % "2026-03-04 11:59", "late since 2026-03-04 11:59"), ("Wait: the owner", "no deadline")):
+            with self.subTest(text=text):
+                path.write_text("Running agents:\n- %s\n" % text, encoding="utf-8")
+                self.assertEqual(w.check(), (0, answer + "%s line 2: %s: %s\n" % (head, want, text), ""))
+        path.write_text("# Next: a\n", encoding="utf-8")                    # an old file: no exit code changes
+        line = '%s: no "Running agents" part\n' % head
+        self.assertEqual(w.check(), (0, answer + line, ""))
+        code, out, err = w.start("a")
+        self.assertEqual((code, self.waiting(out), err), (0, [line[:-1]], ""))
+
+    def test_the_local_clock_is_used_when_no_time_is_given(self):
+        w = self.world("a", "b")
+        line = self.put(w, "a", "2026-03-04 11:00")            # late here, ahead in UTC
+        self.put(w, "b", "2026-03-04 12:01")
+        with mock.patch.object(oversee_check.datetime, "datetime", Clock):
+            self.assertEqual(self.waiting(run_tool("--portfolio", w.write(), now=None)[1]), [line])
+
+    def test_a_folder_named_by_two_rows_is_shown_once(self):
+        w = self.world("a")
+        w.row("b", folder="focus/../focus/a")
+        w.row("c", folder="focus/../focus/main")
+        lines = [self.put(w, "a"), self.put(w, "main")]
+        (w.root / "focus" / "main" / "charter.md").write_text("x", encoding="utf-8")
+        got = self.waiting(w.check()[1])
+        self.assertEqual([lines[0], lines[1].replace("wait of main", "wait of c").replace("/focus/main:", "/focus/../focus/main:")], got)
+        w.rows[0] = w.rows[0].replace("| offered |", "| done |")      # the live row still shows it
+        self.assertEqual([line.split(":")[0] for line in self.waiting(w.check()[1])], ["wait of b", "wait of c"])
 
     def test_done_and_dead_rows_are_left_out_and_every_other_state_is_not(self):
         for state, shown in (("done", False), ("dead", False), ("offered", True), ("running", True), ("paused", True), ("halted", True),
@@ -718,6 +830,7 @@ class WaitTests(unittest.TestCase):
         units.write_text("| unit | state |\n|---|---|\n| U1 |\n", encoding="utf-8")
         for got in (w.check(), w.start("b")):
             self.assertEqual((got[0], self.waiting(got[1])), (2, lines))
+            self.assertEqual(got[1].splitlines(), lines)
         w.portfolio.unlink()
         self.assertEqual(run_tool("--portfolio", str(w.portfolio))[:2], (2, ""))
 
