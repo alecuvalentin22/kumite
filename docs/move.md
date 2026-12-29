@@ -30,7 +30,8 @@ Changes in your own checkout that are not committed are not taken over: kumite d
 For the folder of each feature and for `.kumite/focus/main/`:
 
 - a. `next.md`: the part `Running agents` and each `- Wait:` line.
-- b. `log.md`: an Intent with no Result after it.
+- b. `log.md`: an Intent with no Result after it. The log of a quick lane, `.kumite/lane/<branch>/log.md` in the project
+  checkout, is read in the same way.
 - c. `units.md`: a row in state `planned (dispatching)`, `blocked (orphaned)`, `running` or `review`.
 - d. `git worktree list` of each repository, and `git status` in each worktree that it lists: changed or untracked files
   outside `.kumite/`. A worktree that is missing or cannot be read is written down as that.
@@ -42,8 +43,10 @@ For the folder of each feature and for `.kumite/focus/main/`:
 
 ## The start file
 
-The session writes it as `.kumite/focus/main/start-<date>-<time>.md`, also when there is no portfolio. It never writes over a
-file: if the name is taken, it takes a later time. The form:
+The session writes it as `.kumite/focus/main/start-<date>-<time>.md`, also when there is no portfolio. With no
+portfolio, `.kumite/focus/main/` lies in the lead's own worktree (`kumite.md`, "Focus folder"). The line that you type later
+holds the full path of the start file. The session never writes over a file: if the name is taken, it takes a later time.
+The form:
 
 ```
 # Start file
@@ -65,7 +68,7 @@ Portfolio: <path, or none>
 - <what was not read, and why>
 
 Read by hand on <date>, by no tool.
-To go on, type: use kumite, go on from <path of this file>
+To go on, type: use kumite, go on from <full path of this file>
 ```
 
 With nothing to list, `Open` and `Not read` say `none found by hand`.
@@ -104,9 +107,9 @@ A pause with one thing left open. You type `kumite pause`. In the start file:
 - unit U3 of `search`: `blocked (stopped)`, branch search-U3 has a commit `unfinished: parser` | next session: read that commit, then restart U3
 ```
 
-The answer: `paused, read by hand and by no tool. To go on, in a new chat too: use kumite, go on from .kumite/focus/main/start-2026-12-29-1810.md`
+The answer: `paused, read by hand and by no tool. To go on, in a new chat too: use kumite, go on from /work/shop-lead/.kumite/focus/main/start-2026-12-29-1810.md`
 
-In the new chat you type `use kumite, go on from .kumite/focus/main/start-2026-12-29-1810.md`. One of these comes back:
+In the new chat you type `use kumite, go on from /work/shop-lead/.kumite/focus/main/start-2026-12-29-1810.md`. One of these comes back:
 
 - `kumite goes on from 2026-12-29: 2 features as recorded; next: restart U3`
 - `2 differences: the head of search-U3 is another one than recorded; a worktree of search is missing`

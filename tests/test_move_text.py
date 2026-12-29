@@ -61,9 +61,17 @@ class MoveTextTests(unittest.TestCase):
         # Wrong version: one letter of the list gone, or a start file that does not say who read.
         part = read(PAGE).split("\n## The list to read by hand\n")[1].split("\n## ")[0]
         self.assertEqual(re.findall(r"^- ([a-z])\. ", part, re.M), list("abcdefg"))
-        for phrase in ("## Open", "## Not read", "Read by hand on <date>, by no tool.", "To go on, type: use kumite, go on from <path of this file>",
-                       "`head -n <count> log.md | shasum -a 256`", "It never writes over a file"):
-            self.assertIn(phrase, flat(PAGE) if phrase[0] == "I" else read(PAGE))
+        for phrase in ("## Open", "## Not read", "Read by hand on <date>, by no tool.", "To go on, type: use kumite, go on from <full path of this file>",
+                       "`head -n <count> log.md | shasum -a 256`", "The session never writes over a file"):
+            self.assertIn(phrase, flat(PAGE) if phrase.startswith("The session") else read(PAGE))
+
+    def test_the_log_of_a_quick_lane_is_on_the_list_and_the_start_file_has_a_place_with_no_portfolio(self):
+        # Wrong version: only the logs of focus folders are read; or a path that means nothing in a chat started elsewhere.
+        logs = flat(PAGE).split(" - b. ")[1].split(" - c. ")[0]
+        self.assertIn("The log of a quick lane, `.kumite/lane/<branch>/log.md` in the project checkout, is read in the same way.", logs)
+        self.assertIn("With no portfolio, `.kumite/focus/main/` lies in the lead's own worktree (`kumite.md`, \"Focus folder\"). "
+                      "The line that you type later holds the full path of the start file.", flat(PAGE))
+        self.assertNotIn("go on from .kumite/", read(PAGE))
 
     def test_the_texts_say_that_no_tool_looks_and_claim_no_result(self):
         for rel in (SKILL, PAGE, "README.md"):

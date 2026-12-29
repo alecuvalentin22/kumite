@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-SKILLS = ["quick-lane", "correct", "handover", "spar", "split", "conduct", "integrate", "arbiter", "budget", "oversee", "walkthrough", "kumite"]
+SKILLS = ["quick-lane", "correct", "handover", "spar", "split", "conduct", "integrate", "arbiter", "budget", "oversee", "walkthrough", "move", "kumite"]
 AGENTS = ["implementer", "reviewer", "researcher"]
 CLAUDE = sorted([".claude/agents/%s.md" % a for a in AGENTS] + [".claude/skills/%s/SKILL.md" % s for s in SKILLS])
 
@@ -142,6 +142,15 @@ class ComposeTests(unittest.TestCase):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertIn("python3 <kit>/tools/research_check.py", text, rel)
             self.assertIn("Kit location.", text, rel)
+
+    def test_every_skill_file_of_the_kit_is_in_each_harness_and_in_the_installer(self):
+        # Wrong version: a new kit/skills/<name>.md that no harness composes or installs, while other skills already point to it.
+        kit = sorted(name[:-3] for name in os.listdir(str(ROOT / "kit" / "skills")) if name.endswith(".md"))
+        lists = {h: json.loads((ROOT / "harnesses" / h / "frontmatter.json").read_text(encoding="utf-8"))["skills"] for h in ("claude-code", "copilot")}
+        lists["install.py"] = re.findall(r'"([^"]+)"', re.search(r"^SKILLS = \[(.*)\]$", (ROOT / "install.py").read_text(encoding="utf-8"), re.M).group(1))
+        for where, names in lists.items():
+            with self.subTest(where=where):
+                self.assertEqual(sorted(names), kit)
 
     def test_frontmatter_lists_every_skill_and_route_names_arbiter_and_budget(self):
         for h in ("claude-code", "copilot"):
