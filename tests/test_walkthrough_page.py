@@ -471,8 +471,9 @@ class WholePageTests(unittest.TestCase):
             self.assertEqual([text for _, text in found], want, name)
             cuts = [at for at, _ in found] + [len(rows)]
             return ["\n".join(part) + "\n" for part in (rows[:cuts[0]], rows[cuts[0] + 1:cuts[1]])]
-        heading, text = "(?m)^## (Approval|Details)$", "\n".join(outside(page)[0])
-        self.assertNotRegex(text, "(?m)^ {0,3}(```|~~~|<!--)")  # a fence or a comment that `outside` does not take out
+        heading = "(?m)^## (Approval|Details)$"
+        text = re.sub(r"(?s)(?<!\\)<!--.*?-->", "<>", "\n".join(outside(page)[0]))  # what stands in a comment does not count
+        self.assertNotRegex(text, "(?m)^ {0,3}(```|~~~|<!--)")  # a fence that `outside` does not take out, or a comment with no end
         self.assertEqual(re.findall(heading, text), want, name)
         parts = re.split(heading, page)
         self.assertEqual(parts[1::2], want, name)
