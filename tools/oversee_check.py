@@ -17,6 +17,14 @@ now: the prospective count, the load, Agora being reachable, and a hand-over tha
 `none` if the charter has an `Agora:` line. The tool never writes the portfolio; on
 exit 0 it prints the state cell the main session writes.
 
+Once the rows are read it also prints, on stdout, one line `wait of <feature>: ...` for each
+wait in next.md that has no deadline or is late, or for a next.md that cannot be read, as
+waits.py finds them: for each row that is not `done` or `dead`, and for focus/main/ beside the
+portfolio, if it is there. These lines change no exit code and refuse nothing.
+
+A bad row or table of a units.md is named with the full path and the line; all of them, of
+every feature, are printed in one run.
+
 Exit codes: 0 ok, 1 a bad row or a count over its limit (one line per problem on
 stderr), 2 a usage error, a file or folder that cannot be read, a table of units.md with
 no state column or more than one, or a row with no state, or a charter with an `Agora:` line that has no
@@ -24,6 +32,7 @@ value (also only a comment or the template's text), 3 --start refused (the reaso
 stdout).
 """
 import argparse
+import datetime
 import math
 import os
 import re
@@ -36,7 +45,9 @@ sys.dont_write_bytecode = True      # the tool writes nothing
 _TOOLS = str(Path(__file__).resolve(strict=True).parent)
 if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
-from focus_check import Unreadable, read_text  # noqa: E402
+from focus_check import Unreadable, present, read_text  # noqa: E402
+from run_usage import put  # noqa: E402
+import waits  # noqa: E402
 sys.dont_write_bytecode = _KEEP
 
 COLUMNS = ("feature", "focus folder", "scope", "hand-over", "lead", "session",
@@ -63,7 +74,7 @@ WHOLE = re.compile(r"^[0-9]+")
 
 
 class Usage(Exception):
-    """A usage error or an unreadable file: exit 2."""
+    """A usage error or an unreadable file: exit 2. One argument for each line to print."""
 
 
 class Row:
@@ -163,9 +174,10 @@ def charter_facts(text, path):
     return (1 if cap is None else cap), agora
 
 
-def count_active(text):
-    """Active units of a units.md: running, review, planned (dispatching), blocked (orphaned)."""
-    names, active = None, 0
+def count_active(text, path):
+    """Active units of a units.md: running, review, planned (dispatching), blocked (orphaned).
+    Raises Usage with a line for each table and row that cannot be judged."""
+    names, active, bad = None, 0, []
     for number, line in enumerate(text.splitlines(), 1):
         s = line.strip()
         if not s.startswith("|"):
@@ -175,16 +187,20 @@ def count_active(text):
         if names is None:
             names = [c.lower() for c in cells]
             if names.count("state") != 1:
-                raise Usage("units.md has a table with %s state column (line %d)"
-                            % ("more than one" if "state" in names else "no", number))
+                bad.append("%s has a table with %s state column (line %d)"
+                           % (path, "more than one" if "state" in names else "no", number))
             continue
+        if names.count("state") != 1:
+            continue                           # named at its header
         if all(set(c) <= set("-: ") for c in cells):
             continue
         state = " ".join(cells[names.index("state")].lower().split()) if len(cells) >= len(names) else ""
         if not state:
-            raise Usage("the row at line %d of units.md is too short or has no state" % number)
+            bad.append("the row at line %d of %s is too short or has no state" % (number, path))
         if state in ACTIVE_EXACT or state in ACTIVE_PLAIN or any(state.startswith(p + " ") for p in ACTIVE_PLAIN):
             active += 1
+    if bad:
+        raise Usage(*bad)
     return active
 
 
@@ -195,8 +211,8 @@ def weight(row):
     return row.active
 
 
-def check_row(row, base, problems):
-    """V1 and V2 for one row; fills cap, charter_cap, agora and active."""
+def check_row(row, base, problems, unread):
+    """V1 and V2 for one row; fills cap, charter_cap, agora and active. What makes the exit 2 goes to `unread`."""
     where = "row %s" % row.name
 
     def bad(msg):
@@ -227,20 +243,30 @@ def check_row(row, base, problems):
     except (FileNotFoundError, NotADirectoryError, ValueError):      # ValueError: a name that no path can have
         there = False
     except OSError as err:
-        raise Usage("cannot read focus folder %s: %s" % (path, err.__class__.__name__))
+        unread.append("cannot read focus folder %s: %s" % (path, err.__class__.__name__))
+        return False
     if not there:
         bad("focus folder %s does not exist" % folder)
         return False
-    row.charter_cap, row.agora = charter_facts(read(path / "charter.md", "charter"), path / "charter.md")
+    before = len(unread)
+    try:
+        row.charter_cap, row.agora = charter_facts(read(path / "charter.md", "charter"), path / "charter.md")
+    except Usage as err:                       # the units file is still looked at: one run names all
+        unread.extend(err.args)
     units = path / "units.md"
     try:
         os.lstat(units)
     except FileNotFoundError:                  # only this is a zero; a link to nothing is there
         row.active = 0
     except OSError as err:
-        raise Usage("cannot read units file %s: %s" % (units, err.__class__.__name__))
+        unread.append("cannot read units file %s: %s" % (units, err.__class__.__name__))
     else:
-        row.active = count_active(read(units, "units file"))
+        try:
+            row.active = count_active(read(units, "units file"), units)
+        except Usage as err:
+            unread.extend(err.args)
+    if len(unread) > before:
+        return False
     if row.cap is not None and row.cap != row.charter_cap:
         bad("cap %d differs from the charter's %d" % (row.cap, row.charter_cap))
     if row.agora:
@@ -252,18 +278,44 @@ def check_row(row, base, problems):
     return True
 
 
-def evaluate(portfolio, load_now, agora_down, start, offered_at):
+def wait_lines(portfolio, rows, now):
+    """The lines of waits.py for the folder of each row that is not done or dead, and for focus/main/."""
+    folders, lines = [], []
+    for row in rows:
+        state = parse_state(row.cells[-1])
+        if len(row.cells) > 1 and row.cells[1] and (state is None or state[0] not in ("done", "dead")):
+            folders.append((row.name, portfolio.parent / row.cells[1]))
+    own = portfolio.parent / "focus" / "main"
+    try:
+        if own not in [folder for _, folder in folders] and present(own):
+            folders.append(("main", own))
+    except Unreadable as err:
+        lines.append("wait of main: %s" % err)
+    for name, folder in folders:
+        try:
+            found = [line for _, line in waits.look(folder, now)[1]]
+        except Unreadable as err:
+            found = [str(err)]
+        lines.extend("wait of %s: %s" % (name, line) for line in found)
+    return lines
+
+
+def evaluate(portfolio, load_now, agora_down, start, offered_at, seen_rows):
+    """(exit code, problems, answer); fills seen_rows with the portfolio's path and its rows once they are read."""
     try:
         portfolio = Path(portfolio).resolve(strict=True)       # the rows and the folders are of this one file
     except (OSError, RuntimeError) as err:     # RuntimeError: a link loop in an old Python
         raise Usage("cannot read portfolio %s: %s" % (portfolio, err.__class__.__name__))
     heads, rows, problems = parse_portfolio(read(portfolio, "portfolio"))
-    seen = set()
+    seen_rows.extend((portfolio, rows))
+    seen, unread = set(), []
     for row in rows:
         if row.feature in seen:
             problems.append("row %s: feature appears twice" % row.name)
         seen.add(row.feature)
-        check_row(row, portfolio.parent, problems)
+        check_row(row, portfolio.parent, problems, unread)
+    if unread:
+        raise Usage(*unread)
     if problems:
         return 1, problems, []
     leads, units, load = int(heads["leads"]), int(heads["units"]), float(heads["load"])
@@ -311,7 +363,7 @@ class Parser(argparse.ArgumentParser):
         raise Usage(message)
 
 
-def run(argv):
+def run(argv, seen_rows):
     ap = Parser(prog="oversee_check.py", description=__doc__.splitlines()[0],
                 epilog="A change that another program makes during the run is not seen.")
     ap.add_argument("--portfolio", required=True)
@@ -336,19 +388,22 @@ def run(argv):
             raise Usage("cannot read the load average; pass --load <n>")
     if not math.isfinite(load):
         raise Usage("--load must be a finite number")
-    return evaluate(args.portfolio, load, args.agora == "down", args.start, offered)
+    return evaluate(args.portfolio, load, args.agora == "down", args.start, offered, seen_rows)
 
 
-def main(argv=None):
+def main(argv=None, now=None):
+    seen_rows = []
     try:
-        code, errors, lines = run(sys.argv[1:] if argv is None else argv)
+        code, errors, lines = run(sys.argv[1:] if argv is None else argv, seen_rows)
     except Usage as err:
-        print("oversee_check: %s" % err, file=sys.stderr)
-        return 2
+        code, errors, lines = 2, err.args, []
     for line in errors:
-        print("oversee_check: " + line, file=sys.stderr)
+        print("oversee_check: %s" % line, file=sys.stderr)
     if lines:
         print("\n".join(lines))
+    if seen_rows:
+        for line in wait_lines(seen_rows[0], seen_rows[1], now or datetime.datetime.now()):
+            put(sys.stdout, line)
     return code
 
 

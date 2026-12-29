@@ -4,6 +4,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_git  # noqa: E402,F401
 
 import contextlib
+import datetime
 import io
 import subprocess
 import sys
@@ -18,13 +19,14 @@ import oversee_check  # noqa: E402
 
 HEADER = ("| feature | focus folder | scope | hand-over | lead | session | cap | budget | reported | state |\n"
           "|---|---|---|---|---|---|---|---|---|---|\n")
+NOW = datetime.datetime(2026, 3, 4, 12, 0)
 BUDGET = "tokens=1; unknown 0, pending 0; usd=0.01; unknown 0, pending 0"
 
 
 def run_tool(*argv):
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = oversee_check.main(list(argv))
+        code = oversee_check.main(list(argv), now=NOW)
     return code, out.getvalue(), err.getvalue()
 
 
@@ -127,8 +129,9 @@ class CheckTests(unittest.TestCase):
         focus = w.root / "focus"
         self.addCleanup(focus.chmod, 0o755)
         focus.chmod(0)
-        want = (2, "", "oversee_check: cannot read focus folder %s: PermissionError\n" % (focus.resolve() / "a"))
-        self.assertEqual(w.check(), want)
+        code, out, err = w.check()
+        self.assertEqual((code, err), (2, "oversee_check: cannot read focus folder %s: PermissionError\n" % (focus.resolve() / "a")))
+        self.assertIn("wait of a: cannot read %s: " % (focus.resolve() / "a"), out)
         focus.chmod(0o755)
         self.assertEqual(w.check()[0], 0)
         w.rows = []
@@ -180,7 +183,8 @@ class CheckTests(unittest.TestCase):
         w.row("a")
         (w.root / "focus" / "a" / "charter.md").unlink()
         code, out, err = w.check()
-        self.assertEqual((code, out), (2, ""))
+        self.assertEqual(code, 2)
+        self.assertNotIn("ok", out)
         self.assertIn("cannot read charter", err)
 
     def agora_world(self, *lines):
@@ -273,15 +277,16 @@ class CountTests(unittest.TestCase):
         w = World(self)
         w.feature("a", units=None)
         w.row("a")
-        (w.root / "focus" / "a" / "units.md").write_text(text, encoding="utf-8")
+        self.units = (w.root / "focus" / "a" / "units.md").resolve()
+        self.units.write_text(text, encoding="utf-8")
         return w.check(units=units_limit)
 
     def test_a_row_with_no_state_is_no_zero(self):
         head = "| unit | base | state |\n|---|---|---|\n| U1 | x | merged |\n"
         for row in ("| U2 | x |", "| U2 |", "| U2 | x | |"):
             with self.subTest(row=row):
-                self.assertEqual(self.units_text(head + row + "\n", 4),
-                                 (2, "", "oversee_check: the row at line 4 of units.md is too short or has no state\n"))
+                got = self.units_text(head + row + "\n", 4)
+                self.assertEqual(got, (2, "", "oversee_check: the row at line 4 of %s is too short or has no state\n" % self.units))
         self.assertEqual(self.units_text(head + "| U2 | x | running |\n", 1)[0], 0)
         self.assertEqual(self.units_text(head + "| U2 | x | running |\n", 0)[0], 1)
 
@@ -293,8 +298,8 @@ class CountTests(unittest.TestCase):
                 code, _, err = self.units_text(text, 1)
                 self.assertEqual(code, 1)
                 self.assertIn("2 units are held or active, over units: 1", err)
-        self.assertEqual(self.units_text(one + "\n| unit | note |\n|---|---|\n| U2 | x |\n", 4),
-                         (2, "", "oversee_check: units.md has a table with no state column (line 5)\n"))
+        got = self.units_text(one + "\n| unit | note |\n|---|---|\n| U2 | x |\n", 4)
+        self.assertEqual(got, (2, "", "oversee_check: %s has a table with no state column (line 5)\n" % self.units))
 
     def test_a_table_with_two_state_columns_is_refused(self):
         # Wrong version: the first one is read, and the doctor reads the last one.
@@ -302,8 +307,8 @@ class CountTests(unittest.TestCase):
         for head in ("| unit | state | state |\n", "| unit | State | STATE |\n"):
             for row in ("| U1 | merged | running |\n", "| U1 | running | merged |\n"):
                 with self.subTest(head=head, row=row):
-                    self.assertEqual(self.units_text(head + rule + row, 4),
-                                     (2, "", "oversee_check: units.md has a table with more than one state column (line 1)\n"))
+                    got = self.units_text(head + rule + row, 4)
+                    self.assertEqual(got, (2, "", "oversee_check: %s has a table with more than one state column (line 1)\n" % self.units))
         self.assertEqual(self.units_text("| unit | state | old state |\n" + rule + "| U1 | merged | running |\n", 0)[0], 0)
 
     def test_bare_blocked_row_does_not_count(self):
@@ -599,6 +604,140 @@ class StartTests(unittest.TestCase):
         before = Path(path).read_text(encoding="utf-8")
         run_tool("--portfolio", path, "--start", "a", "--offered-at", "T1", "--load", "1")
         self.assertEqual(Path(path).read_text(encoding="utf-8"), before)
+
+
+class BadUnitsTests(unittest.TestCase):
+    """Every bad row of every units.md in one run, with its full path."""
+
+    def world(self, *names):
+        w = World(self)
+        for name in names:
+            w.feature(name)
+            w.row(name)
+        return w, {name: (w.root / "focus" / name / "units.md").resolve() for name in names}
+
+    def test_two_bad_rows_of_the_second_feature_are_both_named(self):
+        w, units = self.world("a", "b")
+        units["b"].write_text("| unit | state |\n|---|---|\n| U1 |\n| U2 | running |\n| U3 | |\n", encoding="utf-8")
+        want = "".join("oversee_check: the row at line %d of %s is too short or has no state\n" % (n, units["b"]) for n in (3, 5))
+        self.assertEqual(w.check(), (2, "", want))
+        self.assertEqual(w.start("a"), (2, "", want))         # a start of the other feature is still refused
+
+    def test_no_feature_or_table_hides_the_bad_rows_of_a_later_one(self):
+        w, units = self.world("a", "b", "c", "d")
+        w.rows[3] = w.rows[3].replace("| offered |", "| done |")
+        units["a"].write_text("| unit | note |\n|---|---|\n| U1 | x |\n\n| unit | state |\n|---|---|\n| U2 |\n", encoding="utf-8")
+        units["b"].unlink()
+        units["b"].mkdir()
+        (units["c"].parent / "charter.md").unlink()
+        for name in "cd":
+            units[name].write_text("| unit | state |\n|---|---|\n| U1 |\n", encoding="utf-8")
+        code, _, err = w.check()
+        self.assertEqual(code, 2)
+        lines = err.splitlines()
+        self.assertEqual(len(lines), 6, err)
+        self.assertEqual(lines[0], "oversee_check: %s has a table with no state column (line 1)" % units["a"])
+        self.assertIn("line 7 of %s " % units["a"], lines[1])
+        self.assertIn("cannot read units file %s" % units["b"], lines[2])
+        self.assertIn("cannot read charter", lines[3])
+        self.assertIn("line 3 of %s " % units["c"], lines[4])
+        self.assertIn("line 3 of %s " % units["d"], lines[5])
+
+
+class WaitTests(unittest.TestCase):
+    """The lines of waits.py beside each answer."""
+    AGENT = "a1 - U1 - waits on: report - result lands in: r.md"
+
+    def world(self, *names, **more):
+        w = World(self)
+        for name in names:
+            w.feature(name, **more)
+            w.row(name)
+        return w
+
+    def put(self, w, name, deadline=None):
+        """A next.md with one agent; returns the line that is printed for it."""
+        folder = w.root.resolve() / "focus" / name
+        folder.mkdir(parents=True, exist_ok=True)
+        text = self.AGENT + (" - deadline: " + deadline if deadline else "")
+        (folder / "next.md").write_text("Running agents:\n- %s\n" % text, encoding="utf-8")
+        return "wait of %s: %s: next.md line 2: %s: %s" % (
+            name, folder, "late since " + deadline if deadline else "no deadline", text)
+
+    def waiting(self, out):
+        return [line for line in out.splitlines() if line.startswith("wait of ")]
+
+    def test_the_lines_change_no_exit_code_and_no_answer(self):
+        w = self.world("a", "b")
+        check, start = w.check(), w.start("a")
+        self.assertEqual((check[0], start[0]), (0, 0))
+        lines = [self.put(w, "a"), self.put(w, "b", "2026-03-04 12:00")]      # the second: exactly now
+        more = "\n".join(lines) + "\n"
+        self.assertEqual(w.check(), (0, check[1] + more, ""))
+        self.assertEqual(w.start("a"), (0, start[1] + more, ""))
+        self.put(w, "a", "2026-03-04 12:01")
+        self.assertEqual(self.waiting(w.check()[1]), lines[1:])
+
+    def test_a_next_md_that_cannot_be_read_is_a_line_too(self):
+        w = self.world("a", "b")
+        (w.root / "focus" / "a" / "next.md").mkdir()
+        (w.root / "focus" / "b" / "log.md").write_text("x", encoding="utf-8")
+        code, out, err = w.check()
+        self.assertEqual((code, err), (0, ""))
+        first, second = self.waiting(out)
+        self.assertTrue(first.startswith("wait of a: cannot read "), first)
+        self.assertTrue(second.startswith("wait of b: cannot read "), second)
+
+    def test_done_and_dead_rows_are_left_out_and_every_other_state_is_not(self):
+        for state, shown in (("done", False), ("dead", False), ("offered", True), ("running", True), ("paused", True), ("halted", True),
+                             ("starting (try 1, offered_at T1)", True), ("asleep", True)):
+            with self.subTest(state=state):
+                w = self.world("a")
+                w.rows = []
+                w.row("a", state=state)
+                line = self.put(w, "a")
+                self.assertEqual(self.waiting(w.check()[1]), [line] if shown else [])
+
+    def test_the_main_sessions_own_folder_is_looked_at_if_it_is_there(self):
+        w = self.world("a")
+        self.assertEqual(self.waiting(w.check()[1]), [])
+        line = self.put(w, "main")
+        self.assertEqual(self.waiting(w.check()[1]), [line])
+        w.feature("b")
+        w.row("main", folder="focus/main")            # a row of that name: once, not twice
+        self.assertEqual(self.waiting(w.check()[1]), [line])
+
+    def test_they_appear_on_every_exit_where_the_rows_were_read(self):
+        w = self.world("a", "b")
+        lines = [self.put(w, "a"), self.put(w, "b")]
+        for want, got in ((0, w.check()), (1, w.check(units="x")), (0, w.start("a")), (3, w.start("a", load="9")),
+                          (2, w.start("gone")), (3, w.start("a", leads=0))):
+            with self.subTest(want=want, got=got):
+                self.assertEqual((got[0], self.waiting(got[1])), (want, lines))
+        units = w.root / "focus" / "a" / "units.md"
+        units.write_text("| unit | state |\n|---|---|\n| U1 |\n", encoding="utf-8")
+        for got in (w.check(), w.start("b")):
+            self.assertEqual((got[0], self.waiting(got[1])), (2, lines))
+        w.portfolio.unlink()
+        self.assertEqual(run_tool("--portfolio", str(w.portfolio))[:2], (2, ""))
+
+    def test_a_row_with_a_wrong_number_of_cells_still_has_its_waits(self):
+        w = self.world("a")
+        line = self.put(w, "a")
+        w.rows = [w.rows[0].replace("| offered |", "| x | offered |")]
+        code, out, _ = w.check()
+        self.assertEqual((code, self.waiting(out)), (1, [line]))
+        w.rows = [w.rows[0].replace("| offered |", "| done |"), "| b |", "| c | | x |"]
+        self.assertEqual(self.waiting(w.check()[1]), [])
+
+    def test_the_text_of_a_wait_breaks_no_stream(self):
+        w = self.world("a")
+        (w.root / "focus" / "a" / "next.md").write_text("Running agents:\n- \u0103\x1b[1m\n", encoding="utf-8")
+        env = dict(os.environ, PYTHONIOENCODING="ascii")
+        done = subprocess.run([sys.executable, "-B", str(ROOT / "tools" / "oversee_check.py"), "--portfolio", w.write(), "--load", "1"],
+                              env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        self.assertIn(b"no deadline: \\u0103\\x1b[1m", done.stdout)
 
 
 if __name__ == "__main__":

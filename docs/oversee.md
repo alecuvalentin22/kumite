@@ -52,6 +52,25 @@ Add `--start <feature> --offered-at <value>` before a lead starts; `--load <n>` 
 when the charter has an `Agora:` line and the `hand-over` cell is `none`: make the hand-over first. It
 reads files only and never writes the portfolio. For a feature whose charter has no `Agora:` line, pass `--offered-at none`; the state to write is then `starting (try <n>, offered_at none)`. Do not pass `none` for a feature that uses Agora. The template is `examples/portfolio.md`.
 
+A bad row or table of a `units.md` is named with the file's full path and the line. One run names all of them, of every
+feature in the portfolio.
+
+## Waits and their deadlines
+
+`python3 <kit>/tools/waits.py <focus folder>...` reads `next.md` of each folder and lists each wait that has no deadline,
+one that it cannot read, or one that has passed. It works from files alone, also without Agora. Two forms are a wait; the
+times are local:
+
+- under `Running agents`: `- <address> - <unit> - waits on: <what> - result lands in: <file> - deadline: <YYYY-MM-DD HH:MM>`
+- anywhere: `- Wait: <what> - since: <YYYY-MM-DD HH:MM> - deadline: <YYYY-MM-DD HH:MM> - then: <proposal>`
+
+Exit 0: each wait has a deadline and none has passed. Exit 1: a deadline is missing or cannot be read. Exit 3: one has
+passed. Exit 2: a usage error, or a folder or a `next.md` that cannot be read. A folder with a charter and neither
+`next.md` nor `log.md` has not begun: exit 0. The tool sees only what `next.md` says.
+
+The portfolio check prints the same lines, each with `wait of <feature>:` in front, for every row that is not `done` or
+`dead`, and for `focus/main/` beside the portfolio. They change no exit code and refuse no start.
+
 ## The progress note and the cost line
 
 The short cost line of each `progress` note comes from `python3 <kit>/tools/cost_table.py --short --focus <focus>`. Its

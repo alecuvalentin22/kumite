@@ -66,6 +66,7 @@ and stops before push, apply or deploy. When it does not fit, one line says that
 
 These are written skills that the lead follows. No command enforces or checks them. Tools do these parts:
 `tools/oversee_check.py` counts the caps for `oversee`, `tools/walkthrough.py` checks and shows the tour of `walkthrough`, `tools/cost_table.py` computes the cost table,
+`tools/waits.py` lists each wait in `next.md` that has no deadline or is late,
 `tools/run_usage.py` prints the real model and the tokens of one agent run (a `codex exec --json` file names no model, so it prints `not_shown`), `tools/run_limited.py` starts a command with a time
 limit and ends its whole process group, `tools/focus_check.py` checks the form of the intent lines, `tools/kit_version_check.py`
 warns about an older kit, `tools/lead_handover.py` prints the marker and the brief of a hand-back and says whether the old lead may be
