@@ -7,7 +7,7 @@ import os
 import signal
 import time
 
-from kumite_walkthrough import Problem, diagram, gaps, layout, lex, term, viewer_plain
+from kumite_walkthrough import Problem, approval, diagram, gaps, layout, lex, term, viewer_plain
 from kumite_walkthrough.gaps import Line
 from kumite_walkthrough.model import EXAMPLE
 from kumite_walkthrough.player import Player
@@ -18,7 +18,7 @@ HELP = "q quit n/p/g stop a approval u gaps jk/JK scroll"
 MARKS = {"high": ("!!", "remove"), "medium": ("! ", "number"), "low": ("  ", None)}
 RISKS = {"risk-high": "remove", "risk-medium": "number", "risk-low": "add"}  # the line says the word too
 SECTIONS = {title for _, title in EXAMPLE} | {"Summary", "Diagram", "Story", "Links", "Findings", "Check by hand", "Check before approving", "After merge",
-            "After merge (shown only, nothing is run)"}
+            approval.LOOSE, "After merge (shown only, nothing is run)"}
 KINDS = {"@": "header", "+": "diff", "-": "diff", " ": "diff", "\\": "diff"}  # by the first character of a line of a hunk
 WAIT = 0.1  # seconds: the longest wait for a key, and so for a signal or the end of speech
 BEAT = 0.5

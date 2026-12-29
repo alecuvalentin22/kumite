@@ -86,6 +86,18 @@ def outside(page):
     return text, inside
 
 
+def table_holds(case, page, heading):
+    """The approval table is a head, a rule and one row of five cells, and the heading reads as the same text in the second."""
+    rows = [x for x in outside(page)[0] if x.startswith("|")]
+    case.assertEqual(rows[:2], ["| stop | heading | risk | files | open findings |", "|" + " --- |" * 5])
+    case.assertEqual(len(rows), 3)
+    bare = re.sub(r"\\.", "x", rows[2])
+    case.assertEqual(bare.count("|"), 6, rows[2])
+    case.assertNotRegex(bare, r"[`*_\[\]<>~$&\\]|://|www\.")
+    cell = rows[2].split(" | ")[1]
+    case.assertEqual(re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", cell), heading.strip(" "))
+
+
 class MarkdownTests(unittest.TestCase):
     def page(self, before, after, **more):
         repo, got = change(self, before, after)
@@ -164,6 +176,12 @@ class MarkdownTests(unittest.TestCase):
                     self.assertNotRegex(bare, r"[`*_\[\]<>|~$&]|://|www\.|^(#|[-+=] |=|:-|[0-9]+[.)])", line)
                 # title; Not covered and its hunk; Stops; S1 and its 9 parts; its 2 hunks; approval 4; Details and Problems
                 self.assertEqual(len([x for x in kept if re.match("#+ ", x)]), 1 + 2 + 1 + 10 + 2 + 4 + 2)
+
+    def test_a_hostile_heading_stays_one_cell_of_the_approval_table(self):
+        for text, result in hostile(self, {"a.md": "y\n", "b.md": "z\n"}):
+            with self.subTest(text):
+                heading = term.show(result.tour["stops"][0]["heading"], "line")[0]
+                table_holds(self, render_md.render_approval(result), heading)
 
     def test_a_line_break_in_a_finding_is_a_space_and_adds_no_markup(self):
         shapes = set()

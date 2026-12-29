@@ -16,10 +16,10 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
-from kumite_walkthrough import cli  # noqa: E402
+from kumite_walkthrough import cli, term  # noqa: E402
 from test_walkthrough_cli_check import BIG, CONTROL, TOOL, Base, closed_pipe, everything, tool  # noqa: E402
 from test_walkthrough_gaps import tour_of  # noqa: E402
-from test_walkthrough_md import HOSTILE, full, outside  # noqa: E402
+from test_walkthrough_md import HOSTILE, full, outside, table_holds  # noqa: E402
 
 SECRETS = ("hun" + "ter2", "abc" + "123", "short" + "-value")
 
@@ -97,12 +97,15 @@ class ApprovalTests(Base):
                 tour = full(got)
                 tour["findings"][0]["text"] = text
                 tour["stops"][0].update(risk_reason=text, check_by_hand=[text])
+                if "\n" not in text:  # a heading is one line
+                    tour["stops"][0]["heading"] = text
                 code, out, err = tool("approval", self.saved(repo, tour), "--repo", repo.top)
                 self.assertEqual((code, err, status(out)), (0, "", ["NOT READY: 1 open blocker/important findings"]))
                 self.assertIsNone(CONTROL.search(out))
                 self.assertEqual(re.findall("(?m)^#+ .*", "\n".join(outside(out)[0])),
                                  ["## Approval", "### Check before approving", "### After merge"])
                 self.assertNotRegex(out, r"(?<!\\)<|(?<!\\)\]\(")
+                table_holds(self, out, term.show(tour["stops"][0]["heading"], "line")[0])
 
     def test_secrets_are_masked_and_the_notice_comes_first(self):
         repo, got, _ = self.made(BIG[0], dict(BIG[1], **{"b.py": "password: %s\n" % SECRETS[0], ".env": "plain words\n"}))

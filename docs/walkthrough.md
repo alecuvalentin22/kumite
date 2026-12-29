@@ -25,7 +25,7 @@ object, with the size limit and a small example.
 
 Two optional fields of a stop help the reader. `goal` is the question that the reader can answer after the stop, on one
 line. `example` holds `before` and `now`, or `given` and `yields`, shown as "Before", "Now", "Example" and "Result";
-`given` may also stand with `before` and `now`, as what both start from.
+`given` may also stand with `before` and `now`, as what both start from, and so may `given` and `yields` together.
 
 ### `hunks`
 
@@ -67,12 +67,20 @@ folder of the work tree, and refuses when there is none or more than one.
 `render [FILE]` checks, then writes the tour as a document: `--md OUT` for markdown, `--html OUT` for one HTML page
 with no script, or both. It refuses to write over the tour file, through a link or into the git folder. A document of a
 worktree tour must be outside the work tree or ignored by git, or it would become part of the change. The folder must
-exist. A document has the title, the summary and the diagram, then a list of the stops as links with their risk and one
-line each (the `goal` of the stop, else the first sentence of its story), the stops, "Approval", and at the end "Details":
-the source, the commit ids and the counts. A stop says what changed and why, then shows the example and the code, then
-the findings and what to check by hand. The status reads `Complete: every piece of the change is explained` or `Not
-complete:` with the reason, and not `READY`, which could pass for an approval. After a failed check that status and the
-hunks that no stop claims come before the list of the stops, and the errors stand under "Details".
+exist.
+
+A document has the title, the summary and the diagram, then a list of the stops as links with their risk and one line
+each, the stops, "Approval", and at the end "Details": the source, the commit ids and the counts. The one line is the
+`goal` of the stop, else the first sentence of its story, also when that goes over a line end; one of more than 160
+characters is cut and ends with `…`. A stop says what changed and why, then shows the example and the code, then the findings and what
+to check by hand. A risk has a colour beside its word in the page and the full screen; markdown and the plain viewer have
+the word.
+
+The status reads `Complete: every piece of the change is explained` or `Not complete:` with the reason, and not `READY`,
+which could pass for an approval. When git was told not to look at a file, it reads `Complete: every compared piece of
+the change is explained; 1 file was not compared`. After a failed check the status and the hunks that no stop claims come
+before the list of the stops, and the errors stand under "Details": the first 200, then how many more there are. A
+finding that belongs to no stop fails the check; it stands under "Approval", as it does in `approval` and in both viewers.
 
 On Windows an existing file is never replaced; when the second output is refused, the first stays written. Run
 on Windows itself: not verified.
@@ -80,8 +88,8 @@ on Windows itself: not verified.
 ### `approval`
 
 `approval [FILE]` checks, then prints as markdown what a person needs before approving. It holds the line `READY` or
-`NOT READY`, a line that says that this approves nothing, the size of the change, the stops with their risk and open findings, what to check by hand, and the commands for after the merge in the order of
-the tour. The problems, the hunks that no stop claims and the notice of masked values come first, when there are any.
+`NOT READY`, a line that says that this approves nothing, the size of the change, the stops with their risk and open
+findings, what to check by hand, and the commands for after the merge in the order of the tour. The problems, the hunks that no stop claims and the notice of masked values come first, when there are any.
 The errors are also on standard error.
 
 ```
@@ -263,7 +271,8 @@ not look at it, and it is not an error: look at such a file yourself.
 
 What is shown is masked, what is checked is not. Hidden are: the content of a file listed in `masked_paths` or with
 the name of a secret file (`.env`, `*.pem` and others), and in other text the known forms of passwords, tokens and
-keys. The output says how many lines hold masked values. File names and ids are never masked.
+keys. The output says how many lines hold masked values: lines of the tour and of the
+change, each counted once, however often it is shown. File names and ids are never masked.
 
 In the text of a tour (title, summary, headings, stories, findings) `password = word` and `--password word` are shown as
 they are: to mask them would eat ordinary sentences. In the commands for after the merge and in the diff the word is

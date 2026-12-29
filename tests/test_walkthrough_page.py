@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
-from kumite_walkthrough import render_html, render_md  # noqa: E402
+from kumite_walkthrough import approval, render_html, render_md, viewer_curses, viewer_plain  # noqa: E402
 from test_walkthrough_gaps import change, check, tour_of  # noqa: E402
 
 MARKDOWN = '''\
@@ -327,8 +327,129 @@ class WholePageTests(unittest.TestCase):
         self.small()
         self.tour["stops"][1]["story"] = "word " * 50 + "end. More."
         page = render_md.render(check(self.repo, self.tour))
-        self.assertIn("(#s2), low risk: " + ("word " * 50)[:157] + "...\n", page)
+        self.assertIn("(#s2), low risk: " + ("word " * 50)[:159] + "…\n", page)
         self.assertIn("\n" + "word " * 50 + "end. More.\n", page)
+
+    def test_the_first_sentence_goes_over_a_line_end_and_not_over_an_empty_line(self):
+        self.small()
+        for story, want in (("Allow writes\nonly in staging. More.", "Allow writes only in staging."), ("Allow writes\n  only\nin staging", "Allow writes only in staging"),
+                            ("No end here\n\nNext part.", "No end here"), ("word " * 31 + "last.", "word " * 31 + "last."),
+                            ("word\n" * 31 + "lasts.", ("word " * 31 + "last") + "…")):
+            with self.subTest(story):
+                self.tour["stops"][1]["story"] = story
+                result = check(self.repo, self.tour)
+                self.assertIn("(#s2), low risk: " + want + "\n", render_md.render(result))
+                self.assertIn("S2: The rest low risk\n" + want + "\n", self.words(result))
+
+    @staticmethod
+    def words(result):
+        return "\n".join(Words(render_html.render(result)).rows) + "\n"
+
+    def outputs(self, result):
+        """{name: text} of both documents, the approval command and every screen of both viewers."""
+        plain, full = viewer_plain.Pages(result), viewer_curses.Screens(result)
+        text = lambda rows: "\n".join(row.text for row in rows) + "\n"  # noqa: E731
+        return {"markdown": render_md.render(result), "page": self.words(result), "approval": render_md.render_approval(result),
+                "plain": "\n".join(plain.top + sum(plain.stops, [])) + "\n", "plain approval": "\n".join(plain.approval) + "\n",
+                "full": text(sum(full.diff + full.text, [])), "full approval": text(full.on_approval)}
+
+    def statuses(self, result, want):
+        """The status of both documents, at each place where it stands."""
+        self.assertEqual(set(re.findall(r"(?m)^\*\*(.*)\*\*$", render_md.render(result))), {want})
+        self.assertEqual(set(re.findall(r'<p class="status">(.*)</p>', render_html.render(result))), {want})
+
+    def test_a_finding_of_no_stop_is_shown_at_the_approval_part_everywhere(self):
+        self.small()
+        self.tour["findings"] += [{"id": "F2", "level": "important", "state": "open", "text": "Lost\none.", "path": "b.py", "line": 1},
+                                  {"id": "F3", "level": "nit", "state": "closed", "text": "Old one."}]
+        self.tour["stops"][0]["finding_ids"] = []
+        result = check(self.repo, self.tour)
+        self.assertEqual({e.code for e in result.errors}, {"E-FINDING"})
+        lines = ["F1, nit, open (a.py:1): A long name.", "F2, important, open (b.py:1): Lost one.", "F3, nit, closed: Old one."]
+        for name, page in self.outputs(result).items():
+            if name in ("plain", "full"):  # the approval part has a screen of its own there
+                continue
+            with self.subTest(name):
+                mark = "" if name == "page" else "- "
+                part = page[page.index("Approval\n") if "Approval\n" in page else 0:].replace("\n\n", "\n")
+                self.assertIn("Findings that belong to no stop\n" + "".join(mark + line + "\n" for line in lines), part)
+        self.assertIn("\n### Open findings\n\n- F1, nit, in no stop\n- F2, important, in no stop\n\n", render_md.render(result))
+        self.assertIn("\nOpen findings\nF1, nit, in no stop\nF2, important, in no stop\n", self.words(result))
+        for page in self.outputs(self.small()).values():
+            self.assertNotIn("no stop", page)
+
+    def test_a_masked_line_is_counted_once_in_every_output(self):
+        secret = "Ab1" * 14
+        found = {"id": "F1", "level": "nit", "state": "open", "text": secret}
+        # (the change to the tour, the lines masked in documents and viewers, those in the output of approval)
+        cases = (("heading", dict(heading=secret), 1, 1), ("goal", dict(goal=secret), 1, 0), ("risk_reason", dict(risk_reason=secret), 1, 1),
+                 ("a low risk", dict(risk="low", risk_reason=secret), 1, 0), ("check_by_hand", dict(check_by_hand=[secret]), 1, 1),
+                 ("story", dict(story=secret + ".\n" + secret), 2, 0), ("heading and goal", dict(heading=secret, goal=secret), 2, 1),
+                 ("a finding", dict(), 1, 0), ("a finding of two stops", dict(), 1, 0), ("a finding of no stop", dict(finding_ids=[]), 1, 1))
+        for name, more, whole, short in cases:
+            with self.subTest(name):
+                self.small()
+                self.tour["stops"][0].update(more)
+                if "finding" in name:
+                    self.tour["findings"] = [found]
+                if "two" in name:
+                    self.tour["stops"][1]["finding_ids"] = ["F1"]
+                result = check(self.repo, self.tour)
+                said = {key: re.findall(r"(?m)^([0-9]+) lines hold masked values$", page) for key, page in self.outputs(result).items()}
+                self.assertEqual({key: said[key] for key in ("markdown", "page", "plain", "full")}, dict.fromkeys(("markdown", "page", "plain", "full"), [str(whole)]))
+                self.assertEqual({key: said[key] for key in ("approval", "plain approval")}, dict.fromkeys(("approval", "plain approval"), [str(short)] * bool(short)))
+
+    def test_more_problems_than_the_list_holds_are_said_as_they_are_shown(self):
+        self.small()
+        for count, want in ((200, "Not complete: the check found 200 problems, listed under Details"),
+                            (201, "Not complete: the check found 201 problems; Details lists the first 200 and the count of the rest")):
+            with self.subTest(count):
+                self.tour["stops"][0]["hunks"] = ["a.py#1"] + ["no.py#%d" % n for n in range(1, count + 1)]
+                result = check(self.repo, self.tour)
+                self.assertEqual(len(result.errors), count)
+                self.statuses(result, want)
+                for page in (render_md.render(result), self.words(result)):
+                    details = page[page.rindex("Details\n"):]
+                    self.assertEqual((details.count("E-HUNK-UNKNOWN"), "... and 1 more" in details), (200, count == 201))
+
+    def test_an_open_blocker_or_important_finding_is_not_complete(self):
+        for levels, want in ((["blocker"], "1 blocker or important finding is open"), (["important"], "1 blocker or important finding is open"),
+                             (["blocker", "important"], "2 blocker or important findings are open"), (["blocker", "nit"], "1 blocker or important finding is open")):
+            with self.subTest(levels):
+                self.small()
+                self.tour["findings"] = [{"id": "F%d" % n, "level": level, "state": "open", "text": "t"} for n, level in enumerate(levels, 1)]
+                self.tour["stops"][0]["finding_ids"] = [f["id"] for f in self.tour["findings"]]
+                result = check(self.repo, self.tour)
+                self.assertTrue(result.ok)
+                self.statuses(result, "Not complete: " + want)
+
+    def test_an_example_of_before_and_now_alone_is_shown_everywhere(self):
+        self.small()
+        self.tour["stops"][0]["example"] = {"before": "it was", "now": "it is"}
+        del self.tour["stops"][1]["example"]
+        result = check(self.repo, self.tour)
+        self.assertTrue(result.ok)
+        for name, page in self.outputs(result).items():
+            if "approval" in name:
+                continue
+            with self.subTest(name):
+                self.assertRegex(page, r"\n(### )?Before\n+ *it was\n+(### )?Now\n+ *it is\n")
+                self.assertNotRegex(page, r"(?m)^(### )?(Example|Result)$")
+
+    def test_a_file_that_was_not_compared_stands_in_the_status(self):
+        for names, want in ((["c.py"], "1 file was not compared"), (["c.py", "d.py"], "2 files were not compared")):
+            with self.subTest(names):
+                repo, got = change(self, dict.fromkeys(["a.py"] + names, "1\n"),
+                                   {"a.py": "2\n", "mark": lambda r: r.git("update-index", "--assume-unchanged", *names)})
+                result = check(repo, tour_of(got))
+                self.assertTrue(result.ready)
+                self.statuses(result, "Complete: every compared piece of the change is explained; " + want)
+                self.assertEqual(approval.status(result), "READY")
+
+    def test_focus_without_a_known_hunk_has_its_heading(self):
+        self.small()
+        self.tour["stops"][0]["hunks"] = ["no.py#1"]
+        self.assertIn("### The code\n\n- Look at a.py, line 1, new side\n", render_md.render(check(self.repo, self.tour)))
 
     def test_each_risk_has_a_colour_that_reads_well_in_light_and_dark(self):
         light, dark = render_html.CSS.split("@media (prefers-color-scheme: dark) {", 1)
