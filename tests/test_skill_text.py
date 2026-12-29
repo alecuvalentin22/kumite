@@ -2260,10 +2260,14 @@ class RulesOf0114Tests(unittest.TestCase):
                 self.assertEqual(missing_phrases(found[0], phrases), [])
 
     def test_a_stale_main_session_runs_the_tools_of_its_own_loaded_kit(self):      # 14
+        # Wrong version: any one sentence gone; a root that is still there but was updated in place counts as usable.
         self.on_line("skill", "oversee", "- A new kit makes the main session stale",
-                     "While the main session is stale, it runs the tools of its own loaded kit, by the loaded root; a lead runs those of its own.",
-                     "a refusal by another version's tool is reported with both versions and is no yes.",
-                     "If the loaded root is gone from the disk, it starts nothing and says so.")
+                     "While the main session is stale, it runs the tools of its own loaded kit, by the loaded root; "
+                     "a lead runs those of its own. "
+                     "A newer tool may refuse or judge differently a file that the older kit's rules allow, so a refusal by another "
+                     "version's tool is reported with both versions and is no yes. "
+                     "If the loaded root is gone from the disk, or its manifest names another version than the loaded one (an update in "
+                     "place), it starts nothing and says so.")
 
     def test_an_implementer_keeps_to_its_scratch_folder_and_keeps_its_evidence(self):      # 15
         self.on_line("agent", "implementer", "- Write scratch files only",
@@ -2271,18 +2275,43 @@ class RulesOf0114Tests(unittest.TestCase):
                      "Delete only files that you made, each by its exact path, with no pattern outside that folder.",
                      "Keep each log that your report cites until the review of the unit has ended.",
                      "Delete a copy that holds secrets (state, a plan) right after use and say so in the report.")
-        self.on_line("skill", "quick-lane", "1. **Brief.**", "Name the unit's own scratch folder, `<worktree>/.kumite/scratch/`.")
+        self.on_line("skill", "quick-lane", "1. **Brief.**", "Name the unit's own scratch folder, `<worktree>/.kumite/scratch/`.",
+                     "the wrong-version copy may be deleted at the end, its cited output stays until the unit's review has ended.")
         for form in COMPOSED["skill"]:
             self.assertNotIn("`<worktree>/.kumite/scratch/`, deleted at the end", read_kit(form % "quick-lane"))
 
     def test_a_run_settles_a_disputed_fact_in_the_same_round(self):      # 16
+        # Wrong version: any one sentence of the rule gone.
         self.on_line("skill", "spar", "- When the sides disagree on a fact",
-                     "that a safe run can decide (read-only, or on a copy), there is no further argument round.",
-                     "what runs, on which copy, which result means which side is right, and why it is safe (no remote write, copies deleted).",
-                     "An implementer or runner runs it.", "gives both sides the output in a recheck",
-                     "All this is part of the same round; the recheck's sessions count toward the 6.")
+                     "- When the sides disagree on a fact that a safe run can decide (read-only, or on a copy), there is no further "
+                     "argument round. "
+                     "Before the table the lead writes a small test unit: "
+                     "what runs, on which copy, which result means which side is right, and why it is safe (no remote write, copies "
+                     "deleted). "
+                     "An implementer or runner runs it. "
+                     "The lead gives both sides the output in a recheck. "
+                     "All this is part of the same round, also after round 2. "
+                     "A recheck is neither a round nor a rerun: "
+                     "one session of each side, both counted toward the 6. "
+                     "It asks only the numbers on which the sides disagree and which the run decides, never a new finding of round 2. "
+                     "A side's answer there is its one valid answer to that number; "
+                     "if either side gives none, the finding stays open. "
+                     "With fewer than two sessions left there is no recheck: "
+                     "the output goes with the open finding to the arbiter route.")
         self.on_line("skill", "arbiter", "- A spar (`spar.md`) ended",
-                     "A disputed fact that a safe run can decide goes through that run first (`spar.md`, \"Rules\").")
+                     "A disputed fact that a safe run can decide goes through that run first (`spar.md`, \"Rules\"); "
+                     "its output comes with the finding.")
+
+    def test_the_recheck_is_the_one_exception_in_the_lines_it_would_break(self):      # 16
+        # Wrong version: a line on spare sessions, on new facts or on two answers that forbids or voids the recheck.
+        self.on_line("skill", "spar", "- One spar has at most 2 rounds",
+                     "the spare sessions are only for reruns and, as the one exception, a recheck (below).")
+        self.on_line("skill", "spar", "- An answer that breaks the reviewer's answer format",
+                     "no new facts about the change except what its review left undone. "
+                     "The one exception is a recheck (\"Rules\"): "
+                     "it brings its run's output.")
+        self.on_line("skill", "spar", "- Two different answers",
+                     "- Two different answers to one number from one side count as no answer, but a recheck's answer (\"Rules\") alone counts.")
 
     def test_every_wait_has_a_deadline_in_its_exact_form(self):      # 19
         self.on_line("skill", "conduct", "- The lead writes each agent's result",
@@ -2295,6 +2324,8 @@ class RulesOf0114Tests(unittest.TestCase):
         self.on_line("skill", "oversee", "- The main session and a lead wait for registered runs",
                      "The main session keeps a `- Wait:` line with a deadline (`conduct.md`, \"While units run\") in its own `next.md` for each open question to a lead.",
                      "`oversee_check.py` prints what `waits.py` finds, for every feature.")
+        self.on_line("skill", "oversee", "  3. While the first answer is `WAIT`",
+                     "when the deadline of this wait passes, report it, never stop anything for it")
         for path in _files("skills"):
             self.assertNotIn("no time limit", path.read_text(encoding="utf-8"), path.name)
 
@@ -2310,10 +2341,11 @@ class RulesOf0114Tests(unittest.TestCase):
 class HandBackPageTests(unittest.TestCase):
     """Steps 3, 5 and 6 of the next lead stand on docs/hand-back.md, word for word as they stood in handover.md before the move."""
 
+    WHEN = "When the marker or `next.md` names an agent or a process"
     POINTERS = {
-        3: "3. Agents. Before it settles the first listed agent it reads step 3 in `<kit>/docs/hand-back.md`.",
-        5: "5. Results. Before it takes a result it reads step 5 in `<kit>/docs/hand-back.md`.",
-        6: "6. A run that ended with no result: before it handles one it reads step 6 in `<kit>/docs/hand-back.md`."}
+        3: "3. Agents: step 3 there.",
+        5: "5. Results: step 5 there.",
+        6: "6. A run that ended with no result: before it handles one it reads step 6 there."}
     MOVED_SHA256 = {      # of the line of each step in kit/skills/handover.md before the move, without its newline
         3: "5faef798089ce2e81a530329caab6e400d6c8b4ab9f724a35f2d5e3f0c1f97d1",
         5: "1e906e808fdeca83e542fec01ad0c394fc906deab9fd14bb6b6c5e180896a761",
@@ -2328,6 +2360,13 @@ class HandBackPageTests(unittest.TestCase):
         self.assertEqual([ln.split(". ")[0] for ln in steps], ["1", "2", "3", "4", "5", "6", "7"])
         for number, line in self.POINTERS.items():
             self.assertEqual(steps[number - 1], line)
+        # Wrong version: read only at the first settling or the first result, so a hand-back with only running agents never opens the page.
+        self.assertTrue(steps[1].startswith("2. " + self.WHEN + ", it first reads steps 3 and 5 in `<kit>/docs/hand-back.md`. "), steps[1])
+
+    def test_the_page_says_the_same_condition_as_the_skill(self):
+        headings = [ln for ln in read_kit(HAND_BACK_PAGE).splitlines() if ln.startswith("### ")]
+        self.assertEqual(headings, ["### " + self.WHEN + ": read before step 2, agents", "### " + self.WHEN + ": read before step 2, results",
+                                    "### Before it handles a run that ended with no result"])
 
     def test_the_parts_page_names_it(self):
         self.assertIn("`docs/hand-back.md`", read_kit("docs/parts.md"))
