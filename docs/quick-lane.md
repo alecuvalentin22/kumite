@@ -60,8 +60,9 @@ An `accepted-residual` needs the owner's recorded word; the verdict stays `ISSUE
 
 ## A pause, a new chat, a newer kumite
 
-Type `kumite pause` to stop and go on later, in a new chat too. When a newer kumite is installed while the chat runs, restart,
-or in Claude Code type `/reload-plugins` and then `use kumite`, while no agent runs and no chain is open on the old version.
+Type `kumite pause` to stop and go on later, in a new chat too; a quick lane started by its own name is not paused: the
+session names its log. When a newer kumite is installed while the chat runs, restart, or in Claude Code
+type `/reload-plugins` and then `use kumite`, while no agent runs and no chain is open on the old version.
 What the session reads by hand for this, and what is not promised: `docs/move.md`.
 
 ## Not verified

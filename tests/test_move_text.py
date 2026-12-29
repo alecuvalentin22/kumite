@@ -93,17 +93,21 @@ class MoveTextTests(unittest.TestCase):
         # Wrong version: a start file with no place of its own, which then lands in the person's checkout.
         self.assertIn("no lead worktree and no portfolio there is nothing to pause. The session says so in one line and writes no file, "
                       "in your own checkout or elsewhere.", page)
-        self.assertIn("say that there is nothing to pause: close the chat, or say what to keep.", skill)
         # Wrong version: "Start or replace a lead" followed whole, which starts the next lead in the pause.
         self.assertIn("but in a pause no next lead starts. The folder waits with its marker,", page)
         # Wrong version: a lane that is told "nothing to pause", as if nothing were open.
         self.assertIn("A quick lane that was started by its own name (its log in `.kumite/lane/<branch>/`, no lead worktree, no portfolio) is not paused. "
                       "The session says so in one line, names the log and writes no file. With no such lane, no lead worktree and no portfolio", page)
-        self.assertIn("A quick lane started by its own name (log in `.kumite/lane/`) is not paused: say so and name the log. With none, say", skill)
+        # Wrong versions: "write a file" in the skill; "With none", which can be read as "with no lead worktree" alone.
+        self.assertIn("1. **Pause.** No lead worktree and no portfolio: write no file. A quick lane started by its own name (log: `.kumite/lane/`) is not paused: "
+                      "say so, name the log. With no such lane, say there is nothing to pause: close the chat, or say what to keep. In other cases start nothing new.", skill)
+        self.assertIn("a quick lane started by its own name is not paused: the session names its log.", flat("docs/quick-lane.md"))
         # Wrong version: an exception behind the ban, so that the main session reads lines of a feature's log.
         self.assertIn("- Two commands touch the log, and neither prints a log line (`run_ends.py` apart): `wc -l log.md` and "
                       "`head -n <count> log.md | shasum -a 256`.", oversee.splitlines())
-        self.assertIn("A lead reads its own `log.md` for it before it hands back, and writes what it finds into `next.md`; the main session reads `next.md`. "
+        # Wrong versions: "with a Result after it"; a Result `running` that closes its Intent; no place in `next.md`.
+        self.assertIn("- b. An Intent with no Result after it. A Result `running` leaves its Intent open. A lead reads its own `log.md` for it before it hands back, "
+                      "and writes what it finds into `next.md` after the next step, one line each (`handover.md`, \"Hand-back\", the old lead's step 2); the main session reads `next.md`. "
                       "A session that is its own lead reads its own log,", page)
         self.assertIn("- e. A registered run with no exit file: read in `log.md` and `inbox.md`, and written down, as in b.", page)
         self.assertIn("A path that stands only in log lines is found and written down as in b.", page)

@@ -2523,8 +2523,9 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         mark = self.hand_step("The old lead:", 3)
         self.assertTrue(mark.startswith("3. `<tool> mark` prints the marker"))
         last = self.hand_step("The old lead:", 2)       # before the last entry: ending a wait has an Intent of its own
-        self.assertTrue(last.startswith("2. It ends every background wait it started; what it leaves running goes to `mark` with "
-                                        "`--process`: no tool sees an unnamed wait. It writes `next.md`, then its last entry"))
+        self.assertTrue(last.startswith("2. It ends its background waits; what stays running goes to `mark --process`: else no tool sees it. "
+                                        "It reads `log.md`, `inbox.md` (`<kit>/docs/move.md`: b, e, g), writes `next.md`, after the next step "
+                                        "one line per open thing, then its last entry, with `- Intent: lead | run: write HANDED-BACK |"))
         self.assertIn("A `note:` on stderr is not part.", mark)
         read = self.one_line(section(text, "### Each new generation"), "2. ")
         self.assertIn("Read `log.md` from the entry in the brief's list (no list: all). Never rewrite, shorten or summarise it. "

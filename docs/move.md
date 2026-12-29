@@ -40,9 +40,10 @@ In every other case:
 For the folder of each feature and for `.kumite/focus/main/`:
 
 - a. `next.md`: the part `Running agents` and each `- Wait:` line.
-- b. An Intent with no Result after it. A lead reads its own `log.md` for it before it hands back, and writes what it finds
-  into `next.md`; the main session reads `next.md`. A session that is its own lead reads its own log, that of a quick lane too
-  (`.kumite/lane/<branch>/log.md` in the project checkout), and so does the main session with the log of its own folder.
+- b. An Intent with no Result after it. A Result `running` leaves its Intent open. A lead reads its own `log.md` for it before
+  it hands back, and writes what it finds into `next.md` after the next step, one line each (`handover.md`, "Hand-back", the
+  old lead's step 2); the main session reads `next.md`. A session that is its own lead reads its own log, that of a quick lane
+  too (`.kumite/lane/<branch>/log.md` in the project checkout), and so does the main session with the log of its own folder.
 - c. `units.md`: a row in state `planned (dispatching)`, `blocked (orphaned)`, `running` or `review`.
 - d. `git worktree list` of each repository, and `git status` in each worktree that it lists: changed or untracked files
   outside `.kumite/`. A worktree that is missing or cannot be read is written down as that.
