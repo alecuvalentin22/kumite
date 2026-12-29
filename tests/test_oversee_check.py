@@ -669,6 +669,7 @@ class BadUnitsTests(unittest.TestCase):
                 w.rows[0] = row
                 self.assertEqual(w.check(), (2, "", self.bad(units["a"], 3, 4) + self.bad(units["b"], 3, 4)
                                              + "oversee_check: row a: has %d cells, expected 10\n" % count))
+        (w.root / "units.md").write_text("| unit | state |\n|---|---|\n| U1 |\n", encoding="utf-8")     # of no feature
         for row, count in (("| a |", 1), ("| a | |", 2), ("| a | component:demo/a |", 2)):      # no folder to look at
             with self.subTest(row=row):
                 w.rows[0] = row
