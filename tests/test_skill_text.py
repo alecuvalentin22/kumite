@@ -2323,7 +2323,7 @@ class RulesOf0114Tests(unittest.TestCase):
         self.on_line("skill", "handover", "- `next.md`:", "each running agent and each other wait, one line each, with its deadline")
         self.on_line("skill", "oversee", "- The main session and a lead wait for registered runs",
                      "The main session keeps a `- Wait:` line with a deadline (`conduct.md`, \"While units run\") in its own `next.md` for each open question to a lead.",
-                     "`oversee_check.py` prints what `waits.py` finds, for every open feature.")
+                     "Run `waits.py` on every open feature's focus folder too.")
         self.on_line("skill", "oversee", "  3. While the first answer is `WAIT`",
                      "when the deadline of this wait passes, report it, never stop anything for it")
         for path in _files("skills"):
