@@ -14,13 +14,18 @@ Changes in your own checkout that are not committed are not taken over: kumite d
 
 ## Pause
 
+If no kumite work is open in this chat (no lead worktree, no portfolio), there is nothing to pause. The session says so in one
+line and writes no file, in your own checkout or elsewhere. In one more line it says what you can do: just close the chat, or
+say what to keep. Else:
+
 1. Nothing new starts.
 2. The session waits for the agents, also for those that save their own answer. You may say `now`: then each is ended and
    logged as `interrupted:`. What an implementer left in its worktree is then committed on its branch as
    `unfinished: <what>`, and logged as found and not reviewed.
 3. The session shows that its own runs are gone: `python3 <kit>/tools/run_limited.py --left` (`--left --help` has the form).
 4. The rows of the stopped units become `blocked (stopped)`.
-5. The leads hand back and are stopped (`oversee.md`, "Start or replace a lead").
+5. The leads hand back and are stopped (`oversee.md`, "Start or replace a lead"), but in a pause no next lead starts. The
+   folder waits with its marker, and that part of `oversee.md` goes on from there at going on.
 6. The session reads the list below by hand. Each thing found is settled first, or it is written into the start file under
    `Open`, with what the next session does about it. What was not read is written under `Not read`.
 7. It writes the start file and answers with the line in the table.
@@ -30,16 +35,36 @@ Changes in your own checkout that are not committed are not taken over: kumite d
 For the folder of each feature and for `.kumite/focus/main/`:
 
 - a. `next.md`: the part `Running agents` and each `- Wait:` line.
-- b. `log.md`: an Intent with no Result after it. The log of a quick lane, `.kumite/lane/<branch>/log.md` in the project
+- b. `log.md`: an Intent with no Result after it (search 1). The log of a quick lane, `.kumite/lane/<branch>/log.md` in the project
   checkout, is read in the same way.
 - c. `units.md`: a row in state `planned (dispatching)`, `blocked (orphaned)`, `running` or `review`.
 - d. `git worktree list` of each repository, and `git status` in each worktree that it lists: changed or untracked files
   outside `.kumite/`. A worktree that is missing or cannot be read is written down as that.
-- e. `log.md` and `inbox.md`: a registered run with no exit file.
+- e. `log.md` and `inbox.md`: a registered run with no exit file (search 2).
 - f. The portfolio: a row in state `starting`, `running`, `paused` or `halted`, its `lead` cell, and the last stop line of
   that lead.
-- g. What no file lists in one place: worktrees and paths named only in briefs, log lines and the charter; temporary paths
-  in the next steps; repositories that nobody named; agents and background commands in the task list of this chat.
+- g. What no file lists in one place: worktrees and paths named only in briefs and the charter; temporary paths in the next
+  steps; repositories that nobody named; agents and background commands in the task list of this chat. Paths that stand only
+  in log lines are named by the lead at its hand-back, else they go under `Not read`.
+
+A main session reads no other line of a feature's `log.md` than what these two searches print, and never the whole log
+(`oversee.md`, "What the main session reads"). Run them in the folder of the log.
+
+Search 1, each Intent with no closing Result, with the number of its entry. The Intent to write `HANDED-BACK` is printed
+too: its Result is the last line of the marker.
+
+```
+awk '/^## [0-9]+ -/ {n = $2} /^[0-9]+[.] / {n = $1 + 0} /^- Intent:/ {o[n] = $0}
+  /^- Result:/ && !/^- Result: *running/ {s = $0; while (match(s, /[(]intent +[0-9]+[)]/)) {
+    t = substr(s, RSTART, RLENGTH); gsub(/[^0-9]/, "", t); delete o[t]; s = substr(s, RSTART + RLENGTH)}}
+  END {for (n in o) print n ": " o[n]}' log.md
+```
+
+Search 2, each registered run whose exit file is not there; without an `inbox.md` leave that name out:
+
+```
+grep -h '^- Run: ' log.md inbox.md | while IFS= read -r l; do [ -e "${l##*| exit file: }" ] || printf '%s\n' "$l"; done
+```
 
 ## The start file
 
@@ -56,7 +81,7 @@ Kit: <value>
 Portfolio: <path, or none>
 
 ## Folders
-- <path of the focus folder> | log.md: <line count> lines, sha256 <sha256>
+- <path of the focus folder, or of a quick lane's folder> | log.md: <line count> lines, sha256 <sha256>
 
 ## Worktrees
 - <path> | <branch> | <head> | <what `git status` showed, missing, or cannot be read>
@@ -76,7 +101,7 @@ With nothing to list, `Open` and `Not read` say `none found by hand`.
 ## Go on
 
 1. The session reads the start file and the same list again, and compares by hand.
-2. For each `log.md`, the first lines, as many as recorded, must have the recorded sha256:
+2. For each `log.md` that the list names, a quick lane's too, the first lines, as many as recorded, must have the recorded sha256:
    `head -n <count> log.md | shasum -a 256`. If one has another, the session says `edited: <path>`, starts nothing and asks.
 3. Every other difference is logged and counted in the answer.
 4. A go for a gate or a merge that was given only in the old chat is asked for again. What the charter records stands.

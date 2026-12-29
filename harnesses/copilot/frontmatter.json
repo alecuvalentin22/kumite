@@ -11,7 +11,7 @@
     "budget": {"name": "budget", "description": "Record what each agent run cost, check the room left before each start, and print a cost table at each checkpoint."},
     "oversee": {"name": "oversee", "description": "Run several features at once, one lead each, through Agora, with a portfolio, a cap on leads and units, a load rule, rulings and stops, and one owner inbox."},
     "walkthrough": {"name": "walkthrough", "description": "Write a tour of a change that leads a person through every hunk, stop by stop, and check it against the real diff."},
-    "move": {"name": "move", "description": "Pause the work, go on from a start file in another chat, or take up a newer kumite in this one. The session reads by hand; no tool looks at an open pause."},
+    "move": {"name": "move", "description": "Pause the work, and go on from a start file in a new chat. The session reads by hand; no tool looks at an open pause."},
     "kumite": {"name": "kumite", "description": "Entry point for any request that starts with 'use kumite' or 'kumite'. It picks the route (quick lane, split, conduct, integrate, focus folder, spar, arbiter, budget), works in a new worktree, reviews, and stops before any push or deploy. It steps aside when the work does not fit."}
   },
   "agents": {

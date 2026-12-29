@@ -8,6 +8,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_git  # noqa: E402,F401
 
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -88,6 +90,35 @@ class MoveTextTests(unittest.TestCase):
             for name in ("move.py", "carry.py", "use kumite from here"):
                 self.assertNotIn(name, text, path.name)
 
+    def test_a_pause_with_nothing_open_no_next_lead_the_two_searches_and_an_orphaned_unit(self):
+        page, skill, oversee = flat(PAGE), read(SKILL), read("kit/skills/oversee.md")
+        # Wrong version: a start file with no place of its own, which then lands in the person's checkout.
+        self.assertIn("(no lead worktree, no portfolio), there is nothing to pause. The session says so in one line and writes no file, "
+                      "in your own checkout or elsewhere.", page)
+        self.assertIn("No lead worktree and no portfolio: write no file; say that there is nothing to pause: close the chat, or say what to keep.", skill)
+        # Wrong version: "Start or replace a lead" followed whole, which starts the next lead in the pause.
+        self.assertIn("but in a pause no next lead starts. The folder waits with its marker,", page)
+        # Wrong version: an exception that lets the main session read the log at any time, or whole.
+        self.assertIn("neither prints a log line (`run_ends.py` apart): `wc -l log.md` and `head -n <count> log.md | shasum -a 256`. One exception, only while "
+                      "the list of `<kit>/docs/move.md` is read: its two searches print Intents with no Result and registered runs with no exit file.\n", oversee)
+        # Wrong version: the restart line alone, which sends an orphaned unit to `planned` before its `ended` ruling.
+        self.assertIn('- On a restart the unit (`blocked (orphaned)`: "Units" below first) goes to `planned`', oversee)
+        self.assertIn("- Units: before settling or restarting a `planned (dispatching)`, `running`, `review` or `blocked (orphaned)` unit,", oversee)
+        # The two searches of the page, run on a small log. Wrong version: a start entry with result `running` closes its Intent.
+        one, two = re.findall(r"^```\n((?:awk|grep) .*?)^```$", read(PAGE), re.M | re.S)
+        done = "## 1 - 2026-12-29 10:00\n\n- Intent: U1 | run: a\n\n2. 2026-12-29 10:05\n\n- Result: pass - ok | new files: as listed (intent 1)\n"
+        started = "- Intent: U2 | run: b\n\n## 3 - 2026-12-29 10:10\n\n- Result: running - start U2 (intent 2)\n- Done: a line of the log\n"
+        runs = "- Run: r1 | exit file: runs/r1.exit\n- Run: r2 | exit file: runs/r 2.exit\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "runs").mkdir()
+            (Path(tmp) / "runs" / "r1.exit").write_text("0\n", encoding="utf-8")
+            (Path(tmp) / "inbox.md").write_text("", encoding="utf-8")
+            for log, want in ((done, ("", "")), (done + started + runs, ("2: - Intent: U2 | run: b\n", "- Run: r2 | exit file: runs/r 2.exit\n"))):
+                (Path(tmp) / "log.md").write_text(log, encoding="utf-8")
+                for command, printed in zip((one, two), want):
+                    got = subprocess.run(["sh", "-c", command], cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+                    self.assertEqual((got.stdout, got.stderr), (printed, ""), command[:4])
+
     def test_each_text_that_says_restart_for_a_new_kit_names_the_other_way(self):
         for rel, phrase in OTHER_WAY:
             self.assertIn(phrase, read(rel), rel)
@@ -95,7 +126,7 @@ class MoveTextTests(unittest.TestCase):
         self.assertNotIn("reload", read("harnesses/copilot/kit-location.md"))
 
     def test_the_reload_has_its_two_conditions(self):
-        self.assertIn("Only while no agent runs and no chain is open on the old version;", read(SKILL))
+        self.assertIn("3. **A newer kumite.** `/reload-plugins`, then `use kumite`, only while no agent runs and no chain is open on the old version;", read(SKILL))
         for rel in (PAGE, "docs/oversee.md", "docs/quick-lane.md", "docs/reference.md", "README.md"):
             self.assertRegex(flat(rel), r"no agent runs and no chain is open on the old version", rel)
         self.assertIn("Copilot and Codex have no reload: there you restart.", flat(PAGE))

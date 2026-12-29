@@ -360,8 +360,8 @@ class ReplaceTests(Base):
 
     def test_the_units_line_says_when_to_read_the_page(self):
         # Wrong version: a pointer for a lost unit only, so a new lead never reads the rule for a unit whose wait is met.
-        self.assertIn("- Units: before the new lead settles a unit that is `planned (dispatching)`, `running` or `review`, or a background step of the "
-                      "dead lead, it reads `<kit>/docs/oversee.md`, \"Units of a lead that ended\".", self.replace.splitlines())
+        self.assertIn("- Units: before settling or restarting a `planned (dispatching)`, `running`, `review` or `blocked (orphaned)` unit, or a dead "
+                      "lead's background step, read `<kit>/docs/oversee.md`, \"Units of a lead that ended\".", self.replace.splitlines())
 
     def test_ended_ruling_carries_a_run(self):
         self.has(self.units, "`ended <unit> <run>`")
