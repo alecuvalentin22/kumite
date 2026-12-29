@@ -16,6 +16,7 @@ Version 0.1.12 added two settings for command-line sides; the part "spar" says w
 - Step 12 of `integrate` stands in `docs/clean-up.md`, and the line "Units" of `oversee` in `docs/oversee.md`, since this version, word for word. Whether a live lead opens the page there was not tried.
 - The line on a restart of `oversee` stands in `docs/oversee.md`, "Restart a unit", since this version, word for word. Whether a live lead opens the page there was not tried.
 - Automatic updates of the plugin (README): the steps were read on the official Claude Code pages on 2026-12-26 and not tried here.
+- The rule of `spar` on a disputed fact stands in `docs/review-rounds.md`, part 3, since this version, word for word. Whether a live lead opens the page there was not tried.
 - A newer kumite in a running chat. Seen on 2026-12-29 (toy plugin by `--plugin-dir`, Claude Code 2.1.358): after `/reload-plugins` a skill read again, a new agent and the hook were of the new version; before it all were of the old. Seen on 2026-12-29 with kumite installed from a git marketplace: the same, from the new version's folder; an agent running during the reload finished on the old version; both skill texts then stand in the chat, the newer counts. Not seen: automatic updates, the `/plugin` menu.
 - A pause and a going on (`move`): no run is recorded yet.
 

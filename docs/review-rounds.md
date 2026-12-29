@@ -136,3 +136,10 @@ again; "The review of a mend" in part 1 says what that includes. A full reading 
 This is about what is read, not about whether a review is due: each commit that merges still needs its own `PASS`, or the
 owner's recorded `accepted-residual` after a finished review (`quick-lane.md`, step 8). `spar.md` and `integrate.md` say
 when a new spar or a review of the merge result is due.
+
+## Part 3: a disputed fact in a spar
+
+`kit/skills/spar.md`, "Rules", points here. The rule stands here whole: read it before the table when the two sides
+disagree on a fact that a safe run can decide. "The 6" are the sessions of one spar.
+
+- When the sides disagree on a fact that a safe run can decide (read-only, or on a copy), there is no further argument round. Before the table the lead writes a small test unit: what runs, on which copy, which result means which side is right, and why it is safe (no remote write, copies deleted). An implementer or runner runs it. The lead gives both sides the output in a recheck. All this is part of the same round, also after round 2. A recheck is neither a round nor a rerun: one session of each side, both counted toward the 6. It asks only the numbers on which the sides disagree and which the run decides, never a new finding of round 2. A side's answer there is its one valid answer to that number; if either side gives none, the finding stays open. With fewer than two sessions left there is no recheck: the output goes with the open finding to the arbiter route.

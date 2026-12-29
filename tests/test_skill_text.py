@@ -216,6 +216,7 @@ HAND_BACK = "### Hand-back"
 WHILE_RUNNING = "## While units run"
 HAND_BACK_PAGE = "docs/hand-back.md"
 CLEAN_UP_PAGE = "docs/clean-up.md"
+ROUNDS_PAGE = "docs/review-rounds.md"
 MOVED_STEPS = (3, 5, 6)      # of "The next lead": they stand whole on HAND_BACK_PAGE, the skill says when to read them
 
 
@@ -2297,7 +2298,15 @@ class RulesOf0114Tests(unittest.TestCase):
 
     def test_a_run_settles_a_disputed_fact_in_the_same_round(self):      # 16
         # Wrong version: any one sentence of the rule gone.
+        rule, = [ln for ln in read_kit(ROUNDS_PAGE).splitlines() if ln.startswith("- When the sides disagree on a fact")]
+        # The line of kit/skills/spar.md before the move, without its newline: no word was lost.
+        self.assertEqual(hashlib.sha256(rule.encode("utf-8")).hexdigest(), "3cd4cd9679834656b01c864fa5af00344ca87016bb19cc6c1a410b0cdf99fd26")
+        # Wrong version: a pointer with no "before the table", so the table is made with the fact still disputed.
         self.on_line("skill", "spar", "- When the sides disagree on a fact",
+                     "- When the sides disagree on a fact that a safe run can decide: before the table read `<kit>/docs/review-rounds.md`, part 3. "
+                     "Its recheck counts toward the 6.")
+        self.assertIn("## Part 3: a disputed fact in a spar", read_kit(ROUNDS_PAGE).splitlines())
+        self.assertEqual(missing_phrases(rule, [
                      "- When the sides disagree on a fact that a safe run can decide (read-only, or on a copy), there is no further "
                      "argument round. "
                      "Before the table the lead writes a small test unit: "
@@ -2312,7 +2321,7 @@ class RulesOf0114Tests(unittest.TestCase):
                      "A side's answer there is its one valid answer to that number; "
                      "if either side gives none, the finding stays open. "
                      "With fewer than two sessions left there is no recheck: "
-                     "the output goes with the open finding to the arbiter route.")
+                     "the output goes with the open finding to the arbiter route."]), [])
         self.on_line("skill", "arbiter", "- A spar (`spar.md`) ended",
                      "A disputed fact that a safe run can decide goes through that run first (`spar.md`, \"Rules\"); "
                      "its output comes with the finding.")
