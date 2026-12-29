@@ -275,6 +275,7 @@ class Signals:
 
     def _note(self, number, frame):
         self.got = self.got or number
+    _note.only_notes = True  # for gitrun.starting(): held back there, a first signal would count after a SIGQUIT
 
     def restore(self):
         for number, handler in self.old.items():

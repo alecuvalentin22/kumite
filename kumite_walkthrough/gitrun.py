@@ -87,13 +87,27 @@ def _blocked():
         signal.pthread_sigmask(signal.SIG_SETMASK, was)
 
 
+def _put_back(old, note):
+    """Set the handlers in `old` where `note` still is. _blocked() is for this thread alone: a signal that another
+    thread takes can make a handler that is back raise in here. The others are then set before that goes on."""
+    try:
+        for n, how in old.items():
+            if signal.getsignal(n) is note:
+                signal.signal(n, how)
+    finally:
+        if any(signal.getsignal(n) is note for n in old):
+            _put_back(old, note)
+
+
 @contextlib.contextmanager
 def starting():
     """For the start of a process, inside the `try` that ends it: a handler that raises before the caller knows the
-    process would leave it running. So SIGNALS are only noted here, and their handlers are called at the end of the
-    block. A signal without a handler in Python stays as it is. The process gets the signals as without this block:
-    no program takes over a handler, and nothing is blocked. Outside the main thread Python runs no handler, so there,
-    and on Windows, this does nothing."""
+    process would leave it running. So SIGNALS are only noted here. At the end of the block, once every handler is back,
+    those of the noted signals are called in the order the signals came; the first that raises ends it, so a later one
+    is not called. Not noted are a signal without a handler in Python, one whose handler has `only_notes` (it never
+    raises, and it sees the order itself), and one outside SIGNALS, such as SIGQUIT: its handler can run before that of
+    a noted one. The process gets the signals as without this block: no program takes over a handler, and nothing is
+    blocked. Outside the main thread Python runs no handler, so there, and on Windows, this does nothing."""
     if WINDOWS or threading.current_thread() is not threading.main_thread():
         yield
         return
@@ -105,14 +119,15 @@ def starting():
         with _blocked():
             for n in SIGNALS:
                 how = signal.getsignal(n)
-                if callable(how):  # not SIG_IGN, SIG_DFL or None
+                if callable(how) and not getattr(how, "only_notes", False):  # callable: not SIG_IGN, SIG_DFL or None
                     old[n] = how
                     signal.signal(n, note)
         yield
     finally:
-        with _blocked():  # so that each handler is back before one of them raises
-            for n, how in old.items():
-                signal.signal(n, how)
+        try:
+            with _blocked():  # so that each handler is back before one of them raises
+                _put_back(old, note)
+        finally:  # not in _blocked(): a handler may start a process
             for what in noted:
                 old[what[0]](*what)
 

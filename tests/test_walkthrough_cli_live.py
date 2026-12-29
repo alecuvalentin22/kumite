@@ -41,13 +41,14 @@ sys.exit(cli.main(sys.argv[1:]))
 """ % str(ROOT)
 SAY = '#!/bin/sh\necho $$ >> "%s"\ncat >> "%s"\nexec sleep 300\n'
 # A popup whose server has other settings than the caller. q comes once a text is in a file: in what the popup shows, or
-# in what was heard. After 30 seconds it comes in any case, so that a test that waits for nothing ends, and is red.
+# in what was heard. After 30 seconds it comes in any case, so that a test that waits for nothing ends. Only when the
+# text came is there a file `came`: a test that does not find it is red.
 TMUX = """#!%s
 import subprocess, sys, time
 if sys.argv[1:] == ["-V"]:
     print("tmux 3.4")
     sys.exit(0)
-seen, place, text = %r
+seen, place, text, came = %r
 with open(seen, "wb") as out:
     run = subprocess.Popen(["/bin/sh", "-c", sys.argv[-1]], stdin=subprocess.PIPE, stdout=out, env={"PATH": "/nonexistent"})
 def there():
@@ -59,6 +60,8 @@ def there():
 end = time.monotonic() + 30
 while run.poll() is None and time.monotonic() < end and not there():
     time.sleep(0.05)
+if there():
+    open(came, "w").close()
 run.communicate(b"q\\n")
 """
 AUTO = "walkthrough: --auto has no effect: it needs a terminal for the keys, and on Windows the full screen\n"
@@ -89,9 +92,14 @@ class LiveTests(Base):
         path.chmod(0o755)
 
     def popup(self, text, heard=False):
-        """The stand-in for tmux; q comes once the popup shows the text, or once it was heard."""
-        seen = os.path.join(self.repo.dir, "popup")
-        self.script("tmux", TMUX % (sys.executable, (seen, str(self.said) if heard else seen, text)))
+        """The stand-in for tmux; q comes once the popup shows the text, or once it was heard. After the run: text_came()."""
+        seen, self.came = os.path.join(self.repo.dir, "popup"), Path(self.repo.dir, "came")
+        if self.came.exists():
+            self.came.unlink()
+        self.script("tmux", TMUX % (sys.executable, (seen, str(self.said) if heard else seen, text, str(self.came))))
+
+    def text_came(self):
+        self.assertTrue(self.came.exists(), "the text that the popup waits for never came")
 
     def heard(self):
         return self.said.read_text(encoding="utf-8") if self.said.exists() else ""
@@ -258,6 +266,7 @@ class LiveTests(Base):
             with self.subTest(flags=flags, env=env):
                 self.popup(self.story() if heard else "Stop 1 of", heard)
                 code, shown = self.run_it(self.args + ["--popup", "--plain"] + flags, env=dict(env, TMUX="x,1,0"))
+                self.text_came()
                 self.assertEqual((code, self.story() in self.heard()), (0, heard), shown)
                 self.none_left(int(heard))
             if heard:
@@ -284,6 +293,7 @@ class LiveTests(Base):
     def test_demo_in_a_popup(self):
         self.popup("Stop 1 of 3")
         code, shown = self.run_it(["demo", "--popup", "--plain"], env={"TMUX": "x,1,0"})
+        self.text_came()
         self.assertEqual((code, shown.count("\n"), os.listdir(self.temp)), (0, 1, []), shown)
 
     def test_demo_has_the_options_of_view_but_no_place(self):

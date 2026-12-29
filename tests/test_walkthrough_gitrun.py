@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 import walkthrough_fixture as fixture  # noqa: E402
-from kumite_walkthrough import Problem, diff, gitrun, popup, speech  # noqa: E402
+from kumite_walkthrough import Problem, diff, gitrun, popup, speech, viewer_curses  # noqa: E402
 
 ID = re.compile(r"^([0-9a-f]{40}|[0-9a-f]{64})$")
 LINES = "".join("line %d\n" % i for i in range(1, 31))
@@ -311,6 +311,88 @@ class GitRunTests(unittest.TestCase):
                     self.assertIs(type(err), want)
                     self.assertEqual(after, [popup._late] * len(popup.SIGNALS))
                     child.stdin.close()
+
+    @unittest.skipIf(os.name == "nt", "a signal to itself ends a process of Windows")
+    def test_the_first_signal_counts_in_the_full_screen_also_when_the_second_is_sigquit(self):
+        signals = viewer_curses.Signals()
+        try:
+            with gitrun.starting():
+                os.kill(os.getpid(), signal.SIGINT)
+                os.kill(os.getpid(), signal.SIGQUIT)
+        finally:
+            signals.restore()
+        self.assertEqual(signals.got, signal.SIGINT)
+
+    def state(self):
+        """The handlers of SIGNALS, and the signals that are blocked."""
+        return [signal.getsignal(n) for n in gitrun.SIGNALS], signal.pthread_sigmask(signal.SIG_BLOCK, ())
+
+    def handlers(self, *work):
+        """For this test each of SIGNALS gets a handler of its own, which calls work with the number."""
+        for n in gitrun.SIGNALS:
+            self.addCleanup(signal.signal, n, signal.signal(n, lambda number, frame: [do(number) for do in work]))
+
+    @unittest.skipIf(os.name == "nt", "Windows has no signal mask")
+    def test_every_handler_is_put_back_when_one_raises_in_between(self):
+        class Stop(Exception):
+            pass
+
+        def stop(number):
+            raise Stop(number)
+        called, real = [], signal.signal
+        self.handlers(called.append, stop)
+        before = self.state()
+        for put_first in (True, False):  # signal.signal itself lets a handler run before it sets the new one
+            for noted in ((), (signal.SIGTERM,)):
+                with self.subTest(put_first=put_first, noted=noted):
+                    raised = []
+                    del called[:]
+
+                    def put(number, how):
+                        if how in before[0] and not raised:
+                            raised.append(number)
+                            if put_first:
+                                real(number, how)
+                            how(number, None)
+                        return real(number, how)
+                    try:
+                        with mock.patch.object(signal, "signal", put), self.assertRaises(Stop) as ctx, gitrun.starting():
+                            for number in noted:
+                                os.kill(os.getpid(), number)
+                        self.assertEqual(self.state(), before)
+                    finally:
+                        for number, how in zip(gitrun.SIGNALS, before[0]):
+                            real(number, how)
+                    self.assertEqual(called, raised + list(noted))  # a noted one is not lost
+                    self.assertEqual(ctx.exception.args, (called[-1],))
+
+    @unittest.skipIf(os.name == "nt", "a signal to itself ends a process of Windows")
+    def test_a_start_that_fails_leaves_the_handlers_and_the_mask(self):
+        repo = fixture.make(self)
+        speaker = speech.Speaker("darwin", lambda name: "/no/such/say", lambda text: None)
+        for work, plain in ((lambda: gitrun.run(repo.top, ["x"]), Problem), (lambda: speaker.speak("hi"), None)):
+            for noted, want in ((), plain), ((signal.SIGTERM,), popup.Ended):
+                def fails(*args, **kw):
+                    for number in noted:
+                        os.kill(os.getpid(), number)
+                    raise FileNotFoundError(2, "No such file or directory")
+                with self.subTest(plain=plain, noted=noted), popup.signals():
+                    mask, err = self.state()[1], None
+                    with mock.patch.object(subprocess, "Popen", fails):
+                        try:
+                            work()
+                        except BaseException as got:
+                            err = got
+                    self.assertEqual(self.state(), ([popup._late if noted else popup._stop] * len(gitrun.SIGNALS), mask))
+                    self.assertIs(type(err), want or type(None))
+
+    @unittest.skipIf(os.name == "nt", "Windows has no signal mask")
+    def test_a_process_that_a_handler_starts_has_no_signal_blocked(self):
+        code, got = "import signal as s; print(sorted(map(int, s.pthread_sigmask(s.SIG_BLOCK, ()))))", []
+        self.handlers(lambda number: got.append(subprocess.run([sys.executable, "-c", code], stdout=subprocess.PIPE).stdout))
+        with gitrun.starting():
+            os.kill(os.getpid(), signal.SIGTERM)
+        self.assertEqual(got, [b"[]\n"])
 
     @unittest.skipIf(os.name == "nt", "Windows has no signal mask")
     def test_git_gets_the_signals_as_they_were(self):
