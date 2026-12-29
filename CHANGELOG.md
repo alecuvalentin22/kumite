@@ -4,6 +4,7 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 ## 0.1.14 - not released yet
 
+- **Changed, and you may have to act: Python 3.9 is no longer supported.** kumite needs Python 3.13 or later. CI runs the tests with Python 3.13 and 3.14. What to do: run `python3 --version`; if it names an older version, install Python 3.13 or later, so that `python3` is that one.
 - A stopped run shows what is left of it (#18): `tools/run_limited.py --left --mark <folder or id> [--group <pgid>]` lists each process that carries the mark or only shares the group, and says which. It sends no signal. `conduct.md`: a run counts as stopped only with an empty list, or with each entry named that is not the run's.
 - `tools/lead_handover.py mark` refuses a `next.md` over 6,144 bytes and says what to move where (#20); `check` still only notes it.
 - `kit/skills` and `kit/agents` without the walkthrough hold 22,196 words, against 22,148 in 0.1.13.

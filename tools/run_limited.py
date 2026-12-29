@@ -5,7 +5,7 @@
                  -- <command> [<argument> ...]
   run_limited.py --left --mark <folder or id> [--group <pgid>]      list what is left of a stopped run
 
-Standard library only, Python 3.9, macOS and Linux. The command sees the file named by
+Standard library only, Python 3.13 or later, macOS and Linux. The command sees the file named by
 --stdin as its stdin, or an empty one (/dev/null); never the caller's. Its stdout and stderr
 are the caller's. --minutes may be a decimal number above 0. --files sets the limit of open
 files (soft and hard) for the command, at most the caller's own hard limit.

@@ -3,7 +3,7 @@
 
   run_ends.py [--file <path>]... [--focus <folder>]... [--wait <minutes>]
 
-Standard library only, Python 3.9. Read-only: it writes no file and stops, starts or messages
+Standard library only, Python 3.13 or later. Read-only: it writes no file and stops, starts or messages
 nothing. It reads each --file, and log.md and inbox.md of each --focus folder where they exist;
 at least one source is needed. Two lines count:
   - Run: <id> | exit file: <path>            registers a run, before it starts

@@ -186,12 +186,12 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
 
     def test_readme_and_changelog_name_the_python_versions_of_ci(self):
-        # Wrong version: "Python 3.9 and with Python 3.13", with 3.14 in the matrix.
+        # Wrong version: a matrix that still holds 3.9, beside texts that name 3.13 and 3.14 only.
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         named = re.findall(r'"([\d.]+)"', re.search(r"python-version: \[(.*)\]", ci).group(1))
         phrase = "Python " + ", ".join(named[:-1]) + " and " + named[-1]
         self.assertIn("in CI on ubuntu-24.04 with " + phrase, reference_section("What you need"))
-        self.assertIn("CI runs the tests with " + phrase, latest())
+        self.assertIn("CI runs the tests with " + phrase, newest())
 
     def test_readme_and_changelog_say_the_same_of_windows_and_wsl(self):
         # Wrong version: "WSL is not tested.", or the one run by hand named a second time as a run on Linux.

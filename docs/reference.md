@@ -6,7 +6,7 @@ the text start at the top folder of the repository. What was not run is in `docs
 
 ## What you need
 
-The tests run in CI on ubuntu-24.04 with Python 3.9, 3.13 and 3.14. On macOS they are run by hand by the author. Windows is not supported and not tested. The test suite passes on Ubuntu 24.04 under WSL 2 (run by hand, Python 3.13 and 3.14); using the kit there is not tested.
+kumite needs Python 3.13 or later; the versions between 3.9 and 3.13 are not tested. The tests run in CI on ubuntu-24.04 with Python 3.13 and 3.14. On macOS they are run by hand by the author. Windows is not supported and not tested. The test suite passes on Ubuntu 24.04 under WSL 2 (run by hand, Python 3.13 and 3.14); using the kit there is not tested.
 
 The kit calls these tools: `python3`, a POSIX shell, `git`, `find`, `ps`, `shasum` and `uptime`. Three steps also read the machine: `sysctl` or `/proc/sys/fs/file-nr` for the open files (`conduct.md`), and `lsof` for the clean-up after a merge (`integrate.md`) and for the focus doctor (`tools/focus_doctor.py`).
 
