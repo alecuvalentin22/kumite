@@ -8,8 +8,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_git  # noqa: E402,F401
 
 import re
-import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -70,7 +68,7 @@ class MoveTextTests(unittest.TestCase):
     def test_the_log_of_a_quick_lane_is_on_the_list_and_the_start_file_has_a_place_with_no_portfolio(self):
         # Wrong version: only the logs of focus folders are read; or a path that means nothing in a chat started elsewhere.
         logs = flat(PAGE).split(" - b. ")[1].split(" - c. ")[0]
-        self.assertIn("The log of a quick lane, `.kumite/lane/<branch>/log.md` in the project checkout, is read in the same way.", logs)
+        self.assertIn("A session that is its own lead reads its own log, that of a quick lane too (`.kumite/lane/<branch>/log.md` in the project checkout)", logs)
         self.assertIn("With no portfolio, `.kumite/focus/main/` lies in the lead's own worktree (`kumite.md`, \"Focus folder\"). "
                       "The line that you type later holds the full path of the start file.", flat(PAGE))
         self.assertNotIn("go on from .kumite/", read(PAGE))
@@ -90,34 +88,30 @@ class MoveTextTests(unittest.TestCase):
             for name in ("move.py", "carry.py", "use kumite from here"):
                 self.assertNotIn(name, text, path.name)
 
-    def test_a_pause_with_nothing_open_no_next_lead_the_two_searches_and_an_orphaned_unit(self):
+    def test_a_pause_with_nothing_open_a_lane_no_next_lead_who_reads_a_log_and_an_orphaned_unit(self):
         page, skill, oversee = flat(PAGE), read(SKILL), read("kit/skills/oversee.md")
         # Wrong version: a start file with no place of its own, which then lands in the person's checkout.
-        self.assertIn("(no lead worktree, no portfolio), there is nothing to pause. The session says so in one line and writes no file, "
+        self.assertIn("no lead worktree and no portfolio there is nothing to pause. The session says so in one line and writes no file, "
                       "in your own checkout or elsewhere.", page)
-        self.assertIn("No lead worktree and no portfolio: write no file; say that there is nothing to pause: close the chat, or say what to keep.", skill)
+        self.assertIn("say that there is nothing to pause: close the chat, or say what to keep.", skill)
         # Wrong version: "Start or replace a lead" followed whole, which starts the next lead in the pause.
         self.assertIn("but in a pause no next lead starts. The folder waits with its marker,", page)
-        # Wrong version: an exception that lets the main session read the log at any time, or whole.
-        self.assertIn("neither prints a log line (`run_ends.py` apart): `wc -l log.md` and `head -n <count> log.md | shasum -a 256`. One exception, only while "
-                      "the list of `<kit>/docs/move.md` is read: its two searches print Intents with no Result and registered runs with no exit file.\n", oversee)
+        # Wrong version: a lane that is told "nothing to pause", as if nothing were open.
+        self.assertIn("A quick lane that was started by its own name (its log in `.kumite/lane/<branch>/`, no lead worktree, no portfolio) is not paused. "
+                      "The session says so in one line, names the log and writes no file. With no such lane, no lead worktree and no portfolio", page)
+        self.assertIn("A quick lane started by its own name (log in `.kumite/lane/`) is not paused: say so and name the log. With none, say", skill)
+        # Wrong version: an exception behind the ban, so that the main session reads lines of a feature's log.
+        self.assertIn("- Two commands touch the log, and neither prints a log line (`run_ends.py` apart): `wc -l log.md` and "
+                      "`head -n <count> log.md | shasum -a 256`.", oversee.splitlines())
+        self.assertIn("A lead reads its own `log.md` for it before it hands back, and writes what it finds into `next.md`; the main session reads `next.md`. "
+                      "A session that is its own lead reads its own log,", page)
+        self.assertIn("- e. A registered run with no exit file: read in `log.md` and `inbox.md`, and written down, as in b.", page)
+        self.assertIn("A path that stands only in log lines is found and written down as in b.", page)
+        self.assertIn("After a lead that ended without a hand-back the open steps in its log are not known. The start file says so under `Not read`, "
+                      "and the next lead reads that log first.", page)
         # Wrong version: the restart line alone, which sends an orphaned unit to `planned` before its `ended` ruling.
         self.assertIn('- On a restart the unit (`blocked (orphaned)`: "Units" below first) goes to `planned`', oversee)
         self.assertIn("- Units: before settling or restarting a `planned (dispatching)`, `running`, `review` or `blocked (orphaned)` unit,", oversee)
-        # The two searches of the page, run on a small log. Wrong version: a start entry with result `running` closes its Intent.
-        one, two = re.findall(r"^```\n((?:awk|grep) .*?)^```$", read(PAGE), re.M | re.S)
-        done = "## 1 - 2026-12-29 10:00\n\n- Intent: U1 | run: a\n\n2. 2026-12-29 10:05\n\n- Result: pass - ok | new files: as listed (intent 1)\n"
-        started = "- Intent: U2 | run: b\n\n## 3 - 2026-12-29 10:10\n\n- Result: running - start U2 (intent 2)\n- Done: a line of the log\n"
-        runs = "- Run: r1 | exit file: runs/r1.exit\n- Run: r2 | exit file: runs/r 2.exit\n"
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "runs").mkdir()
-            (Path(tmp) / "runs" / "r1.exit").write_text("0\n", encoding="utf-8")
-            (Path(tmp) / "inbox.md").write_text("", encoding="utf-8")
-            for log, want in ((done, ("", "")), (done + started + runs, ("2: - Intent: U2 | run: b\n", "- Run: r2 | exit file: runs/r 2.exit\n"))):
-                (Path(tmp) / "log.md").write_text(log, encoding="utf-8")
-                for command, printed in zip((one, two), want):
-                    got = subprocess.run(["sh", "-c", command], cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
-                    self.assertEqual((got.stdout, got.stderr), (printed, ""), command[:4])
 
     def test_each_text_that_says_restart_for_a_new_kit_names_the_other_way(self):
         for rel, phrase in OTHER_WAY:

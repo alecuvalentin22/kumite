@@ -14,9 +14,14 @@ Changes in your own checkout that are not committed are not taken over: kumite d
 
 ## Pause
 
-If no kumite work is open in this chat (no lead worktree, no portfolio), there is nothing to pause. The session says so in one
+A quick lane that was started by its own name (its log in `.kumite/lane/<branch>/`, no lead worktree, no portfolio) is not
+paused. The session says so in one line, names the log and writes no file.
+
+With no such lane, no lead worktree and no portfolio there is nothing to pause. The session says so in one
 line and writes no file, in your own checkout or elsewhere. In one more line it says what you can do: just close the chat, or
-say what to keep. Else:
+say what to keep.
+
+In every other case:
 
 1. Nothing new starts.
 2. The session waits for the agents, also for those that save their own answer. You may say `now`: then each is ended and
@@ -35,36 +40,21 @@ say what to keep. Else:
 For the folder of each feature and for `.kumite/focus/main/`:
 
 - a. `next.md`: the part `Running agents` and each `- Wait:` line.
-- b. `log.md`: an Intent with no Result after it (search 1). The log of a quick lane, `.kumite/lane/<branch>/log.md` in the project
-  checkout, is read in the same way.
+- b. An Intent with no Result after it. A lead reads its own `log.md` for it before it hands back, and writes what it finds
+  into `next.md`; the main session reads `next.md`. A session that is its own lead reads its own log, that of a quick lane too
+  (`.kumite/lane/<branch>/log.md` in the project checkout), and so does the main session with the log of its own folder.
 - c. `units.md`: a row in state `planned (dispatching)`, `blocked (orphaned)`, `running` or `review`.
 - d. `git worktree list` of each repository, and `git status` in each worktree that it lists: changed or untracked files
   outside `.kumite/`. A worktree that is missing or cannot be read is written down as that.
-- e. `log.md` and `inbox.md`: a registered run with no exit file (search 2).
+- e. A registered run with no exit file: read in `log.md` and `inbox.md`, and written down, as in b.
 - f. The portfolio: a row in state `starting`, `running`, `paused` or `halted`, its `lead` cell, and the last stop line of
   that lead.
 - g. What no file lists in one place: worktrees and paths named only in briefs and the charter; temporary paths in the next
-  steps; repositories that nobody named; agents and background commands in the task list of this chat. Paths that stand only
-  in log lines are named by the lead at its hand-back, else they go under `Not read`.
+  steps; repositories that nobody named; agents and background commands in the task list of this chat. A path that
+  stands only in log lines is found and written down as in b.
 
-A main session reads no other line of a feature's `log.md` than what these two searches print, and never the whole log
-(`oversee.md`, "What the main session reads"). Run them in the folder of the log.
-
-Search 1, each Intent with no closing Result, with the number of its entry. The Intent to write `HANDED-BACK` is printed
-too: its Result is the last line of the marker.
-
-```
-awk '/^## [0-9]+ -/ {n = $2} /^[0-9]+[.] / {n = $1 + 0} /^- Intent:/ {o[n] = $0}
-  /^- Result:/ && !/^- Result: *running/ {s = $0; while (match(s, /[(]intent +[0-9]+[)]/)) {
-    t = substr(s, RSTART, RLENGTH); gsub(/[^0-9]/, "", t); delete o[t]; s = substr(s, RSTART + RLENGTH)}}
-  END {for (n in o) print n ": " o[n]}' log.md
-```
-
-Search 2, each registered run whose exit file is not there; without an `inbox.md` leave that name out:
-
-```
-grep -h '^- Run: ' log.md inbox.md | while IFS= read -r l; do [ -e "${l##*| exit file: }" ] || printf '%s\n' "$l"; done
-```
+After a lead that ended without a hand-back the open steps in its log are not known. The start file says so under
+`Not read`, and the next lead reads that log first.
 
 ## The start file
 
