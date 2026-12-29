@@ -53,7 +53,8 @@ when the charter has an `Agora:` line and the `hand-over` cell is `none`: make t
 reads files only and never writes the portfolio. For a feature whose charter has no `Agora:` line, pass `--offered-at none`; the state to write is then `starting (try <n>, offered_at none)`. Do not pass `none` for a feature that uses Agora. The template is `examples/portfolio.md`.
 
 A bad row or table of a `units.md` is named with the file's full path and the line. One run names all of them, of every
-feature in the portfolio, also when the portfolio's row of that feature is bad too.
+feature in the portfolio. Behind a portfolio row with a wrong number of cells they are named too, if its second cell is
+the folder; the exit is then 1, as for that row alone.
 
 ## Waits and their deadlines
 
@@ -121,7 +122,8 @@ The next lead starts no new work before the second answer is `YES`; what it does
 
 - Not run live, and checked by no tool: the message to a running agent after a hand-over, the rule for a new kit, and
   whether the `lead` cell names the right lead. Not run live either: the main session's own folder; of it
-  `oversee_check.py` looks only at the waits in its `next.md`. `oversee_check.py` sees only whether the
+  `oversee_check.py` reads only `next.md`, for its waits, and `charter.md` when there is no `next.md` and no `log.md`,
+  which means that the work has not begun. `oversee_check.py` sees only whether the
   `lead` and `hand-over` cells of a row are empty, and only if its charter has an `Agora:` line; it accepts `none`,
   but not in the `hand-over` cell at `--start`.
 - What ran live, without Agora and with it, is at the top of this page. No record of the run with Agora is published, and

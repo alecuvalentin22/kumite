@@ -23,8 +23,10 @@ for one that cannot be read, as waits.py finds them: for each row that is not `d
 and for focus/main/ beside the portfolio, if it is there; a folder that two rows name is shown
 once. These lines change no exit code and refuse nothing.
 
-A bad row or table of a units.md is named with the full path and the line; all of them, of
-every feature, are printed in one run, also when the feature's own row is bad.
+A bad row or table of a units.md is named with the full path and the line as an editor counts it;
+all of them, of every feature, are printed in one run. The first line on stderr decides between 1
+and 2. Behind a portfolio row with a wrong number of cells they are printed too, if its second
+cell is the folder, but the exit is that row's 1.
 
 Exit codes: 0 ok, 1 a bad row or a count over its limit (one line per problem on
 stderr), 2 a usage error, a file or folder that cannot be read, a table of units.md with
@@ -72,11 +74,10 @@ AGORA_VALUE = re.compile(r"^\s*[-*]?\s*Agora:(.*)$", re.I)
 COMMENT = re.compile(r"<!--.*?(?:-->|$)")
 HASH_COMMENT = re.compile(r"(?:^|\s)#.*$")
 WHOLE = re.compile(r"^[0-9]+")
-DIGITS = 18                  # a longer number is refused: Python converts no text of any length to a number
 
 
 class Usage(Exception):
-    """A usage error or an unreadable file: exit 2. One argument for each line to print."""
+    """A usage error or an unreadable file: exit 2."""
 
 
 class Row:
@@ -87,7 +88,7 @@ class Row:
         self.name = self.feature or "line %d" % number
         self.state = None            # (name, try or None, offered_at or None)
         self.cap = None
-        self.charter_cap = None      # also None: the charter's number is too long
+        self.charter_cap = None
         self.agora = True
         self.active = 0
 
@@ -100,8 +101,19 @@ def cell_text(raw):
 
 
 def whole(digits):
-    """The number, or None if it has too many digits."""
-    return int(digits) if len(digits) <= DIGITS else None
+    """The number, or None if this Python does not convert so many digits."""
+    try:
+        return int(digits)
+    except ValueError:
+        return None
+
+
+def numbered(text):
+    """(line number as an editor counts, line) of each line that str.splitlines cuts."""
+    number = 1
+    for line, full in zip(text.splitlines(), text.splitlines(True)):
+        yield number, line
+        number += full[len(line):] in ("\n", "\r\n", "\r")       # a form feed and the like end no editor's line
 
 
 def read(path, what):
@@ -123,7 +135,7 @@ def parse_portfolio(text):
     """Return (heads, rows, problems)."""
     heads, rows, problems = {}, [], []
     header_seen = False
-    for number, line in enumerate(waits.lines_of(text), 1):
+    for number, line in numbered(text):
         s = line.strip()
         if s.startswith("|"):
             cells = split_row(s)
@@ -145,7 +157,7 @@ def parse_portfolio(text):
         if not re.match(pattern, value):
             problems.append("head line `%s:` is missing or is not a number" % key)
         elif key != "load" and whole(value) is None:
-            problems.append("head line `%s:` has more than %d digits" % (key, DIGITS))
+            problems.append("head line `%s:` has too many digits" % key)
     if not header_seen:
         problems.append("no table")
     return heads, rows, problems
@@ -155,9 +167,7 @@ def parse_state(cell):
     for name, pattern in STATE_PATTERNS:
         m = pattern.match(cell)
         if m:
-            tries = whole(m.group(1)) if m.groups() and m.group(1) else None
-            if tries is None and m.groups() and m.group(1):
-                return None                    # too many digits
+            tries = int(m.group(1)) if m.groups() and m.group(1) else None
             offered_at = m.group(2) if name == "starting" else None
             return name, tries, offered_at
     return None
@@ -169,29 +179,29 @@ def no_value(value):
     return not value or (value[0] == "<" and value[-1] == ">" and "://" not in value)
 
 
-def charter_facts(text, path):
-    """(cap, or None for a number that is too long; whether the charter has an `Agora:` line)"""
-    cap, named, agora = 1, False, False            # no number named: one unit at a time
-    for number, line in enumerate(waits.lines_of(text), 1):
+def charter_facts(text, path, stops):
+    cap, agora = None, False
+    for number, line in numbered(text):
         m = CAP_LINE.match(line)
-        if m and not named:
-            named = True
+        if m and cap is None:
             n = WHOLE.match(m.group(1))
-            cap = whole(n.group(0)) if n else 1
+            cap = whole(n.group(0)) if n else 1       # no number named: one unit at a time
+            if cap is None:
+                stops.append((1, "charter %s: the cap at line %d has too many digits" % (path, number)))
         m = AGORA_VALUE.match(line)
         if m and no_value(m.group(1)):
-            raise Usage("cannot judge charter %s: line %d is an `Agora:` line with no value; fill it, or remove it"
-                        " to run without Agora" % (path, number))
+            stops.append((2, "cannot judge charter %s: line %d is an `Agora:` line with no value; fill it, or remove it"
+                          " to run without Agora" % (path, number)))
         if AGORA_LINE.match(line):
             agora = True
-    return cap, agora
+    return (1 if cap is None else cap), agora
 
 
-def count_active(text, path):
+def count_active(text, path, bad):
     """Active units of a units.md: running, review, planned (dispatching), blocked (orphaned).
-    Raises Usage with a line for each table and row that cannot be judged."""
-    names, active, bad = None, 0, []
-    for number, line in enumerate(waits.lines_of(text), 1):
+    `bad` gets a line for each table and row that cannot be judged."""
+    names, active = None, 0
+    for number, line in numbered(text):
         s = line.strip()
         if not s.startswith("|"):
             names = None                       # the next table has its own header
@@ -212,26 +222,22 @@ def count_active(text, path):
             bad.append("the row at line %d of %s is too short or has no state" % (number, path))
         if state in ACTIVE_EXACT or state in ACTIVE_PLAIN or any(state.startswith(p + " ") for p in ACTIVE_PLAIN):
             active += 1
-    if bad:
-        raise Usage(*bad)
     return active
 
 
-def active_units(folder, unread):
-    """count_active of the folder's units.md, 0 without one; what cannot be read or judged goes to `unread`."""
+def active_units(folder, bad):
+    """count_active of the folder's units.md, 0 without one; what cannot be read or judged goes to `bad`."""
     units = folder / "units.md"
     try:
         os.lstat(units)
+        return count_active(read(units, "units file"), units, bad)
     except FileNotFoundError:                  # only this is a zero; a link to nothing is there
-        return 0
+        pass
     except OSError as err:
-        unread.append("cannot read units file %s: %s" % (units, err.__class__.__name__))
-        return 0
-    try:
-        return count_active(read(units, "units file"), units)
+        bad.append("cannot read units file %s: %s" % (units, err.__class__.__name__))
     except Usage as err:
-        unread.extend(err.args)
-        return 0
+        bad.append(str(err))
+    return 0
 
 
 def weight(row):
@@ -241,8 +247,9 @@ def weight(row):
     return row.active
 
 
-def check_row(row, base, problems, unread):
-    """V1 and V2 for one row; fills cap, charter_cap, agora and active. What makes the exit 2 goes to `unread`."""
+def check_row(row, base, problems, stops):
+    """V1 and V2 for one row; fills cap, charter_cap, agora and active.
+    `stops` gets (exit code, line) for what no other row can outweigh: the first one is the exit."""
     where = "row %s" % row.name
 
     def bad(msg):
@@ -253,7 +260,7 @@ def check_row(row, base, problems, unread):
         folder = base / row.cells[1] if len(row.cells) > 1 and row.cells[1] else None
         try:
             if folder and stat.S_ISDIR(os.stat(folder).st_mode):
-                active_units(folder, unread)       # its bad rows are named all the same
+                active_units(folder, problems)     # its bad rows are named all the same
         except (OSError, ValueError):
             pass                                   # the cell may be another one: no more to say
         return False
@@ -265,10 +272,13 @@ def check_row(row, base, problems, unread):
     else:
         row.cap = whole(cells["cap"])
         if row.cap is None:
-            bad("cap has more than %d digits" % DIGITS)
-    row.state = parse_state(cells["state"])
-    if row.state is None:
-        bad("state `%s` is not one of the seven" % cells["state"])
+            stops.append((1, "%s: cap has too many digits" % where))
+    try:
+        row.state = parse_state(cells["state"])
+        if row.state is None:
+            bad("state `%s` is not one of the seven" % cells["state"])
+    except ValueError:
+        stops.append((1, "%s: the try number has too many digits" % where))
     if row.state and row.state[0] == "starting" and not row.state[2]:
         bad("starting cell has no offered_at")
     folder = cells["focus folder"]
@@ -281,22 +291,21 @@ def check_row(row, base, problems, unread):
     except (FileNotFoundError, NotADirectoryError, ValueError):      # ValueError: a name that no path can have
         there = False
     except OSError as err:
-        unread.append("cannot read focus folder %s: %s" % (path, err.__class__.__name__))
+        stops.append((2, "cannot read focus folder %s: %s" % (path, err.__class__.__name__)))
         return False
     if not there:
         bad("focus folder %s does not exist" % folder)
         return False
-    before = len(unread)
+    before, lines = len(stops), []
     try:
-        row.charter_cap, row.agora = charter_facts(read(path / "charter.md", "charter"), path / "charter.md")
+        row.charter_cap, row.agora = charter_facts(read(path / "charter.md", "charter"), path / "charter.md", stops)
     except Usage as err:                       # the units file is still looked at: one run names all
-        unread.extend(err.args)
-    row.active = active_units(path, unread)
-    if len(unread) > before:
+        stops.append((2, str(err)))
+    row.active = active_units(path, lines)
+    stops.extend((2, line) for line in lines)
+    if len(stops) > before:
         return False
-    if row.charter_cap is None:
-        bad("the charter's cap has more than %d digits" % DIGITS)
-    elif row.cap is not None and row.cap != row.charter_cap:
+    if row.cap is not None and row.cap != row.charter_cap:
         bad("cap %d differs from the charter's %d" % (row.cap, row.charter_cap))
     if row.agora:
         if not cells["scope"].startswith("component:") or "/" not in cells["scope"][len("component:"):]:
@@ -307,21 +316,11 @@ def check_row(row, base, problems, unread):
     return True
 
 
-def same_folder(path):
-    """What two names of one folder have in common."""
-    try:
-        found = os.stat(path)
-        return found.st_dev, found.st_ino
-    except (OSError, ValueError):
-        return str(path)
-
-
 def wait_lines(portfolio, rows, now):
     """The lines of waits.py for the folder of each row that is not done or dead, and for focus/main/."""
     folders, lines, shown = [], [], set()
     for row in rows:
-        state = parse_state(row.cells[-1])
-        if len(row.cells) > 1 and row.cells[1] and (state is None or state[0] not in ("done", "dead")):
+        if len(row.cells) > 1 and row.cells[1] and row.cells[-1] not in ("done", "dead"):
             folders.append((row.name, portfolio.parent / row.cells[1]))
     own = portfolio.parent / "focus" / "main"
     try:
@@ -330,13 +329,13 @@ def wait_lines(portfolio, rows, now):
     except Unreadable as err:
         lines.append("wait of main: %s" % err)
     for name, folder in folders:
-        key = same_folder(folder)
-        if key in shown:                       # two rows, or a row and focus/main/
-            continue
-        shown.add(key)
         try:
+            real = os.path.realpath(folder)
+            if real in shown:                  # two rows, or a row and focus/main/
+                continue
+            shown.add(real)
             found = [line for _, line in waits.look(folder, now)[1]]
-        except Unreadable as err:
+        except (Unreadable, OSError, ValueError) as err:       # ValueError: a name that no path can have
             found = [str(err)]
         lines.extend("wait of %s: %s" % (name, line) for line in found)
     return lines
@@ -350,14 +349,14 @@ def evaluate(portfolio, load_now, agora_down, start, offered_at, seen_rows):
         raise Usage("cannot read portfolio %s: %s" % (portfolio, err.__class__.__name__))
     heads, rows, problems = parse_portfolio(read(portfolio, "portfolio"))
     seen_rows.extend((portfolio, rows))
-    seen, unread = set(), []
+    seen, stops = set(), []
     for row in rows:
         if row.feature in seen:
             problems.append("row %s: feature appears twice" % row.name)
         seen.add(row.feature)
-        check_row(row, portfolio.parent, problems, unread)
-    if unread:
-        raise Usage(*unread, *problems)
+        check_row(row, portfolio.parent, problems, stops)
+    if stops:
+        return stops[0][0], [line for _, line in stops] + problems, []
     if problems:
         return 1, problems, []
     leads, units, load = int(heads["leads"]), int(heads["units"]), float(heads["load"])
@@ -438,9 +437,9 @@ def main(argv=None, now=None):
     try:
         code, errors, lines = run(sys.argv[1:] if argv is None else argv, seen_rows)
     except Usage as err:
-        code, errors, lines = 2, err.args, []
+        code, errors, lines = 2, [str(err)], []
     for line in errors:
-        print("oversee_check: %s" % line, file=sys.stderr)
+        print("oversee_check: " + line, file=sys.stderr)
     if lines:
         print("\n".join(lines))
     if seen_rows:

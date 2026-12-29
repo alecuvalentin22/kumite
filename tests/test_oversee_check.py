@@ -9,6 +9,7 @@ import io
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -20,7 +21,9 @@ import oversee_check  # noqa: E402
 HEADER = ("| feature | focus folder | scope | hand-over | lead | session | cap | budget | reported | state |\n"
           "|---|---|---|---|---|---|---|---|---|---|\n")
 NOW = datetime.datetime(2026, 3, 4, 12, 0)
-LONG = "9" * 5000            # Python 3.14 converts no text of this length to a number
+LONG = "9" * 5000            # Python 3.14 converts no text of this length to a number, 3.9.6 does
+LIMIT = hasattr(sys, "get_int_max_str_digits")
+BASE = "979a1068683965a3cde52cb86df0cb2e68722f39"      # the exit codes and the reading of the files are those of this commit
 BUDGET = "tokens=1; unknown 0, pending 0; usd=0.01; unknown 0, pending 0"
 
 
@@ -33,6 +36,13 @@ class Clock(datetime.datetime):
     @classmethod
     def utcnow(cls):
         return cls(2026, 3, 4, 10, 0)
+
+
+def short_int(digits):
+    """int() with the limit of a new Python."""
+    if len(digits) > 4300:
+        raise ValueError("Exceeds the limit")
+    return int(digits)
 
 
 def run_tool(*argv, now=NOW):
@@ -667,8 +677,11 @@ class BadUnitsTests(unittest.TestCase):
         for row, count in ((whole.replace("| offered |", "| x | offered |"), 11), ("| a | focus/a |", 2)):
             with self.subTest(count=count):
                 w.rows[0] = row
-                self.assertEqual(w.check(), (2, "", self.bad(units["a"], 3, 4) + self.bad(units["b"], 3, 4)
-                                             + "oversee_check: row a: has %d cells, expected 10\n" % count))
+                cells = "oversee_check: row a: has %d cells, expected 10\n" % count
+                self.assertEqual(w.check(), (2, "", self.bad(units["b"], 3, 4) + cells + self.bad(units["a"], 3, 4)))
+                both, w.rows = w.rows, w.rows[:1]              # alone: the exit is that of the portfolio's row
+                self.assertEqual(w.check(), (1, "", cells + self.bad(units["a"], 3, 4)))
+                w.rows = both
         (w.root / "units.md").write_text("| unit | state |\n|---|---|\n| U1 |\n", encoding="utf-8")     # of no feature
         for row, count in (("| a |", 1), ("| a | |", 2), ("| a | component:demo/a |", 2)):      # no folder to look at
             with self.subTest(row=row):
@@ -676,33 +689,52 @@ class BadUnitsTests(unittest.TestCase):
                 code, _, err = w.check()
                 self.assertEqual((code, err), (2, self.bad(units["b"], 3, 4) + "oversee_check: row a: has %d cells, expected 10\n" % count))
 
+    @mock.patch.object(oversee_check, "int", short_int, create=True)
     def test_a_number_too_long_is_a_bad_row_and_loses_no_line(self):
         w, units = self.world("a", "b")
-        cap = "oversee_check: row b: cap has more than 18 digits\n"
+        cap = "oversee_check: row b: cap has too many digits\n"
         w.rows = []
         w.row("a")
         w.row("b", cap=LONG)
-        self.assertEqual((w.check()[0], w.check()[2]), (1, cap))
+        self.assertEqual(w.check(), (1, "", cap))
         units["a"].write_text("| unit | state |\n|---|---|\n| U1 |\n", encoding="utf-8")
         self.assertEqual(w.check(), (2, "", self.bad(units["a"], 3) + cap))
         w.rows = []
         w.row("a")
         w.row("b", state="offered (try %s)" % LONG)
-        code, out, err = w.check()
-        self.assertEqual((code, out), (2, ""))
-        self.assertEqual(err, self.bad(units["a"], 3) + "oversee_check: row b: state `offered (try %s)` is not one of the seven\n" % LONG)
+        tries = "oversee_check: row b: the try number has too many digits\n"
+        self.assertEqual(w.check(), (2, "", self.bad(units["a"], 3) + tries))
+        w.rows.reverse()                                       # the first of them decides, as when the tool stopped there
+        self.assertEqual(w.check(), (1, "", tries + self.bad(units["a"], 3)))
 
+    @mock.patch.object(oversee_check, "int", short_int, create=True)
     def test_a_number_too_long_in_the_charter_or_the_head_is_a_problem_too(self):
         w = World(self)
         w.feature("a", charter_cap=LONG)
         w.row("a")
-        self.assertEqual(w.check(), (1, "", "oversee_check: row a: the charter's cap has more than 18 digits\n"))
+        folder = (w.root / "focus" / "a").resolve()
+        cap = "oversee_check: charter %s: the cap at line %%d has too many digits\n" % (folder / "charter.md")
+        self.assertEqual(w.check(), (1, "", cap % 5))
+        (folder / "units.md").write_text("| unit | state |\n|---|---|\n| U1 |\n", encoding="utf-8")
+        self.assertEqual(w.check(), (1, "", cap % 5 + self.bad(folder / "units.md", 3)))
+        (folder / "charter.md").write_text("- Agora:\nMost units running at once: %s\n" % LONG, encoding="utf-8")
+        code, out, err = w.check()
+        self.assertEqual((code, out, err.splitlines(True)[1:]), (2, "", [cap % 2, self.bad(folder / "units.md", 3)]))
+        self.assertIn("charter.md: line 1 is an `Agora:` line with no value", err.splitlines()[0])
         w = World(self)
-        w.feature("a", cap="9" * 18)
-        w.row("a", cap="9" * 18)
+        w.feature("a")
+        w.row("a")
         self.assertEqual(w.check(leads=LONG, units=LONG),
-                         (1, "", "".join("oversee_check: head line `%s:` has more than 18 digits\n" % key for key in ("leads", "units"))))
-        self.assertEqual(w.check(units="9" * 18)[0], 0)
+                         (1, "", "".join("oversee_check: head line `%s:` has too many digits\n" % key for key in ("leads", "units"))))
+
+    def test_a_number_that_converts_is_accepted_at_any_length(self):
+        for number in ("9" * 18, "9" * 19, "9" * 4300, "0" * 4299 + "1"):
+            with self.subTest(digits=len(number)):
+                w = World(self)
+                w.feature("a", cap=number)
+                w.row("a", cap=number, state="offered (try %s1)" % number[:-1])
+                self.assertEqual(w.check(units=number, leads=number)[::2], (0, ""))
+                self.assertEqual(w.start("a", units=number, leads=number)[::2], (0, ""))
 
     def test_line_numbers_are_those_of_an_editor(self):
         w, units = self.world("a")
@@ -720,6 +752,137 @@ class BadUnitsTests(unittest.TestCase):
         path = Path(w.write())
         path.write_bytes(b"\x0cx\x0c" + path.read_bytes())
         self.assertIn("row line 9: feature is empty", run_tool("--portfolio", str(path))[2])
+
+
+class SameAsBaseTests(unittest.TestCase):
+    """What a file means and the exit code are those of BASE; only the printed lines are more."""
+    UNITS = "| unit | state |\n|---|---|\n"
+    BAD = UNITS + "| U1 |\n"
+    CAP = "- Most units running at once: "
+    AGORA = "- Agora: http://localhost"
+    START = ("--start", "a", "--offered-at", "T1")
+
+    # name: (exit code, or two: with a limit of digits and without one; what is changed in a good portfolio of a and b)
+    #   units_a, units_b, charter_a: the text of the file; row_a: other cells of the row; rows: the whole table;
+    #   head: the text above the table; argv: more arguments; do: a call with the folder of a
+    CASES = {
+        "good": (0, {}),
+        "good start": (0, dict(argv=START)),
+        "start: load": (3, dict(argv=START + ("--load", "9"))),
+        "start: Agora down": (3, dict(argv=START + ("--agora", "down"))),
+        "start: no hand-over": (3, dict(argv=START, row_a=dict(handover="none"))),
+        "start: it runs": (3, dict(argv=START, row_a=dict(state="running"))),
+        "start: no lead free": (3, dict(argv=START, head="leads: 0\nunits: 4\nload: 4\n")),
+        "start: no unit free": (3, dict(argv=START, head="leads: 3\nunits: 0\nload: 4\n")),
+        "start: no such row": (2, dict(argv=("--start", "x", "--offered-at", "T1"))),
+        "start: no --offered-at": (2, dict(argv=("--start", "a"))),
+        "start: a bad row of the other": (2, dict(argv=START, units_b=BAD)),
+        "units: short row": (2, dict(units_a=BAD)),
+        "units: no state": (2, dict(units_a=UNITS + "| U1 | |\n")),
+        "units: no state column": (2, dict(units_a="| unit | note |\n|---|---|\n| U1 | x |\n")),
+        "units: two state columns": (2, dict(units_a="| state | state |\n|---|---|\n| done | done |\n")),
+        "units: BOM": (2, dict(units_a="\ufeff" + UNITS)),
+        "units: BOM and a line": (0, dict(units_a="\ufeff\n" + UNITS + "| U1 | running |\n")),
+        "units: a row behind a form feed": (2, dict(units_a=UNITS + "| U1 | done |\x0c| U2 | |\n")),
+        "units: rows behind other line ends": (0, dict(units_a=UNITS + "| U1 | done |\x0b| U2 | running |\u2028| U3 | review |\r| U4 | done |\x85")),
+        "units: a table behind a form feed": (0, dict(units_a="# Units\x0c" + UNITS + "| U1 | running |\n")),
+        "units: none": (0, dict(do=lambda a: (a / "units.md").unlink())),
+        "units: a folder": (2, dict(do=lambda a: ((a / "units.md").unlink(), (a / "units.md").mkdir()))),
+        "units: a link to nothing": (2, dict(do=lambda a: ((a / "units.md").unlink(), (a / "units.md").symlink_to("x")))),
+        "units: no UTF-8": (2, dict(do=lambda a: (a / "units.md").write_bytes(b"\xff"))),
+        "charter: none": (2, dict(do=lambda a: (a / "charter.md").unlink())),
+        "charter: Agora with no value": (2, dict(charter_a="- Agora:\n")),
+        "charter: no cap named": (0, dict(charter_a=CAP + "one\n")),
+        "charter: another cap": (1, dict(charter_a=CAP + "2\n")),
+        "charter: a second cap": (0, dict(charter_a=CAP + "1\n" + CAP + LONG + "\n")),
+        "charter: BOM and Agora": (0, dict(charter_a="\ufeff" + AGORA + "\n", row_a=dict(handover="none"), argv=START)),
+        "charter: BOM and cap": (0, dict(charter_a="\ufeff" + CAP + "2\n")),
+        "charter: Agora behind a form feed": (3, dict(charter_a="# Limits\x0c" + AGORA + "\n", row_a=dict(handover="none"), argv=START)),
+        "charter: empty Agora behind a form feed": (2, dict(charter_a="# Limits\x0c- Agora:\n")),
+        "charter: Agora before a form feed": (2, dict(charter_a="- Agora:\x0chttp://localhost\n")),
+        "charter: cap behind U+2028": (1, dict(charter_a="# Limits\u2028" + CAP + "2\n")),
+        "row: wrong cap cell": (1, dict(row_a=dict(cap="x"))),
+        "row: unknown state": (1, dict(row_a=dict(state="asleep"))),
+        "row: scope": (1, dict(row_a=dict(scope="demo/a"))),
+        "row: empty session": (1, dict(row_a=dict(session=""))),
+        "row: no such folder": (1, dict(row_a=dict(folder="focus/x"))),
+        "row: a folder with a NUL": (1, dict(row_a=dict(folder="focus/\0"))),
+        "row: a file for a folder": (1, dict(row_a=dict(folder="portfolio.md"))),
+        "row: empty folder": (1, dict(row_a=dict(folder=""))),
+        "row: twice": (1, dict(rows=("a", "a"))),
+        "row: two cells": (1, dict(rows=("| a | focus/a |", "b"))),
+        "row: two cells, bad units": (1, dict(rows=("| a | focus/a |", "b"), units_a=BAD)),
+        "row: two cells, units a folder": (1, dict(rows=("| a | focus/a |", "b"),
+                                                   do=lambda a: ((a / "units.md").unlink(), (a / "units.md").mkdir()))),
+        "row: two cells, bad units of the other": (2, dict(rows=("| a | focus/a |", "b"), units_a=BAD, units_b=BAD)),
+        "row: bad, then bad units": (2, dict(row_a=dict(state="asleep"), units_b=BAD)),
+        "head: no leads": (1, dict(head="units: 4\nload: 4\n")),
+        "head: BOM": (1, dict(head="\ufeffleads: 3\nunits: 4\nload: 4\n")),
+        "head: form feeds": (0, dict(head="leads: 3\x0cunits: 4\x0bload: 4\u2029")),
+        "head: no table": (1, dict(rows=(), table="")),
+        "head: another table": (1, dict(table="| feature | state |\n|---|---|\n")),
+        "count: over units": (1, dict(row_a=dict(state="running"), head="leads: 3\nunits: 0\nload: 4\n")),
+        "count: over leads": (1, dict(row_a=dict(state="running"), head="leads: 0\nunits: 4\nload: 4\n")),
+        "number: 19 digits": (0, dict(row_a=dict(cap="0" * 18 + "1", state="offered (try %s)" % ("9" * 19)), argv=START,
+                                      head="leads: %s\nunits: %s\nload: 4\n" % ("9" * 19, "9" * 19))),
+        "number: a charter's 19 digits": (0, dict(charter_a=CAP + "0" * 18 + "1\n")),
+        "number: long cap": (1, dict(row_a=dict(cap=LONG))),
+        "number: long try": ((1, 0), dict(row_a=dict(state="offered (try %s)" % LONG))),
+        "number: long head": ((1, 0), dict(head="leads: %s\nunits: 4\nload: 4\n" % LONG)),
+        "number: long load": (0, dict(head="leads: 3\nunits: 4\nload: %s\n" % LONG)),
+        "number: long head, bad units": (2, dict(head="leads: %s\nunits: 4\nload: 4\n" % LONG, units_a=BAD)),
+        "number: long charter cap": (1, dict(charter_a=CAP + LONG + "\n")),
+        "number: long charter cap, bad units": ((1, 2), dict(charter_a=CAP + LONG + "\n", units_a=BAD)),
+        "number: long charter cap, then empty Agora": ((1, 2), dict(charter_a=CAP + LONG + "\n- Agora:\n")),
+        "number: empty Agora, then long charter cap": (2, dict(charter_a="- Agora:\n" + CAP + LONG + "\n")),
+        "number: long cap, then bad units": ((1, 2), dict(row_a=dict(cap=LONG), units_b=BAD)),
+        "number: bad units, then long cap": (2, dict(units_a=BAD, row_b=dict(cap=LONG))),
+        "waits": (0, dict(do=lambda a: (a / "next.md").write_text("Running agents:\n- a1\n", encoding="utf-8"))),
+    }
+
+    def argv(self, change):
+        w = World(self)
+        for name in "ab":
+            w.feature(name)
+            w.row(name, **change.get("row_" + name, {}))
+            for part in ("units", "charter"):
+                text = change.get("%s_%s" % (part, name))
+                if text is not None:
+                    (w.root / "focus" / name / (part + ".md")).write_bytes(text.encode("utf-8"))
+        change.get("do", lambda a: None)(w.root / "focus" / "a")
+        rows = [dict(zip("ab", w.rows)).get(row, row) for row in change.get("rows", "ab")]
+        text = change.get("head", "leads: 3\nunits: 4\nload: 4\n") + "\n" + change.get("table", HEADER) + "\n".join(rows) + "\n"
+        w.portfolio.write_bytes(text.encode("utf-8"))
+        argv = ["--portfolio", str(w.portfolio)] + list(change.get("argv", ()))
+        return argv if "--load" in argv else argv + ["--load", "1"]
+
+    def test_each_case_has_its_exit_code(self):
+        for name, (want, change) in self.CASES.items():
+            with self.subTest(name=name):
+                want = want if isinstance(want, int) else want[0 if LIMIT else 1]
+                code, out, err = run_tool(*self.argv(change))
+                self.assertEqual(code, want, out + err[:300])
+                self.assertEqual(bool(err), code in (1, 2))
+
+    def test_the_base_gives_the_same_exit_code_and_answer(self):
+        shown = subprocess.run(["git", "-C", str(ROOT), "show", BASE + ":tools/oversee_check.py"],
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if shown.returncode:
+            self.skipTest("the commit %s is not in this copy" % BASE)
+        base = types.ModuleType("base_oversee_check")
+        base.__file__ = oversee_check.__file__
+        exec(compile(shown.stdout, "base_oversee_check", "exec"), base.__dict__)
+        for name, (_, change) in self.CASES.items():
+            with self.subTest(name=name):
+                argv, out = self.argv(change), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    try:
+                        want = base.main(argv)
+                    except ValueError:         # a number too long: Python prints a traceback and ends with 1
+                        want = 1
+                code, answer, _ = run_tool(*argv)
+                answer = "".join(line for line in answer.splitlines(True) if not line.startswith("wait of "))
+                self.assertEqual((code, answer), (want, out.getvalue()))      # the answer counts the rows, units and leads
 
 
 class WaitTests(unittest.TestCase):
@@ -789,6 +952,26 @@ class WaitTests(unittest.TestCase):
         self.put(w, "b", "2026-03-04 12:01")
         with mock.patch.object(oversee_check.datetime, "datetime", Clock):
             self.assertEqual(self.waiting(run_tool("--portfolio", w.write(), now=None)[1]), [line])
+
+    def test_the_clock_is_read_once_and_goes_on(self):
+        w = self.world("a", "b")
+        line = self.put(w, "a", "2026-03-04 12:01")
+        self.put(w, "b", "2026-03-04 12:03")
+        for minute, want in ((0, []), (2, [line])):
+            clock = mock.Mock(wraps=datetime.datetime)
+            clock.now.return_value = datetime.datetime(2026, 3, 4, 12, minute)
+            clock.strptime = datetime.datetime.strptime
+            with self.subTest(minute=minute), mock.patch.object(oversee_check.datetime, "datetime", clock):
+                self.assertEqual(self.waiting(run_tool("--portfolio", w.write(), now=None)[1]), want)
+                clock.now.assert_called_once_with()          # no time zone: local time
+
+    def test_a_wait_line_outside_the_agents_part_is_shown(self):
+        w = self.world("a")
+        answer = w.check()[1]
+        path = w.root.resolve() / "focus" / "a" / "next.md"
+        path.write_text("## Running agents\nnone\n\n## Next\n- a step\n- Wait: the owner - deadline: 2026-03-04 11:59\n", encoding="utf-8")
+        self.assertEqual(w.check(), (0, answer + "wait of a: %s: next.md line 6: late since 2026-03-04 11:59: "
+                                     "Wait: the owner - deadline: 2026-03-04 11:59\n" % path.parent, ""))
 
     def test_a_folder_named_by_two_rows_is_shown_once(self):
         w = self.world("a")

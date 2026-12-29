@@ -88,6 +88,16 @@ class FormTests(Base):
         with mock.patch.object(waits.datetime, "datetime", Clock):
             self.assertEqual(run_tool(self.folder, now=None), (3, self.line(3, "late since 2026-03-04 11:00", late[2:]), ""))
 
+    def test_the_clock_is_read_once_and_goes_on(self):
+        self.look("Running agents:", GOOD)
+        for minute, want in ((0, 0), (2, 3)):
+            clock = mock.Mock(wraps=datetime.datetime)
+            clock.now.return_value = datetime.datetime(2026, 3, 4, 12, minute)
+            clock.strptime = datetime.datetime.strptime
+            with self.subTest(minute=minute), mock.patch.object(waits.datetime, "datetime", clock):
+                self.assertEqual(run_tool(self.folder, now=None)[0], want)
+                clock.now.assert_called_once_with()          # no time zone: local time
+
     def test_no_deadline_is_1(self):
         for text in (AGENT, "- a1", AGENT + " - deadline:", AGENT + " - deadline: <YYYY-MM-DD HH:MM>",
                      "- Wait: the owner - since: 2026-03-01 09:00 - then: ask", WAIT % "<YYYY-MM-DD HH:MM>"):
@@ -175,6 +185,18 @@ class PartTests(Base):
         self.assertEqual(self.count("## Running agents", "Two of them.", "", "- a1", "", "Also:", "", "1. a2", "### More", "- a3",
                                     "## Next", "- step"), [4, 8, 10])
         self.assertEqual(self.count("## Running agents", "- a1", "# Next", "- step"), [2])
+
+    def test_running_agents_inside_a_headings_part_does_not_end_it(self):
+        for inner in ("### `Running agents`", "###### Running agents: none", "Running agents:", "Running agents: none"):
+            with self.subTest(inner=inner):
+                self.assertEqual(self.count("## Running agents", inner, "", "### Remote", "- a1", "## Next", "- step"), [5])
+        self.assertEqual(self.count("## Running agents", "Running agents: none", "", "- a1"), [4])
+        self.assertEqual(self.count("## Running agents", "# Running agents", "## Remote", "- a1"), [4])      # above: a new part
+        self.assertEqual(self.count("## Running agents", "## Running agents", "### Remote", "- a1", "## Next", "- step"), [4])
+
+    def test_a_plain_line_holds_up_to_the_next_such_line_or_heading(self):
+        self.assertEqual(self.count("Running agents:", "- a1", "Running agents: none", "", "- step"), [2])
+        self.assertEqual(self.count("Running agents: none", "## Running agents", "### Remote", "- a1"), [4])
 
     def test_a_plain_line_holds_up_to_a_heading_of_any_level(self):
         for head in ("# Next", "###### Next"):

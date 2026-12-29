@@ -13,8 +13,9 @@ It reads next.md of each folder. Two kinds of list item are a wait; times are lo
 Only these two forms are read: a wait written in free text is not seen.
 
 Where a part `Running agents` ends:
-  - a heading: at the next heading of its level or above
-  - a plain line: at the next heading of any level, and before that
+  - a heading: at the next heading of its level or above; another `Running agents` inside it, a
+    deeper heading or a plain line, does not end it
+  - a plain line: at the next heading of any level or the next such line, and before that
       after `none`: at the next blank line
       after its list: at text behind a blank line, if the text is not indented and is no list item;
       a numbered item there ends a list of bullets, but goes on with a numbered list
@@ -67,7 +68,7 @@ def is_none(text):
 
 
 def lines_of(text):
-    """The lines as an editor counts them: only \\r\\n, \\r and \\n end one. oversee_check.py uses it too."""
+    """The lines as an editor counts them: only \\r\\n, \\r and \\n end one."""
     return re.split(r"\r\n|\r|\n", text.lstrip("\ufeff"))
 
 
@@ -80,7 +81,9 @@ def find_waits(text):
         start = AGENTS.fullmatch(line)
         if start:
             part = True
-            level, listed, blank = len(start.group(1) or ""), "", False
+            depth, listed, blank = len(start.group(1) or ""), "", False
+            if not level or 0 < depth <= level:            # else it is inside a heading's part, and that one goes on
+                level = depth
             after = re.sub(r"\([^)]*\)", "", start.group(2)).partition(":")[2].strip(" \t*_`")
             none = is_none(after)
             if after and not none:         # an agent on the line itself
