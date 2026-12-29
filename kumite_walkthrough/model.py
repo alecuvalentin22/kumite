@@ -105,6 +105,7 @@ class Field(collections.namedtuple("Field", "path type required kw")):
 
 
 FIELDS = []
+EXAMPLE = (("given", "Example"), ("yields", "Result"), ("before", "Before"), ("now", "Now"))  # the fields of an example, in the order they are shown, and their titles
 
 
 def _f(path, type_, required=True, **kw):
@@ -128,6 +129,7 @@ _f("ties[].note", "string", False, lo=1, hi=40, line=True)
 _f("stops", "array", lo=1, hi=200, of="object")
 _f("stops[].id", "string", pat=r"^S[0-9]{1,3}$", note="unique", eg="S1")
 _f("stops[].heading", "string", lo=1, hi=120, line=True, eg="A heading")
+_f("stops[].goal", "string", False, lo=1, hi=200, line=True, note="the question that the reader can answer after this stop")
 _f("stops[].story", "string", lo=1, hi=4000, eg="What this step shows.")
 _f("stops[].risk", "string", enum=["low", "medium", "high"])
 _f("stops[].risk_reason", "string", False, lo=1, hi=300, note="required unless risk is low")
@@ -140,9 +142,11 @@ _f("stops[].focus[].first", "int", lo=1)
 _f("stops[].focus[].last", "int", lo=1, note="not before first")
 _f("stops[].check_by_hand", "array", lo=0, hi=20, of="string", item={"lo": 1, "hi": 300})
 _f("stops[].finding_ids", "array", of="string", item={}, note="each a known finding id")
-_f("stops[].example", "object", False, note="holds given and yields")
-_f("stops[].example.given", "string", lo=1, hi=1000)
-_f("stops[].example.yields", "string", lo=1, hi=1000)
+_f("stops[].example", "object", False, note="holds given and yields, or before and now; given may stand with before and now")
+_f("stops[].example.given", "string", False, lo=1, hi=1000, note="required unless before and now are there, and with yields")
+_f("stops[].example.yields", "string", False, lo=1, hi=1000, note="required unless before and now are there")
+_f("stops[].example.before", "string", False, lo=1, hi=1000, note="required with now")
+_f("stops[].example.now", "string", False, lo=1, hi=1000, note="required with before")
 _f("stops[].see_also", "array", False, lo=0, hi=10, of="object")
 _f("stops[].see_also[].title", "string", lo=1, hi=120, line=True)
 _f("stops[].see_also[].href", "string", pat=r"^https://[!-~]+$", lo=9, hi=2000)
@@ -276,6 +280,12 @@ def _cross(obj, err):
     for i, s in _objects(obj.get("stops")):
         if s.get("risk") in ("medium", "high") and "risk_reason" not in s:
             err("stops[%d].risk_reason" % i, "is required unless risk is low")
+        ex = s.get("example")
+        if isinstance(ex, dict):
+            compared = "before" in ex or "now" in ex
+            for key in (("before", "now") if compared else ("given", "yields")) + (("given",) if compared and "yields" in ex else ()):
+                if key not in ex:
+                    err("stops[%d].example.%s" % (i, key), "is required here: an example holds given and yields, or before and now")
         _unique(s.get("hunks"), "stops[%d].hunks" % i, err)
         for j, fo in _objects(s.get("focus")):
             a, b = fo.get("first"), fo.get("last")

@@ -6,7 +6,7 @@ import os
 import select
 
 from kumite_walkthrough import Problem, approval, diagram, gaps, term
-from kumite_walkthrough.model import writable, writing_to
+from kumite_walkthrough.model import EXAMPLE, writable, writing_to
 from kumite_walkthrough.player import Player
 
 HELP = "Enter or n: next, p: back, a number: go to that stop, a: approval, u: problems and not covered, q: quit"
@@ -77,26 +77,31 @@ class Pages:
         report = ", report " + gaps.name(f["report"]) if "report" in f else ""
         return ["%s %s %s%s%s" % (f["id"], f["state"], f["level"], where, report)] + self._text(f["text"])
 
+    def _code(self, i, stop):
+        """Where to look, then the hunks."""
+        out = ["", "The code"] + [gaps.look_at(f) for f in stop.get("focus", ())]
+        known = [hid for hid in stop["hunks"] if hid in self.by_id]
+        for hid in known:
+            out += [""] + self._hunk(i, hid)
+        return out if known else out + ["", "No hunk of this stop is in the diff; see the problems (u)"]
+
     def _stop(self, i, stop):
-        """Heading, risk, parts, diff, then story, example, links, findings, check items and commands."""
+        """Heading, risk, goal, parts, then story, example, diff, links, findings, check items and commands."""
         out = ["Stop %d of %d, %s: %s" % (i + 1, len(self.tour["stops"]), stop["id"], self._show(stop["heading"], counted=True))]
         reason = stop.get("risk_reason")
         # the approval view has shown, and counted, the reason of a high risk
         out.append("Risk: " + stop["risk"] + (", " + self._show(reason, counted=stop["risk"] == "high") if reason else ""))
+        if "goal" in stop:
+            out.append("After this stop you can answer: " + self._show(stop["goal"]))
         names = {p["id"]: p["name"] for p in self.tour["parts"]}
         if stop.get("part_ids"):
             out.append("Parts: " + ", ".join(self._show(names[p], counted=True) for p in dict.fromkeys(stop["part_ids"])))
-        known = [hid for hid in stop["hunks"] if hid in self.by_id]
-        for hid in known:
-            out += [""] + self._hunk(i, hid)
-        if not known:
-            out += ["", "No hunk of this stop is in the diff; see the problems (u)"]
-        for f in stop.get("focus", ()):
-            out.append("Look at %s, lines %d-%d, %s side" % (gaps.name(f["path"]), f["first"], f["last"], f["side"]))
         out += ["", "Story"] + self._text(stop["story"])
-        if "example" in stop:
-            out += ["", "Example: given"] + self._text(stop["example"]["given"])
-            out += ["Example: yields"] + self._text(stop["example"]["yields"])
+        shown = [(title, stop["example"][key]) for key, title in EXAMPLE if key in stop.get("example", ())]
+        out += [""] * bool(shown)
+        for title, text in shown:
+            out += [title] + self._text(text)
+        out += self._code(i, stop)
         if stop.get("see_also"):
             out += ["", "Links"]
             out += ["%d. %s: %s" % (n, self._show(link["title"]), self._show(link["href"])) for n, link in enumerate(stop["see_also"], 1)]

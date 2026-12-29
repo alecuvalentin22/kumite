@@ -31,13 +31,19 @@ def status(page):
 
 class ApprovalTests(Base):
     def document(self, repo, path, code=0):
-        """What render writes, without the stops and what stands above Problems or the approval view."""
+        """What render writes as its part Approval."""
         out = os.path.join(repo.dir, "doc.md")
         self.assertEqual(tool("render", path, "--md", out, "--repo", repo.top)[0], code)
         page = Path(out).read_text(encoding="utf-8")
-        return page[page.index("## Problems\n" if code else "## Approval\n"):page.index("\n## S1: ")]
+        return page[page.index("## Approval\n"):page.index("\n## Details\n")]
 
-    def test_ready_is_the_text_of_the_document_and_exit_0(self):
+    def same_work(self, out, page, said):
+        """The document has its own words for the status; what to do before approving is the same text."""
+        self.assertEqual(status(page), [said])
+        self.assertNotIn("READY", page)
+        self.assertEqual(out[out.index("### Check before approving\n"):], page[page.index("### Check before approving\n"):])
+
+    def test_ready_stands_here_and_not_in_the_document_and_exit_0(self):
         for source in ("range", "worktree", "staged"):
             with self.subTest(source):
                 repo, _, path = self.made(source=source)
@@ -45,8 +51,8 @@ class ApprovalTests(Base):
                 code, out, err = tool("approval", path, "--repo", repo.top)
                 self.assertEqual((code, err, status(out)), (0, "", ["READY"]))
                 self.assertEqual(everything(repo.dir), before)
-                self.assertTrue(out.startswith("## Approval\n\n**READY**\n\n- source: %s\n" % source))
-                self.assertEqual(out, self.document(repo, path))
+                self.assertTrue(out.startswith("## Approval\n\n**READY**\n\nThis approves nothing: a person decides.\n\n- source: %s\n" % source))
+                self.same_work(out, self.document(repo, path), "Complete: every piece of the change is explained")
 
     def test_an_open_important_finding_is_not_ready_and_exit_0(self):
         repo, got, _ = self.made()
@@ -54,7 +60,7 @@ class ApprovalTests(Base):
         code, out, err = tool("approval", path, "--repo", repo.top)
         self.assertEqual((code, err, status(out)), (0, "", ["NOT READY: 1 open blocker/important findings"]))
         self.assertIn("| S1 | The heading | high | 2 | F1 important |\n", out)
-        self.assertEqual(out, self.document(repo, path))
+        self.same_work(out, self.document(repo, path), "Not complete: 1 blocker or important finding is open")
         self.assertIn("also when the output says NOT READY", " ".join(tool("approval", "--help")[1].split()))
 
     def test_an_uncovered_hunk_is_shown_first_and_exit_1(self):
@@ -64,7 +70,7 @@ class ApprovalTests(Base):
         self.assertEqual(status(out), ["NOT READY: check failed (1 errors)"])
         spots = [out.index(t) for t in ("## Problems\n", "- E-HUNK-UNCLAIMED ", "## Not covered\n", "\n-old\n+new\n", "## Approval\n")]
         self.assertEqual(spots, sorted(spots))
-        self.assertEqual(out, self.document(repo, path, 1))
+        self.same_work(out, self.document(repo, path, 1), "Not complete: the check found 1 problem, listed under Details")
 
     def test_after_an_early_error_no_view_is_printed(self):
         repo, got, _ = self.made({"conf/secrets.yml": "x\n"}, {"conf/secrets.yml": "plain " + SECRETS[0] + "\n"})
@@ -105,7 +111,7 @@ class ApprovalTests(Base):
         tour["stops"][0]["check_by_hand"] = ["send Bearer " + SECRETS[2]]
         code, out, err = tool("approval", self.saved(repo, tour), "--repo", repo.top)
         self.assertEqual(code, 1)
-        self.assertTrue(out.startswith("3 lines hold masked values\n\n1 hunks are not shown, because of the name of their file or masked\\_paths\n\n"
+        self.assertTrue(out.startswith("3 lines hold masked values\n\n1 pieces of the change are not shown, because of the name of their file or masked\\_paths\n\n"
                                        "## Problems\n"), out)
         self.assertIn("\nTOKEN=*** deploy --context production\n", out)
         for value in SECRETS + ("plain words",):

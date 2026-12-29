@@ -52,13 +52,13 @@ def _spoken(title, layers, ties, back, name, hot):
     return " ".join(out)
 
 
-def draw(parts, ties, highlight=(), title="Diagram of the parts"):
+def draw(parts, ties, highlight=(), title="Diagram of the parts", notes=True):
     """The diagram as one div that holds one svg; "" when there are no parts, as the text form has no lines then.
 
     Layers go left to right. A tie to the next layer is a straight line. Any other tie, a back tie included, runs in
     a lane of its own under the boxes, so no line passes through a box it does not belong to. A part of `highlight`
     has a * before its name and the class wt-hot; a tie at such a part has the class too. Notes are lines of text
-    under the drawing."""
+    under the drawing. notes=False leaves them out, and the ties out of the label: a page says them once."""
     if not parts:
         return ""
     esc, hot, lay = (lambda s: html.escape(s, quote=True)), set(highlight), diagram.layout(parts, ties)
@@ -105,7 +105,7 @@ def draw(parts, ties, highlight=(), title="Diagram of the parts"):
                        px + pw // 2, py + 19, esc(label[p["id"]])))
     y = under + 6 * len(routed)
     for tie in ties:
-        if tie.get("note"):
+        if notes and tie.get("note"):
             line = "%s%s -> %s: %s" % ("back: " * (id(tie) in back), _cut(name[tie["from"]], NAME),
                                        _cut(name[tie["to"]], NAME), _cut(_safe(tie["note"]), NOTE))
             y += _LINE
@@ -113,4 +113,4 @@ def draw(parts, ties, highlight=(), title="Diagram of the parts"):
             out.append('<text class="wt-note" x="12" y="%d">%s</text>' % (y, esc(line)))
     return ('<div class="wt-diagram"><svg viewBox="0 0 %d %d" width="%d" height="%d" role="img" aria-label="%s">'
             '<title>%s</title>%s</svg></div>' % (
-                x, y + 8, x, y + 8, esc(_spoken(title, lay.layers, ties, back, name, hot)), esc(title), "".join(out)))
+                x, y + 8, x, y + 8, esc(_spoken(title, lay.layers, ties if notes else (), back, name, hot)), esc(title), "".join(out)))

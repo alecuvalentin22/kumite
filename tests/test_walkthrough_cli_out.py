@@ -66,7 +66,8 @@ class RenderTests(Base):
         said = "E-HUNK-UNCLAIMED b.py#1: no stop claims this hunk\n"
         self.assertEqual(tool("render", path, "--md", out, "--repo", repo.top), (1, "", said))
         page = Path(out).read_text(encoding="utf-8")
-        self.assertLess(page.index("\n## Problems\n"), page.index("\n## Not covered\n"))
+        self.assertLess(page.index("\n**Not complete: the check found 1 problem, listed under Details**\n"), page.index("\n## Not covered\n"))
+        self.assertLess(page.index("\n## Details\n"), page.index("\n### Problems\n\n- " + said))
         self.assertIn("\n-old\n+new\n", page)
         code, shown, err = tool("view", path, "--repo", repo.top)
         self.assertEqual((code, err), (1, ""))  # the viewer shows them first

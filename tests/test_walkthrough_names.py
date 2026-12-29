@@ -150,7 +150,7 @@ class WriterTests(unittest.TestCase):
             table_ids = self.ids(table)
             self.same(set(re.findall(r"(?m)^(.*#1\"?)$", seen[0])) | {table_ids[first] or first}, table_ids)
             self.same(set(re.findall(r"(?m)^(.*#1\"?)$", seen[1])), table_ids)
-            self.same(re.findall(r"(?m)^Look at (.*), lines 1-1, new side$", seen[1]), table)
+            self.same(re.findall(r"(?m)^Look at (.*), line 1, new side$", seen[1]), table)
             self.same(re.findall(r"(?m)^F[0-9]+ open nit, (.*) line 1$", seen[1]), table)
 
     def test_the_documents(self):
@@ -164,7 +164,7 @@ class WriterTests(unittest.TestCase):
                 hunk = "(?m)^%s$" % head.replace(".*", r".*#1\"?")
                 self.same([fold(x) for x in re.findall(hunk, left)], ids)
                 self.same([fold(x) for x in re.findall(hunk, whole)], ids)
-                self.same([fold(x) for x in re.findall("(?m)^%s$" % item.replace("(.*)", "Look at (.*), lines 1-1, new side"), whole)])
+                self.same([fold(x) for x in re.findall("(?m)^%s$" % item.replace("(.*)", "Look at (.*), line 1, new side"), whole)])
                 self.same([fold(x) for x in re.findall("(?m)^%s$" % item.replace("(.*)", r"F[0-9]+, nit, open \((.*):1\): t"), whole)])
 
     def test_the_errors_in_a_document_are_utf_8_too(self):

@@ -84,6 +84,13 @@ class PageTests(unittest.TestCase):
                        "by its full path", "refuses a path with a backslash", "are cut with `~`", "the first stays written"):
             self.assertIn(phrase, " ".join(PAGE.split()))
 
+    def test_the_page_says_the_order_and_the_status_of_a_document(self):
+        page = " ".join(PAGE.split())
+        for phrase in ("`Complete: every piece of the change is explained`", "a line that says that this approves nothing",
+                       "`goal` is the question that the reader can answer after the stop", "the errors stand under \"Details\""):
+            self.assertIn(phrase, page)
+        self.assertNotIn("the same text as the part \"Approval\"", page)
+
     def test_the_limits_of_speech_the_timer_and_the_demo_are_on_the_page(self):
         page = " ".join(PAGE.split())
         for phrase in ("Speech is there on macOS only, with its command `say`.", "Nobody has tried speech by ear.",

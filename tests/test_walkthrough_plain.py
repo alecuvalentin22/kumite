@@ -64,7 +64,7 @@ class PlainTests(unittest.TestCase):
         tour["stops"] = [
             dict(one, hunks=["a.py#1", "a.py#2"], heading="First", finding_ids=["F1", "F1"], risk="medium", risk_reason="why",
                  story="Story one\nStop 9 of 9", part_ids=["P2"], check_by_hand=["look here"],
-                 focus=[{"path": "a.py", "side": "new", "first": 3, "last": 3}], example={"given": "in", "yields": "out"},
+                 focus=[{"path": "a.py", "side": "new", "first": 3, "last": 3}], goal="Who wins?", example={"given": "in", "yields": "out", "before": "was", "now": "is"},
                  see_also=[{"title": "Doc %d" % n, "href": "https://e.test/%d" % n} for n in range(1, 11)]),
             dict(one, id="S2", hunks=["b.py#1", "gone.py#1"], heading="Second", finding_ids=["F2"]),
             dict(one, id="S3", hunks=["x.bin#0"], heading="Third", finding_ids=["F3"])]
@@ -80,15 +80,15 @@ class PlainTests(unittest.TestCase):
         rows = "".join(pages).split("\n")
         once = list(got.ids) + ["+new2", "+new27", "-old", "+fresh", "-bye", "  finding text 1", "  finding text 2", "  finding text 3",
                                 "F1 open nit, a.py line 3 (old side), report r/one.md", "F2 closed nit", "1 of 3: migrate", "2 of 3: verify",
-                                "3 of 3: rollout", "- look here", "  in", "  out", "Risk: medium, why", "Parts: Beta",
-                                "Look at a.py, lines 3-3, new side", "Tour: The title", "READY", "  READY", "  Stop 9 of 9",
+                                "3 of 3: rollout", "- look here", "  in", "  out", "  was", "  is", "Risk: medium, why", "After this stop you can answer: Who wins?", "Parts: Beta",
+                                "Look at a.py, line 3, new side", "Tour: The title", "READY", "  READY", "  Stop 9 of 9",
                                 "no lines to show: binary (git treats this file as binary)"]
         once += ["%d. Doc %d: https://e.test/%d" % (n, n, n) for n in range(1, 11)]
         self.assertEqual({x: rows.count(x) for x in once}, dict.fromkeys(once, 1))
         self.assertNotIn("Not covered", rows)
         first = pages[0].split("\n")
-        order = ["Tour: The title", "Summary", "Diagram", "Stop 1 of 3, S1: First", "Risk: medium, why", "a.py#1", "Story", "Example: given",
-                 "Links", "Findings", "Check by hand", "After merge (shown only, nothing is run)", viewer_plain.HELP]
+        order = ["Tour: The title", "Summary", "Diagram", "Stop 1 of 3, S1: First", "Risk: medium, why", "After this stop you can answer: Who wins?", "Story", "Example", "Result", "Before", "Now",
+                 "The code", "Look at a.py, line 3, new side", "a.py#1", "Links", "Findings", "Check by hand", "After merge (shown only, nothing is run)", viewer_plain.HELP]
         self.assertEqual([x for x in first if x in order], order)
         self.assertIn("Alpha -> Beta: calls", first)
         self.assertIn("Stop 3 of 3, S3: Third", pages[2])

@@ -55,9 +55,9 @@ def full(got, text=None, leave=()):
     def tell(words):  # a field that may hold more than one line
         return words if text is None else "x\x1b[2J\n    %s\n\n%s" % (text, text)
     ids = [i for i in got.ids if i not in leave]
-    first = dict(id="S1", heading=say("The heading"), story=tell("The story."), risk="high", risk_reason=tell("The reason"), hunks=ids,
+    first = dict(id="S1", heading=say("The heading"), story=tell("The story."), goal=say("Who wins?"), risk="high", risk_reason=tell("The reason"), hunks=ids,
                  part_ids=["P2"], check_by_hand=[tell("Look here")], finding_ids=["F1", "F2"],
-                 example={"given": tell("an input"), "yields": tell("an output")},
+                 example={"given": tell("an input"), "yields": tell("an output"), "before": tell("it failed"), "now": tell("it works")},
                  see_also=[{"title": say("The title"), "href": SITE + "a_(b)?c=<\"`\\>&copy;"}])
     path = next(h.path for h in got.hunks if h.id in ids)
     return tour_of(
@@ -101,23 +101,24 @@ class MarkdownTests(unittest.TestCase):
         repo, got = change(self, {"a.py": "one\n", "b.py": "old\n"}, {"a.py": "token = " + SECRET + "\n", "b.py": "token = " + SECRET + "\n"})
         page = render_md.render(check(repo, full(got, leave=("b.py#1",))))
         self.order(page, [
-            "# The tour\n", "\nThe summary.\n", "\n2 lines hold masked values\n", "\n    ┌", "\n## Problems\n", "\n- E-HUNK-UNCLAIMED b.py#1: no stop claims this hunk\n",
-            "\n## Not covered\n", "\n### b.py#1\n", "\n+token = ***\n", "\n## Approval\n", "\n**NOT READY: check failed (1 errors)**\n",
-            "\n| stop | heading |", "\n### Check before approving\n", "\n### After merge\n", "\ncopied from r/brief.txt\n",
-            "\n```sh\n# 1 of 1, S1\nfirst --now\n```\n", "\n## S1: The heading\n", "\nRisk: high. The reason\n", "\nParts: two part\n",
-            "\nThe story.\n", "\n### Example: given\n\nan input\n", "\n### Example: yields\n\nan output\n", "\n### See also\n", "\n### Findings\n",
+            "# The tour\n", "\nThe summary.\n", "\n2 lines hold masked values\n", "\n    ┌", "\n**Not complete: the check found 1 problem, listed under Details**\n",
+            "\n## Not covered\n", "\n### b.py#1\n", "\n+token = ***\n", "\n## Stops\n\n- [S1: The heading](#s1), high risk: Who wins?\n",
+            '\n<a id="s1"></a>\n\n## S1: The heading\n', "\nRisk: high. The reason\n", "\nAfter this stop you can answer: Who wins?\n",
+            "\nThe story.\n", "\nParts: two part\n", "\n### Example\n\nan input\n", "\n### Result\n\nan output\n", "\n### Before\n\nit failed\n", "\n### Now\n\nit works\n",
+            "\n### The code\n", "\n### a.py#1\n\n```diff\n@@ -1 +1 @@\n-one\n+token = ***\n```\n", "\n### See also\n", "\n### Findings\n",
             "\n- F1, important, open (a.py): The finding; report: r/one.txt\n- F2, nit, closed (a.py:1, before the change): Done\n",
             "\n### Check by hand\n\n- Look here\n", "\n### After merge\n\n```sh\n# 1 of 1\nfirst --now\n```\n",
-            "\n### a.py#1\n\n```diff\n@@ -1 +1 @@\n-one\n+token = ***\n```\n"])
-        self.assertEqual(page[-2:], "`\n")
+            "\n## Approval\n", "\n### Open findings\n\n- F1, important, in S1\n", "\n### Check before approving\n", "\n### After merge\n", "\ncopied from r/brief.txt\n",
+            "\n```sh\n# 1 of 1, S1\nfirst --now\n```\n", "\n## Details\n", "\n### Problems\n\n- E-HUNK-UNCLAIMED b.py#1: no stop claims this hunk\n"])
+        self.assertTrue(page.endswith("no stop claims this hunk\n"))
         self.assertEqual(page.count("┌"), 2)  # two parts, drawn once
 
-    def test_focus_lines_stand_before_the_story(self):
+    def test_focus_lines_stand_before_the_code(self):
         repo, got = change(self, {"a.py": "1\n", "x_*y.py": "1\n2\n"}, {"a.py": "2\n", "x_*y.py": "1\n3\n"})
         tour = full(got)
         self.assertNotIn("Look at", render_md.render(check(repo, tour)))
         tour["stops"][0]["focus"] = [{"path": "a.py", "side": "old", "first": 1, "last": 1}, {"path": "x_*y.py", "side": "new", "first": 1, "last": 2}]
-        self.assertIn("\n\nParts: two part\n\n- Look at a.py, lines 1-1, old side\n- Look at x\\_\\*y.py, lines 1-2, new side\n\nThe story.\n",
+        self.assertIn("\n\n### The code\n\n- Look at a.py, line 1, old side\n- Look at x\\_\\*y.py, lines 1-2, new side\n\n### a.py#1\n",
                       render_md.render(check(repo, tour)))
 
     def test_no_document_after_an_early_error(self):
@@ -150,23 +151,26 @@ class MarkdownTests(unittest.TestCase):
                 kept, inside = outside(page)
                 self.assertTrue(all(re.match("[-+ @#]", x) or x == term.show(text, "command")[0] for x in inside), inside)
                 for line in kept:
+                    if line == '<a id="s1"></a>':  # the one line of markup of its own
+                        continue
                     bare = re.sub(r"\\.", "x", line)  # an escaped mark is a letter like any other
                     if re.match(r"\|.*\|$", bare):
-                        self.assertEqual(bare.count("|"), 6)
+                        self.assertEqual(bare.count("|"), 3)
                         bare = bare.replace("|", "").replace("---", "")
                     # the one link: its address holds nothing that could end it
                     bare = re.sub(r"^- \[(.*)\]\(https://e\.test/a_%28b%29\?c=%3C%22%60%5C%3E&amp;copy;\)", r"\1", bare)
+                    bare = re.sub(r"^- \[(.*)\]\(#s1\), high risk: ", r"\1", bare)
                     bare = re.sub(r"^(#{1,3} |- )|^\*\*|\*\*$", "", bare)
                     self.assertNotRegex(bare, r"[`*_\[\]<>|~$&]|://|www\.|^(#|[-+=] |=|:-|[0-9]+[.)])", line)
-                # title; Problems, Not covered and its hunk; approval 3; S1 and its 6 parts; its 2 hunks
-                self.assertEqual(len([x for x in kept if re.match("#+ ", x)]), 1 + 3 + 3 + 7 + 2)
+                # title; Not covered and its hunk; Stops; S1 and its 9 parts; its 2 hunks; approval 4; Details and Problems
+                self.assertEqual(len([x for x in kept if re.match("#+ ", x)]), 1 + 2 + 1 + 10 + 2 + 4 + 2)
 
     def test_a_line_break_in_a_finding_is_a_space_and_adds_no_markup(self):
         shapes = set()
         for text, seen, result in finding_texts(self):
             with self.subTest(text):
                 page = render_md.render(result)
-                row = [x for x in page.split("\n") if x.startswith("- F1, ")]
+                row = [x for x in page.split("\n") if x.startswith("- F1, important, open")]
                 self.assertEqual(len(row), 1)
                 head, said = row[0][2:].split(": ", 1)
                 self.assertEqual(head, "F1, important, open (a.py)")
@@ -200,10 +204,10 @@ class MarkdownTests(unittest.TestCase):
         tour = full(got, leave=("b.py#1",))
         tour["stops"][0]["hunks"].append("no.py#1")
         page = render_md.render(check(repo, tour))
-        problems, rest = page.split("## Not covered\n")
+        rest, problems = page.split("## Not covered\n")[1].split("### Problems\n")
         self.assertIn("no.py#1", problems)
         self.assertNotIn("no.py#1", rest)
-        self.assertIn("### b.py#1\n\n```diff\n@@ -1 +1 @@\n-1\n+2\n```\n", rest.split("## Approval")[0])
+        self.assertIn("### b.py#1\n\n```diff\n@@ -1 +1 @@\n-1\n+2\n```\n", rest.split("## Stops")[0])
 
     def test_a_hunk_claimed_twice_is_shown_once(self):
         repo, got = change(self, {"a.py": "1\n"}, {"a.py": "2\n"})
@@ -211,7 +215,8 @@ class MarkdownTests(unittest.TestCase):
         tour["stops"].append(dict(tour["stops"][0], id="S2", finding_ids=[]))
         one, two = render_md.render(check(repo, tour)).split("## S2: ")
         self.assertIn("### a.py#1\n\n```diff\n", one)
-        self.assertTrue(two.endswith("### a.py#1\n\nalso claimed by S1\n"), two[-80:])
+        self.assertIn("\n### a.py#1\n\nalready shown in S1\n", two)
+        self.assertNotIn("```diff", two)
 
     def test_what_git_did_not_look_at_is_a_notice_without_errors(self):
         def blind(repo):
@@ -219,14 +224,14 @@ class MarkdownTests(unittest.TestCase):
         page = self.page({"a.py": "1\n", "b.py": "1\n"}, {"a.py": "2\n", "m": blind})
         self.assertIn("\nnot compared: b.py (marked", page)
         self.assertNotIn("Not covered", page)
-        self.assertIn("**NOT READY: 1 open", page)
+        self.assertIn("**Not complete: 1 blocker", page)
 
     def test_secret_literal_is_absent(self):
         page = self.page(*secret_change(), **secret_fields())
         for value in (SECRET, LONG, "hidden" + "-one", "hidden" + "-two"):
             self.assertNotIn(value, page)
         for line in ("masked: +1 -1 lines (masked\\_paths)", "masked: +1 -0 lines (secret file name)",
-                     "2 hunks are not shown, because of the name of their file or masked\\_paths"):
+                     "2 pieces of the change are not shown, because of the name of their file or masked\\_paths"):
             self.assertIn("\n" + line + "\n", page)
         # title, summary, name of a part, diff line
         self.assertIn("\n4 lines hold masked values\n", page)

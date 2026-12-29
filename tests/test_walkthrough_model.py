@@ -26,7 +26,7 @@ FINDING = {"id": "F1", "level": "nit", "state": "open", "text": "t", "path": "a.
 FULL = dict(
     GOOD, parts=[{"id": "P1", "name": "core"}, {"id": "P2", "name": "cli"}], ties=[{"from": "P1", "to": "P2", "note": "uses"}],
     stops=[dict(GOOD["stops"][0], risk="high", risk_reason="why", part_ids=["P1"], check_by_hand=["look"], finding_ids=["F1"],
-                focus=[{"path": "a.py", "side": "new", "first": 1, "last": 2}], example={"given": "g", "yields": "y"},
+                focus=[{"path": "a.py", "side": "new", "first": 1, "last": 2}], goal="Why?", example={"given": "g", "yields": "y", "before": "b", "now": "n"},
                 see_also=[{"title": "t", "href": "https://a.example"}])],
     findings=[dict(FINDING, line=1, side="old", report="r.md")], after_merge=[STEP], after_merge_source="brief.md",
     masked_paths=["a.py"])
@@ -69,6 +69,17 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(list(where(lambda o, s: (o.pop("kumite_tour"), s.update(example={"given": "g"})))),
                          ["kumite_tour", "stops[0].example.yields"])
         self.assertEqual(list(where(lambda o, s: o.update(title="a\0b"))), ["title"])
+
+    def test_an_example_is_given_and_yields_or_before_and_now(self):
+        for keys, missing in (("given yields", ""), ("before now", ""), ("given before now", ""), ("given yields before now", ""), ("", "given yields"),
+                              ("given", "yields"), ("yields", "given"), ("before", "now"), ("given now", "before"), ("yields before now", "given")):
+            with self.subTest(keys):
+                self.assertEqual(list(where(lambda o, s: s.update(example=dict.fromkeys(keys.split(), "x")))),
+                                 ["stops[0].example." + key for key in missing.split()])
+
+    def test_a_goal_is_one_line(self):
+        self.assertEqual(where(lambda o, s: s.update(goal="Who wins?")), {})
+        self.assertEqual(where(lambda o, s: s.update(goal="Who\nwins?")), {"stops[0].goal": "must be one line"})
 
     def test_risk_reason_required_unless_low(self):
         self.assertEqual(list(where(lambda o, s: s.update(risk="medium"))), ["stops[0].risk_reason"])
@@ -152,7 +163,7 @@ class ModelTests(unittest.TestCase):
         x = "x"
         for name, hi in (("title", 120), ("summary", 2000)):
             ends(name, 1, hi, lambda o, s, n: o.update({name: x * n}))
-        for name, hi in (("heading", 120), ("story", 4000), ("risk_reason", 300)):
+        for name, hi in (("heading", 120), ("goal", 200), ("story", 4000), ("risk_reason", 300)):
             ends("stops[0]." + name, 1, hi, lambda o, s, n: s.update({name: x * n}))
         for name, lo, hi, item in (("parts", 0, 40, {}), ("ties", 0, 120, {}), ("stops", 1, 200, {}), ("findings", 0, 500, {}),
                                    ("after_merge", 0, 200, {}), ("masked_paths", 0, 200, x)):
@@ -163,7 +174,7 @@ class ModelTests(unittest.TestCase):
         ends("parts[0].name", 1, 40, lambda o, s, n: o["parts"][0].update(name=x * n))
         ends("ties[0].note", 1, 40, lambda o, s, n: o.update(ties=[{"note": x * n}]))
         ends("stops[0].check_by_hand[0]", 1, 300, lambda o, s, n: s.update(check_by_hand=[x * n]))
-        for name in ("given", "yields"):
+        for name in ("given", "yields", "before", "now"):
             ends("stops[0].example." + name, 1, 1000, lambda o, s, n: s.update(example={name: x * n}))
         ends("stops[0].see_also[0].title", 1, 120, lambda o, s, n: s.update(see_also=[{"title": x * n}]))
         ends("stops[0].see_also[0].href", 9, 2000, lambda o, s, n: s.update(see_also=[{"href": "https://" + x * (n - 8)}]))

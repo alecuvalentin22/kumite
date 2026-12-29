@@ -23,6 +23,10 @@ default. A flag is written in full; a shortened one is refused.
 Prints each field of a tour file with its type and rule, then the error codes. `--json` gives the same as one JSON
 object, with the size limit and a small example.
 
+Two optional fields of a stop help the reader. `goal` is the question that the reader can answer after the stop, on one
+line. `example` holds `before` and `now`, or `given` and `yields`, shown as "Before", "Now", "Example" and "Result";
+`given` may also stand with `before` and `now`, as what both start from.
+
 ### `hunks`
 
 Prints the source, the commit ids, the hash of the diff, the default path of the tour file and one line per hunk: old
@@ -63,14 +67,20 @@ folder of the work tree, and refuses when there is none or more than one.
 `render [FILE]` checks, then writes the tour as a document: `--md OUT` for markdown, `--html OUT` for one HTML page
 with no script, or both. It refuses to write over the tour file, through a link or into the git folder. A document of a
 worktree tour must be outside the work tree or ignored by git, or it would become part of the change. The folder must
-exist. On Windows an existing file is never replaced; when the second output is refused, the first stays written. Run
+exist. A document has the title, the summary and the diagram, then a list of the stops as links with their risk and one
+line each (the `goal` of the stop, else the first sentence of its story), the stops, "Approval", and at the end "Details":
+the source, the commit ids and the counts. A stop says what changed and why, then shows the example and the code, then
+the findings and what to check by hand. The status reads `Complete: every piece of the change is explained` or `Not
+complete:` with the reason, and not `READY`, which could pass for an approval. After a failed check that status and the
+hunks that no stop claims come before the list of the stops, and the errors stand under "Details".
+
+On Windows an existing file is never replaced; when the second output is refused, the first stays written. Run
 on Windows itself: not verified.
 
 ### `approval`
 
-`approval [FILE]` checks, then prints as markdown what a person needs before approving: the same text as the part
-"Approval" of the markdown that `render` writes. It holds the line `READY` or `NOT READY`, the size of the change, the
-stops with their risk and open findings, what to check by hand, and the commands for after the merge in the order of
+`approval [FILE]` checks, then prints as markdown what a person needs before approving. It holds the line `READY` or
+`NOT READY`, a line that says that this approves nothing, the size of the change, the stops with their risk and open findings, what to check by hand, and the commands for after the merge in the order of
 the tour. The problems, the hunks that no stop claims and the notice of masked values come first, when there are any.
 The errors are also on standard error.
 
@@ -222,8 +232,8 @@ end (`check | head`). It never means that the tour is wrong or right. In `view`,
 The rules run in five stages: the file (`E-JSON`), its fields and ids (`E-FIELD`, `E-ID`), the commits and the place
 of the file (`E-REF`, `E-SELF`), the hash and the masked paths (`E-STALE`, then `E-MASK`), and the rest. A stage runs
 only when the ones before it passed. After an error in the first four, `render`, `approval` and `view` show nothing.
-After an error in the last they show the tour, marked `NOT READY`, with the problems and the unclaimed hunks first, and
-end with 1.
+After an error in the last they show the tour, marked `NOT READY`, with the problems and the unclaimed hunks first (a
+document: marked `Not complete`, with the problems under "Details"), and end with 1.
 
 | Code | Meaning |
 |---|---|
@@ -244,7 +254,7 @@ end with 1.
 ## Ready or not
 
 `READY` means that the check passed and that the tour lists no open `blocker` or `important` finding. It says nothing
-about findings that the writer left out, and it is no approval.
+about findings that the writer left out, and it is no approval. A document says `Complete` or `Not complete` for the same two answers.
 
 A line `not compared: <path>` names a file that is marked in git as assume-unchanged or skip-worktree. The tool did
 not look at it, and it is not an error: look at such a file yourself.

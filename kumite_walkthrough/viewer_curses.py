@@ -9,13 +9,15 @@ import time
 
 from kumite_walkthrough import Problem, diagram, gaps, layout, lex, term, viewer_plain
 from kumite_walkthrough.gaps import Line
+from kumite_walkthrough.model import EXAMPLE
 from kumite_walkthrough.player import Player
 
 # The text pane of the smallest screen; it is never narrower. The last column of a pane stays free.
 WIDTH = layout.compute(layout.MIN_COLS, layout.MIN_ROWS, False).text.w - 1
 HELP = "q quit n/p/g stop a approval u gaps jk/JK scroll"
 MARKS = {"high": ("!!", "remove"), "medium": ("! ", "number"), "low": ("  ", None)}
-SECTIONS = {"Summary", "Diagram", "Story", "Links", "Findings", "Check by hand", "Check before approving", "After merge",
+RISKS = {"risk-high": "remove", "risk-medium": "number", "risk-low": "add"}  # the line says the word too
+SECTIONS = {title for _, title in EXAMPLE} | {"Summary", "Diagram", "Story", "Links", "Findings", "Check by hand", "Check before approving", "After merge",
             "After merge (shown only, nothing is run)"}
 KINDS = {"@": "header", "+": "diff", "-": "diff", " ": "diff", "\\": "diff"}  # by the first character of a line of a hunk
 WAIT = 0.1  # seconds: the longest wait for a key, and so for a signal or the end of speech
@@ -33,7 +35,7 @@ def refusal(lib):
 
 
 class Screens(viewer_plain.Pages):
-    """The pages of the plain viewer, cut in two for each stop: diff (heading, risk, parts, hunks) and text (from
+    """The pages of the plain viewer, cut in two for each stop: diff (heading, risk, goal, parts, hunks) and text (from
     the story on). on_gaps and on_approval fill both panes."""
 
     def __init__(self, result, boxes=False):
@@ -54,11 +56,15 @@ class Screens(viewer_plain.Pages):
         self.hunks += [Line("note", "", None), Line("hunk", rows[0], None)] + [Line(KINDS.get(row[:1], "note"), row, path) for row in rows[1:]]
         return []
 
-    def _stop(self, i, stop):
+    def _code(self, i, stop):
         self.hunks = []
+        self.where = self._lines(row for row in super()._code(i, stop)[2:] if row)  # without its title: it has a pane of its own
+        return []
+
+    def _stop(self, i, stop):
         rows = super()._stop(i, stop)
         at = rows.index("Story")  # what stands before it is one line each, with a word of ours in front
-        self.diff.append(self._lines(row for row in rows[:at] if row) + self.hunks)
+        self.diff.append(self._lines(rows[:1]) + [Line("risk-" + stop["risk"], rows[1], None)] + self._lines(row for row in rows[2:at] if row) + self.where + self.hunks)
         self.text.append(self._lines(rows[at:]))
         if i == 0:
             self.first = len(rows)
@@ -87,7 +93,7 @@ def pieces(row):
     """[(text, colour)] of a Row; the texts joined are its text. The sign of a diff line always keeps its colour."""
     line, start, end = row
     if line.kind != "diff":
-        return [(line.text[start:end], {"title": "strong", "hunk": "strong", "header": "hunk", "error": "remove"}.get(line.kind))]
+        return [(line.text[start:end], RISKS.get(line.kind) or {"title": "strong", "hunk": "strong", "header": "hunk", "error": "remove"}.get(line.kind))]
     base = {"+": "add", "-": "remove"}.get(line.text[:1])
     out, at = [], 0
     for kind, text in [("plain", line.text[:1])] + lex.spans(line.path, line.text[1:]):

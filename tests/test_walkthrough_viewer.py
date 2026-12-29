@@ -204,15 +204,25 @@ class DrawTests(Base):
         result = self.rich()
         shot = walk(result, "q", size=(140, 130)).shots[0]
         rows = [row[33:].rstrip() for row in shot]
-        want = ["Story", "  The story.", "Example: given", "  an input", "Example: yields", "  an output", "Links", "Findings",
+        want = ["Story", "  The story.", "Example", "  an input", "Result", "  an output", "Before", "  it failed", "Now", "  it works", "Links", "Findings",
                 "F2 closed nit, a.py line 1 (old side)", "Check by hand", "- Look here", "After merge (shown only, nothing is run)", "1 of 1: first --now"]
         at = [rows.index(row) for row in want]
         self.assertEqual(at, sorted(at))
         href = result.tour["stops"][0]["see_also"][0]["href"]
         self.assertEqual(rows[rows.index("Links") + 1], "1. The title: " + href)
         self.assertLess(rows.index("Summary"), rows.index("Story"))
+        self.assertIn("After this stop you can answer: Who wins?", rows[:rows.index("Story")])
         self.assertIn("Tour: The tour", rows)
         self.assertIn("NOT READY: 1 open blocker/important findings", rows)
+
+    def test_the_line_of_a_risk_has_its_colour_and_its_word(self):
+        colours = {name: n << 8 for n, name in enumerate(term.COLORS, 1)}
+        for risk, name in (("high", "remove"), ("medium", "number"), ("low", "add")):
+            result = self.result()
+            result.tour["stops"][0].update(risk=risk, risk_reason="why")
+            lib = walk(result, "q")
+            y = next(y for y, row in enumerate(right(lib.shots[0])) if row == "Risk: %s, why" % risk)
+            self.assertEqual(lib.looks[0][y][21], colours[name])
 
     def test_every_line_of_every_page_is_reachable(self):
         lines = ["%d %s" % (n, "wide " * 30) for n in range(40)]
@@ -511,7 +521,7 @@ class ChoiceTests(Base):
 @unittest.skipIf(pty is None, "this system has no pty module, so no real terminal run")
 class TerminalTests(Base):
     # The real command with a speaker whose child leads a session of its own, as the one of speech.py does.
-    CHILD = """import subprocess, sys
+    CHILD = """import os, signal, subprocess, sys
 sys.path.insert(0, sys.argv.pop(1))
 from kumite_walkthrough import cli, speech, viewer_plain
 speech.muted = lambda no_speak: True  # so the stand-in below is used also on macOS
@@ -532,8 +542,17 @@ if "--broken" in sys.argv:
     sys.argv.remove("--broken")
     from kumite_walkthrough import viewer_curses
     viewer_curses.Viewer.draw = lambda self: 1 / 0
+kill = os.kill
+def last(pid, number):
+    # macOS writes a crash report, with a window, for each program that SIGQUIT ends, whatever its core limit is.
+    # So there the viewer's own last step, with the default action back in place, ends it by a signal without one.
+    if sys.platform == "darwin" and (pid, number) == (os.getpid(), signal.SIGQUIT) and signal.getsignal(number) == signal.SIG_DFL:
+        number = signal.SIGKILL
+    kill(pid, number)
+os.kill = last
 sys.exit(cli.main(sys.argv[1:]))
 """
+    QUIT = -(signal.SIGKILL if sys.platform == "darwin" else getattr(signal, "SIGQUIT", 3))  # how CHILD ends after Ctrl-\\
 
     # The leader of the terminal's session: when that one ends the terminal is taken away, so the tool is its child.
     LEADER = """import fcntl, json, resource, signal, subprocess, sys, termios
@@ -603,7 +622,7 @@ with open(sys.argv[1], "w") as out:
 
         def sends(number):
             return lambda pid, master: os.kill(pid, number)
-        for name, act, want in (("q", types(b"q"), 0), ("Ctrl-C", types(b"\x03"), 0), ("Ctrl-\\", types(b"\x1c"), -signal.SIGQUIT), ("SIGTERM", sends(signal.SIGTERM), 2),
+        for name, act, want in (("q", types(b"q"), 0), ("Ctrl-C", types(b"\x03"), 0), ("Ctrl-\\", types(b"\x1c"), self.QUIT), ("SIGTERM", sends(signal.SIGTERM), 2),
                                 ("SIGHUP", sends(signal.SIGHUP), 2)):
             with self.subTest(name):
                 code, shown = self.real(self.args, act)

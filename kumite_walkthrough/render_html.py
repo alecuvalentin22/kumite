@@ -8,7 +8,7 @@ from kumite_walkthrough.model import writing_to
 from kumite_walkthrough.render_md import blocks
 
 POLICY = "default-src 'none'; style-src 'unsafe-inline'"
-CLASSES = ("add", "remove", "context", "hunk", "comment", "string", "number", "keyword", "url", "status", "gaps")
+CLASSES = ("add", "remove", "context", "hunk", "comment", "string", "number", "keyword", "url", "status", "gaps", "risk-high", "risk-medium", "risk-low")
 # svg.CSS holds the only animation, and the rule that stops it when reduced motion is asked for.
 CSS = """\
 body { margin: 0 auto; max-width: 72rem; padding: 1rem; font: 16px/1.5 sans-serif; background: #ffffff; color: #1f2328; }
@@ -22,6 +22,10 @@ pre { overflow-x: auto; padding: 0.5rem; border: 1px solid #8c959f; font: 13px/1
 a { color: #0550ae; }
 .status { font-weight: bold; }
 .url { font-size: 0.85em; }
+.risk-high, .risk-medium, .risk-low { font-weight: bold; }
+.risk-high { color: #a40e26; }
+.risk-medium { color: #7d4e00; }
+.risk-low { color: #1a6331; }
 .add { background: #dafbe1; }
 .remove { background: #ffebe9; }
 .hunk { color: #0550ae; }
@@ -38,6 +42,9 @@ a, .hunk { color: #79c0ff; }
 .string { color: #a5d6ff; }
 .number { color: #ffa657; }
 .keyword { color: #ff9d94; }
+.risk-high { color: #ff9d94; }
+.risk-medium { color: #ffb454; }
+.risk-low { color: #7ee29a; }
 }
 """ + svg.CSS
 _SIDE = {"+": "add", "-": "remove"}
@@ -70,6 +77,12 @@ def _link(title, address, linked):
     return name + " " + _span("url", _esc(address))
 
 
+def _stops(rows):
+    """The list of the stops. The colour of a risk only repeats its word."""
+    return _list('<a href="#%s">%s: %s</a> %s<p>%s</p>' % (_esc(sid), _esc(sid), _esc(heading), _span("risk-" + risk, risk + " risk"), _esc(line))
+                 for sid, heading, risk, line in rows)
+
+
 def _table(rows):
     head = "".join('<th scope="col">%s</th>' % _esc(x) for x in rows[0])
     body = "".join("<tr>%s</tr>\n" % "".join("<td>%s</td>" % _esc(x) for x in row) for row in rows[1:])
@@ -80,7 +93,7 @@ def render(result):
     """The page of a check that may be shown; it ends with one newline."""
     tour, parts, title = result.tour, [], ""
     tags = {"head": "h2", "sub": "h3", "text": "p"}
-    stopped = False  # is the section of a stop open?
+    stopped = False  # is a section open?
     with writing_to():  # a document is UTF-8, whatever the terminal is
         found = blocks(result)
     for kind, value in found:
@@ -95,6 +108,10 @@ def render(result):
             parts.append(_list(map(_esc, value)))
         elif kind == "links":
             parts.append(_list(_link(*x) for x in value))
+        elif kind == "stops":
+            parts.append(_stops(value))
+        elif kind == "risk":
+            parts.append("<p>%s%s</p>\n" % (_span("risk-" + value[0], "Risk: " + value[0]), _esc(". " + value[1] if value[1] else "")))
         elif kind == "table":
             parts.append(_table(value))
         elif kind == "run":
@@ -104,8 +121,8 @@ def render(result):
         elif kind == "diagram":
             parts.append(svg.draw(tour["parts"], tour["ties"], title=value) + "\n")
         elif kind == "active":
-            parts.append(svg.draw(tour["parts"], tour["ties"], value[0], value[1]) + "\n")
-        elif kind == "stop":
+            parts.append(svg.draw(tour["parts"], tour["ties"], value[0], value[1], notes=False) + "\n")
+        elif kind in ("stop", "part"):
             parts.append("</section>\n" * stopped + '<section id="%s">\n' % _esc(value))
             stopped = True
         else:

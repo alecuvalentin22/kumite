@@ -2561,6 +2561,9 @@ class FinishedReviewRuleTests(unittest.TestCase):
             "Agora. No record of a run is published."]), [])
         self.assertNotIn("Nothing with Agora was run live", body)      # false since 2026-12-24
         self.assertNotIn("Nothing here was run live", body)
+        own = section(read_kit("kit/skills/oversee.md"), "## Not verified")
+        self.assertNotIn("Nothing with Agora", own)
+        self.assertIn("One project ran through Agora, without MCP.", own)
         self.assertNotIn("A dead lead was replaced from its folder once, live", body)
 
 

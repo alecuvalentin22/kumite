@@ -22,6 +22,12 @@ def name(value):
     return shown(value)
 
 
+def look_at(focus):
+    """One entry of `focus` as a line."""
+    first, last = focus["first"], focus["last"]
+    return "Look at %s, %s, %s side" % (name(focus["path"]), "line %d" % first if first == last else "lines %d-%d" % (first, last), focus["side"])
+
+
 def need_shown(result):
     """No view is made after an error of stage 1 to 4 (4.6)."""
     if not result.may_show:

@@ -119,6 +119,15 @@ class SkillTests(unittest.TestCase):
     def test_a_line_is_counted_in_the_state_after_the_change(self):
         self.assertIn("counted in the file as it is after the change", step(5))
 
+    def test_a_stop_has_a_goal_and_a_short_story_where_the_risk_is_low(self):
+        for phrase in ("in at most three sentences where the risk is low", "`goal`: one line, the question the reader can answer after the stop",
+                       "An `example` shows `before` and `now`."):
+            self.assertIn(phrase, step(5))
+
+    def test_the_status_of_a_document_has_its_own_words(self):
+        for phrase in ("in a document `Complete` or `Not complete`", "Neither is an approval."):
+            self.assertIn(phrase, step(11))
+
     def test_a_file_opened_for_context_is_not_masked_and_is_of_that_state(self):
         for phrase in ("it is not masked", "no secret file", "no file with a line shown as `***`", "never through a link",
                        "for a commit or range only when the work tree is at that head"):
@@ -363,7 +372,7 @@ class RecipeTests(unittest.TestCase):
                 values.update({"<tour path>": path, "<out.md>": os.path.join(repo.dir, "o.md"), "<out.html>": os.path.join(repo.dir, "o.html")})
                 self.assertIn("walkthrough: ok", self.run_line(self.line(TOOL + "check"), values))
                 self.run_line(self.line(TOOL + "render"), values)
-                self.assertRegex(Path(values["<out.md>"]).read_text(encoding="utf-8"), r"(?m)^## Approval\n+\*\*READY\*\*$")  # not NOT READY
+                self.assertRegex(Path(values["<out.md>"]).read_text(encoding="utf-8"), r"(?m)^## Approval\n+\*\*Complete: every piece of the change is explained\*\*$")
                 self.assertIn("Stop 1 of 1", self.run_line(self.line(TOOL + "view"), values))
 
 

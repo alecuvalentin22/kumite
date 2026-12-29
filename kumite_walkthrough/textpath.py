@@ -2,7 +2,7 @@
 import re
 
 from kumite_walkthrough import refs, texttok
-from kumite_walkthrough.model import Error, shown
+from kumite_walkthrough.model import EXAMPLE, Error, shown
 
 LISTED = frozenset("Makefile GNUmakefile Dockerfile Containerfile Jenkinsfile Vagrantfile Procfile Gemfile "
                    "Rakefile Brewfile Justfile LICENSE LICENCE COPYING NOTICE README CHANGELOG AUTHORS "
@@ -76,11 +76,11 @@ def _texts(obj):
         yield "ties[%d].note" % i, tie.get("note")
     for i, stop in enumerate(obj.get("stops", [])):
         at = "stops[%d]" % i
-        for key in ("heading", "story", "risk_reason"):
+        for key in ("heading", "goal", "story", "risk_reason"):
             yield "%s.%s" % (at, key), stop.get(key)
         for j, item in enumerate(stop.get("check_by_hand", [])):
             yield "%s.check_by_hand[%d]" % (at, j), item
-        for key in ("given", "yields"):
+        for key, _ in EXAMPLE:
             yield "%s.example.%s" % (at, key), stop.get("example", {}).get(key)
         for j, link in enumerate(stop.get("see_also", [])):
             yield "%s.see_also[%d].title" % (at, j), link.get("title")

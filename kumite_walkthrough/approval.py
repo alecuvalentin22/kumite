@@ -11,6 +11,7 @@ from kumite_walkthrough import gaps, term
 View = collections.namedtuple("View", "header status gaps stops checks commands origin hidden")
 # files: the paths of its hunks. findings: (id, level) of its open findings.
 Stop = collections.namedtuple("Stop", "id heading risk files findings")
+NOT_A_GO = "This approves nothing: a person decides."  # stands right after the status, in every document
 WHERE = {"range": "{0.base}..{0.head}", "worktree": "{0.base}..worktree", "staged": "{0.base}..index"}
 
 
@@ -22,6 +23,19 @@ def status(result):
     if not result.ready:
         return "NOT READY: %d open blocker/important findings" % len(result.holding)
     return "READY"
+
+
+def complete(result):
+    """The same answer for the reader of a document, who could take the word READY for an approval."""
+    gaps.need_shown(result)
+
+    def many(count, one, more):
+        return "%d %s" % (count, one if count == 1 else more)
+    if not result.ok:
+        return "Not complete: the check found %s, listed under Details" % many(len(result.errors), "problem", "problems")
+    if not result.ready:
+        return "Not complete: %s open" % many(len(result.holding), "blocker or important finding is", "blocker or important findings are")
+    return "Complete: every piece of the change is explained"
 
 
 def _header(result, bare):

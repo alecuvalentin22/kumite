@@ -88,14 +88,15 @@ class TextPathTests(unittest.TestCase):
 
     def test_scanned_and_unscanned_fields(self):
         obj = {"parts": [{"id": "P1", "name": "x"}], "ties": [{"from": "P1", "to": "P1", "note": "`nope.py`"}],
-               "stops": [{"heading": "h", "story": "s", "risk_reason": "see `nope.py`",
-                          "check_by_hand": ["open README.md"], "example": {"given": "g", "yields": "bad/y.py"},
+               "stops": [{"heading": "h", "goal": "why `no1.py`", "story": "s", "risk_reason": "see `nope.py`",
+                          "check_by_hand": ["open README.md"], "example": {"given": "g", "yields": "bad/y.py", "before": "`no2.py`", "now": "`no3.py`"},
                           "see_also": [{"title": "`nope.md`", "href": "https://x.test/nope.py"}]}],
                "findings": [{"text": "see `nope.py`"}], "after_merge": [{"run": "cat `nope.py`"}],
                "title": "`nope.py`", "summary": "`nope.py`"}
         got = [(e.code, e.location) for e in textpath.check(obj, KNOWN, hunks_of("a.py"))]
-        self.assertEqual(got, [("E-TEXT-PATH", "ties[0].note"), ("E-TEXT-PATH", "stops[0].risk_reason"),
+        self.assertEqual(got, [("E-TEXT-PATH", "ties[0].note"), ("E-TEXT-PATH", "stops[0].goal"), ("E-TEXT-PATH", "stops[0].risk_reason"),
                                ("E-TEXT-PATH", "stops[0].check_by_hand[0]"), ("E-TEXT-PATH", "stops[0].example.yields"),
+                               ("E-TEXT-PATH", "stops[0].example.before"), ("E-TEXT-PATH", "stops[0].example.now"),
                                ("E-TEXT-PATH", "stops[0].see_also[0].title")])
 
     def test_names_with_control_characters_stay_on_one_line(self):

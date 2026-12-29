@@ -2,7 +2,7 @@
 import re
 
 from kumite_walkthrough import approval, diagram, gaps, term
-from kumite_walkthrough.model import writing_to
+from kumite_walkthrough.model import EXAMPLE, writing_to
 
 # What means something to markdown: marks anywhere; at the start of a line the marks of headings, lists, rules and
 # table rows, and the number of a list; a # at the end, which a heading would drop. A bare address would become a
@@ -18,33 +18,56 @@ def _runs(v, stop=None):
 
 
 def _approval(v, result):
-    """The blocks of the approval view, after Problems and Not covered."""
+    """The blocks of the `approval` command, after Problems and Not covered. Scripts read its status line."""
     # with no error, what git did not look at is a notice, not a section of gaps
     rows = v.gaps if result.errors else [row for row in v.gaps if row.kind == "note"]
     out = [("lines", rows)] if rows else []
-    out += [("head", "Approval"), ("status", v.status), ("items", v.header)]
+    out += [("head", "Approval"), ("status", v.status), ("text", approval.NOT_A_GO), ("items", v.header)]
     out.append(("table", [("stop", "heading", "risk", "files", "open findings")] + [
         (s.id, s.heading, s.risk, str(len(s.files)), ", ".join("%s %s" % f for f in s.findings) or "none") for s in v.stops]))
-    out += [("sub", "Check before approving"), ("items", v.checks or ["none listed"]), ("sub", "After merge")]
+    return out + _to_do(v)
+
+
+def _to_do(v):
+    out = [("sub", "Check before approving"), ("items", v.checks or ["none listed"]), ("sub", "After merge")]
     out.append(("text", "copied from " + v.origin if v.commands else "none listed (the tour says so)"))
     return out + ([("run", _runs(v))] if v.commands else [])
+
+
+def _ending(v, result):
+    """The last two parts of a document: what to do before approving, then the facts for machines."""
+    found = ["%s, %s, in %s" % (fid, level, s.id) for s in v.stops for fid, level in s.findings]
+    out = [("part", "approval"), ("head", "Approval"), ("status", approval.complete(result)), ("text", approval.NOT_A_GO),
+           ("sub", "Open findings"), ("items", found or ["none"])] + _to_do(v)
+    out += [("part", "details"), ("head", "Details"), ("items", v.header), ("table", [("stop", "files")] + [(s.id, str(len(s.files))) for s in v.stops])]
+    problems = [row.text for row in v.gaps if row.kind == "error"]
+    return out + ([("sub", "Problems"), ("items", problems)] if problems else [])
+
+
+def _first(text):
+    """The first sentence of a shown text, on one line."""
+    line = text.strip().split("\n")[0]
+    line = re.match(r".*?[.!?](?=\s+[^\sa-z]|\s*$)|.*", line).group()  # not at "e.g. this"
+    return line if len(line) <= 160 else line[:157] + "..."
 
 
 def _masked(hidden, found):
     """The notice of what is masked in these blocks, none when nothing is."""
     whole = sum(row.kind == "note" and row.text.startswith("masked: ") for kind, rows in found if kind == "lines" for row in rows)
     return [("text", "%d lines hold masked values" % hidden)] * bool(hidden) + [
-        ("text", "%d hunks are not shown, because of the name of their file or masked_paths" % whole)] * bool(whole)
+        ("text", "%d pieces of the change are not shown, because of the name of their file or masked_paths" % whole)] * bool(whole)
 
 
 def blocks(result):
-    """The document as a list of (kind, value), in the order of 4.8, for a check that may be shown. All text in it is
-    masked and safe for a terminal, and not escaped: that is the work of the writer.
+    """The document as a list of (kind, value), for a check that may be shown: the title, the summary, the diagram, what
+    no stop explains, the list of the stops, the stops, Approval, Details. All text in it is masked and safe for a
+    terminal, and not escaped: that is the work of the writer.
 
     title, head (a section), sub (a part of one): one line. text: may hold newlines. status: one line. items: lines.
     table: rows, the first is the head. run: the lines of a list of commands. links: (title, address, may be a link).
-    lines: gaps.Line rows. stop: the id of the stop that starts here. diagram: the title
-    of the whole diagram. active: (part ids to highlight, title), the diagram again for one stop; markdown leaves it out."""
+    lines: gaps.Line rows. stops: (id, heading, risk, one line) of each stop, the first two as a link. stop: the id of the stop
+    that starts here. part: the id of a section after the stops. risk: (risk, reason or ""). diagram: the title of the whole
+    diagram. active: (part ids to highlight, title), the diagram again for one stop, without its notes; markdown leaves it out."""
     v, tour = approval.view(result), result.tour
     hunks, same = {h.id: h for h in result.source.hunks}, gaps.same_content(result.source)
     hidden, out = v.hidden, []
@@ -80,24 +103,26 @@ def blocks(result):
     top = [("title", show(tour["title"])), ("text", show(tour["summary"], "story"))]
     if names:
         put("diagram", "Diagram of the parts")
-    out += _approval(v, result)
+    if result.errors:
+        out.append(("status", approval.complete(result)))
+    # the errors are for the writer of the tour and stand under Details; what git did not look at is a notice, not a section
+    put("lines", [row for row in v.gaps if row.kind != "error" and row.text != "Problems"] if result.errors else [
+        row for row in v.gaps if row.kind == "note"])
+    out += [("head", "Stops"), ("stops", [(row.id, row.heading, row.risk, term.show(s["goal"], "line")[0] if "goal" in s else _first(
+        term.show(s["story"], "story")[0])) for row, s in zip(v.stops, tour["stops"])])]  # counted where the stop itself shows it
     findings = {f["id"]: f for f in tour["findings"]}
     for i, s in enumerate(tour["stops"]):
         out += [("stop", s["id"]), ("head", "%s: %s" % (s["id"], show(s["heading"])))]
-        put("text", "Risk: " + s["risk"] + (". " + show(s["risk_reason"]) if "risk_reason" in s else ""))
+        out.append(("risk", (s["risk"], show(s["risk_reason"]) if "risk_reason" in s else "")))
+        put("text", "After this stop you can answer: " + show(s["goal"]) if "goal" in s else "")
+        put("text", show(s["story"], "story"))
         hot = list(dict.fromkeys(s.get("part_ids", ())))
         put("text", "Parts: " + ", ".join(names[p] for p in hot) if hot else "")
-        if names:
+        if hot:
             put("active", (hot, "Diagram of the parts, stop " + s["id"]))
-        put("items", ["Look at %s, lines %d-%d, %s side" % (gaps.name(f["path"]), f["first"], f["last"], f["side"]) for f in s.get("focus", ())])
-        put("text", show(s["story"], "story"))
-        if "example" in s:
-            under("Example: given", "text", show(s["example"]["given"], "story"))
-            under("Example: yields", "text", show(s["example"]["yields"], "story"))
-        under("See also", "links", [link(x) for x in s.get("see_also", ())])
-        under("Findings", "items", [finding(findings[f]) for f in dict.fromkeys(s["finding_ids"])])
-        under("Check by hand", "items", [show(x) for x in s["check_by_hand"]])
-        under("After merge", "run", _runs(v, s["id"]))
+        for key, name in EXAMPLE:
+            if key in s.get("example", ()):
+                under(name, "text", show(s["example"][key], "story"))
         rows = []
         for hid in s["hunks"]:
             if hid not in hunks:  # it is under Problems, and there is no diff of it
@@ -109,8 +134,15 @@ def blocks(result):
                 hidden += count
             else:
                 rows += [gaps.Line("hunk", gaps.name(hid), None),
-                         gaps.Line("note", "also claimed by " + tour["stops"][first]["id"], None)]
+                         gaps.Line("note", "already shown in " + tour["stops"][first]["id"], None)]
+        put("sub", "The code" if rows else "")
+        put("items", [gaps.look_at(f) for f in s.get("focus", ())])
         put("lines", rows)
+        under("See also", "links", [link(x) for x in s.get("see_also", ())])
+        under("Findings", "items", [finding(findings[f]) for f in dict.fromkeys(s["finding_ids"])])
+        under("Check by hand", "items", [show(x) for x in s["check_by_hand"]])
+        under("After merge", "run", _runs(v, s["id"]))
+    out += _ending(v, result)
     return top + _masked(hidden, out) + out
 
 
@@ -173,6 +205,12 @@ def _written(found, tour):
             out.append("\n".join("- " + escape(x) for x in value))
         elif kind == "links":
             out.append("\n".join(_link(*x) for x in value))
+        elif kind == "stops":
+            out.append("\n".join("- [%s: %s](#%s), %s risk: %s" % (sid, escape(heading), sid.lower(), risk, escape(line)) for sid, heading, risk, line in value))
+        elif kind == "stop":
+            out.append('<a id="%s"></a>' % value.lower())  # the form of an id is checked; each reader makes the name of a heading in its own way
+        elif kind == "risk":
+            out.append("Risk: " + value[0] + (". " + escape(value[1]) if value[1] else ""))
         elif kind == "table":
             rows = ["| %s |" % " | ".join(map(escape, row)) for row in value]
             out.append("\n".join([rows[0], "|" + " --- |" * len(value[0])] + rows[1:]))
@@ -182,6 +220,6 @@ def _written(found, tour):
             out += _rows(value)
         elif kind == "diagram":
             out.append("\n".join("    " + line for line in diagram.text(tour["parts"], tour["ties"])))
-        elif kind not in ("stop", "active"):
+        elif kind not in ("part", "active"):
             raise ValueError("unknown kind of block: %r" % (kind,))
     return "\n\n".join(out) + "\n"

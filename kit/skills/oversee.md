@@ -83,8 +83,8 @@ Without an `Agora:` line (one with no hand-over: "Lead and Agora"), "Portfolio",
 
 ## Not for
 
-- One feature: use `conduct.md` with `handover.md`, whose hand-back uses "Start or replace a lead".
+- One feature: `conduct.md` with `handover.md`, whose hand-back uses "Start or replace a lead".
 
 ## Not verified
 
-Nothing with Agora was run live. The holder check narrows the two-leads case but does not close it. More: https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md
+One project ran through Agora, without MCP. The holder check narrows the two-leads case but does not close it. More: https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md
