@@ -456,25 +456,43 @@ class OptionalAgoraTests(Base):
                      "follows several features through Agora (optional) without reading their work.")
 
     def test_each_of_the_three_calls_has_its_way_without_agora_in_the_same_line(self):
-        for heading, call in (("What the main session reads", "agora_status_request"), ("What the main session reads", "kb agora watch"),
-                              ("Questions", "agora_withdraw")):
+        # Wrong version: "Without Agora: `next.md` and all of `log.md`", which the read set of the main session forbids.
+        for heading, call, skill_way, page_way in (
+                ("What the main session reads", "agora_status_request", "`next.md`, the log as below.",
+                 "the feature's `next.md`, and of `log.md` only the two commands that the skill allows |"),
+                ("What the main session reads", "events stream", "the agent's or command's end, or its file, with a deadline.",
+                 "the end of the agent or of the background command, or the file it writes, with a deadline |"),
+                ("Questions", "agora_withdraw", "the log entry with the answer, and `Open decisions:` without it.",
+                 "the log entry with the answer, and the line `Open decisions:` without it |")):
             lines = [ln for ln in section(SKILL, heading).splitlines() if call in ln]
-            self.assertEqual(len(lines), 1, call)
-            self.assertIn("Without Agora: ", lines[0], call)
-            rows = [ln for ln in USE_PAGE.splitlines() if ln.startswith("| ") and call in ln]
-            self.assertEqual(len(rows), 1, call)
-            self.assertIn("Without Agora: ", rows[0], call)
+            rows = [ln for ln in USE_PAGE.splitlines() if ln.startswith("| ") and call in ln and not ln.startswith("| Live alert")]
+            for found, way in ((lines, skill_way), (rows, page_way)):
+                self.assertEqual(len(found), 1, call)
+                self.assertEqual(found[0].split("Without Agora: ")[1:], [way], call)
 
     def test_a_wait_has_a_deadline_and_reads_the_state_after_it_began(self):
-        # Wrong version: the state read before the wait, so an answer between the two is never seen.
-        self.has(SKILL, "begin one wait with a deadline (events stream or `kb agora watch`), then read the state once: an earlier answer is not announced")
-        self.has(" ".join(USE_PAGE.split()), "Neither way has one, so the caller sets it and ends the wait. Begin the wait, then read the state once")
+        # Wrong version: the state read before the wait, or the place read after it began, so an answer between the two is never seen.
+        self.has(SKILL, "begin one wait with a deadline (events stream), then read the state once: an earlier answer is not announced")
+        self.has(" ".join(USE_PAGE.split()), "Before the wait begins, read your place, the `cursor` of `GET /api/v1/agora/status`, and give it in the header "
+                 "`Last-Event-ID`: so nothing between is lost.",
+                 "The stream has none, so the caller sets it and ends the wait. Begin the wait, then read the state once")
 
-    def test_the_owners_alert_needs_both_filters(self):
-        # Wrong version: `needs_me=true` alone, which does not announce a decision to `everyone`.
+    def test_needs_me_alone_does_not_announce_a_decision_to_everyone(self):
+        # Wrong version: `needs_me=true` alone, given as the owner's alert.
         row = [ln for ln in USE_PAGE.splitlines() if ln.startswith("| Live alert to the owner")]
         self.assertEqual(len(row), 1)
         self.has(row[0], "`needs_me=true&actionable=true`", "With `needs_me=true` alone a decision to `everyone` is not announced")
+
+
+class AutomaticUpdateTests(Base):
+    def test_the_readme_says_how_to_turn_them_on_and_that_a_running_chat_keeps_its_version(self):
+        self.has(" ".join(README.split()), "Automatic updates in Claude Code are off for kumite until you turn them on, once: `/plugin`, Marketplaces, "
+                 "`kumite`, turn on auto-update. New files load at the next start or by `/reload-plugins`. A running chat keeps the version it loaded; "
+                 "[docs/move.md](docs/move.md) says how to go to the new one.")
+
+    def test_the_not_verified_page_says_that_they_were_read_and_not_tried(self):
+        self.has((ROOT / "docs" / "not-verified.md").read_text(encoding="utf-8"), "- Automatic updates of the plugin (README): the steps were read on "
+                 "the official Claude Code pages on 2026-12-26 and not tried here.\n")
 
 
 class DocsAndTemplateTests(Base):
@@ -514,7 +532,7 @@ class DocsAndTemplateTests(Base):
     def test_no_page_claims_an_endorsement_shows_agora_in_a_picture_or_names_another_version(self):
         # Wrong version: "the official Agora partner", an Agora logo, or another data-olympus version, on the README or on the pages with the section.
         for name, text in (("README.md", README), ("docs/reference.md", REFERENCE), ("docs/oversee.md", USE_PAGE)):
-            self.assertEqual(text.count("0.13.0"), text.count(PIN) + text.count(PIN_LATER), name)
+            self.assertEqual(text.count("0.13"), text.count(PIN) + text.count(PIN_LATER), name)
             self.assertEqual(text.count(PIN_LATER), 0 if name == "docs/reference.md" else 1, name)
             for image in re.findall(r"<img[^>]*>|!\[[^\]]*\]\([^)]*\)", text):
                 self.assertNotRegex(image.lower(), r"agora|olympus", name)
