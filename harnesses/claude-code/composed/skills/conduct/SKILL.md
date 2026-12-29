@@ -3,7 +3,7 @@ name: conduct
 description: Run the ready units of a feature at the same time under a cap and a machine-load limit, act on reports instead of polling, and batch questions for the owner.
 ---
 
-Loaded kit: 0.1.13
+Loaded kit: 0.1.14
 
 # Conduct
 

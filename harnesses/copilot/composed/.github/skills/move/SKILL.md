@@ -3,7 +3,7 @@ name: move
 description: Pause the work, and go on from a start file in a new chat. The session reads by hand; no tool looks at an open pause.
 ---
 
-Loaded kit: 0.1.13
+Loaded kit: 0.1.14
 
 # Move
 

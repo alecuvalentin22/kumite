@@ -2,7 +2,7 @@
 
 All notable changes are listed here, in the keep-a-changelog style.
 
-## 0.1.14 - not released yet
+## [0.1.14] - 2026-12-29
 
 - **Changed, and you may have to act: Python 3.9 is no longer supported.** kumite needs Python 3.13 or later. CI runs the tests with Python 3.13 and 3.14. What to do: run `python3 --version`; if it names an older version, install Python 3.13 or later, so that `python3` is that one.
 - New skill `move` (#25 and #14, both in part): with a lead worktree or a portfolio, `kumite pause` stops and gives you one line to type later, in a new chat too: `use kumite, go on from <start file>`. The session reads by hand what is open; no tool looks at a pause. A quick lane that was started by its own name is not paused. The list that it reads, the start file and what is not promised: `docs/move.md`.
