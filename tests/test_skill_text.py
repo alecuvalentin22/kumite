@@ -10,6 +10,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_git  # noqa: E402,F401
 
+import hashlib
 import os
 import re
 import shlex
@@ -213,13 +214,31 @@ def missing_phrases(text, phrases):
 
 HAND_BACK = "### Hand-back"
 WHILE_RUNNING = "## While units run"
+HAND_BACK_PAGE = "docs/hand-back.md"
+MOVED_STEPS = (3, 5, 6)      # of "The next lead": they stand whole on HAND_BACK_PAGE, the skill says when to read them
+
+
+def moved_step(number):
+    """The one line of a moved step on the page."""
+    page = section(read_kit(HAND_BACK_PAGE), "## The next lead")
+    line, = [ln for ln in page.splitlines() if ln.startswith("%d. " % number)]
+    return line
+
+
+def whole_hand_back():
+    """The part "Hand-back" as a next lead reads it: the skill, with each pointer replaced by the step on the page."""
+    before, after = section(read_kit("kit/skills/handover.md"), HAND_BACK).split("\nThe next lead:\n")
+    lines = after.split("\n")
+    for number in MOVED_STEPS:
+        at, = [i for i, ln in enumerate(lines) if ln.startswith("%d. " % number)]
+        lines[at] = moved_step(number)
+    return before + "\nThe next lead:\n" + "\n".join(lines)
 
 
 class HandBackRuleTests(unittest.TestCase):
     def sections(self):
-        handover = (ROOT / "kit" / "skills" / "handover.md").read_text(encoding="utf-8")
         conduct = (ROOT / "kit" / "skills" / "conduct.md").read_text(encoding="utf-8")
-        return section(handover, HAND_BACK), section(conduct, WHILE_RUNNING)
+        return whole_hand_back(), section(conduct, WHILE_RUNNING)
 
     def oversee_replace(self):
         return section(read_kit("kit/skills/oversee.md"), "## Start or replace a lead")
@@ -363,7 +382,7 @@ class IntentLineTests(unittest.TestCase):
             "`intents/`",
         ]
         self.assertEqual(missing_phrases(text, phrases), [])
-        hand_back = section(text, HAND_BACK)
+        hand_back = whole_hand_back()
         phrases = ["run: write HANDED-BACK", "`<tool> mark` prints the marker",
                    "holds the Intent of the rename to `HANDED-BACK.<n>`; the next entry holds the Result"]
         self.assertEqual(missing_phrases(hand_back, phrases), [])
@@ -411,7 +430,7 @@ class R019TextTests(unittest.TestCase):
         self.assertIn("You take no action", read_kit("kit/agents/reviewer.md"))
 
     def test_hand_back_lists_processes(self):
-        hand_back = section(read_kit("kit/skills/handover.md"), HAND_BACK)
+        hand_back = whole_hand_back()
         phrases = ["every OS process still running in the background", "(an agent's wrapper is listed once, as the agent)",
                    "that step goes in `next.md`", "It always waits for its runners",
                    "every stop line of the marker shows it `finished before the stop`",
@@ -540,7 +559,7 @@ class KitVersionTests(unittest.TestCase):
         self.assertEqual(missing_phrases(text, phrases), [])
 
     def test_handover_hand_back_has_kit_in_marker_and_brief(self):
-        hand_back = section(read_kit("kit/skills/handover.md"), HAND_BACK)
+        hand_back = whole_hand_back()
         # the marker (with its `Kit:` line) and the next lead's brief are printed by the tool, not described here
         self.assertEqual(missing_phrases(hand_back, ["`<tool> mark` prints the marker", "the lead writes it to `HANDED-BACK`",
                                                      "`--help` has the forms, answers and exit codes"]), [])
@@ -914,7 +933,8 @@ class RoundRuleTests(unittest.TestCase):
         self.assertEqual(missing_phrases(self.rounds(), phrases), [])
         pointer = '`quick-lane.md`, "Rounds"'
         for rel in ("split.md", "arbiter.md", "spar.md", "handover.md"):
-            self.assertIn(pointer, read_kit("kit/skills/" + rel), rel)
+            text = read_kit("kit/skills/" + rel) + (whole_hand_back() if rel == "handover.md" else "")      # one of its steps stands on the page
+            self.assertIn(pointer, text, rel)
         self.assertIn('- **Confirms.** What follows a failed confirm is in `quick-lane.md`, "Rounds"; '
                       "a further arbiter pass takes the new open findings.",
                       section(read_kit("kit/skills/arbiter.md"), "## Rules"))
@@ -935,7 +955,7 @@ class RoundRuleTests(unittest.TestCase):
         self.assertEqual(missing_phrases(self.rounds(), [
             'A review cut off by a hand-back, the 8th too, counts and is logged "no result"',
             "the chain goes on while a fixable real finding is open or that review has no result"]), [])
-        body = section(read_kit("kit/skills/handover.md"), HAND_BACK)
+        body = whole_hand_back()
         self.assertEqual(missing_phrases(body, [
             'the chain count (`split.md`; the 8th too, recorded as "no result")',
             'what extends a chain is in `quick-lane.md`, "Rounds"',
@@ -1056,7 +1076,7 @@ class RoundRuleTests(unittest.TestCase):
             "never closes a finding and never merges with one open"]), [])
 
     def test_handover_line_references_are_right(self):
-        text = read_kit("kit/skills/handover.md")
+        text = read_kit("kit/skills/handover.md") + read_kit(HAND_BACK_PAGE)
         self.assertEqual(re.findall(r"`\w[\w-]*\.md:\d+(?:-\d+)?`", text), [])      # no line number: the text names a step or a section
         anchors = {"split.md": ["**Chain count.**"], "spar.md": ["2. **Tag each session.**", "8. **After the spar.**", "## Rules"],
                    "conduct.md": ["## When something goes wrong", "## Around every action"],
@@ -1150,7 +1170,7 @@ class TestAndLaunchTextTests(unittest.TestCase):
         self.assertLess(step.index("Up to the limit"), step.index("Exit 124 or above 128"))
 
     def test_hand_back_takes_no_result_from_a_side_ended_by_the_limit(self):
-        body = section(read_kit("kit/skills/handover.md"), HAND_BACK)
+        body = whole_hand_back()
         limit = "no result (exit code 124 or above 128, whatever the file holds: `spar.md`, step 2)"
         saved = "open (no `.exit`, no number in it, or its spellings name two files), saved (only as `check` judges it)"
         self.assertEqual(missing_phrases(body, [
@@ -2221,11 +2241,37 @@ class CleanUpAndLimitsTests(unittest.TestCase):
         self.assertIn("Test helpers remove their temp folders on failure too.", self.conduct_step("5. Do not change tooling"))
 
 
+class HandBackPageTests(unittest.TestCase):
+    """Steps 3, 5 and 6 of the next lead stand on docs/hand-back.md, word for word as they stood in handover.md before the move."""
+
+    POINTERS = {
+        3: "3. Agents. Before it settles the first listed agent it reads step 3 in `<kit>/docs/hand-back.md`.",
+        5: "5. Results. Before it takes a result it reads step 5 in `<kit>/docs/hand-back.md`.",
+        6: "6. A run that ended with no result: before it handles one it reads step 6 in `<kit>/docs/hand-back.md`."}
+    MOVED_SHA256 = {      # of the line of each step in kit/skills/handover.md before the move, without its newline
+        3: "5faef798089ce2e81a530329caab6e400d6c8b4ab9f724a35f2d5e3f0c1f97d1",
+        5: "1e906e808fdeca83e542fec01ad0c394fc906deab9fd14bb6b6c5e180896a761",
+        6: "c7289b2e50a23207e855eb7eda587fdea4bcedee1caa8e10ad3b76d6ae54d46c"}
+
+    def test_the_moved_steps_lost_no_word(self):
+        for number in MOVED_STEPS:
+            self.assertEqual(hashlib.sha256(moved_step(number).encode("utf-8")).hexdigest(), self.MOVED_SHA256[number], number)
+
+    def test_the_skill_says_when_each_must_be_read_and_keeps_every_number(self):
+        steps = section(read_kit("kit/skills/handover.md"), HAND_BACK).split("\nThe next lead:\n")[1].split("\n\n")[0].splitlines()
+        self.assertEqual([ln.split(". ")[0] for ln in steps], ["1", "2", "3", "4", "5", "6", "7"])
+        for number, line in self.POINTERS.items():
+            self.assertEqual(steps[number - 1], line)
+
+    def test_the_parts_page_names_it(self):
+        self.assertIn("`docs/hand-back.md`", read_kit("docs/parts.md"))
+
+
 class HandoverTextAfterTheToolTests(unittest.TestCase):
     """The hand-over text after tools/lead_handover.py: one test per changed part, and one for the rules that must still stand."""
 
     def hand_back(self):
-        return section(read_kit("kit/skills/handover.md"), HAND_BACK)
+        return whole_hand_back()
 
     def replace_lead(self):
         return section(read_kit("kit/skills/oversee.md"), "## Start or replace a lead")
@@ -2707,8 +2753,8 @@ MAIN_SESSION_RULES = (
      "From the accept on `next.md` holds `Agora session: <id>`; the lead's last `next.md` before `release` or `done` leaves it out.",
      "While its session is open, `next.md` holds `Agora session: <id>`."),
     ("kit/skills/oversee.md", "## Without Agora", "Without an `Agora:` line", "hand-over columns empty (not `lead`)", "hand-over columns empty"),
-    ("kit/skills/handover.md", HAND_BACK, "3. Agents.", AGENT_MESSAGE, "Each listed agent gets a message with the new lead's id."),
-    ("kit/skills/handover.md", HAND_BACK, "3. Agents.", " (a repeat after a restart is allowed: it starts nothing)", ""),
+    ("docs/hand-back.md", "## The next lead", "3. Agents.", AGENT_MESSAGE, "Each listed agent gets a message with the new lead's id."),
+    ("docs/hand-back.md", "## The next lead", "3. Agents.", " (a repeat after a restart is allowed: it starts nothing)", ""),
     ("kit/skills/handover.md", "## Focus folder", "- `log.md`:", "Take every time from `date`, never from your own sense of time.",
      "Take every time from `date`."),
     ("CONTRIBUTING.md", "## The /correct rule", "A ledger row", "of kind mistake closes with the name of its check, or with the words `text only`.",
@@ -2780,7 +2826,7 @@ class MainSessionTextTests(unittest.TestCase):
 
     def test_the_next_lead_messages_no_agent_that_must_not_be_resumed_and_never_the_old_lead(self):
         # Wrong version: the message goes to every agent that runs, also to one that gets only its `resumed` line.
-        step = [ln for ln in section(read_kit("kit/skills/handover.md"), HAND_BACK).splitlines() if ln.startswith("3. Agents.")][0]
+        step = [ln for ln in whole_hand_back().splitlines() if ln.startswith("3. Agents.")][0]
         self.assertIn("One that still runs gets its `resumed` line and no message.", step)
         self.assertIn(AGENT_MESSAGE + " The old lead's id never gets a message.", step)
 
