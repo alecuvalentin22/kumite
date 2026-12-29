@@ -3,6 +3,7 @@
 `kit/skills/handover.md` ("Hand-back", "The next lead") points here from its steps 2, 3, 5 and 6. This page holds steps 3,
 5 and 6 whole, with the same numbers. Steps 1, 2, 4 and 7 stand only in the skill, and "step 4" below means that one.
 It is text for people and agents: no tool checks it.
+The parts "Name a background run", "Stop a run" and "The size of the context" are for each lead.
 
 ## The next lead
 
@@ -17,3 +18,34 @@ It is text for people and agents: no tool checks it.
 ### Before it handles a run that ended with no result
 
 6. A run that ended with no result (a wrapper that a stop line shows ended, with no single numeric `.exit` older than that line's time, with one of 124 or above 128, however old, or with more than one answer or `.exit` file, or a resumed agent that ended again before its answer) is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`. Its old file is never read, nothing is written under the old tag, and it starts again, its process group ended, by the usual rules (`spar.md`, step 2): a review or spar side under a fresh tag (`spar.md`, "Rules"), or as `spar.md` step 8 says once the spar's 6 sessions are used up; others under the next run number, an implementer from the unit's branch; the `wait` moves to the new file. The stopped session still counts, in the chain count (`split.md`; the 8th too, recorded as "no result") and in the spar's 6 sessions, and the start takes a new charge; what extends a chain is in `quick-lane.md`, "Rounds". It is no fail: no ladder step, no failed confirm.
+
+## Name a background run
+
+A background run has a pid and a process group. The lead logs both, at the latest in the last entry before the marker.
+`mark --process` takes only `<pid>=<output file>`, so the group has no place there.
+
+- `ps -o pgid= -p <pid>` prints the group of a pid.
+- `tools/run_limited.py` starts its command in a group of its own and prints `process group <pgid>` on stderr. That is
+  the group to log, beside the pid of the tool itself.
+
+## Stop a run
+
+1. Read the pid and the group in the log, then look at them with `ps`: they must still belong to this run. A number can
+   belong to another process later. Never end a process by a pattern of a command line, only by an id that was read first
+   and belongs to the run.
+2. End the whole process group, not only the pid. If the group also holds something that is not of the run, such as your
+   own shell, end only the ids of the run, one by one.
+3. List what is left by a mark of the run, its folder or its id:
+   `python3 <kit>/tools/run_limited.py --left --mark <folder or id> --group <pgid>`. It sends no signal.
+4. Log the list. "Stopped" counts only with an empty list, or with each other entry named (`conduct.md`, "Launch",
+   step 5). Without the list in the log the run does not count as stopped.
+
+## The size of the context
+
+A new lead logs the size of its context twice: once after the take-over, and once in its hand-back, in the last entry
+before the marker. Each is a plain line of its own, above the `- Intent:` line:
+
+    Context after take-over: <size the harness shows, else "not known">
+    Context at hand-back: <size the harness shows, else "not known">
+
+There is no limit for either, and no tool checks them.

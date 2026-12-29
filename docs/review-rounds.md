@@ -110,6 +110,21 @@ they do not, or with no such line or no charter, the owner chooses.
 Whoever chooses gets all open findings as one table: number, label, reach, file, the finding in one sentence, and the
 reading that first named it. The counts stand above the table.
 
+### The promise
+
+A promise with no end finds a new gap in each reading. So the brief or the spec says what is promised as a finite list,
+with a test for each entry, and it says what is not promised. In a text unit, which has no check, the review looks at
+each entry. The list is fixed before the review.
+
+| A missed case | What it does |
+|---|---|
+| inside the list | always holds the merge |
+| outside the list | is written down and does not hold the merge |
+| outside the list, but one of the things that part 1 says always hold a merge, or a blocker that is not on the list of part 1 | holds the merge as part 1 says |
+
+A gap outside the list that is a danger is named to the owner, with what must not be done until it is closed.
+An entry leaves the list only by the choice "Smaller" above: that is a change of scope.
+
 ### The counts in the log
 
 No tool counts the readings or says that a choice is due. The lead writes each reading in the log entry that the kit
@@ -143,3 +158,27 @@ when a new spar or a review of the merge result is due.
 disagree on a fact that a safe run can decide. "The 6" are the sessions of one spar.
 
 - When the sides disagree on a fact that a safe run can decide (read-only, or on a copy), there is no further argument round. Before the table the lead writes a small test unit: what runs, on which copy, which result means which side is right, and why it is safe (no remote write, copies deleted). An implementer or runner runs it. The lead gives both sides the output in a recheck. All this is part of the same round, also after round 2. A recheck is neither a round nor a rerun: one session of each side, both counted toward the 6. It asks only the numbers on which the sides disagree and which the run decides, never a new finding of round 2. A side's answer there is its one valid answer to that number; if either side gives none, the finding stays open. With fewer than two sessions left there is no recheck: the output goes with the open finding to the arbiter route.
+
+## Part 4: the spec is read before the code
+
+`kit/skills/split.md`, "Split again", points here. It is for a unit whose spec is risky, or whose spec others build on.
+It is not for small work in the quick lane.
+
+1. Both reviewers read the spec once, before any code is written. Where only one model family is there, one reads it.
+2. They look for three things: contradictions, points with no test, and words such as "every" or "never" that nothing
+   checks.
+3. The author settles the points in one commit, or in one version of a draft.
+4. Then the spec is fixed, and the code starts from it. A later change of the spec is a change of the brief, not a fix.
+
+The reading is no review of the change, and it replaces none. The code gets its own review.
+
+Which reading holds when:
+
+| The spec | What reads it |
+|---|---|
+| is a spec unit of its own, reviewed by a spar | that spar is the reading; its brief names the three things of step 2; there is no second one |
+| is a spec unit of its own, with one plain review | that review is one of the two readings; the other reviewer reads it once |
+| is no unit of its own: it stands in a brief or a draft | the reading above |
+
+A spec unit keeps its own rules for fixes, new reviews and its merge (`split.md`, "Spec units"; `spar.md`, step 8). There
+the spec is fixed when the unit has merged, and step 3 ends no open finding.

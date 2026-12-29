@@ -451,6 +451,17 @@ class R019TextTests(unittest.TestCase):
             "its pid, its process group, its command and its output file"]), [])
         self.assertNotIn("--end", launch)
 
+    def test_a_background_run_is_named_and_stopped_by_its_group(self):
+        # Wrong version: the pid alone, a stop by a pattern, or "stopped" with no list in the log.
+        self.assertIn("A background run is logged with its pid and process group before the marker. Before you stop a run, read "
+                      '`<kit>/docs/hand-back.md`, "Stop a run". Never stop one by a command-line pattern.',
+                      section(read_kit("kit/skills/handover.md"), HAND_BACK))
+        stop = " ".join(section(read_kit(HAND_BACK_PAGE), "## Stop a run").split())
+        self.assertEqual(missing_phrases(stop, [
+            "Never end a process by a pattern of a command line, only by an id that was read first and belongs to the run.",
+            "End the whole process group, not only the pid.", "Without the list in the log the run does not count as stopped.",
+            "`python3 <kit>/tools/run_limited.py --left --mark <folder or id> --group <pgid>`"]), [])
+
     def test_report_cites_the_commit(self):
         body = section(read_kit("kit/skills/conduct.md"), "## Questions for the owner")
         phrases = ["Before you report a unit as merged or as not started", "the target and the default branch",
@@ -2540,8 +2551,9 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         self.assertIn("Read `log.md` from the entry in the brief's list (no list: all). Never rewrite, shorten or summarise it. "
                       "Open the rest only at the step that needs it.", read)
         focus = section(text, "## Focus folder")
+        # Wrong version: the size after the take-over only, so nobody sees how far a lead grew.
         self.assertIn('After a take-over also the plain line `Context after take-over: <size the harness shows, else '
-                      '"not shown">`.', self.one_line(focus, "- `log.md`"))
+                      '"not known">`, and in the last entry before the marker `Context at hand-back: <the same>`.', self.one_line(focus, "- `log.md`"))
         self.assertIn("the exit condition (stop even if the goal is unmet)", self.one_line(focus, "- `charter.md`"))
         self.assertIn("`mark` and `check` note a longer `next.md`; `mark` refuses above 6 KB", self.one_line(focus, "- Size:"))
         self.assertIn("Detail of closed rows goes to `log.md`; leave references.", self.one_line(focus, "- Size:"))

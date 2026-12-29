@@ -25,7 +25,8 @@ Pass the printed value when you start that role (`docs/models.md`).
 ## Worked example
 
 1. The lead writes a brief like `examples/lane-brief.md`: the task, a hard list of files, one check
-   command, and what done means.
+   command, and what done means. It lists what is promised, with a test for each entry, and what is not
+   (`docs/review-rounds.md`, "The promise").
 2. The lead asks the models command for the implementer's model and starts the implementer in a new
    worktree with the brief.
 3. The implementer edits only the listed files, runs the one check and reports its exact result. For each behaviour the change adds, it also shows one plausible wrong version failing a new test, in a scratch copy (a text-only unit is exempt).
