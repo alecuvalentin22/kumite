@@ -58,6 +58,7 @@ and stops before push, apply or deploy. When it does not fit, one line says that
 | `integrate` | reviewed units to merge together | a separate merger merges them in order, runs the full check on the result and on the base; the result gets its own review; after the merge it removes only what each unit made, and only after checks |
 | `spar` | a risky change, with two model families available | two reviewers answer each other's numbered findings; `merge: yes` or `merge: no` |
 | `handover` | a session fills up, or work spans sessions | a handover note; for long work also a focus folder with charter, units, log, next step and the kit version |
+| `move` | you want a pause, a new chat, or the installed newer kumite in this chat | a start file, written after a reading by hand and by no tool, and one line to type in the new chat; in Claude Code a reload in place of a restart (`docs/move.md`) |
 | `correct` | a repeated mistake that a script or test can detect | a check proven on the real past case |
 | `arbiter` | a spar ended `merge: no` with a blocker or important finding open | one fresh agent sorts each open finding: fix, new unit, owner question or wrong; each kind has its next step |
 | `budget` | a lead runs agents for a feature with a focus folder | a cost record for each agent run with the real model and tokens read from the run, a room check before each start, a cost table at each checkpoint |
@@ -173,6 +174,9 @@ The first body line of every composed skill and agent is `Loaded kit: <version>`
 | `stale`: a loaded version or folder fails a comparison that applies | `Kit: <loaded> (installed <new>)` | the lead starts no new chain and the user restarts |
 | `copy`: an `install.py` copy in the project | `Kit: copy (checkout <version>)` | never called stale; the registry is not read |
 | `unknown`: the folder or the version cannot be found or read | `Kit: unknown (<reason>)` | never a guess; asks the user where the kit is; a new lead generation stops |
+
+For a stale kit in Claude Code there is another way than the restart: `/reload-plugins`, then `use kumite`, only while no agent runs and
+no chain is open on the old version (`docs/move.md`). Copilot and Codex have no reload: there the user restarts.
 
 A lead that goes on then runs `python3 <kit>/tools/kit_version_check.py --harness <name> --focus <focus folder>`, and adds
 `--kit-root <kit>` unless the kit was loaded from the Claude Code plugin folder. The tool warns, with exit 1, when a `Kit:` value in

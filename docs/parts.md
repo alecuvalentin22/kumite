@@ -8,6 +8,7 @@ The details of the front page (what the kit needs, the installer, the skills in 
 | Skill: quick lane | the lead / implementer / reviewer workflow | `kit/skills/quick-lane.md` | yes, as instructions to an agent |
 | Skill: correct | turns a repeated mistake into a check | `kit/skills/correct.md` | yes |
 | Skill: handover | template for handing a session to a fresh one, and a focus folder that keeps a long feature's charter, log and next step | `kit/skills/handover.md` | yes |
+| Skill: move | a pause, going on in a new chat, and a newer kumite in the running chat; the session reads by hand, no tool does | `kit/skills/move.md` | needs a kumite session; the reload is for Claude Code only (use page: `docs/move.md`) |
 | Skill: spar | two reviewers from different model families review one change and answer each other's findings | `kit/skills/spar.md` | needs two reviewer runs |
 | Skill: arbiter | after a spar ends `merge: no` with a blocker or important finding open, one fresh agent sorts each open finding into fix, new unit, owner question or wrong | `kit/skills/arbiter.md` | needs a spar table |
 | Skill: split | cuts a task into small units that merge alone and runs them as quick lanes in dependency order | `kit/skills/split.md` | yes |

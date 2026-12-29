@@ -95,6 +95,8 @@ hand back. Then restart it, and it starts the next leads from their folders.
 If you say to go on with the old kit, it and its leads may start new chains and new leads on it, also where "Loaded kit"
 (`kit/skills/quick-lane.md`, "Roles") says stop, but never when the loaded kit is `unknown`. It tells your word to a lead
 that asks.
+In Claude Code there is another way than the restart, once no agent runs and no chain is open on the old version: type
+`/reload-plugins`, then `use kumite` (`docs/move.md`, "A newer kumite in this chat").
 Until the restart it reads the new texts from disk and logs `Kit changed: <old> -> <new> (read from disk)`. Each lead
 keeps its own kit rule (`kit/skills/handover.md`, "Each new generation").
 

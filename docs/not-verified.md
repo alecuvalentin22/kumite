@@ -14,6 +14,8 @@ Version 0.1.12 added two settings for command-line sides; the part "spar" says w
 - That a newer tool can refuse a file which an older kit allows was reported once (`oversee_check.py` of 0.1.13, a `units.md` that 0.1.11 accepted). It was not run again for this text.
 - Steps 3, 5 and 6 of the next lead stand in `docs/hand-back.md` since this version, word for word. Whether a live lead opens that page at each of these steps was not tried.
 - Step 12 of `integrate` stands in `docs/clean-up.md`, and the line "Units" of `oversee` in `docs/oversee.md`, since this version, word for word. Whether a live lead opens the page there was not tried.
+- A newer kumite in a running chat. Seen on 2026-12-29 (toy plugin by `--plugin-dir`, Claude Code 2.1.358): after `/reload-plugins` a skill read again, a new agent and the hook were of the new version; before it all were of the old. Seen on 2026-12-29 with kumite installed from a git marketplace: the same, from the new version's folder; an agent running during the reload finished on the old version; both skill texts then stand in the chat, the newer counts. Not seen: automatic updates, the `/plugin` menu.
+- A pause and a going on (`move`): no run is recorded yet.
 
 ### New in 0.1.13
 
@@ -84,6 +86,10 @@ This skill, the batch rule in step 1 and step 12 have not been run live. Nothing
 ## kumite
 
 This skill ran live once (2026-12-22, `use kumite:` on a scratch clone, one unit). Not verified: more than one unit; the first-worktree Intent in the scratch folder and the researcher route were not run live.
+
+## move
+
+No live run of this skill is recorded. No tool looks at an open pause, at a start file or at a going on: a person or the session reads by hand. What was seen of the reload alone stands in "New in 0.1.14". What is not promised: `docs/move.md`.
 
 ## oversee
 

@@ -591,7 +591,7 @@ class KitVersionTests(unittest.TestCase):
         self.assertIn("\nKit: ", read_kit("examples/focus/charter.md"))
 
     def test_edited_skills_keep_their_line_counts(self):
-        counts = {"handover": 81, "conduct": 74, "kumite": 50, "quick-lane": 63, "budget": 69, "oversee": 90}
+        counts = {"handover": 81, "conduct": 74, "kumite": 57, "quick-lane": 63, "budget": 69, "oversee": 90}
         for name, count in counts.items():
             self.assertEqual(len(read_kit("kit/skills/%s.md" % name).splitlines()), count, name)
 
@@ -1759,7 +1759,7 @@ KIT_WORD_LIMIT = 22200                          # kit/skills and kit/agents toge
 KIT_LINE_LIMIT = 846                            # the same, in lines
 WALKTHROUGH_WORD_LIMIT, WALKTHROUGH_LINE_LIMIT = 1478, 72     # kit/skills/walkthrough.md alone: exactly its size, new in 0.1.13
 KIT_LOCATION_WORD_LIMIT, KIT_LOCATION_LINE_LIMIT = 622, 22     # harnesses/*/kit-location.md together, as at the v0.1.10 tag
-KIT_SKILL_COUNT, KIT_AGENT_COUNT = 12, 3        # the .md files in kit/skills and in kit/agents
+KIT_SKILL_COUNT, KIT_AGENT_COUNT = 13, 3        # the .md files in kit/skills and in kit/agents
 KIT_LOCATION_COUNT = 2                          # the harnesses/*/kit-location.md files (the Codex harness has none)
 
 
@@ -2846,7 +2846,7 @@ MAIN_SESSION_RULES = (
     ("kit/skills/handover.md", "### Several features at once", "- Before a lead messages",
      "It writes to no lead that is not there or that handed back.", "It writes to the lead that it knew last."),
     ("kit/skills/handover.md", "### Each new generation", "3. Read `next.md`",
-     "In every other case stop and tell the user to restart. After that compare,",
+     "In every other case stop and tell the user to restart (stale, in Claude Code: or `move.md`, step 3). After that compare,",
      "In every other case stop and tell the user to restart, unless the charter holds the owner's word to go on with the old kit. After that compare,"),
     ("kit/skills/oversee.md", "## Portfolio", "- A new kit",
      "Until the restart it reads the new texts from disk, logs `Kit changed: <old> -> <new> (read from disk)` and stays stale. Leads keep their own rule (`handover.md`, \"Each new "

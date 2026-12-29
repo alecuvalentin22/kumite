@@ -58,6 +58,12 @@ time cap of the charter it stops with its findings open and the owner is asked. 
 comes back a second time gets a design question, not another case fix. One spar has at most 2 rounds.
 An `accepted-residual` needs the owner's recorded word; the verdict stays `ISSUES`, the finding open, the merge the owner's.
 
+## A pause, a new chat, a newer kumite
+
+Type `kumite pause` to stop and go on later, in a new chat too. When a newer kumite is installed while the chat runs, restart,
+or in Claude Code type `/reload-plugins` and then `use kumite`, while no agent runs and no chain is open on the old version.
+What the session reads by hand for this, and what is not promised: `docs/move.md`.
+
 ## Not verified
 
 The quick-lane text was used in one live run, on 2026-12-23 (once, on one harness, without Agora), by two leads: implementers, reviews, a fix pass and merges into the lead's branch. That run did not exercise an accepted residual, the apply paths or a spar. Which of the revised steps, the rounds rule, the wrong-version proof and the repo-pattern question it exercised was not checked.

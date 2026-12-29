@@ -104,6 +104,7 @@ and stops before push, apply or deploy. When it does not fit, one line says that
 | `integrate` | reviewed units to merge together |
 | `spar` | a risky change: two reviewers from two model families |
 | `handover` | a session fills up, or work spans sessions |
+| `move` | a pause, a new chat, or a newer kumite in this chat |
 | `correct` | a repeated mistake that a script or test can detect |
 | `arbiter` | two reviewers left a serious problem open; a third agent sorts what is open |
 | `budget` | what each agent run of a feature cost |
@@ -111,6 +112,13 @@ and stops before push, apply or deploy. When it does not fit, one line says that
 | `walkthrough` | reading a change step by step |
 
 These are written skills that the lead follows. No command enforces or checks them. What each one gives, the tools and the pictures: [docs/reference.md](docs/reference.md#what-a-lead-can-do).
+
+## Pause, go on, update
+
+- `kumite pause`: the session stops, reads by hand what is open, and gives you one line to type later, in a new chat too.
+- A newer kumite is installed: restart, or in Claude Code type `/reload-plugins`, then `use kumite`, while no agent runs and no chain is open on the old version.
+
+No tool looks at an open pause. What is read and what is not promised: [docs/move.md](docs/move.md).
 
 ## Status
 

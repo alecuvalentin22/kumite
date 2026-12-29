@@ -6,6 +6,13 @@ For work where an agent changes files in a git repo and someone reviews or merge
 
 - A request starts with "use kumite" or "kumite" and a task.
 
+## Pause, go on, update
+
+Before "Does it fit", look at the line the person typed. For these follow `move.md` instead:
+- `kumite pause`
+- `use kumite, go on from <start file>`
+- `use kumite` alone, after `/reload-plugins`
+
 ## Does it fit
 
 Decide this before you make or log anything, and again for each new task. Read only the task, the repo's rules file and its workflow files. Step aside means one line, `kumite steps aside: <reason>; say "kumite full" to run it anyway`; then work as a plain session under the repo's rules, with no worktree, log or other kit file. It gives no new permission and adds no stop. The first line that fits decides:
