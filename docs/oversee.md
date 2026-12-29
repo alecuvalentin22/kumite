@@ -52,10 +52,6 @@ Add `--start <feature> --offered-at <value>` before a lead starts; `--load <n>` 
 when the charter has an `Agora:` line and the `hand-over` cell is `none`: make the hand-over first. It
 reads files only and never writes the portfolio. For a feature whose charter has no `Agora:` line, pass `--offered-at none`; the state to write is then `starting (try <n>, offered_at none)`. Do not pass `none` for a feature that uses Agora. The template is `examples/portfolio.md`.
 
-A bad row or table of a `units.md` is named with the file's full path and the line. One run names all of them, of every
-feature in the portfolio. Behind a portfolio row with a wrong number of cells they are named too, if its second cell is
-the folder; the exit is then 1, as for that row alone.
-
 ## Waits and their deadlines
 
 `python3 <kit>/tools/waits.py <focus folder>...` reads `next.md` of each folder and lists each wait that has no deadline,
@@ -71,9 +67,7 @@ holds, the order is 2, 1, 3. Exit 0: each wait in the two forms has a deadline a
 charter that can be read and neither `next.md` nor `log.md` has not begun: exit 0. Where a `Running agents` part ends is
 in the tool's `--help`.
 
-The portfolio check prints the same lines, each with `wait of <feature>:` in front, for every row that is not `done` or
-`dead`, and for `focus/main/` beside the portfolio. A folder that two rows name is shown once. The lines change no exit
-code and refuse no start.
+For a portfolio give it the folder of every row that is not `done` or `dead`, and `focus/main/`.
 
 ## The progress note and the cost line
 
@@ -120,10 +114,8 @@ The next lead starts no new work before the second answer is `YES`; what it does
 
 ## Not verified
 
-- Not run live, and checked by no tool: the message to a running agent after a hand-over, the rule for a new kit, and
-  whether the `lead` cell names the right lead. Not run live either: the main session's own folder; of it
-  `oversee_check.py` reads only `next.md`, for its waits, and `charter.md` when there is no `next.md` and no `log.md`,
-  which means that the work has not begun. `oversee_check.py` sees only whether the
+- Not run live, and checked by no tool: the main session's own folder, the message to a running agent after a hand-over,
+  the rule for a new kit, and whether the `lead` cell names the right lead. `oversee_check.py` sees only whether the
   `lead` and `hand-over` cells of a row are empty, and only if its charter has an `Agora:` line; it accepts `none`,
   but not in the `hand-over` cell at `--start`.
 - What ran live, without Agora and with it, is at the top of this page. No record of the run with Agora is published, and
