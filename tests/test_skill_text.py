@@ -306,7 +306,7 @@ class RareCasesTests(unittest.TestCase):
             "check its real base now: `git log <target>..<branch>`;",
             "a branch built on another unit's unmerged commits depends on that unit.", "(`git worktree add <path> <branch>`, no `-b`)",
             "rebased or merged onto its fresh base sha before its check runs, except after a `restart` ruling",
-            "runs in a fresh checkout of it."]), [])
+            "The baseline of a resumed branch runs in a fresh checkout of it."]), [])
         self.assertEqual(missing_phrases(rare_part(5), [
             "(the harness started nothing and returned no id), start them in the foreground.",
             "its unit stays `planned (dispatching)` while it runs, then its start entry with that id and its result entry are appended together."]), [])
@@ -314,7 +314,8 @@ class RareCasesTests(unittest.TestCase):
     def test_a_repos_own_merge_gate_gets_the_answer_of_any_other_merge(self):
         # Wrong version: only a gate that asks. A gate that merges by itself never asks.
         self.assertIn("If the task asks to merge into another branch or the default branch, or a repo's own merge gate merges into one, "
-                      "kumite does not do it: the report names that merge (for a gate, its command) as the user's next step",
+                      "kumite does not do it: the report names that merge (for a gate, its command) as the user's next step "
+                      "and hands over the reviewed lead branch. ",
                       rare_pointer("kit/skills/kumite.md", "## Steps", "6. **Run**", 2))
 
     def test_conduct_launches_no_units_that_share_a_file_and_only_the_lead_writes_the_table(self):
@@ -323,6 +324,47 @@ class RareCasesTests(unittest.TestCase):
         self.assertIn("Units that share a file never start together: fix the split first (`split.md`). A single unit: use the quick lane.", ready)
         table = section(read_kit("kit/skills/split.md"), "## The unit table")
         self.assertIn("`.kumite/focus/<feature>/units.md`. Only the lead of that feature writes it: the main session, or the orchestrator that owns the folder.", table)
+
+    def test_each_other_rule_that_moved_or_was_rewritten_stands_whole(self):
+        # Wrong version: a page or a skill that lost one of these sentences, or one clause of it, while every other test passes.
+        self.assertIn("Each rule stands here whole: read the part that the step names before you act.", flat(RARE_PAGE).split("## Part 1: ")[0])
+        pages = {
+            1: ["To resume work on existing branches, in one repo or several: one lead worktree per repo,",
+                "For a resumed branch, check its real base now:"],
+            3: ["Do not retry unchanged.",
+                "Only if the deny is that agent's own tool list, and the lead's permissions allow it, the lead runs the check, reads `git status`, "
+                "commits the implementer's files in the brief's scope unchanged on the unit branch, staged by explicit path "
+                "(never another person's edits in a reused worktree), reports anything else, never commits it, and logs who did what. "
+                "Else it stops and asks."],
+            5: ["A foreground start returns its id only when the agent ends: its unit stays `planned (dispatching)` while it runs,"],
+            6: ["The two branches are the target and the default branch (`main`), read now, as the local repo has them; "
+                "`units.md` and your memory are not proof.",
+                "`git merge-base --is-ancestor <sha> <branch>`: exit 0 means that the branch holds the commit.",
+                "For not started, cite both tip shas, and the start entry or agent id that `log.md` has for the unit, if any: "
+                "one there means the unit is not unstarted, even with no commit. First run the ancestor check on both branches for every sha "
+                "that `units.md` or `log.md` records for the unit, other than its base: an exit 0 means the unit is not unstarted. "
+                "Then, for each branch, read every commit that `git log --name-only --format='%H %s' <branch> -- <the unit's files>` lists, "
+                "not only the newest, and what each changed (`git show --stat <sha>`), not only its subject; report not started only if "
+                "no commit holds this unit's work, and give the count of commits read. Where that cannot place a commit, print diff text only "
+                "with secret values masked (`quick-lane.md`, \"Run the check\"); if still inconclusive, report the unit as `unknown` with "
+                "the commits you saw, never as merged or not started."],
+            7: ["With no such entry ask the main session and log its answer."]}
+        for number, rules in pages.items():
+            with self.subTest(part=number):
+                self.assertEqual(missing_phrases(" ".join(rare_part(number).split()), rules), [])
+        skills = {
+            "arbiter": ["Not for a change that cannot be pinned, or a finding the owner has already decided, an accepted residual excepted "
+                        "(`quick-lane.md`, \"Rounds\")."],
+            "conduct": ["A dispatch that returned no id, or a `planned (dispatching)` row with no start entry and no foreground call still open, "
+                        "means an agent may be running with no id (a refused background start is neither: its foreground retry in step 4, part 5, "
+                        "is the same dispatch): stop and tell the main session; do not start that unit again."],
+            "integrate": ["Not for a single unit, the first of a chain too: `split.md`, step 8."],
+            "quick-lane": ["Not for design judgement or a change with no way to check it."],
+            "spar": ["Not for a change that cannot be pinned (step 1), or a single reviewer: use the quick lane."],
+            "split": ["Design questions: decide the design first, then split."]}
+        for name, rules in skills.items():
+            with self.subTest(skill=name):
+                self.assertEqual(missing_phrases(read_kit("kit/skills/%s.md" % name), rules), [])
 
     def test_the_page_names_the_folder_of_the_records(self):
         self.assertIn("`units.md`, `log.md`, `next.md` and `intents/` are in the focus folder of the feature.", flat(RARE_PAGE))
@@ -649,6 +691,7 @@ class KitVersionTests(unittest.TestCase):
         # the general stop stands in the skill itself, behind the pointer; the page repeats it for its own case
         skill = section(read_kit("kit/skills/handover.md"), "### Each new generation")
         self.assertIn("`<kit>/docs/rare-cases.md`, part 7. In every other case stop and tell the user to restart", skill)
+        self.assertIn("log its answer. In every other case stop and tell the user to restart (in Claude Code: or `move.md`, step 3).", rare_part(7))
 
     def test_handover_kept_needs_the_chain_start_version(self):
         gen = whole_generation()
@@ -661,6 +704,9 @@ class KitVersionTests(unittest.TestCase):
         phrases = ["`Kit kept: <old> (installed <new>) until <unit>[, <unit>...]`", "every open unit of every chain",
                    "or an arbiter (b) unit or a new delta comes off it", "also names the children", "`Kit kept end: <units>` only when none remain"]
         self.assertEqual(missing_phrases(gen, phrases), [])
+        # Wrong version: a new line that names the children only, and so drops the units that were open before.
+        self.assertIn("When a named unit is split, or an arbiter (b) unit or a new delta comes off it, append a new `Kit kept:` line "
+                      "that repeats every unit still open and also names the children; log `Kit kept end: <units>` only when none remain.", rare_part(7))
 
     def test_handover_gives_the_start_entry_form(self):
         text = section(read_kit("kit/skills/handover.md"), "## Focus folder")
