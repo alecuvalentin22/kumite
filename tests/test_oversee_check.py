@@ -363,8 +363,9 @@ class CountTests(unittest.TestCase):
         self.stopped(w.check(), self.bad(w, "b"))
 
     def test_bad_rows_of_several_features_are_named_in_the_order_of_the_portfolio(self):
-        w = self.features(a=self.BAD, b=self.BAD)
-        self.stopped(w.start("a"), self.bad(w, "a") + self.bad(w, "b", "; it is in the file of feature b, not of a: the start is refused"))
+        # Wrong versions: sorted by name; the feature to be started first.
+        w = self.features(b=self.BAD, a=self.BAD)
+        self.stopped(w.start("a"), self.bad(w, "b", "; it is in the file of feature b, not of a: the start is refused") + self.bad(w, "a"))
 
     def test_bad_tables_are_named_each_and_their_rows_only_if_surely_short(self):
         # Wrong versions: the first table ends the run; a table with three state columns hides its short row.
@@ -393,8 +394,10 @@ class CountTests(unittest.TestCase):
         w.rows = ["| a | focus/a | x |"]
         self.assertEqual(w.check(), (1, "", "oversee_check: row a: has 3 cells, expected 10\n"))
 
-    @unittest.skipUnless(hasattr(sys, "get_int_max_str_digits"), "this Python reads a number of any length")
+    @unittest.skipUnless(hasattr(sys, "set_int_max_str_digits"), "this Python reads a number of any length")
     def test_a_number_too_long_behind_a_bad_row_keeps_exit_2(self):
+        self.addCleanup(sys.set_int_max_str_digits, sys.get_int_max_str_digits())
+        sys.set_int_max_str_digits(4300)                # the default; -X or the environment can set another
         w = self.features(a=self.BAD, b="")
         w.rows[1] = w.rows[1].replace("| 1 |", "| %s |" % ("9" * 5000))
         self.stopped(w.check(), self.bad(w, "a"))
