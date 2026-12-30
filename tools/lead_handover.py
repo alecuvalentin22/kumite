@@ -18,7 +18,7 @@ lead_handover.py brief --focus <folder> --saved <count>:<sha256> --harness <name
     [--marker ...]
 
 --task <id>=ended|running|unreadable gives the state the harness shows; repeatable.
---marker HANDED-BACK.<n> judges an archived marker in place of HANDED-BACK: NO too while a later HANDED-BACK is not stopped.
+--marker HANDED-BACK.<n> judges it: NO too while a later HANDED-BACK is not stopped, if no `- Cancelled: HANDED-BACK` is logged.
 --lead-state ended for check and brief: the harness shows that the old lead ended. What only runs is then no reason to
 wait, and in place of YES the first answer is NO STOP: nothing to stop, write the stop line with the two calls it prints.
 A path that cannot be printed whole stands there as <kit>/tools/lead_handover.py or <the --focus of this call>.
@@ -630,14 +630,15 @@ def cut(state):
     return state == "interrupted" or "unknown" in state
 
 
-def stop_lines(text, number, older=False):
-    """The stop lines of one marker, in the order of the file; with `older` also those of the markers before it."""
+def stop_lines(text, number, older=False, last=False):
+    """The stop lines of one marker, in the order of the file; with `older` also those of the markers before it, with `last`
+    only the latest one: what is wrong in a line before it is then not looked at."""
     found = []
     for line in plain(text).split("\n"):
         match = STOP_LINE.fullmatch(line.rstrip("\r"))
         if match and (int(match.group(2)) == number or older and int(match.group(2)) < number):
-            found.append(StopLine(match.group(1) == "old lead stopped", match.group(3)))
-    return found
+            found.append((match.group(1) == "old lead stopped", match.group(3)))
+    return [StopLine(*parts) for parts in (found[-1:] if last else found)]
 
 
 # -- files and processes ---------------------------------------------------------
@@ -1017,8 +1018,11 @@ class View:
 
     def kept(self, marker, agent, k):
         """True for a wrapper that the k-th stop line shows plainly ended, with a filled answer of its own and nothing at the
-        name of its `.exit` or at the near name. What cannot be read is no such file."""
+        name of its `.exit` or at the near name. What cannot be read is no such file, nor is a path with a backslash: an
+        escape in it can hide its ending, and with it the near name."""
         answer = next(a for a in marker.agents if a.id == agent)
+        if "\\" in answer.answer:
+            return False
         if {state for i, state in self.stops(marker)[k - 1].agents if i == agent} != {"finished before the stop"}:
             return False
         split = self.record(answer)[2]
@@ -1175,7 +1179,7 @@ class View:
                     r = r._replace(write=first + ((IF_CANCELLED, CANCELLED % marker.name),))
                 found.append((marker, r))
         later = self.later()
-        stops = self.stops(later) if later else []
+        stops = stop_lines(self.inbox, later.number, last=True) if later else []
         if later and (not stops or stops[-1].problem(later)):
             text = "HANDED-BACK of entry %d is later and has no stop line that is a success" % later.number
             found.append((self.marker, Reason("later", text)))
@@ -1274,6 +1278,24 @@ def stop_is_open(view, against):
     return any(marker is view.marker and r.kind in ("no stop line", "stop failed") for marker, r in against)
 
 
+def no_rename(view):
+    """Why HANDED-BACK is not to be renamed, [] if nothing is seen against it. A failed look counts as something there."""
+    name = "HANDED-BACK.%d" % view.marker.number
+    try:
+        free = not present(os.path.join(view.folder, name))
+    except Unreadable:
+        free = False
+    if not free:
+        return ["left to do: %s is there already, or cannot be looked at: rename nothing, leave it and HANDED-BACK as they are, "
+                "tell the main session" % name]
+    # `bounded` ends each run on a marker counted before that line once no HANDED-BACK is there
+    last = max((e.first for e in view.log.entries if CANCELLED % "HANDED-BACK" in e.lines), default=0)
+    if any(m.count is not None and m.count < last for m in (view.marker, *view.others)):
+        return ["left to do: the log cancels a HANDED-BACK, and with none there check cannot judge the markers before that line: "
+                "rename nothing, tell the main session"]
+    return []
+
+
 def left_to_do(view, against, written):
     """The lines on what is still to do: the first case that fits. WRITTEN: what `to_write` gave. It changes no answer."""
     marker = view.marker
@@ -1283,7 +1305,8 @@ def left_to_do(view, against, written):
     if any(r.kind == "hash" for _, r in against):
         return ["left to do: write nothing; stop and tell the main session"]
     if marker.field_reasons():
-        return ["left to do: the marker cannot be read whole: write and rename nothing, ask the main session"]
+        return ["left to do: the marker cannot be read whole: ask the main session; until it has answered, write and rename nothing, "
+                "also no line above"]
     if stop_is_open(view, against):
         # with lines to write above, `write nothing` would go against them
         return ["left to do: no stop line of marker %d is a success yet: %s" % (marker.number, (
@@ -1297,17 +1320,18 @@ def left_to_do(view, against, written):
     later, others, lines = view.later(), [r for _, r in against if r.kind != "later"], []
     if later:
         lines = ["left to do: HANDED-BACK is the later hand-back (entry %d): call check without --marker" % later.number]
-    if others:
-        return lines + (STEPS % ("any other" if len(others) < len(against) else "a")).split("\n")
-    if against:
-        return lines
     entry, renamed = CORRECTION % marker.number, "HANDED-BACK.%d" % marker.number
+    held = no_rename(view) if marker.name == "HANDED-BACK" else []
+    if others:
+        return lines + (STEPS % ("any other" if len(others) < len(against) else "a")).split("\n") + held
+    if against or held:
+        return lines + held
     if marker.name != "HANDED-BACK":
         if not view.corrections(marker):
             return lines + ["left to do for %s: one correction entry with this line alone on its line:" % renamed, "  " + entry]
         return lines or ["left to do: nothing that check can see"]
     if not view.corrections(marker):
-        return ["left to do for HANDED-BACK, before any other write:",
+        return ["left to do for HANDED-BACK, before any further write:",
                 "  1. one correction entry, also with nothing to correct, with this line alone on its line and the Intent of the "
                 "rename:", "  " + entry, "  2. run check again; rename nothing before it says so"]
     return ["left to do for HANDED-BACK, now:",

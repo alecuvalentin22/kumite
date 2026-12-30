@@ -97,7 +97,7 @@ no other field than Intent and Result; a reason with no line above: tell the mai
   2. for lines and files: one correction entry with the Correction line and each Late line above; a Cancelled line only \
 when the main session says so
   3. run check again; rename nothing before it says so""".split("\n")
-FIRST = """left to do for HANDED-BACK, before any other write:
+FIRST = """left to do for HANDED-BACK, before any further write:
   1. one correction entry, also with nothing to correct, with this line alone on its line and the Intent of the rename:
   - Correction: written after hand-back 12, writer not known
   2. run check again; rename nothing before it says so""".split("\n")
@@ -105,6 +105,10 @@ RENAME = """left to do for HANDED-BACK, now:
   1. rename HANDED-BACK to HANDED-BACK.12 (its Intent stands in the correction entry, else first in an entry of its own, \
 then check again)
   2. the Result of the rename in the next entry, then check again with --marker HANDED-BACK.12""".split("\n")
+HELD = ["left to do: HANDED-BACK.12 is there already, or cannot be looked at: rename nothing, leave it and HANDED-BACK as they are, "
+        "tell the main session"]
+UNREAD = ["left to do: the marker cannot be read whole: ask the main session; until it has answered, write and rename nothing, "
+          "also no line above"]
 UNKNOWN = "answer file not known and no state given"
 NO_EXIT = "no state given and no completed .exit file"
 NO_STATE = "its state cannot be read"
@@ -2432,6 +2436,8 @@ class TheLastLineSettles(Base):
                     fits = line == good or (good, line) == (kept("a1"), self.NONE)      # the old line still settles it
                     self.assertEqual(self.judge(line), ("YES", []) if fits else ("NO", [good]))
                     self.assertEqual(self.judge(line, good), ("YES", []))
+                    if good == kept("a1"):      # an old `no result` line at the end wins over each earlier line too
+                        self.assertEqual(self.judge(line, self.NONE), ("YES", []))
 
     def test_a_line_on_an_agent_with_no_file_fits_the_state_that_was_given(self):
         # Wrong version: every line settles an agent with no answer file, whatever --task says.
@@ -3306,6 +3312,114 @@ class LeftToDo(Base):
             (self.focus / name).unlink()
         self.assertEqual(self.left()[2], RENAME)
 
+    def test_no_rename_is_named_while_something_stands_at_the_new_name(self):
+        # Wrong versions: the archive is not looked at; only a file counts; a failed look counts as free; only the last step is held.
+        early = LOG.replace("- Done: ", "- Cancelled: HANDED-BACK.12\n- Done: ")       # else a folder or a link there is exit 2
+        archive, real = self.focus / "HANDED-BACK.12", lead_handover.present
+
+        def fails(path):
+            if path == str(archive):
+                raise focus_check.Unreadable(path, "no permission")
+            return real(path)
+
+        for what, log in (("file", LOG), ("folder", early), ("link", early), ("look", LOG)):
+            with self.subTest(what=what):
+                if archive.is_symlink() or archive.is_file():
+                    archive.unlink()
+                elif archive.is_dir():
+                    archive.rmdir()
+                for name in ("inbox.md", "new.txt"):
+                    self.write(name, "", -90)
+                self.stop_line()
+                self.write("log.md", log)
+                self.put_marker(count=log.count("\n"), digest=sha(log))
+                if what == "file":
+                    self.put_marker(self.mark_text().replace("0.1.9", "0.1.8"), name="HANDED-BACK.12")
+                elif what == "folder":
+                    archive.mkdir()
+                elif what == "link":
+                    archive.symlink_to("nowhere")
+                saved = ("--saved", "%d:%s" % (log.count("\n"), sha(log)))
+                with mock.patch.object(lead_handover, "present", fails if what == "look" else real):
+                    self.assertEqual(self.left(*saved), (0, ("DONE", "YES"), HELD))
+                    self.write("new.txt", "x")
+                    self.assertEqual(self.left(*saved), (1, ("DONE", "NO"), OPEN + HELD))
+                    self.write("new.txt", "", -90)
+                    self.append(fix(13))
+                    self.assertEqual(self.left(*saved), (0, ("DONE", "YES"), HELD))
+                    for word in ("rename HANDED-BACK", "Intent of the rename", "to HANDED-BACK.12"):
+                        self.assertNotIn(word, self.check(*saved)[2])
+                if what == "folder":
+                    archive.rmdir()
+                elif what != "look":
+                    archive.unlink()
+                self.assertEqual(self.left(*saved)[2], RENAME)
+
+    def test_no_rename_is_printed_that_ends_the_next_check_in_exit_2(self):
+        # Wrong versions: a cancelled HANDED-BACK is renamed like any other; any old Cancelled line holds the rename.
+        held = ["left to do: the log cancels a HANDED-BACK, and with none there check cannot judge the markers before that line: "
+                "rename nothing, tell the main session"]
+        cancel, early = entry(13, "- Cancelled: HANDED-BACK"), LOG[:LOG.index("## 12")]
+        old = early + cancel.replace("## 13", "## 3") + LOG[len(early):]
+        for log, below, older, want in ((LOG, cancel, False, held), (old, "", False, RENAME), (old, "", True, held)):
+            with self.subTest(below=bool(below), older=older):
+                self.write("inbox.md", "")
+                self.stop_line(number=2)
+                self.stop_line()
+                self.put_marker(count=log.count("\n"), digest=sha(log))
+                if older:
+                    self.put_marker(name="HANDED-BACK.2", number=2, count=early.count("\n"), digest=sha(early))
+                text = log + below
+                self.write("log.md", text + entry(14, FIRST[2].strip(), FIRST[2].strip().replace("back 12", "back 2"),
+                                                  late((early if older else log).count("\n") + 1, text.count("\n"))))
+                now = self.log.read_text(encoding="utf-8")
+                saved = ("--saved", "%d:%s" % (now.count("\n"), sha(now)))
+                self.assertEqual(self.left(*saved), (0, ("DONE", "YES"), want))
+                self.rename()
+                self.assertEqual(self.check(*saved, *self.OLD)[0], 2 if want == held else 0)
+                (self.focus / "HANDED-BACK.12").unlink()
+
+    def test_only_the_latest_stop_line_of_the_later_marker_is_read(self):
+        # Wrong version: a line before it that cannot be parsed ends the run with exit 2.
+        self.put_marker(name="HANDED-BACK.12")
+        self.stop_line()
+        full = LOG + entry(14, "- Intent: x")
+        self.write("log.md", full + fix(15, late(COUNT + 1, full.count("\n"))))
+        self.put_marker(number=14, count=full.count("\n"), digest=sha(full))
+        self.write("inbox.md", self.inbox.read_text(encoding="utf-8") + "stop failed 14: 2026-02-30 10:20 L1 running\n")
+        self.stop_line(number=14)
+        self.assertEqual(self.left(*self.OLD), (0, ("DONE", "YES"), [self.LATER]))
+        self.stop_line(number=14, word="stop failed", lead="running")
+        self.assertEqual(self.left(*self.OLD), (1, ("DONE", "NO"), [self.LATER]))
+
+    def test_lines_above_a_marker_that_cannot_be_read_whole_wait_too(self):
+        # Wrong version: `write in log.md` stands above `write nothing`, with no word on which one holds.
+        self.put_marker(self.mark_text().replace("Kit: 0.1.9\n", ""))
+        self.stop_line()
+        self.write("new.txt", "x")
+        self.assertEqual(self.left(), (1, ("DONE", "NO"), UNREAD))
+        self.assertEqual(self.to_write(self.check()[2]), [FIRST[2].strip(), "- Late file: new.txt"])
+
+    def test_an_answer_name_with_an_escape_gets_no_new_line(self):
+        # Wrong version: the near name of `x\\x2etxt` is looked for with the escape in it, so `x.exit` is not seen.
+        self.write("x.txt", "answer", -90)
+        for name, near in (("x\\x2etxt", True), ("x\\x2etxt", False), ("\\x78.txt", True), ("x.txt", False)):
+            with self.subTest(name=name, near=near):
+                self.put_marker(agents=["agents:", "- agent a1: " + name])
+                self.write("inbox.md", "")
+                self.stop_line("a1 finished before the stop")
+                if near:
+                    self.write("x.exit", "0", -95)
+                new = name == "x.txt"
+                self.write("log.md", LOG)
+                self.assertEqual(self.to_write(self.check()[2]), [kept("a1") if new else self.NONE])
+                self.write("log.md", LOG + entry(13, kept("a1")))
+                self.assertEqual(self.check()[:2], (0, ("DONE", "YES")) if new else (1, ("DONE", "NO")))
+                self.write("log.md", LOG + entry(13, self.NONE))
+                self.assertEqual(self.check()[:2], (0, ("DONE", "YES")))
+                if near:
+                    (self.focus / "x.exit").unlink()
+
     def test_a_newer_file_or_charter_before_the_stop_line_stays_a_no(self):
         # Wrong version: `write nothing` stands below lines to write.
         for agents, task, answer in ((["agents: none"], (), "STOP NOW"), (["agents:", "- agent a1: x.txt"], ("--task", "a1=running"), "STOP NOW"),
@@ -3332,10 +3446,10 @@ class LeftToDo(Base):
         self.stop_line(word="stop failed", lead="running")
         self.assertEqual(self.left(), (1, ("YES", "NO"), [stop]))
         self.stop_line()
-        whole, unread = self.mark_text(), ["left to do: the marker cannot be read whole: write and rename nothing, ask the main session"]
+        whole = self.mark_text()
         for text in (whole.replace("Kit: 0.1.9\n", ""), whole.replace("Log: entry 12", "Log: entry x")):
             self.put_marker(text)
-            self.assertEqual(self.left()[1:], (("DONE" if "entry 12" in text else "WAIT", "NO"), unread))
+            self.assertEqual(self.left()[1:], (("DONE" if "entry 12" in text else "WAIT", "NO"), UNREAD))
         self.put_marker()
         self.write("log.md", LOG.replace("10:05", "10:06"))
         self.assertEqual(self.left()[1:], (("DONE", "NO"), ["left to do: write nothing; stop and tell the main session"]))
@@ -3377,6 +3491,9 @@ class LeftToDo(Base):
         self.write("log.md", text)
         self.stop_line(number=14)
         self.assertEqual(self.left(*self.OLD), (0, ("DONE", "YES"), [self.LATER]))
+        self.stop_line(number=14, word="stop failed", lead="running")      # wrong version: an earlier success is enough
+        self.assertEqual(self.left(*self.OLD), (1, ("DONE", "NO"), [self.LATER]))
+        self.assertEqual(self.next(*self.OLD)[1], [why])
         self.put_marker(self.mark_text(number=14).replace("entry 14, ", "entry x, "))
         self.assertEqual(self.check(*self.OLD)[0], 2)      # it cannot be read, as before
 
@@ -4027,6 +4144,40 @@ class Brief(Base):
         self.assertEqual((code, lines[0], lines[-2:]), (1, "RECOVERY: start nothing else", [
             "HANDED-BACK.12: HANDED-BACK of entry 14 is later and has no stop line that is a success -> "
             + lead_handover.ACTIONS["later"], LeftToDo.LATER]))
+        for bad in (True, False):       # only the latest stop line of the later marker counts, a success or not
+            if bad:
+                self.write("inbox.md", self.inbox.read_text(encoding="utf-8") + "stop failed 14: 2026-02-30 10:20 L1 running\n")
+            self.stop_line(number=14, **({} if bad else dict(word="stop failed", lead="running")))
+            code, lines, _ = self.brief(*old)
+            self.assertEqual((code, lines[-1]), (int(not bad), LeftToDo.LATER))
+
+    def test_the_brief_holds_the_rename_and_the_lines_above_as_check_does(self):
+        self.put_marker()
+        self.put_marker(name="HANDED-BACK.12")
+        self.stop_line()
+        for text in ("", fix(13)):
+            self.append(text)
+            self.assertEqual((self.brief()[0], self.left_in(self.brief()[1])), (0, HELD))
+        (self.focus / "HANDED-BACK.12").unlink()
+        self.put_marker(self.mark_text().replace("Kit: 0.1.9\n", ""))
+        self.write("new.txt", "x")
+        code, lines, _ = self.brief()
+        self.assertEqual((code, self.to_write("\n".join(lines)), self.left_in(lines)),
+                         (1, [FIRST[2].strip(), "- Late file: new.txt"], UNREAD))
+
+    def test_the_brief_prints_the_line_for_a_kept_file_and_takes_it(self):
+        # Wrong version: the brief still gives the `no result` line, or does not take the new one.
+        self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
+        self.write("a1.txt", "answer", -90)
+        self.stop_line("a1 finished before the stop")
+        action = " -> " + lead_handover.ACTIONS["recover"]
+        recover = no_exit("a1", "a1.txt") + action
+        self.assertEqual(self.brief(), (1, ["RECOVERY: start nothing else"] + self.facts() + [
+            recover, "HANDED-BACK: agent a1: `finished before the stop` in stop line 1, not settled in log.md" + action,
+            "write in log.md for HANDED-BACK, in an entry with no other field than Intent and Result:", "  " + kept("a1")] + OPEN, ""))
+        self.append(entry(13, kept("a1")))
+        code, lines, _ = self.brief()
+        self.assertEqual((code, lines[3:]), (0, (self.facts(size=len(self.log.read_bytes())))[3:] + [recover] + FIRST))
 
     def test_the_brief_gives_one_action_with_a_near_exit_file_or_none(self):
         self.put_marker(agents=["agents:", "- agent a1: x-3.json"])

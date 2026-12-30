@@ -25,17 +25,21 @@ The parts "Name a background run", "Stop a run" and "The size of the context" ar
 stop line of the marker is a success. They change no answer and no exit code.
 
 - `YES` with lines left is still `YES`: nothing stands against the first write, and the first writes are those lines. First
-  comes the correction entry, then `check` again, then the rename. The rename is printed only by a run that says `YES` and
-  finds the correction entry.
+  comes the correction entry, then `check` again, then the rename. The rename is printed only by a run that says `YES`,
+  finds the correction entry and finds nothing at the name `HANDED-BACK.<n>`. If something is there, a link too, or the look
+  at it fails, rename nothing and tell the main session: a rename would replace the older marker. The same if the log
+  cancels a `HANDED-BACK` below the lines that a judged marker counts: with none there, `check` would end with exit 2.
 - With a reason open, the order is: agents, then lines and files, then `check` again. Copy one line for an agent, not each
   line printed for it. A `Cancelled` line needs the word of the main session.
 - An agent that ended before the stop, with a filled answer file, no `.exit` and nothing at the near name (the answer
   file's name without its ending, then `.exit`) gets the line `not resumed <id>: it ended before the stop, its file is
-  kept, not a result`, in place of the `no result` line of step 6. An older `no result` line still settles it. All else in
-  step 6 holds: the file is not read as a result.
+  kept, not a result`, in place of the `no result` line of step 6. Not so if another agent has the same answer file, or if
+  the path in the marker holds a backslash: then the `no result` line stays. An older `no result` line still settles it.
+  All else in step 6 holds: the file is not read as a result.
 - A file or a changed `charter.md` that is newer than the marker stays a `NO`, whoever wrote it, until the correction entry
-  names it.
-- With `--marker HANDED-BACK.<n>`, a later `HANDED-BACK` without a success as its latest stop line is a `NO`.
+  names it or the marker is renamed. The answer, `.exit` and output files that the marker names are no such files.
+- With `--marker HANDED-BACK.<n>`, a later `HANDED-BACK` without a success as its latest stop line is a `NO`, unless a
+  `Cancelled` line of the log names `HANDED-BACK`, also one for an earlier `HANDED-BACK`.
 - After a change to a newer kit, `check` judges each old marker by the new rules. Settle the old markers first, by the
   lines that it prints for each of them. No command does this in one step.
 
@@ -53,7 +57,8 @@ stop line of the marker is a success. They change no answer and no exit code.
 - a second `HANDED-BACK` for an entry that already has a success line in `inbox.md`, made by hand or by `mark`: it is taken
   as stopped, since the old stop line counts for it. `mark` does not look whether another `HANDED-BACK` or
   `HANDED-BACK.<n>` is there;
-- a later `HANDED-BACK` beside `--marker`, if the log holds `- Cancelled: HANDED-BACK`, also for an earlier one;
+- a later `HANDED-BACK` beside `--marker`, if the log holds `- Cancelled: HANDED-BACK`, also for an earlier one, or if
+  its older form shows no entry number;
 - the output of a process.
 
 `nothing that check can see` speaks of the log entry and the rename only. A `recover:` line above it still holds.
