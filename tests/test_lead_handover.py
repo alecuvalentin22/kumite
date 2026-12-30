@@ -3,6 +3,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_git  # noqa: E402,F401
 
+import argparse
 import contextlib
 import hashlib
 import io
@@ -4043,34 +4044,36 @@ class EveryPair(AddedLines):
     OLD_LOG = "# Log: f\n\n## 1 - 2026-12-22 10:00\n\n- Done: x\n\n## 2 - 2026-12-22 10:05\n\n" + HAND_BACK + "\n"
     NEW_LOG = OLD_LOG + "\n" + fix(3, marker=2) + "\n## 12 - 2026-12-22 10:10\n\n" + HAND_BACK + "\n"
     SHOWN = {"running": "running", "ended": "finished before the stop", "interrupted": "interrupted", "unknown": "unknown before and after"}
-    FILES = {"none": None, "answer": (None, "10:00"), "0 at 10:00": ("0", "10:00"), "0 at 10:15": ("0", "10:15"), "124": ("124", "10:00")}
+    FILES = {"none": None, "answer": (None, "10:00"), "0 at 10:00": ("0", "10:00"), "0 at 10:15": ("0", "10:15"),
+             "0 at 10:21:10": ("0", "10:21:10"), "124": ("124", "10:00"), "no file": None}
     WHERE = ("call", "other", "both", "none")
     DIMENSIONS = dict(
-        place=("bare/archived", "archived/bare", "archived/archived"), number=("higher", "same", "lower", "same count", "a line more", "a line less"),
+        place=("bare/archived", "archived/bare", "archived/archived"), number=("higher", "same", "lower", "same count", "a line more", "a line less", "lower, a line more"),
         cancelled=(False, True), a7=WHERE, b8=WHERE, shown=tuple(SHOWN), shown_other=tuple(SHOWN), shown_b8=("running", "interrupted", "unknown"),
-        files=tuple(FILES), true=("running", "ended", "unreadable"), true_b8=("running", "ended", "unreadable"),
+        files=tuple(FILES), true=("running", "ended", "unreadable", "cut"), old_lead=("ended", "running"), true_b8=("running", "ended", "unreadable"),
         given=("none", "true", "a7 unreadable", "only b8"), resumed=(False, True), stopped=(True, True, True, False))
     CASES = 900
     # One letter for the end of each walk. The next lead: C S M T the line; H held; N nothing left; W steps with no line that fits.
-    # Then the main session, from C S M T on: 1 2 3 the case of the passage that ends at the owner, else as before; `.` not asked.
+    # Then the main session, from C S M T on: 1 2 3 the case of the passage that ends at the owner; w the answer `WAIT` holds; x an
+    # agent with an `.exit` file runs, so it waits; 0 no open marker; else as before; `.` not asked.
     LEAD = (
-        "CSSMMSSSMSSNSMNCNSMSNMTSTSWSNMNSCSWTSSTSCSMTMSSSSSSSSNMNSSTCSMNMHMTNNMTCWTCTNCSNSSMSSSMSNCSNCCSMSSSMMNCWSCMMCNCSTSSMSSSN"
-        "SSMHSCTCCMMSMSSNCTMMNNSTSMSSSCSSTSNWSNMWSCSTSSNTWWSCMCMTNTSNMCWSSNSSSSCCNTSMTSSSMWMSMTMNTHTNSNCSCSSSSTSMSMHSSMMNSWCNTCSN"
-        "SCTMSNSSSSCNCWNNSMMCTNSMMCSNMSWSNTMSMCSMSTSTMMSNSSNNSCSSCMMSMMMTTCCNSSSSNMCSCCSSTSCWTCNCSMNSSSNNHSMCSTMNTCTCSSSSSMCSCNST"
-        "SMCCMTSSNSHCCTSTSSTSCMCHSMTMMSWSCNSCSSWSCCTSSCSSSMSMCSSCSNMSCMSCTTWSSTCNSTSCWCSSNSNTCSSSNMMMNSSSNSSNWCCTSSHTCSMMSCSSSMCM"
-        "TMSTTMSSTTSMTMNSNSTHMSSSSCCCSSMCNSSNCSWCCSSSSSCSSTSMSSNSMWSSSCSTSSSMSSMWSMNMSNCCCSSNNWTCSMSCTNMSWTSSMHSSSMNSSSSSMCSSNWSM"
-        "SMSTMNSSMSSSMMSCNNSSNCMTSMNCSMCMSCMSMSSSMMTSSCTSTMSCCCSNMNSSSSCSCCSWCSCMSSSMSSTWSSMNSWTSSSNNMNSNTSSWSSTSNSSSSSSSSTSMSCMW"
-        "SSWTSSSSNMTSTCMSSNTMSTCSSSTMMMSNMMCMSMSNSSMNMMSSTCSSNSCCCTCSSTCSSMSSCSMSCSTSSNNCCCCCTSSMSWSMSSCWNWSSSNTSHSSNWTMMNMSCMTSS"
-        "SSCCTCTSTMNSSWSNNNSWSSCCNTMNCSSNSWTSTCTTCSCTTSTSMMSCNWTMCSWS")
+        "SSCCSSSCSSNTSCSNNNNSSSSMSCSCNNCNWSCNCNCCSCSSSTSCCSSMMTCTSWSCNSTCSCWSSMTSWSSNTNMNSSSMSTSSSWSTNSSMMSCTNWCNSCWSCHMCSMSSWSNS"
+        "CSCNCWNSWCWCMSTNSSSCMMCSSSTMSTSMSSMSSWNSSWCTSNTNSCTSSSSTMNSWSSMCSCSNNSTMCTCTTMTSSSSSMMMSSSMWMNCNTWSTCNCNSNTCSNCNSSCSNNNT"
+        "TSMSSSNSSCSSWMWCCSNMTSSSCNMCNNTCSNCSSSSCMMMMMTSNNNTNSMCSCTNWSSWTWMTCCCTSSCSSWSSNSTTNSCNCTCTCTMMMSNCCWSSCTWSSSNSNSMCCSWNN"
+        "CSSSNCSWSSSMCTMNTSSSSMCNSSSWTCCSCTCSCSTSMSCMSSCWSNSSWSSNCNCNSNTNNSSMTWNTMSCSSMSTTSSSNSSMMCHSCSSCSNWSSMCSSCNNSMNCCSSSMSSS"
+        "SSSTSMSNTSSSTSSWCCSSSCTSCCSSSTMCSWMMNWSMTSSSSNNNSMSMSSSSCMWSWNSTTSTCSSNSSCSNSTSSSTSSSNSCSNNSSSNCWSCSWCCMMTCMCSCNSTMMSSMM"
+        "SSCCMSCMMCMTNSNSCSSTCSSNCSSNNSMCSTWSSSNSSCWSSNWSSMWNWNSSMWMWSSNNNCCSSCWTMMSSMCSSSSWCCMSSMCCSSWCNHNNMSCSCNSNSCTTNNTMCMSSS"
+        "SCMCMNCSCNSSHCCSNNSSCMSSMWCCNSSSTSSCSSSMSCNMTNTSSNSNNSMSCSSCSSCSSMHSSSTNWSCSMSNSMSNWSTNSWSWSSSNSCSMSCMSCSCCCTCSCSSSSWTSS"
+        "SSCCCNTCSCTSWSWMSNWSSNMSCTNCSTSMMTSMWTSCMCMWCMCMTSNSMSSSSWMS")
     MAIN = (
-        "21112111N1W.1N.1.111.11111.1.2.121.1W11W11W1311111131.2.121111.2.11..211.111.31.11WWW111.31.11W111112.3.11113.1111N1111."
-        "112.W3113211111.2121..111N11W11111..1.1.13111W.1..112121.11.WN.W1.11W211.1WN11112.21112.1.1.1.1W1111W11112.1122.1.3.111."
-        "12111.112W1.2...111H1.1W211.21.W.12113121111WW1.11..W31111N121111N1.11W1.11N13W1111.1N.111.111...NW1W11.11111111121W1.11"
-        "1223111N.N.1N1111111N21.1W1111.11.1131.13211131112W23112N.21221111.3W12.1111.N11.W.13211.2WN.111.N1..2311N.111211N1N1NN2"
-        "12W1121N111211.1.11.11N1NH111W11.11.21.13111W111111N11.12.11111111121W1.11.21.11111...12W1111.11.1111.1111.11W112H11..12"
-        "13W11.2W1W1111W1..11.11111.1121112111111221111121NN31N1.2.1W11N1111.11N211W11W1.1W1.1.1111..2.N.121.1W11.11W11111112121."
-        "21.1111W.1111NN11.1W11111112231.23111W1.121.31111311.111N11111111H112W1111111..2133111111.12N13...11N.11.11..111.1WN211W"
-        "1111111111.11.W...W.112N.12.N31.1.111211311111112213..1W11.1")
+        "11N11W1111.1111....1W1ww1111..1..WN.1.111111111NN11111111.11.N1111.11211.N1.1.W.x112111W1.11.1121w11..N.1N.Ww.111212.W.1"
+        "111.2..x.2.1111.111112111111111111211..11.111.1.11111W111.1.11wN111..1112111111111W1w211112.1.1.1.112.1.1.111.1.W121...1"
+        "1121W1.W1211.1.111.2111N1.11..1HN.1111W1222W111...1.111111..11.1.111NN121111.1W.N11.1H.11111111W1.21.1NN1.111.1.11111..."
+        "1111.11.111211H.11N111N.1W1.1211211111112112111.1.W1.11.N.1.W.1..1111..11Ww1121111N1.11111.1wN111..11111W1..1W.1111N11W1"
+        "1111W11.111111N.W111W111N111W11w1.11..1111111...1HWW111111.1..111w1111.11w1.111W11111.Ww1..111.1.111.112w1121W1.11N11W21"
+        "W111N1N12111.1.111W1111.1W1..11111.111.11W.W1..W11....111.1.W1...1w11w.122111H1W11.w21N11N1NW.1....11111.1.1211..11NW111"
+        "W1111.111.11.1NN..1112111.w1.1N11W1211W211.21.111.1..121wW1w11111W.1111..1111W.111..11.W.1.111.11221111111W111111111.111"
+        "W112w.121111.1.1W..11.11W1.w11W1N111.111211.111111.WW111W.11")
 
     def cases(self):
         """The folders: each value of each dimension by a fixed series, the same on every Python."""
@@ -4082,28 +4085,32 @@ class EveryPair(AddedLines):
     def setUp(self):
         super().setUp()
         self.now, self.on_disk, self.known, self.begin = {}, {}, {}, time.time()
+        self.clock, self.old_lead, self.lost, self.limit = "10:21", "ended", [], 0
+        patcher = mock.patch.object(lead_handover, "now", lambda: "2026-12-22 " + self.clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.log.unlink()
         (self.focus / "next.md").unlink()
 
-    def run_in(self, *argv):
-        """The tool on the folder as it is held."""
+    def sync(self):
+        """Writes what differs from the folder as it is held."""
         for name in [n for n in self.on_disk if n not in self.now]:
             (self.focus / name).unlink()
             del self.on_disk[name]
         for name, (text, when) in self.now.items():
             if self.on_disk.get(name) != (text, when):
                 (self.focus / name).write_text(text, encoding="utf-8")
-                stamp = time.mktime(time.strptime("2026-12-22 " + when, "%Y-%m-%d %H:%M")) if isinstance(when, str) else self.begin + when
+                stamp = time.mktime(time.strptime("2026-12-22 " + (when + ":00")[:8], "%Y-%m-%d %H:%M:%S")) if isinstance(when, str) else self.begin + when
                 os.utime(str(self.focus / name), (stamp, stamp))
                 self.on_disk[name] = (text, when)
-        return run_tool(*argv)
 
-    def ask(self, name, tasks):
-        key = (tuple(sorted(self.now.items())), name, tuple(sorted(tasks.items())))
+    def ask(self, name, tasks, *more):
+        key = (tuple(sorted(self.now.items())), name, tuple(sorted(tasks.items())), more)
         if key not in self.known:
-            code, out, err = self.run_in(
+            self.sync()
+            code, out, err = run_tool(
                 "check", "--focus", self.focus, "--saved", "%d:%s" % (self.NEW_LOG.count("\n"), sha(self.NEW_LOG)),
-                *(["--marker", name] if name != "HANDED-BACK" else []), *(["--task", *("%s=%s" % x for x in sorted(tasks.items()))] if tasks else []))
+                *(["--marker", name] if name != "HANDED-BACK" else []), *(["--task", *("%s=%s" % x for x in sorted(tasks.items()))] if tasks else []), *more)
             self.assertLess(code, 2, err)
             order_of_y5(self, name, " ".join("%s=%s" % x for x in tasks.items()), *added(out))
             self.known[key] = out
@@ -4122,8 +4129,15 @@ class EveryPair(AddedLines):
         """The entry numbers of a marker: in its `Log:` line and in its file name."""
         return {int(n) for n in re.findall(r"^Log: entry (\d+)", self.text(name), re.M) + name.split(".")[1:]}
 
+    def count(self, name):
+        return int(re.search(r"^Log: entry \d+, (\d+) lines", self.text(name), re.M)[1])
+
+    def told(self, agent):
+        """What `--task` says of an agent; `cut`: a `no file` agent that ended before its final answer."""
+        return self.true[agent].replace("cut", "ended")
+
     def truth_for(self, name):
-        return {agent: self.true[agent] for agent in self.listed(name)}
+        return {agent: self.told(agent) for agent in self.listed(name)}
 
     def add(self, *lines):
         """The next entry of the log."""
@@ -4133,8 +4147,8 @@ class EveryPair(AddedLines):
 
     def build(self, case):
         """The folder of a case; gives the name of the marker of the call."""
-        more = {"a line more": 1, "a line less": -1}.get(case["number"], 0)
-        numbers = {"higher": (2, 12), "lower": (12, 2), "same count": (12, 14)}.get(case["number"], (12, 12))
+        more = {"a line more": 1, "lower, a line more": 1, "a line less": -1}.get(case["number"], 0)
+        numbers = {"higher": (2, 12), "lower": (12, 2), "lower, a line more": (12, 2), "same count": (12, 14)}.get(case["number"], (12, 12))
         log = self.NEW_LOG + "\n" * bool(more)
         call, other = (("HANDED-BACK" if side == "bare" else "HANDED-BACK.%d" % n) for side, n in zip(case["place"].split("/"), numbers))
         other = "HANDED-BACK.012" if other == call else other
@@ -4142,9 +4156,10 @@ class EveryPair(AddedLines):
         stops = []
         for side, name, number, shown in (("call", call, numbers[0], case["shown"]), ("other", other, numbers[1], case["shown_other"])):
             has = [(a, s) for a, s in (("a7", shown), ("b8", case["shown_b8"])) if case[a] in (side, "both")]
-            text = self.OLD_LOG if number == 2 else self.NEW_LOG + "\n" * ((side, more) in (("other", 1), ("call", -1)))
+            text = self.OLD_LOG if number == 2 and not more else self.NEW_LOG + "\n" * ((side, more) in (("other", 1), ("call", -1)))
             self.now[name] = (self.mark_text(number=number, count=text.count("\n"), digest=sha(text),
-                                             agents=["agents:"] + ["- agent %s: %s.txt" % (a, a) for a, _ in has] if has else ["agents: none"]), -50)
+                                             agents=["agents:"] + ["- agent %s: %s" % (a, "no file" if (a, case["files"]) == ("a7", "no file") else a + ".txt")
+                                                                     for a, _ in has] if has else ["agents: none"]), -50)
             stops.append((number, side, has))
         stops = [(number, side, "10:%d L1 stopped%s" % (10 * k, "".join("; %s %s" % (a, self.SHOWN[s]) for a, s in has)))
                  for k, (number, side, has) in enumerate(sorted(stops, key=lambda s: s[0]), 1)]
@@ -4159,7 +4174,8 @@ class EveryPair(AddedLines):
             self.add("- Cancelled: " + other)
         if case["resumed"]:
             self.add("- Settled: resumed a7: running (stop line 1)")
-        self.true = {"a7": case["true"], "b8": case["true_b8"]}
+        self.true = {"a7": case["true"] if case["files"] == "no file" else case["true"].replace("cut", "ended"), "b8": case["true_b8"]}
+        self.clock, self.old_lead, self.lost = "10:21", case["old_lead"], []
         return call
 
     NAMES = (("L1", "HANDED-BACK is there: call check without"), ("T", "is there already"), ("M", "has an open line on agent"), ("A", "--task is missing for"),
@@ -4190,8 +4206,10 @@ class EveryPair(AddedLines):
     def fits(self, when, line):
         """Whether the next lead can write this line on an agent, with the true states."""
         agent = re.search(r"\b(a7|b8)\b", line)
-        if not agent or when.startswith((self.CORRECT, "before a resume")) or "ended again" in when:
+        if not agent or when.startswith(self.CORRECT) or "ended again" in when:
             return False
+        if when.startswith("before a resume") or self.true[agent[1]] == "cut":
+            return when.startswith("before a resume") and self.true[agent[1]] == "cut" and "\n%s\n" % line not in self.text("log.md")
         return when.startswith("in an entry with no other field") or self.fact(line) == self.true[agent[1]]
 
     def orders(self, out):
@@ -4211,9 +4229,15 @@ class EveryPair(AddedLines):
                 self.assertNotIn((tasks[agent[1]], self.fact(line)),
                                  (("ended", "running"), ("ended", "unreadable"), ("running", "ended"), ("running", "unreadable")), out)
 
-    def lead(self, name, tasks, main=False):
-        """The end of a next lead that does what each line says; with MAIN the main session goes on where a line names it."""
-        stops = 0
+    def write_line(self, line):
+        """One line on an agent in an entry; after a `Settling` line the next lead resumes the agent, and it runs."""
+        self.add(line)
+        if line.startswith("- Settling:"):
+            self.true[re.search(r"\b(a7|b8)\b", line)[1]] = "running"
+
+    def lead(self, name, tasks, main=None):
+        """The end of a next lead that does what each line says; MAIN: what the main session does where a line names it."""
+        asked = set()
         for _ in range(24):
             out = self.ask(name, tasks)
             kind, lines = self.kind(out), self.to_do(out)
@@ -4228,7 +4252,11 @@ class EveryPair(AddedLines):
                 rest = list(dict.fromkeys(line for m, when, line in lines if when.startswith(self.CORRECT)))
                 if not line and not rest:
                     return "W", name, tasks
-                self.add(*([line] if line else rest))
+                if line:
+                    self.write_line(line)
+                    tasks = self.truth_for(name)
+                else:
+                    self.add(*rest)
             elif kind == "ENTRY":
                 self.add(next(line.strip() for line in out.splitlines() if line.startswith("  - Correction:")))
             elif kind == "RENAME":
@@ -4237,35 +4265,84 @@ class EveryPair(AddedLines):
                 self.now[new], name = self.now.pop("HANDED-BACK"), new
                 self.add("- Result: pass - renamed | new files: as listed (intent 12)")
             elif main and kind in "CSMT":
-                step, what = self.passage(kind, out, name, stops)
+                step, what = main(kind, out, name, asked)
                 if step == "owner":
                     return what, name, tasks
                 if step == "write":
-                    self.add(what)
+                    marker, agent = next(m for m, _, line in lines if line == what), re.search(r"\b(a7|b8)\b", what)[1]
+                    again = self.ask(marker, {agent: self.told(agent)})
+                    if what not in [line for _, _, line in self.to_do(again)] or re.search("agent %s: .*goes against" % agent, again):
+                        self.lost.append(self.UNTRUE)
+                    self.write_line(what)
                 elif step == "stop line":
-                    stops += 1
-                    self.new_stop_line(name)
+                    asked.add((name, kind))
+                    self.new_stop_line(name, what)
                 name = what if step == "ask" else name
                 tasks = self.truth_for(name)
             else:
                 return kind, name, tasks
-        self.fail("no end: %s\n%s" % (self.case, out))
+        self.fail("no end\n" + out)
 
-    def passage(self, kind, out, name, stops):
-        """docs/hand-back.md, "Tell the main session": (step, its object). STOPS: how many stop lines it has written so far."""
-        here, log = self.markers(), self.text("log.md")
-        open_ = [m for m in here if "- Cancelled: %s\n" % m not in log]
-        newest = "HANDED-BACK" if "HANDED-BACK" in here else max(open_, key=lambda m: int(m.split(".")[1]), default=name)
+    def newest(self):
+        """`HANDED-BACK`, else the highest number that no line of the log cancels, else None."""
+        open_ = [m for m in self.markers() if "- Cancelled: %s\n" % m not in self.text("log.md")]
+        return "HANDED-BACK" if "HANDED-BACK" in self.now else max(open_, key=lambda m: int(m.split(".")[1]), default=None)
+
+    def passage(self, kind, out, name, asked):
+        """docs/hand-back.md, "Tell the main session": (step, its object). ASKED: the (marker, line) of its stop lines so far."""
+        newest, log = self.newest(), self.text("log.md")
+        if newest != name:
+            return ("ask", newest) if newest else ("owner", "0")
+        if any(max(self.numbers(m)) >= min(self.numbers(name)) or self.count(m) > self.count(name) for m in self.markers() if m != name):
+            return "owner", "1"
+        if kind == "M":
+            other, agent = re.search(r"left to do: (\S+) has an open line on agent (\w+)", out).groups()
+            again = self.ask(other, {agent: self.told(agent)})
+            against = re.search(r"agent %s: .*goes against|^left to do: \S+ of entry .*agent %s:" % (agent, agent), again, re.M)
+            here, there_ = ([(when, line) for m, when, line in self.to_do(o) if m == other and re.search(r"\b%s\b" % agent, line)] for o in (out, again))
+            true = [line for when, line in here if (when, line) in there_ and "\n%s\n" % line not in log and not against and (
+                line.startswith("- Settling:") or "ended again" in when if self.true[agent] == "cut"
+                else not line.startswith("- Settling:") and self.fact(line) == self.told(agent))]
+            return ("write", true[-1]) if true else ("owner", "2")
+        if (name, kind) in asked:
+            return "owner", "3"
+        full = self.truth_for(name)
+        answer, *reasons = self.ask(name, full, *(["--lead-state", "ended"] if self.old_lead == "ended" else [])).partition("\nnext lead")[0].split("\n")
+        if answer == "stop the old lead: WAIT" and not all(
+                re.search(r"=ended goes against|\(no reason to wait: the old lead has ended\)$", line) for line in reasons if not line.startswith("  recover:")):
+            return "owner", "w"
+        exits = {agent: self.now[agent + ".txt.exit"][1] for agent in full if agent + ".txt.exit" in self.now}
+        if any(full[agent] == "running" for agent in exits):
+            return "owner", "x"
+        if exits and max(exits.values())[:5] >= self.clock:
+            self.clock = "%s:%02d" % (max(exits.values())[:2], int(max(exits.values())[3:5]) + 1)
+        own = re.findall(r"^(?:old lead stopped|stop failed) %d: \S+ \S+ \S+ (\w+)" % max(self.numbers(name)), self.text("inbox.md"), re.M)
+        return "stop line", self.old_lead == "running" and own[-1:] != ["stopped"]
+
+    def old_passage(self, kind, out, name, asked):
+        """The words before: no look at `WAIT`, at the time of an `.exit` file or at the counts of the lines."""
+        newest, log = self.newest() or name, self.text("log.md")
         if name != newest and (newest == "HANDED-BACK" or max(self.numbers(newest)) != max(self.numbers(name))):
             return "ask", newest
-        if any(max(self.numbers(m)) >= min(self.numbers(name)) for m in here if m != name):
+        if any(max(self.numbers(m)) >= min(self.numbers(name)) for m in self.markers() if m != name):
             return "owner", "1"
         if kind == "M":
             other, agent = re.search(r"left to do: (\S+) has an open line on agent (\w+)", out).groups()
             true = [line for m, _, line in self.to_do(out) if m == other and re.search(r"\b%s\b" % agent, line)
-                    and self.fact(line) == self.true[agent] and "\n%s\n" % line not in log]
+                    and self.fact(line) == self.told(agent) and "\n%s\n" % line not in log]
             return ("write", true[0]) if true else ("owner", "2")
-        return ("owner", "3") if stops else ("stop line", name)
+        return ("owner", "3") if asked else ("stop line", self.old_lead == "running")
+
+    def counted(self):
+        """(marker, agent) of each saved answer that counts, as the tool itself judges it."""
+        self.sync()
+        found = set()
+        for name in self.markers():
+            view = lead_handover.View(argparse.Namespace(
+                focus=str(self.focus), saved=(self.NEW_LOG.count("\n"), sha(self.NEW_LOG)), lead_state=None, marker=name, tasks={}))
+            if not view.cancelled(name):
+                found |= {(name, a.id) for a in view.marker.agents if a.answer and view.left(view.marker, a) == "saved"}
+        return found
 
     def only_a_cancel_ends(self):
         """(call, marker, agent) of each open reason for which no line but a cancel line is printed."""
@@ -4278,18 +4355,92 @@ class EveryPair(AddedLines):
                     found.add((name, marker, agent))
         return found
 
-    def new_stop_line(self, name):
-        before, full = self.only_a_cancel_ends(), self.truth_for(name)
+    INTERRUPTED, NO_ANSWER, STUCK = "a running agent was interrupted on WAIT", "a saved answer counts no more", "only a cancel line ends a reason"
+    UNTRUE = "a line that the call with the true state does not print"
+
+    def new_stop_line(self, name, stop):
+        """STOP: the old lead still runs and is stopped now, and its agents with it. What is lost by it goes to `lost`."""
+        before, counted, full = self.only_a_cancel_ends(), self.counted(), self.truth_for(name)
+        if stop and "running" in full.values() and self.ask(name, full).startswith("stop the old lead: WAIT"):
+            self.lost.append(self.INTERRUPTED)
         argv = ["--focus", self.focus, "--lead", "L1", "--marker", name, *(["--task", *("%s=%s" % x for x in full.items())] if full else [])]
+        self.sync()
         for half in (["--before"], ["--after", "--lead-state", "stopped"]):
-            self.assertEqual(self.run_in("stopline", *half, *argv)[0], 0)
-        self.now["inbox.md"] = (self.inbox.read_text(encoding="utf-8"), -40)
-        self.on_disk.pop("inbox.md")
+            self.assertEqual(run_tool("stopline", *half, *argv)[0], 0)
+        self.now["inbox.md"], self.old_lead = (self.inbox.read_text(encoding="utf-8"), -40), "ended"
+        self.on_disk.pop("inbox.md", None)
         shutil.rmtree(str(self.focus / "stop"))
-        self.assertLessEqual(self.only_a_cancel_ends(), before, "the stop line opened a reason that only a cancel line ends")
+        self.lost += [self.NO_ANSWER] * bool(counted - self.counted()) + [self.STUCK] * bool(self.only_a_cancel_ends() - before)
+
+    def one(self, *stops, name="HANDED-BACK", agents=("a7: a7.txt",), exit_at=None):
+        """A folder with one marker of entry 12; STOPS: the agents in each of its stop lines."""
+        self.now = {"log.md": (self.NEW_LOG + "\n", -100), "next.md": (NEXT, -100), "inbox.md": ("".join(
+            "old lead stopped 12: 2026-12-22 10:20 L1 stopped; %s\n" % stop for stop in stops), -40)}
+        self.put_in(name, 12, self.NEW_LOG, agents)
+        if exit_at:
+            self.now.update({"a7.txt": ("an answer\n", exit_at), "a7.txt.exit": ("0\n", exit_at)})
+
+    def put_in(self, name, number, text, agents):
+        self.now[name] = (self.mark_text(number=number, count=text.count("\n"), digest=sha(text),
+                                         agents=["agents:"] + ["- agent " + a for a in agents] if agents else ["agents: none"]), -50)
+
+    def beside(self, text, agents, shown, *stop, own=("a7: a7.txt",), cancelled=False):
+        """The same with an archived marker of entry 2 that counts the lines of TEXT."""
+        self.one(*stop, agents=own)
+        self.put_in("HANDED-BACK.2", 2, text, agents)
+        self.now["inbox.md"] = ("old lead stopped 2: 2026-12-22 10:10 L1 stopped; %s\n" % shown + self.text("inbox.md"), -40)
+        if not stop:
+            self.now["inbox.md"] = (self.text("inbox.md") + "old lead stopped 12: 2026-12-22 10:20 L1 stopped\n", -40)
+        if cancelled:
+            self.add("- Cancelled: HANDED-BACK.2")
+
+    def test_the_named_folders_of_the_passage(self):
+        # Wrong version: the old words, which lose something in 2a, 2b and 2c. The lines on a7: what the log says of it at the end.
+        unknown, cut, no_file = "a7 unknown before and after", "a7 interrupted", ("a7: no file",)
+        more = self.NEW_LOG + "\n"
+        lost_line, counts = "- Settled: run stopped at hand-back, no result: a7 (stop line %d)", "- Settled: not resumed a7: its answer counts (stop line 1)"
+        resumed = ["- Settling: resume a7 (stop line 1)", "- Settled: resumed a7: running (stop line 1)"]
+        unread = "- Settled: not resumed a7: its state cannot be read (stop line 1)"
+        older = lambda: self.beside(self.OLD_LOG, no_file, cut, own=())                                            # noqa: E731
+        both = lambda text, cancelled: lambda: self.beside(text, ("a7: a7.txt",), "a7 running", "a7 running", cancelled=cancelled)    # noqa: E731
+        for what, make, true, old_lead, end, a7, old in (
+                ("2a", lambda: self.one(), "running", "running", "w", [], [self.INTERRUPTED]),
+                ("2a, the old lead has ended", lambda: self.one(), "running", "ended", "N", [], []),
+                ("2b", lambda: self.one(unknown + "; b8 running", agents=("a7: a7.txt", "b8: b8.txt"), exit_at="10:21:10"), "ended", "ended", "N", [counts], [self.NO_ANSWER]),
+                ("2b, no stop line yet", lambda: self.one(exit_at="10:21:10"), "ended", "ended", "N", [], [self.NO_ANSWER]),
+                ("2b, no stop line yet, a7 runs", lambda: self.one(exit_at="10:15"), "running", "ended", "x", [], [self.NO_ANSWER]),
+                ("2c", both(more, True), "ended", "ended", "1", [], [self.STUCK]),
+                ("2c, not cancelled", both(more, False), "ended", "ended", "1", [], [self.STUCK]),
+                ("2c, the same count", both(self.NEW_LOG, True), "ended", "ended", "N", [lost_line % 2], []),
+                ("3b", lambda: self.one(cut), "running", "ended", "w", [], []),
+                ("3c", lambda: self.one(cut, agents=no_file), "cut", "ended", "N", resumed, []),
+                ("3c, a false `unreadable`", lambda: self.one(cut, agents=no_file), "unreadable", "ended", "N", [unread], []),
+                ("42c", lambda: self.one("a7 running", name="HANDED-BACK.12"), "ended", "ended", "N", [lost_line % 2], []),
+                ("42c, a false `unreadable`", lambda: self.one("a7 running", name="HANDED-BACK.12"), "unreadable", "ended", "N", [], []),
+                ("Fable 2b, ended before its answer", older, "cut", "ended", "N", resumed, []),
+                ("Fable 2b, ended with its answer", older, "ended", "ended", "N", ["- Settled: not resumed a7: it ended with its final answer (stop line 1)"], []),
+                ("Fable 2b, runs", older, "running", "ended", "N", resumed[1:], []),
+                ("Fable 2b, not to be read", older, "unreadable", "ended", "2", [], [])):
+            for words, lost in ((self.passage, []), (self.old_passage, old)):
+                with self.subTest(what=what, words=words.__name__):
+                    make()
+                    self.true, self.clock, self.old_lead, self.lost = {"a7": true, "b8": "ended"}, "10:21", old_lead, []
+                    name = self.markers()[0]
+                    seen = self.lead(name, self.truth_for(name), words)[0]
+                    self.assertEqual(self.lost, lost)
+                    if words == self.passage:
+                        self.assertEqual((seen, re.findall(r"^- Settl.* a7\b.*", self.text("log.md"), re.M)), (end, a7))
+
+    def test_a_false_unreadable_loses_a_later_answer(self):
+        # 3b: a7 runs, is shown interrupted and is given as unreadable; its good answer of 10:30 does not count. The docs say so.
+        self.one("a7 interrupted")
+        self.true = {"a7": "unreadable"}
+        self.assertEqual(self.lead("HANDED-BACK", {"a7": "unreadable"}, self.passage)[0], "N")
+        self.now.update({"a7.txt": ("an answer\n", "10:30"), "a7.txt.exit": ("0\n", "10:30")})
+        self.assertEqual(self.counted(), set())
 
     def test_every_chain_ends_and_no_order_differs_from_the_informed_one(self):
-        seen, lead, main, self.limit = set(), "", "", 0
+        seen, lead, main = set(), "", ""
         for number, self.case in enumerate(self.cases()):
             seen.update(itertools.combinations(sorted((k, str(v)) for k, v in self.case.items()), 2))
             with self.subTest(number=number, case=self.case):
@@ -4300,7 +4451,8 @@ class EveryPair(AddedLines):
                 ends = ["?", "?"]
                 end, name, tasks = self.lead(name, tasks)
                 ends[0] = end
-                ends[1] = self.lead(name, tasks, main=True)[0] if end in "CSMT" else "."
+                ends[1] = self.lead(name, tasks, self.passage)[0] if end in "CSMT" else "."
+                self.assertEqual(self.lost, [])
             lead, main = lead + ends[0], main + ends[1]
         pairs = {((a, str(x)), (b, str(y))) for (a, xs), (b, ys) in itertools.combinations(sorted(self.DIMENSIONS.items()), 2) for x in xs for y in ys}
         self.assertEqual(pairs - seen, set())

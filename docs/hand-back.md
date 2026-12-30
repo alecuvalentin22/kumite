@@ -61,23 +61,40 @@ What these lines do not see:
 
 This part is for the main session. It starts from a line of `check` that says what does not fit and points here.
 
-First: is the line about the newest hand-back? That is `HANDED-BACK` if it is in the folder, else the `HANDED-BACK.<n>` with
-the highest number that no `- Cancelled:` line of `log.md` names. If the call was about another marker, call `check` for the
-newest one, with the state of each agent that it lists (`--task`), and go on with the line that this call prints.
+First: call `check` for the newest hand-back, with the state of each agent that it lists (`--task`), read just then, and go on
+with the line that this call prints. The newest is `HANDED-BACK` if it is in the folder, else the `HANDED-BACK.<n>` with the
+highest number that no `- Cancelled:` line of `log.md` names.
+
+- Give `unreadable` only if you tried the harness, then the end of the transcript, and both failed. Else an agent that still
+  runs can be logged as without result, and its later good answer does not count; or a `no file` agent that was to be resumed
+  is not, and a later call with the true state need not bring that step back.
+- If the line of this call does not point here, that line holds and the cases below do not: the next lead does what it says.
+  What it leaves to the main session, such as a reason with no line to write or a `Cancelled` line, goes to the owner.
+- If there is no such marker, call `check` without `--marker`. Its line `no marker` holds: nothing is written, and you ask the
+  harness whether the old lead ended.
+
 Then the first case that fits:
 
 1. Another marker in the folder, cancelled or not, has the same or a higher entry number than the marker of the call, in its
-   file name or in its `Log:` line, or a number that cannot be read. The kit has no step for this. Read, in this order: both
-   markers; the stop lines of each in `inbox.md`; the `- Cancelled:` lines of `log.md`; the state of every agent of both, from
-   the harness or the end of its transcript. Leave all files as they are, start no lead, write no stop line. Tell the owner the
-   two file names, their entry numbers, the agents that each lists with the state you read, and that nothing in the folder is
-   lost while the files stay as they are. If an agent still runs, say so: none of this stops it.
-2. The line says that an older marker has an open line on an agent. Read the state of that agent. If one of the lines that
-   `check` prints for this agent, below `write in log.md for` that marker, is true, tell the next lead which one: it writes that
-   one alone in an entry, then calls `check` again. If none is true, none is printed, or the true one already stands in
-   `log.md`: tell the owner.
-3. Else: `kit/skills/oversee.md`, "Start or replace a lead", step 4, for the marker of the call. Then the next lead calls `check`
-   again. If the same line comes back, tell the owner.
+   file name or in its `Log:` line, or that line counts more lines, or one of these cannot be read. The kit has no step for
+   this. Leave all files as they are, start no lead, write no stop line. Read both markers and the state of every agent of
+   both. Tell the owner the file names, the entry numbers, the line counts, each agent with its state, and that nothing in the
+   folder is lost while the files stay as they are. If an agent still runs, say so: none of this stops it.
+2. The line says that an older marker has an open line on an agent. Read the state of that agent and call
+   `check --marker <older marker> --task <id>=<state>`. A line below `write in log.md for` that marker is true if it fits what
+   you read, both calls print it, and nothing in this call says that the state of this agent goes against it. Tell the next
+   lead the true line: it writes that one alone in an entry, then calls `check` again. It is a `- Settled:` line. Only for a
+   `no file` agent that ended before its final answer it can be the `- Settling:` line; then step 3 of "The next lead" holds.
+   If no line is true, or the true one already stands in `log.md`: tell the owner.
+3. Else: `kit/skills/oversee.md`, "Start or replace a lead", from step 1, for the marker of the call. `WAIT` and `NO STOP` hold
+   as they stand there, with two additions:
+   - Only a new stop line ends a reason `--task=<id>=ended goes against`. So do step 4 also on a `WAIT` whose other reasons, if
+     any, all end in `(no reason to wait: the old lead has ended)`, and on `DONE`. Stop nothing if the harness or the latest
+     stop line shows the old lead stopped.
+   - Before step 4 look at the `.exit` file of each listed agent. If the agent still runs, wait for its end. If the clock does
+     not show a later minute than the time of the file, wait for that minute. Else a saved answer that counts now is lost.
+
+   Then the next lead calls `check` again. If the same line comes back, tell the owner.
 
 A person who works without a main session decides here as the main session does.
 
