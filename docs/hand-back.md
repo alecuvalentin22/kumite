@@ -25,19 +25,25 @@ The parts "Name a background run", "Stop a run" and "The size of the context" ar
 Follow the printed lines where they differ from the order in this text. The first case that fits is printed:
 
 1. The next lead writes nothing, also no line that stands above, and renames nothing: there is no marker, the log does not
-   match a hash, the marker cannot be read whole, or its latest stop line is missing or not a success.
-2. `check` itself reports, as a reason, that `--task` goes against the stop lines or the `.exit` file of an agent: ask or read
-   again, as the line says. It compares this only for an agent whose answer file the marker names, so not for one with `no file`.
-3. The call has `--marker HANDED-BACK.<n>` and a later `HANDED-BACK` is there: nothing is written before `check` without
-   `--marker`, also after `YES`. The later one is not seen if a line `- Cancelled: HANDED-BACK` stands in the log, an old one too,
-   or if it is in an older form with a line count and no entry number.
-4. A reason is open, or a line for an agent stands above a `YES`: agents, then lines and files, then `check` again. No rename.
-5. Else the correction entry, if it is missing. Then, for a marker that still has the name `HANDED-BACK`: `check` again, the
+   match a hash, the marker cannot be read whole, or its latest stop line is missing or not a success. It tells the main session.
+2. The same if `--task` goes against the last stop line, an older one or the `.exit` file of an agent, or against a line that `check`
+   prints for this marker. The line names each such agent with both states. `unreadable` goes against nothing.
+3. The call has `--marker HANDED-BACK.<n>` and a `HANDED-BACK` is there, whatever its number, cancelled or not: nothing is written
+   before `check` without `--marker`, with `--task` for each agent that `HANDED-BACK` lists, also after `YES`.
+4. For the name `HANDED-BACK`: something has the name `HANDED-BACK.<n>` already, a link too, another marker has the same entry
+   number, cancelled or not, or the look at it fails. Nothing is written or renamed: tell the main session.
+5. Another marker has an open line on an agent. `--task` is compared with the marker of the call only, so `check` does not know
+   whether that line is true. Nothing is written or renamed: read the state of the agent and tell the main session.
+6. An agent that the marker lists has no `--task`: read the state of each, then `check` again with all of them.
+7. A reason is open, or a line for an agent stands above a `YES`: agents, then lines and files, then `check` again. No rename.
+8. Else the correction entry, if it is missing. Then, for a marker that still has the name `HANDED-BACK`: `check` again, the
    rename, its Result and `check` again with `--marker HANDED-BACK.<n>`.
 
-For that name, cases 4 and 5 say to rename nothing while something stands at `HANDED-BACK.<n>`, a link too, or the look at it
-fails: a rename could replace an older marker. The same if the log cancels a `HANDED-BACK` below the lines that a judged marker counts.
-In case 5 this line then stands alone.
+For that name, cases 7 and 8 say to rename nothing if the log cancels a `HANDED-BACK` below the lines that a judged marker counts.
+In case 8 this line then stands alone.
+
+A state given as `unreadable` is taken as it is, also when the agent could have been read. Give it only for an agent that cannot be
+found or read.
 
 If something cannot be read or judged (exit 2), a line beside the error says to write and rename nothing. After a failed `ps` case 1
 says it below the answers. A usage error has no such line.
@@ -50,6 +56,30 @@ What these lines do not see:
 - a second `HANDED-BACK` for the same entry: an old success line in `inbox.md` that fits it counts for it.
 
 `nothing that check can see` speaks of the correction entry and the rename only. A `recover:` line above it still holds.
+
+## Tell the main session
+
+This part is for the main session. It starts from a line of `check` that says what does not fit and points here.
+
+First: is the line about the newest hand-back? That is `HANDED-BACK` if it is in the folder, else the `HANDED-BACK.<n>` with
+the highest number that no `- Cancelled:` line of `log.md` names. If the call was about another marker, call `check` for the
+newest one, with the state of each agent that it lists (`--task`), and go on with the line that this call prints.
+Then the first case that fits:
+
+1. Another marker in the folder, cancelled or not, has the same or a higher entry number than the marker of the call, in its
+   file name or in its `Log:` line, or a number that cannot be read. The kit has no step for this. Read, in this order: both
+   markers; the stop lines of each in `inbox.md`; the `- Cancelled:` lines of `log.md`; the state of every agent of both, from
+   the harness or the end of its transcript. Leave all files as they are, start no lead, write no stop line. Tell the owner the
+   two file names, their entry numbers, the agents that each lists with the state you read, and that nothing in the folder is
+   lost while the files stay as they are. If an agent still runs, say so: none of this stops it.
+2. The line says that an older marker has an open line on an agent. Read the state of that agent. If one of the lines that
+   `check` prints for this agent, below `write in log.md for` that marker, is true, tell the next lead which one: it writes that
+   one alone in an entry, then calls `check` again. If none is true, none is printed, or the true one already stands in
+   `log.md`: tell the owner.
+3. Else: `kit/skills/oversee.md`, "Start or replace a lead", step 4, for the marker of the call. Then the next lead calls `check`
+   again. If the same line comes back, tell the owner.
+
+A person who works without a main session decides here as the main session does.
 
 ## Name a background run
 

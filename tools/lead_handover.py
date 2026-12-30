@@ -201,6 +201,8 @@ WHY = {"no review": "no valid review", "saved": "its answer counts", "wrapper ru
 IN_CORRECTION = "in one correction entry (after any other new entry run check again: the range changes)"
 IN_RESUME = "in an entry with no other field than Intent and Result"
 IF_CANCELLED = "only if the main session says that this marker is cancelled"
+# Where the main session finds what it may do then.
+TELL = 'tell the main session (docs/hand-back.md, "Tell the main session")'
 # What `left_to_do` prints when a line above is still to be written or a reason is open.
 STEPS = """left to do, in this order:
   1. for each agent above the ONE line whose head fits it, then run check again before you write another, in an entry with \
@@ -1237,22 +1239,52 @@ def to_write(found):
             for text in ["write in log.md for %s, %s:" % (name, when)] + ["  " + line for line in lines]]
 
 
-def no_rename(view):
-    """Why HANDED-BACK is not to be renamed, [] if nothing is seen against it. A failed look counts as something there."""
-    name = "HANDED-BACK.%d" % view.marker.number
+def name_taken(view):
+    """The line for a HANDED-BACK whose new name is there, [] if it is free: by the file name, by its number (`.012` too) and
+    by the entry number in the other markers, cancelled or not. A failed look counts as something there."""
+    number = view.marker.number
+    name = "HANDED-BACK.%d" % number
+    same = [m.name for m in (*view.others, *view.dropped) if m.number == number] + list(view.unsure)
     try:
-        free = not present(os.path.join(view.folder, name))
+        same = [name] * present(os.path.join(view.folder, name)) + [
+            f for f in list_folder(view.folder) if MARKER_FILE.fullmatch(f) and f != "HANDED-BACK"
+            and int(MARKER_FILE.fullmatch(f).group(1)) == number] + same
     except Unreadable:
-        free = False
-    if not free:
-        return ["left to do: %s is there already, or cannot be looked at: rename nothing, leave it and HANDED-BACK as they are, "
-                "tell the main session" % name]
+        same = [name]
+    return ["left to do: %s is there already, or cannot be looked at: rename nothing, leave it and HANDED-BACK as they are, "
+            "write nothing, also no line above or in a note; %s" % (same[0], TELL)] if same else []
+
+
+def no_rename(view):
+    """Why HANDED-BACK is not to be renamed though its new name is free, [] if nothing is seen against it."""
     # `bounded` ends each run on a marker counted before that line once no HANDED-BACK is there
     last = max((e.first for e in view.log.entries if CANCELLED % "HANDED-BACK" in e.lines), default=0)
     if any(m.count is not None and m.count < last for m in (view.marker, *view.others)):
         return ["left to do: the log cancels a HANDED-BACK, and with none there check cannot judge the markers before that line: "
                 "rename nothing, tell the main session"]
     return []
+
+
+def contrary_lines(view, against):
+    """The line for the agents of the judged marker whose --task goes against the stop lines, the .exit file or a line to write
+    for this marker, [] if there is none. `unreadable` goes against no line. It names what is seen and no step."""
+    marker, found = view.marker, {}
+    for m, r in against:
+        given = view.tasks.get(r.agent) if m is marker else None
+        if r.kind == "contrary":
+            found[r.agent] = "contrary"
+        elif given in ("ended", "running") and any(
+                "keeps its wait" in line and not (given == "running" and WHY["wrapper runs"] in line) for _, line in r.write):
+            found.setdefault(r.agent, "line")
+    if not found:
+        return []
+    last = dict(view.stops(marker)[-1].agents)      # a success, so it shows each agent that the marker lists
+    seen = ["agent %s: the last stop line shows `%s`%s, --task says %s" % (
+        agent, last[agent], " and an older stop line or its .exit file shows an end"
+        if kind == "contrary" and view.tasks[agent] == "running" and last[agent] not in ENDED else "", view.tasks[agent])
+        for agent, kind in found.items()]
+    return ["left to do: %s of entry %d: %s: write and rename nothing, also no line above or in a note; %s"
+            % (marker.name, marker.number, "; ".join(seen), TELL)]
 
 
 def left_to_do(view, against, written):
@@ -1266,19 +1298,32 @@ def left_to_do(view, against, written):
     if marker.field_reasons():
         return ["left to do: the marker cannot be read whole: ask the main session; until it has answered, write and rename nothing, "
                 "also no line above or in a note"]
-    if any(m is marker and r.kind in ("no stop line", "stop failed") for m, r in against):
-        return ["left to do: the latest stop line of marker %d is not a success, or there is none: the main session writes a new "
-                "one with stopline; until then the next lead writes and renames nothing, also no line above or in a note"
-                % marker.number]
-    contrary = dict.fromkeys(r.agent for _, r in against if r.kind == "contrary")
+    stop = [r.text for m, r in against if m is marker and r.kind in ("no stop line", "stop failed")]
+    if stop:
+        return ["left to do: %s of entry %d: %s: write and rename nothing, also no line above or in a note; %s"
+                % (marker.name, marker.number, stop[0], TELL)]
+    contrary = contrary_lines(view, against)
     if contrary:
-        return ["left to do: " + ("ask the main session for a new stop line: the last one shows agent %s running, --task says "
-                                  "ended" if view.tasks[i] == "ended" else "read the state of agent %s again; if it stays so, "
-                                  "tell the main session: no log line settles it") % i for i in contrary]
-    later = [m.number for m in view.newest if m.number is not None and m.number > marker.number and not view.cancelled(m.name)]
-    if later:       # that run judges this marker too
-        return ["left to do: HANDED-BACK is the later hand-back (entry %d): call check without --marker" % later[0],
-                "  what it prints comes first: until then write nothing, also no line above or in a note"]
+        return contrary
+    if view.newest:       # by its being there, not by its number or a cancel line; the plain call judges this marker too
+        return ["left to do: the answer above is for %s only; HANDED-BACK is there: call check without --marker first, with "
+                "--task for each agent that HANDED-BACK lists, and for no other; until then write nothing, also no line above or "
+                "in a note" % marker.name]
+    taken = name_taken(view) if marker.name == "HANDED-BACK" else []
+    if taken:
+        return taken
+    # the state of an agent is held against the marker of the call only, so no line for another one is known to be true
+    others = dict.fromkeys((m.name, r.agent) for m, r in against if m is not marker and r.agent)
+    if others:
+        return ["left to do: %s has an open line on agent %s, and this call is about %s: write and rename nothing, also no line "
+                "above or in a note; read the state of agent %s and %s" % (name, agent, marker.name, agent, TELL)
+                for name, agent in others]
+    # what is printed from here on orders a write or a rename, or says that nothing is left: only on every state
+    if [i for i in marker.ids() if i not in view.tasks]:
+        return ["left to do: --task is missing for an agent that %s lists: read the state of each from the harness or the end of "
+                "its transcript and call check again with %s (<state>: ended, running, or unreadable for one that cannot be found or "
+                "read); until then write and rename nothing, also no line above or in a note"
+                % (marker.name, " ".join("--task=%s=%s" % (i, view.tasks.get(i, "<state>")) for i in marker.ids()))]
     entry, renamed = CORRECTION % marker.number, "HANDED-BACK.%d" % marker.number
     held = no_rename(view) if marker.name == "HANDED-BACK" else []
     if against or written:      # a line for an agent can stand above a YES
