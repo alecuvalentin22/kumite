@@ -273,7 +273,8 @@ class CountTests(unittest.TestCase):
         w = World(self)
         w.feature("a", units=None)
         w.row("a")
-        (w.root / "focus" / "a" / "units.md").write_text(text, encoding="utf-8")
+        self.units = (w.root / "focus" / "a" / "units.md").resolve()
+        self.units.write_text(text, encoding="utf-8")
         return w.check(units=units_limit)
 
     def test_a_row_with_no_state_is_no_zero(self):
@@ -281,7 +282,7 @@ class CountTests(unittest.TestCase):
         for row in ("| U2 | x |", "| U2 |", "| U2 | x | |"):
             with self.subTest(row=row):
                 self.assertEqual(self.units_text(head + row + "\n", 4),
-                                 (2, "", "oversee_check: the row at line 4 of units.md is too short or has no state\n"))
+                                 (2, "", "oversee_check: the row at line 4 of %s is too short or has no state\n" % self.units))
         self.assertEqual(self.units_text(head + "| U2 | x | running |\n", 1)[0], 0)
         self.assertEqual(self.units_text(head + "| U2 | x | running |\n", 0)[0], 1)
 
@@ -294,7 +295,7 @@ class CountTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn("2 units are held or active, over units: 1", err)
         self.assertEqual(self.units_text(one + "\n| unit | note |\n|---|---|\n| U2 | x |\n", 4),
-                         (2, "", "oversee_check: units.md has a table with no state column (line 5)\n"))
+                         (2, "", "oversee_check: %s has a table with no state column (line 5)\n" % self.units))
 
     def test_a_table_with_two_state_columns_is_refused(self):
         # Wrong version: the first one is read, and the doctor reads the last one.
@@ -303,8 +304,85 @@ class CountTests(unittest.TestCase):
             for row in ("| U1 | merged | running |\n", "| U1 | running | merged |\n"):
                 with self.subTest(head=head, row=row):
                     self.assertEqual(self.units_text(head + rule + row, 4),
-                                     (2, "", "oversee_check: units.md has a table with more than one state column (line 1)\n"))
+                                     (2, "", "oversee_check: %s has a table with more than one state column (line 1)\n" % self.units))
         self.assertEqual(self.units_text("| unit | state | old state |\n" + rule + "| U1 | merged | running |\n", 0)[0], 0)
+
+    BAD = "| unit | base | state |\n|---|---|---|\n| U1 | x |\n| U2 | x | running |\n| U3 | x | |\n"
+
+    def features(self, **texts):
+        """A portfolio with these features in order; the text is that of units.md."""
+        w = World(self)
+        for name, text in texts.items():
+            w.feature(name, units=None)
+            w.row(name)
+            self.file(w, name).write_text(text, encoding="utf-8")
+        return w
+
+    @staticmethod
+    def file(w, name, what="units.md"):
+        return w.root.resolve() / "focus" / name / what
+
+    def bad(self, w, name, end="", lines=(3, 5)):
+        return ["oversee_check: the row at line %d of %s is too short or has no state%s" % (n, self.file(w, name), end) for n in lines]
+
+    def stopped(self, got, lines):
+        self.assertEqual((got[0], got[1], got[2].splitlines()), (2, "", lines))
+
+    def test_each_bad_row_of_another_feature_is_named_with_its_file(self):
+        # Wrong versions: the first one ends the run; the name of the file alone; a start of the other feature goes on.
+        w = self.features(a="| unit | state |\n|---|---|\n| U1 | merged |\n", b=self.BAD)
+        self.stopped(w.check(), self.bad(w, "b"))
+        self.stopped(w.start("a"), self.bad(w, "b", "; it is in the file of feature b, not of a: the start is refused"))
+        self.stopped(w.start("b"), self.bad(w, "b"))
+        self.stopped(w.start("zz"), self.bad(w, "b", "; it is in the file of feature b, not of zz: the start is refused"))
+        w.rows[0] = w.rows[0].replace("offered", "odd")          # an exit 1 elsewhere waits, as before
+        self.stopped(w.check(), self.bad(w, "b"))
+
+    def test_bad_rows_of_several_features_are_named_in_the_order_of_the_portfolio(self):
+        w = self.features(a=self.BAD, b=self.BAD)
+        self.stopped(w.start("a"), self.bad(w, "a") + self.bad(w, "b", "; it is in the file of feature b, not of a: the start is refused"))
+
+    def test_bad_tables_are_named_each_and_their_rows_only_if_surely_short(self):
+        # Wrong versions: the first table ends the run; a table with three state columns hides its short row.
+        w = self.features(a="| unit | n |\n|---|---|\n| U1 |\n\n| unit | state | state | state |\n|---|---|---|---|\n| U1 |\n"
+                            "| U2 | running |\n\n" + self.BAD)
+        table = "oversee_check: %s has a table with %%s state column (line %%d)" % self.file(w, "a")
+        self.stopped(w.check(), [table % ("no", 1), table % ("more than one", 5)] + self.bad(w, "a", lines=(7, 12, 14)))
+
+    def test_another_reason_for_exit_2_hides_no_bad_row(self):
+        # Wrong version: the first file that cannot be read ends the run.
+        w = self.features(a=self.BAD, b=self.BAD, c="", d=self.BAD)
+        self.file(w, "a", "charter.md").unlink()
+        self.file(w, "b", "charter.md").write_text("- Agora:\n", encoding="utf-8")
+        self.file(w, "c").unlink()
+        self.file(w, "c").mkdir()
+        code, out, err = w.check()
+        lines = err.splitlines()
+        self.assertEqual((code, out, len(lines)), (2, "", 9))
+        self.assertIn("cannot read charter %s: " % self.file(w, "a", "charter.md"), lines[0])
+        self.assertIn("cannot judge charter %s: line 1 " % self.file(w, "b", "charter.md"), lines[3])
+        self.assertIn("cannot read units file %s: not a regular file" % self.file(w, "c"), lines[6])
+        self.assertEqual(lines[1:3] + lines[4:6] + lines[7:], self.bad(w, "a") + self.bad(w, "b") + self.bad(w, "d"))
+
+    def test_a_portfolio_row_of_another_length_keeps_its_exit_1(self):
+        w = self.features(a=self.BAD)
+        w.rows = ["| a | focus/a | x |"]
+        self.assertEqual(w.check(), (1, "", "oversee_check: row a: has 3 cells, expected 10\n"))
+
+    @unittest.skipUnless(hasattr(sys, "get_int_max_str_digits"), "this Python reads a number of any length")
+    def test_a_number_too_long_behind_a_bad_row_keeps_exit_2(self):
+        w = self.features(a=self.BAD, b="")
+        w.rows[1] = w.rows[1].replace("| 1 |", "| %s |" % ("9" * 5000))
+        self.stopped(w.check(), self.bad(w, "a"))
+        w.rows.reverse()
+        self.assertRaises(ValueError, w.check)          # not repaired: docs/not-verified.md
+
+    def test_a_folder_of_two_rows_is_named_once(self):
+        # Wrong version: each row of the portfolio names the bad rows again, or calls the own file another feature's.
+        w = self.features(a=self.BAD)
+        w.row("b", folder="./focus/../focus/a")
+        self.stopped(w.check(), self.bad(w, "a"))
+        self.stopped(w.start("b"), self.bad(w, "a"))
 
     def test_bare_blocked_row_does_not_count(self):
         self.assertEqual(self.count_over(["blocked", "blocked (stopped)", "planned", "merged", "done"], 0)[0], 0)

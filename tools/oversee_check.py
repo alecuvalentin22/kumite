@@ -17,6 +17,9 @@ now: the prospective count, the load, Agora being reachable, and a hand-over tha
 `none` if the charter has an `Agora:` line. The tool never writes the portfolio; on
 exit 0 it prints the state cell the main session writes.
 
+Each bad row or table of each units.md is named in one run, with the full path of the file. With --start the
+line says if it is in the file of another feature: the start is refused then too.
+
 Exit codes: 0 ok, 1 a bad row or a count over its limit (one line per problem on
 stderr), 2 a usage error, a file or folder that cannot be read, a table of units.md with
 no state column or more than one, or a row with no state, or a charter with an `Agora:` line that has no
@@ -77,6 +80,7 @@ class Row:
         self.charter_cap = None
         self.agora = True
         self.active = 0
+        self.folder = None           # the real path of the focus folder, once it is there
 
 
 def cell_text(raw):
@@ -163,8 +167,9 @@ def charter_facts(text, path):
     return (1 if cap is None else cap), agora
 
 
-def count_active(text):
-    """Active units of a units.md: running, review, planned (dispatching), blocked (orphaned)."""
+def count_active(text, path, bad):
+    """Active units of a units.md: running, review, planned (dispatching), blocked (orphaned). `bad` gets a line for
+    each table and row that cannot be judged; the count is then of no use."""
     names, active = None, 0
     for number, line in enumerate(text.splitlines(), 1):
         s = line.strip()
@@ -175,14 +180,18 @@ def count_active(text):
         if names is None:
             names = [c.lower() for c in cells]
             if names.count("state") != 1:
-                raise Usage("units.md has a table with %s state column (line %d)"
-                            % ("more than one" if "state" in names else "no", number))
+                bad.append("%s has a table with %s state column (line %d)"
+                           % (path, "more than one" if "state" in names else "no", number))
             continue
         if all(set(c) <= set("-: ") for c in cells):
             continue
+        if names.count("state") != 1:              # named at its header; a row can still be too short for a state
+            if "state" in names and len(cells) <= names.index("state"):
+                bad.append("the row at line %d of %s is too short or has no state" % (number, path))
+            continue
         state = " ".join(cells[names.index("state")].lower().split()) if len(cells) >= len(names) else ""
         if not state:
-            raise Usage("the row at line %d of units.md is too short or has no state" % number)
+            bad.append("the row at line %d of %s is too short or has no state" % (number, path))
         if state in ACTIVE_EXACT or state in ACTIVE_PLAIN or any(state.startswith(p + " ") for p in ACTIVE_PLAIN):
             active += 1
     return active
@@ -195,8 +204,9 @@ def weight(row):
     return row.active
 
 
-def check_row(row, base, problems):
-    """V1 and V2 for one row; fills cap, charter_cap, agora and active."""
+def check_row(row, base, problems, stops):
+    """V1 and V2 for one row; fills cap, charter_cap, agora and active. `stops` gets what ends the run with exit 2:
+    (line, whether it names a bad row or table of the units.md)."""
     where = "row %s" % row.name
 
     def bad(msg):
@@ -227,20 +237,29 @@ def check_row(row, base, problems):
     except (FileNotFoundError, NotADirectoryError, ValueError):      # ValueError: a name that no path can have
         there = False
     except OSError as err:
-        raise Usage("cannot read focus folder %s: %s" % (path, err.__class__.__name__))
+        stops.append(("cannot read focus folder %s: %s" % (path, err.__class__.__name__), False))
+        return False
     if not there:
         bad("focus folder %s does not exist" % folder)
         return False
-    row.charter_cap, row.agora = charter_facts(read(path / "charter.md", "charter"), path / "charter.md")
-    units = path / "units.md"
+    row.folder = os.path.realpath(path)
+    try:
+        row.charter_cap, row.agora = charter_facts(read(path / "charter.md", "charter"), path / "charter.md")
+    except Usage as err:                       # its units.md is still looked at: one run names each bad row
+        stops.append((str(err), False))
+    units, lines = path / "units.md", []
     try:
         os.lstat(units)
+        row.active = count_active(read(units, "units file"), units, lines)
     except FileNotFoundError:                  # only this is a zero; a link to nothing is there
         row.active = 0
     except OSError as err:
-        raise Usage("cannot read units file %s: %s" % (units, err.__class__.__name__))
-    else:
-        row.active = count_active(read(units, "units file"))
+        stops.append(("cannot read units file %s: %s" % (units, err.__class__.__name__), False))
+    except Usage as err:
+        stops.append((str(err), False))
+    stops.extend((line, True) for line in lines)
+    if stops:
+        return False                           # no other line is printed
     if row.cap is not None and row.cap != row.charter_cap:
         bad("cap %d differs from the charter's %d" % (row.cap, row.charter_cap))
     if row.agora:
@@ -252,18 +271,41 @@ def check_row(row, base, problems):
     return True
 
 
+def stop_lines(stops, rows, start):
+    """The line of each stop. With --start, one on a bad row in another feature's file says so. Two rows of the
+    portfolio can name one folder: its bad rows are named once."""
+    own = {row.folder for row in rows if row.feature == start}
+    lines, first = [], {}
+    for row, line, in_units in stops:
+        if in_units:
+            if first.setdefault(row.folder, row) is not row:
+                continue
+            if start is not None and row.folder not in own:
+                line += "; it is in the file of feature %s, not of %s: the start is refused" % (row.name, start)
+        lines.append(line)
+    return lines
+
+
 def evaluate(portfolio, load_now, agora_down, start, offered_at):
     try:
         portfolio = Path(portfolio).resolve(strict=True)       # the rows and the folders are of this one file
     except (OSError, RuntimeError) as err:     # RuntimeError: a link loop in an old Python
         raise Usage("cannot read portfolio %s: %s" % (portfolio, err.__class__.__name__))
     heads, rows, problems = parse_portfolio(read(portfolio, "portfolio"))
-    seen = set()
+    seen, stops = set(), []
     for row in rows:
         if row.feature in seen:
             problems.append("row %s: feature appears twice" % row.name)
         seen.add(row.feature)
-        check_row(row, portfolio.parent, problems)
+        found = []
+        try:
+            check_row(row, portfolio.parent, problems, found)
+        except ValueError:                     # a number with more digits than `int` takes
+            if not stops:
+                raise
+        stops += [(row, line, in_units) for line, in_units in found]
+    if stops:
+        return 2, stop_lines(stops, rows, start), []
     if problems:
         return 1, problems, []
     leads, units, load = int(heads["leads"]), int(heads["units"]), float(heads["load"])

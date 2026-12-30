@@ -13,6 +13,7 @@ Version 0.1.12 added two settings for command-line sides; the part "spar" says w
 - The rules in `docs/rare-cases.md` stood in the skills until 0.1.14. Whether a live lead opens that page at the steps that name it was not tried.
 - No live run of these rules is recorded, and no tool checks them: the request beside the brief, the reader of another family before the code (with one family, the single reviewer or the owner), the worker rules of `conduct`, and the reading of a new design by both reviewers.
 - The memory limit on macOS was tried on 2026-12-30, on one machine with macOS 26.6.2, one process at a time (`docs/rare-cases.md`, part 8). It was not tried on Linux for this text, nor with a run of many workers.
+- `tools/oversee_check.py` names each bad row of each `units.md` in one run. It does not look at the `units.md` behind a portfolio row with a wrong number of cells. It counts lines as Python splits them, so a form feed above a row makes its number one too high. A number of more than 4,300 digits in a portfolio row or a charter ends the run with a traceback (exit 1), as in 0.1.14; behind a bad row, the bad rows are named (exit 2) and that feature's own `units.md` may not be read.
 
 ### New in 0.1.14
 
