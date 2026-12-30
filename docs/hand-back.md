@@ -19,6 +19,45 @@ The parts "Name a background run", "Stop a run" and "The size of the context" ar
 
 6. A run that ended with no result (a wrapper that a stop line shows ended, with no single numeric `.exit` older than that line's time, with one of 124 or above 128, however old, or with more than one answer or `.exit` file, or a resumed agent that ended again before its answer) is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`. Its old file is never read, nothing is written under the old tag, and it starts again, its process group ended, by the usual rules (`spar.md`, step 2): a review or spar side under a fresh tag (`spar.md`, "Rules"), or as `spar.md` step 8 says once the spar's 6 sessions are used up; others under the next run number, an implementer from the unit's branch; the `wait` moves to the new file. The stopped session still counts, in the chain count (`split.md`; the 8th too, recorded as "no result") and in the spar's 6 sessions, and the start takes a new charge; what extends a chain is in `quick-lane.md`, "Rounds". It is no fail: no ladder step, no failed confirm.
 
+## What `check` says is left to do
+
+`lead_handover.py check` ends its answers with lines that begin with `left to do`. `brief` prints them too, once the latest
+stop line of the marker is a success. They change no answer and no exit code.
+
+- `YES` with lines left is still `YES`: nothing stands against the first write, and the first writes are those lines. First
+  comes the correction entry, then `check` again, then the rename. The rename is printed only by a run that says `YES` and
+  finds the correction entry.
+- With a reason open, the order is: agents, then lines and files, then `check` again. Copy one line for an agent, not each
+  line printed for it. A `Cancelled` line needs the word of the main session.
+- An agent that ended before the stop, with a filled answer file, no `.exit` and nothing at the near name (the answer
+  file's name without its ending, then `.exit`) gets the line `not resumed <id>: it ended before the stop, its file is
+  kept, not a result`, in place of the `no result` line of step 6. An older `no result` line still settles it. All else in
+  step 6 holds: the file is not read as a result.
+- A file or a changed `charter.md` that is newer than the marker stays a `NO`, whoever wrote it, until the correction entry
+  names it.
+- With `--marker HANDED-BACK.<n>`, a later `HANDED-BACK` without a success as its latest stop line is a `NO`.
+- After a change to a newer kit, `check` judges each old marker by the new rules. Settle the old markers first, by the
+  lines that it prints for each of them. No command does this in one step.
+
+`check` does not see:
+
+- an agent, a process or a wait that the marker does not list;
+- whether the old lead runs: it reads the stop line that the main session wrote;
+- who wrote a file or a line, or whether an answer is whole or right: a file with one byte counts as filled;
+- a log line that was written after the correction entry;
+- a missing Result of the rename;
+- a file that is written between the last `check` and the rename, or any newer file after the rename. Before it, not seen
+  are a file that changes again after its `Late file` line and one with exactly the time of the marker;
+- a marker that is gone with no `Cancelled` line. A line written for one of its agents can then settle the same agent of an
+  earlier marker;
+- a second `HANDED-BACK` for an entry that already has a success line in `inbox.md`, made by hand or by `mark`: it is taken
+  as stopped, since the old stop line counts for it. `mark` does not look whether another `HANDED-BACK` or
+  `HANDED-BACK.<n>` is there;
+- a later `HANDED-BACK` beside `--marker`, if the log holds `- Cancelled: HANDED-BACK`, also for an earlier one;
+- the output of a process.
+
+`nothing that check can see` speaks of the log entry and the rename only. A `recover:` line above it still holds.
+
 ## Name a background run
 
 A background run has a pid and a process group. The lead logs both, at the latest in the last entry before the marker.
