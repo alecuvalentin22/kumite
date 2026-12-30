@@ -2532,7 +2532,7 @@ class WorkerRulesTests(unittest.TestCase):
     def test_the_launch_step_has_each_of_the_five_rules(self):
         # Wrong version: any one rule gone; a limit that is set and never read back; a smaller number of finished jobs that counts as green.
         self.assertEqual(missing_phrases(self.line("kit/skills/conduct.md", "5. Do not change tooling"), [
-            "**Worker rules**, for a program an agent wrote for a run (not the repo's suite) with its own workers: "
+            "**Worker rules**, for an agent's program that starts its own workers: "
             "each gets a hard memory limit, read back before it works "
             "(`ulimit -v`, or Python's `resource.setrlimit`;",
             "each ends after a fixed number of jobs;",
@@ -2543,8 +2543,9 @@ class WorkerRulesTests(unittest.TestCase):
     def test_the_brief_carries_them_and_an_implementer_without_them_starts_no_workers(self):
         self.assertIn('For a unit that starts its own workers it carries the worker rules (`conduct.md`, "Launch", step 5).',
                       self.line("kit/skills/quick-lane.md", "1. **Brief.**"))
-        self.assertEqual(self.line("kit/agents/implementer.md", "- A program you wrote"),
-                         "- A program you wrote for a run (not the repo's suite) starts its own workers only under your brief's worker rules; "
+        # Wrong version: an exception for "the repo's suite", which a new test with its own workers would pass through.
+        self.assertEqual(self.line("kit/agents/implementer.md", "- A program of yours"),
+                         "- A program of yours starts its own workers only under your brief's worker rules; "
                          "with none, run the jobs one after another and say so.")
 
     def test_the_page_says_what_macos_does_with_a_limit_and_what_to_do(self):

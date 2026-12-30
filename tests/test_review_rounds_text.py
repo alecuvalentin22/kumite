@@ -172,7 +172,8 @@ class RequestTests(TextCase):
                  'and lists each departure from it (what another unit covers too), or "none"; '
                  "with no person's request, the finding or decision it comes from. Where the change")
         example = part("examples/lane-brief.md", "## The request, word for word")
-        self.has(example, "> Please add", "Departs from the request: none.",
+        self.has(example, "> Please add a `--version` flag to `sample-tool`. It prints the name and the version. "
+                 "Departs from the request: none.",
                  "Read against the request before the code: not needed, the change is easy to undo and touches no security, data or production.",
                  "(Where it is needed: by a reader of another model family; with only one family, by the single reviewer or the owner.)")
         self.has(part("docs/quick-lane.md", "## Worked example"),
@@ -195,13 +196,13 @@ class RequestTests(TextCase):
                  "this reading too.")
 
     def test_the_reviewer_gets_the_request_and_labels_what_is_missing(self):
-        # Wrong versions: "important" for a missed `must`; a request that nobody could read and a PASS.
+        # Wrong versions: "important" for a missed `must`; a request that nobody could read and a PASS; a decision of anybody that waives.
         self.has(line("kit/skills/quick-lane.md", "5. **Review.**"),
                  "It gets the request too: an unlisted departure or a missing requirement is `important`.",
                  "whether every `must` line is met (a miss is a `blocker`)")
         self.assertEqual(line("kit/agents/reviewer.md", "- Compare the brief and the change with the request:"),
                          "- Compare the brief and the change with the request: an unlisted departure or a missing requirement is `important`. "
-                         "What the list gives to a named unit or decision is not missing. An unmet `must` stays a `blocker`. "
+                         "An unmet `must` stays a `blocker`. "
                          "Name a request you cannot read as `could not check`.")
         self.has(line("kit/skills/spar.md", "3. **Round 1, blind.**"),
                  "Give both sides the same brief and change, and the request (`quick-lane.md`, step 5).",
@@ -250,9 +251,13 @@ class NewDesignTests(TextCase):
                  "A design reading whose brief says `no verdict` has no verdict line, labels or pattern line. "
                  "Any other keeps the whole format and ends with exactly one final line, either:")
         self.has(part("docs/reference.md", "## Rounds, repeated findings and accepted residuals"),
+                 # Wrong version, here and below: the trigger gone, so that every new design is read.
+                 "A class of finding that comes back a second time gets a design question for the owner, not another case fix. "
+                 "The first time, the fix brief sweeps the whole change for the class. "
                  "Both reviewers (one, with one model family) read a new design before tests or texts are built on it; that reading gives no verdict.")
         self.has(part("docs/quick-lane.md", "## Rounds"),
-                 "not another case fix, and both reviewers read the new design before tests or texts are built on it.")
+                 "A class of finding that comes back a second time gets a design question, not another case fix, and both reviewers "
+                 "read the new design before tests or texts are built on it.")
 
 
 class PageTests(TextCase):

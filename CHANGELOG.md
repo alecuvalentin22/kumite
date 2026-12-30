@@ -6,9 +6,9 @@ All notable changes are listed here, in the keep-a-changelog style.
 
 - Rules for rare cases moved from the skills to the new page `docs/rare-cases.md`, and the step says when to read them: branches that exist already, the brief and the answer of the researcher, a denied tool, the log line of an accepted residual, a refused background start, a unit reported as not started, and a stale kit with an open chain.
 - A brief holds the request word for word, or its path, and lists each place where it departs from it. The reviewer gets the request too: a departure that is not listed, or a missing requirement, is `important`; a missed `must` line stays a `blocker`. Where a change is hard to undo or touches security, data or production, one reader of another model family reads the brief against the request before any code; with only one family, the single reviewer or the owner does (`docs/review-rounds.md`, part 5).
-- Rules for a program that an agent wrote for a run and that starts its own workers (#32), in `conduct.md`, "Launch", step 5: a hard memory limit for each worker, an end after a fixed number of jobs, a short measured run first, the finished jobs counted against the planned ones, and no result from a time when the machine did not answer. The brief carries them; an implementer whose brief has none starts no workers. macOS refuses a small memory limit; what works there: `docs/rare-cases.md`, part 8.
+- Rules for a program that starts its own workers (#32), in `conduct.md`, "Launch", step 5: a hard memory limit for each worker, an end after a fixed number of jobs, a short measured run first, the finished jobs counted against the planned ones, and no result from a time when the machine did not answer. The brief carries them; an implementer whose brief has none starts no workers. macOS refuses a small memory limit; what works there: `docs/rare-cases.md`, part 8.
 - After the second return of a class of finding, both reviewers read the new design before tests or texts are built on it (#33, in part). No tool counts the returns.
-- `kit/skills` and `kit/agents` without the walkthrough hold 22,000 words, against 22,200 in 0.1.14.
+- `kit/skills` and `kit/agents` without the walkthrough hold 21,972 words, against 22,200 in 0.1.14.
 - CI runs the tests with Python 3.13 and 3.14 (`.github/workflows/ci.yml`).
 
 ## [0.1.14] - 2026-12-29
