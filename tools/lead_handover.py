@@ -208,6 +208,7 @@ no other field than Intent and Result; a reason below the second answer with no 
   2. for lines and files: one correction entry with the Correction line and each Late line above; a Cancelled line only \
 when the main session says so
   3. run check again; rename nothing before it says so"""
+NOT_JUDGED = "left to do: nothing was judged: write and rename nothing, tell the main session"
 
 Agent = namedtuple("Agent", "id answer")            # answer None: `no file`; "": not known, from an older form
 Process = namedtuple("Process", "pid command output")
@@ -1266,8 +1267,9 @@ def left_to_do(view, against, written):
         return ["left to do: the marker cannot be read whole: ask the main session; until it has answered, write and rename nothing, "
                 "also no line above or in a note"]
     if any(m is marker and r.kind in ("no stop line", "stop failed") for m, r in against):
-        return ["left to do: no stop line of marker %d is a success yet: the main session writes it with stopline; until then the "
-                "next lead writes and renames nothing, also no line above or in a note" % marker.number]
+        return ["left to do: the latest stop line of marker %d is not a success, or there is none: the main session writes a new "
+                "one with stopline; until then the next lead writes and renames nothing, also no line above or in a note"
+                % marker.number]
     contrary = dict.fromkeys(r.agent for _, r in against if r.kind == "contrary")
     if contrary:
         return ["left to do: " + ("ask the main session for a new stop line: the last one shows agent %s running, --task says "
@@ -1814,11 +1816,16 @@ def parse(argv):
     return args
 
 
+def not_judged(args, out):
+    """The line on what is left to do beside the error of a `check` that has no answer; OUT holds its own after a failed `ps`."""
+    return [NOT_JUDGED] if args and args.command == "check" and not out else []
+
+
 COMMANDS = {"mark": mark, "check": check, "stopline": stopline, "brief": brief}
 
 
 def main(argv=None):
-    out, err = [], []
+    out, err, args = [], [], None
     try:
         args = parse(sys.argv[1:] if argv is None else argv)
         code = COMMANDS[args.command](args, out, err)
@@ -1827,9 +1834,9 @@ def main(argv=None):
     except (Unreadable, Failed, OSError) as exc:
         # what `check` has already found may stand beside a `ps` that failed; it holds no YES then
         out = out if out and isinstance(exc, Failed) else []
-        err, code = err + ["error: %s" % exc], 2
+        err, code = err + ["error: %s" % exc] + not_judged(args, out), 2
     except Exception as exc:
-        out, err, code = [], ["error: internal: %s: %s" % (type(exc).__name__, exc)], 2
+        out, err, code = [], ["error: internal: %s: %s" % (type(exc).__name__, exc)] + not_judged(args, []), 2
     written = True
     for stream, lines in ((sys.stderr, err), (sys.stdout, out)):
         for line in lines:

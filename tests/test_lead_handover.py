@@ -3251,11 +3251,20 @@ class LeftToDo(Base):
               "  2. the Result of the rename in the next entry, then check again with --marker HANDED-BACK.12"]
     HELD = ["left to do: HANDED-BACK.12 is there already, or cannot be looked at: rename nothing, leave it and HANDED-BACK as they "
             "are, tell the main session"]
-    STEPS = lead_handover.STEPS.split("\n")
+    STEPS = ["left to do, in this order:",
+             "  1. for each agent above the ONE line whose head fits it, then run check again before you write another, in an entry "
+             "with no other field than Intent and Result; a reason below the second answer with no line above: tell the main session",
+             "  2. for lines and files: one correction entry with the Correction line and each Late line above; a Cancelled line only "
+             "when the main session says so",
+             "  3. run check again; rename nothing before it says so"]
     DONE = ["left to do: nothing that check can see"]
     HASH = ["left to do: write nothing, " + WAIT + "; stop and tell the main session"]
-    STOP = ["left to do: no stop line of marker 12 is a success yet: the main session writes it with stopline; until then the next lead "
-            "writes and renames nothing, " + WAIT]
+    STOP = ["left to do: the latest stop line of marker 12 is not a success, or there is none: the main session writes a new one with "
+            "stopline; until then the next lead writes and renames nothing, " + WAIT]
+    UNREAD = ["left to do: the marker cannot be read whole: ask the main session; until it has answered, write and rename nothing, " + WAIT]
+    NO_MARKER = ["left to do: no marker: the next lead writes nothing, " + WAIT + "; the main session asks the harness whether the old "
+                 "lead ended; after a rename call check with --marker HANDED-BACK.<n>"]
+    NEW_STOP = ["left to do: ask the main session for a new stop line: the last one shows agent a1 running, --task says ended"]
     LATER = ["left to do: HANDED-BACK is the later hand-back (entry 14): call check without --marker",
              "  what it prints comes first: until then write nothing, " + WAIT]
 
@@ -3360,17 +3369,19 @@ class LeftToDo(Base):
                 (self.focus / "HANDED-BACK.12").unlink()
 
     def test_the_states_that_no_line_of_the_log_settles(self):
-        self.assertEqual(self.left(), (1, ("STOP NOW", "NO"), [
-            "left to do: no marker: the next lead writes nothing, " + self.WAIT + "; the main session asks the harness whether the old "
-            "lead ended; after a rename call check with --marker HANDED-BACK.<n>"]))
+        self.assertEqual(self.left(), (1, ("STOP NOW", "NO"), self.NO_MARKER))
         self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
         for stop, task, want in (
-                ("running", "ended", "ask the main session for a new stop line: the last one shows agent a1 running, --task says ended"),
-                ("finished before the stop", "running", "read the state of agent a1 again; if it stays so, tell the main session: "
-                                                        "no log line settles it")):
+                ("running", "ended", self.NEW_STOP),
+                ("finished before the stop", "running", ["left to do: read the state of agent a1 again; if it stays so, tell the main "
+                                                         "session: no log line settles it"])):
             self.write("inbox.md", "")
             self.stop_line("a1 " + stop)
-            self.assertEqual(self.left("--task", "a1=" + task), (1, ("WAIT", "NO"), ["left to do: " + want]))
+            self.assertEqual(self.left("--task", "a1=" + task), (1, ("WAIT", "NO"), want))
+        self.write("inbox.md", "")
+        self.stop_line("a1 finished before the stop")
+        self.stop_line("a1 running", word="stop failed", lead="running")       # after a success: the latest one counts
+        self.assertEqual(self.left("--task", "a1=running"), (1, ("WAIT", "NO"), self.STOP))
 
     def test_only_a_later_hand_back_that_is_not_cancelled_comes_first(self):
         # Wrong versions: any HANDED-BACK beside --marker is a later one; one that the log cancels is one.
@@ -3385,11 +3396,71 @@ class LeftToDo(Base):
             self.write("log.md", log + fix(15, late(COUNT + 1, log.count("\n")), line))
             self.assertEqual(self.left(*self.OLD), (0, ("DONE", "YES"), want))
 
+    def test_a_later_hand_back_is_not_seen_if_an_old_line_cancels_that_name(self):
+        # 12 is archived, entry 13 cancelled a HANDED-BACK, the one of entry 14 waits for its stop line.
+        self.put_marker(name="HANDED-BACK.12")
+        self.stop_line()
+        log = LOG + entry(13, self.ENTRY, "- Cancelled: HANDED-BACK") + entry(14, "- Intent: x")
+        self.write("log.md", log)
+        self.put_marker(number=14, count=log.count("\n"), digest=sha(log))
+        self.assertEqual(self.check(*self.OLD)[::2], (0, "\n".join([
+            "stop the old lead: DONE", "  stop line 1 of marker 12 is a success", "next lead can work: YES"] + self.DONE) + "\n"))
+
+    def test_a_later_hand_back_comes_before_a_line_to_write(self):
+        # Wrong version: the line for a1, that stands above a YES, is ordered first.
+        self.put_marker(agents=["agents:", "- agent a1: a1.txt"], name="HANDED-BACK.12")
+        self.write("a1.txt", "", -90)
+        self.at("a1.txt.exit", "0", "10:15")
+        self.stop_line("a1 finished before the stop")
+        log = LOG + entry(14, "- Intent: x")
+        self.put_marker(number=14, count=log.count("\n"), digest=sha(log))
+        self.write("log.md", log + fix(15, late(COUNT + 1, log.count("\n"))))
+        self.assertEqual(self.check(*self.OLD)[::2], (0, "\n".join([
+            "stop the old lead: DONE", "  stop line 1 of marker 12 is a success", "  recover: a1 ended with no valid answer",
+            "next lead can work: YES", "write in log.md for HANDED-BACK.12, in an entry with no other field than Intent and Result:",
+            "  - Settled: not resumed a1: no valid review (stop line 1)"] + self.LATER) + "\n"))
+
+    def test_an_open_reason_with_no_line_to_write(self):
+        # Wrong version: only a line to write counts, so the rename is printed on a NO.
+        self.put_marker()
+        self.stop_line("a9 interrupted")
+        self.append(fix(13))
+        self.assertEqual(self.check()[::2], (1, "\n".join([
+            "stop the old lead: DONE", "  stop line 1 of marker 12 is a success", "next lead can work: NO",
+            "  HANDED-BACK: agent a9: `interrupted` in stop line 1, not settled in log.md, not listed in the marker"] + self.STEPS) + "\n"))
+
+    def test_a_run_that_judged_nothing_says_so_beside_its_error(self):
+        # Wrong versions: no line; the line for a usage error, for `brief` or beside the answers after a failed `ps` too.
+        self.put_marker()
+        self.stop_line()
+        self.append(fix(13))
+        archive, line = self.focus / "HANDED-BACK.12", "left to do: nothing was judged: write and rename nothing, tell the main session\n"
+        brief = ["brief", "--focus", self.focus, "--saved", "%d:%s" % (COUNT, sha(LOG)), "--harness", "claude-code"]
+        for place, undo in ((archive.mkdir, archive.rmdir), (lambda: archive.symlink_to("nowhere"), archive.unlink)):
+            place()
+            error = "error: cannot read %s: not a regular file\n" % archive
+            self.assertEqual((self.check(), run_tool(*brief)), ((2, (), "", error + line), (2, "", error)))
+            undo()
+        with mock.patch.object(lead_handover, "View", side_effect=KeyError("x")):
+            self.assertEqual(self.check(), (2, (), "", "error: internal: KeyError: 'x'\n" + line))
+        self.log.write_bytes(b"\xff\n")
+        code, _, out, err = self.check()
+        self.assertEqual((code, out, err.count("\n"), err.splitlines(True)[1:]), (2, "", 2, [line]))
+        self.write("log.md", LOG)
+        for argv in (("--marker", "HANDED-BACK.9"), ("--task", "a1=ended"), ("--task", "a1")):
+            code, _, out, err = self.check(*argv)
+            self.assertEqual((code, out, "left to do" in err), (2, "", False))
+        self.write("inbox.md", "")
+        self.pids["7"] = ("unreadable", None)
+        self.put_marker(processes=["processes:", "- pid 7: x | none"])
+        code, _, out, err = self.check()
+        self.assertEqual((code, self.parts(out)[1], err), (2, self.STOP, "error: pid 7: ps cannot be read: try again, or tell the owner\n"))
+
     LOST = {"no Kit": "Kit: ", "no Time": "Time: ", "no Log": "Log: ", "no agents": "agents|- agent", "no processes": "proc",
             "no Result": "Result: "}
     CASES = tuple(c for c in itertools.product(
         ("whole", "edited log", "no entry", None, *LOST), (None, "ended", "stop failed", "old lead stopped"),
-        (None, "resumable", "kept", "runs", "contrary"), ("", "later", "later, stopped", "archive"), *[(False, True)] * 4)
+        (None, "resumable", "kept", "runs", "contrary", "unlisted"), ("", "later", "later, stopped", "archive"), *[(False, True)] * 4)
         if c[0] == "whole" or not c[4] and (c[0] == "edited log" or c[1] in (None, "old lead stopped") and c[2] in (None, "kept")))
 
     def case(self, field, stop, agent, other, older, newer, lines, corrected):
@@ -3399,8 +3470,8 @@ class LeftToDo(Base):
                 (self.focus / name).unlink()
         early, log = LOG[:LOG.index("## 12")], LOG + (entry(13, "- Done: x") if lines else "")
         log += entry(14, "- Intent: x") if other.startswith("later") else ""
-        text = self.mark_text(agents=["agents:", "- agent a1: " + ("no file" if agent == "resumable" else "a1.txt")] if agent
-                              else ["agents: none"])
+        text = self.mark_text(agents=["agents:", "- agent a1: " + ("no file" if agent == "resumable" else "a1.txt")]
+                              if agent not in (None, "unlisted") else ["agents: none"])
         text = text.replace("entry 12,", "entry x,") if field == "no entry" else text
         text = re.sub("(?m)^(%s).*\n" % self.LOST[field], "", text) if field in self.LOST else text
         name = "HANDED-BACK.12" if other.startswith("later") else "HANDED-BACK"
@@ -3418,7 +3489,7 @@ class LeftToDo(Base):
             self.write("new.txt", "x")
         if stop in ("stop failed", "old lead stopped"):
             state = {"resumable": "interrupted", "kept": "finished before the stop", "runs": "running", "contrary": "running"}
-            self.stop_line(*["a1 " + state[agent]] if agent else [], word=stop, lead="running" if stop == "stop failed" else "stopped")
+            self.stop_line(*["a9 interrupted" if agent == "unlisted" else "a1 " + state[agent]] if agent else [], word=stop, lead="running" if stop == "stop failed" else "stopped")
         if other == "later, stopped":
             self.stop_line(number=14)
         log += fix(15, *[late(COUNT + 1, log.count("\n"))] if log != LOG else []) if corrected else ""
@@ -3426,6 +3497,20 @@ class LeftToDo(Base):
         self.write("next.md", "x" * (5000 if lines else 5), -90)
         task = {"runs": ["--task", "a1=running"], "contrary": ["--task", "a1=ended"]}.get(agent, []) if field not in (None, "no agents") else []
         return task + (["--marker", name] if field and other.startswith("later") else []) + (["--lead-state", "ended"] if stop == "ended" else [])
+
+    def expected(self, case, open_):
+        """The lines for this case, the first that fits; OPEN_: a reason is open, or a line to write stands above."""
+        field, stop, agent, other, *_, corrected = case
+        later, good = other.startswith("later"), stop == "old lead stopped"
+        if field is None and later:     # the call judges the HANDED-BACK of entry 14
+            left = self.STOP if other == "later" else self.STEPS if open_ else self.FIRST
+            return [line.replace("marker 12", "marker 14").replace("hand-back 12", "hand-back 14") for line in left]
+        if field != "whole":
+            return {None: self.NO_MARKER, "edited log": self.HASH}.get(field, self.UNREAD)
+        if not good or agent == "contrary" or later:
+            return self.STOP if not good else self.NEW_STOP if agent == "contrary" else self.LATER
+        held = self.HELD if other == "archive" else []
+        return self.STEPS + held if open_ else held or (self.RENAME if corrected else self.FIRST)
 
     def test_no_two_lines_go_against_each_other(self):
         # The counts are those of the tool before these lines came.
@@ -3444,22 +3529,14 @@ class LeftToDo(Base):
                 orders = [line for line in left if "one correction entry" in line or "ONE line" in line]
                 if re.search("writ(e|es)( and renames?)? nothing", text):
                     self.assertTrue(self.WAIT in text and not orders, out)
-                if case[0] == "edited log":
-                    self.assertEqual(left, self.HASH)
-                elif case[0] == "whole" and case[1] != "old lead stopped":
-                    self.assertEqual(left, self.STOP)
-                elif case[0] == "whole" and case[2] != "contrary" and case[3].startswith("later"):
-                    self.assertEqual(left, self.LATER)
-                if "before any further write" in text or "HANDED-BACK, now" in text or left == self.DONE:
-                    self.assertEqual(writes + self.reasons(out, "next"), [], out)
-                elif writes and self.WAIT not in text and "no log line settles" not in text and "new stop line" not in text:
-                    self.assertEqual(left[:len(self.STEPS)], self.STEPS)
+                open_ = writes + self.reasons(out, "next")
+                self.assertEqual(left, self.expected(case, open_), out)
                 renames = [line for line in out.splitlines() if re.search(r"\brename HANDED-BACK|Intent of the rename", line)]
                 self.assertFalse(renames and (case[3] == "archive" and case[0] or answers[1] == "NO" or "rename nothing," in text), out)
         self.assertEqual(found, self.BASE)
 
-    BASE = {(1, "YES", "NO"): 26, (1, "STOP NOW", "NO"): 1996, (1, "WAIT", "NO"): 168, (1, "NO STOP", "NO"): 18,
-            (0, "DONE", "YES"): 36, (1, "DONE", "NO"): 700}
+    BASE = {(1, "YES", "NO"): 38, (1, "STOP NOW", "NO"): 2266, (1, "WAIT", "NO"): 168, (1, "NO STOP", "NO"): 24,
+            (0, "DONE", "YES"): 36, (1, "DONE", "NO"): 796}
 
 
 class Brief(Base):

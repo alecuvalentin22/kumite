@@ -11,7 +11,7 @@ All notable changes are listed here, in the keep-a-changelog style.
 - `kit/skills` and `kit/agents` without the walkthrough hold 21,989 words, against 22,200 in 0.1.14.
 - `tools/oversee_check.py` names every bad row and table of every `units.md` in one run, each with the full path of the file (#26). A bad row in another feature's file still refuses a start (exit 2), and the line now says whose file it is.
 - `- Agora: none` in a charter is the same as no `Agora:` line, for `tools/oversee_check.py` and `tools/lead_handover.py` (#29). Two sentences of `oversee` now say that they hold with Agora only.
-- `tools/lead_handover.py check` prints what is `left to do` below its answers, also after `YES`: the correction entry, then the rename, which it does not print while something stands at the name `HANDED-BACK.<n>` (#30, point 6). No answer and no exit code changes. Points 1 to 5 of #30 stay open: old markers, newer files, a changed `charter.md`, an agent that ends just before the stop line and the wording for such an agent are judged as before.
+- `tools/lead_handover.py check` prints what is `left to do` below its answers, also after `YES`: the correction entry, then the rename, which it does not print while something stands at the name `HANDED-BACK.<n>` (#30, point 6). If something cannot be read or judged (exit 2), a line beside the error says to write and rename nothing. No answer and no exit code changes. Points 1 to 5 of #30 stay open: old markers, newer files, a changed `charter.md`, an agent that ends just before the stop line and the wording for such an agent are judged as before.
 - CI runs the tests with Python 3.13 and 3.14 (`.github/workflows/ci.yml`).
 
 ## [0.1.14] - 2026-12-29

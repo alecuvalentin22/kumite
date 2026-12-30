@@ -22,22 +22,31 @@ The parts "Name a background run", "Stop a run" and "The size of the context" ar
 ## What `check` says is left to do
 
 `lead_handover.py check` prints lines that begin with `left to do` below its answers. They change no answer and no exit code.
+Follow the printed lines where they differ from the order in this text. The first case that fits is printed:
 
-- `YES` with a line for an agent above: that line is written first. Then comes the correction entry, then `check` again, then
-  the rename. The rename is printed only on `YES`, with the correction entry there and nothing at the name `HANDED-BACK.<n>`.
-  If something is there, a link too, or the look at it fails, rename nothing and tell the main session: a rename would
-  replace an older marker. The same if the log cancels a `HANDED-BACK` below the lines that a judged marker counts: with no
-  `HANDED-BACK` there, the next `check` would end with exit 2.
-- With a reason open, the order is: agents, then lines and files, then `check` again.
-- `YES` with `--marker HANDED-BACK.<n>` does not say that a later `HANDED-BACK` is stopped. A line then sends the reader to
-  `check` without `--marker`.
+1. The next lead writes nothing, also no line that stands above, and renames nothing: there is no marker, the log does not
+   match a hash, the marker cannot be read whole, or its latest stop line is missing or not a success.
+2. `--task` goes against the stop lines or the `.exit` file of an agent: ask or read again, as the line says.
+3. The call has `--marker HANDED-BACK.<n>` and a later `HANDED-BACK` is there: nothing is written before `check` without
+   `--marker`, also after `YES`. The later one is not seen if a line `- Cancelled: HANDED-BACK` stands in the log, an old one too,
+   or if it is in an older form with a line count and no entry number.
+4. A reason is open, or a line for an agent stands above a `YES`: agents, then lines and files, then `check` again. No rename.
+5. Else the correction entry, if it is missing. Then, for a marker that still has the name `HANDED-BACK`: `check` again, the
+   rename, its Result and `check` again with `--marker HANDED-BACK.<n>`.
+
+For that name, cases 4 and 5 say to rename nothing while something stands at `HANDED-BACK.<n>`, a link too, or the look at it
+fails: a rename could replace an older marker. The same if the log cancels a `HANDED-BACK` below the lines that a judged marker counts.
+In case 5 this line then stands alone.
+
+If something cannot be read or judged (exit 2), a line beside the error says to write and rename nothing. After a failed `ps` case 1
+says it below the answers. A usage error has no such line.
 
 What these lines do not see:
 
-- a log line that was written after the correction entry;
+- a log line after the correction entry that neither names an agent nor cancels a marker;
 - a file that is written between the last `check` and the rename;
 - a missing Result of the rename;
-- a second `HANDED-BACK` for an entry that already has a success line in `inbox.md`: that line counts for it.
+- a second `HANDED-BACK` for the same entry: an old success line in `inbox.md` that fits it counts for it.
 
 `nothing that check can see` speaks of the correction entry and the rename only. A `recover:` line above it still holds.
 
