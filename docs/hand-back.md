@@ -62,6 +62,8 @@ stop line of the marker is a success. They change no answer and no exit code.
 - the output of a process.
 
 `nothing that check can see` speaks of the log entry and the rename only. A `recover:` line above it still holds.
+If the stop line shows an agent as `running` and its run then ends with no result (`.exit` 124, or 0 beside an empty answer),
+only that line shows it: with nothing else open the answer is `YES`, and no log line is asked for.
 
 ## Name a background run
 
