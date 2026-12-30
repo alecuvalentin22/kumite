@@ -3835,6 +3835,16 @@ class Brief(Base):
         (self.focus / "charter.md").write_bytes(b"\xff")
         self.assertEqual(self.brief()[:2], (2, []))
 
+    def test_no_marker_and_agora_none_needs_the_owners_word(self):
+        # Wrong version: `none` is an address, so the release of a hand-over that does not exist is asked for.
+        for line, word in (("- Agora: none", True), ("- Agora: None ", True), ("", True), ("- Agora: none # later", False),
+                           ("- Agora: http://127.0.0.1:1, p, m, o", False)):
+            with self.subTest(line=line):
+                self.write("charter.md", "## Limits\n%s\n" % line)
+                code, lines, _ = self.brief()
+                self.assertEqual((code, [l.partition("comes first")[0] for l in lines if l.startswith("before a new lead: ")]),
+                                 (1, ["before a new lead: the owner's %s " % ("word" if word else "release of the hand-over")]))
+
 
 class WholeWay(Base):
     def go(self):

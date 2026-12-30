@@ -8,7 +8,7 @@ Without --start it checks the portfolio:
   V1  each row: shape, the focus folder exists, the scope starts with `component:`, the
       state is one of the seven, the budget and report cells are filled or `none`.
       A row whose charter has no `Agora:` line skips the scope, hand-over, lead,
-      session, budget and report checks.
+      session, budget and report checks; `Agora: none` is the same as no line.
   V2  each row's cap equals "Most units running at once" in its charter.
   V3  the count: the sum stays at or under `units:`, and `starting` plus `running`
       rows number at most `leads:`.
@@ -58,7 +58,8 @@ STATE_PATTERNS = (
     ("dead", re.compile(r"^dead$")),
 )
 CAP_LINE = re.compile(r"^\s*[-*]?\s*Most units running at once:\s*(.*?)\s*$", re.I)
-AGORA_LINE = re.compile(r"^\s*[-*]?\s*Agora:\s*\S", re.I)
+# `none` as the whole value, in any case and between blanks, is the same as no line
+AGORA_LINE = re.compile(r"^\s*[-*]?\s*Agora:\s*(?!none\s*$)\S", re.I)
 AGORA_VALUE = re.compile(r"^\s*[-*]?\s*Agora:(.*)$", re.I)
 COMMENT = re.compile(r"<!--.*?(?:-->|$)")
 HASH_COMMENT = re.compile(r"(?:^|\s)#.*$")

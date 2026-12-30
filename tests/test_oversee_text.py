@@ -543,6 +543,15 @@ class DocsAndTemplateTests(Base):
         self.assertIn(PIN, section_text)
         self.assertLess(len(section_text.splitlines()), 8)
 
+    def test_each_sentence_on_the_participant_and_on_the_charter_line_says_with_agora(self):
+        # Wrong versions: "one lead, one Agora participant"; "Every charter's Limits hold one line": each reads as if Agora were needed.
+        for heading, words in (("When to use", ("one participant", "new session of it")), ("Setup", ("charter's Limits hold one line",))):
+            found = [s for s in re.split(r"(?<=[.])\s|\n", section(SKILL, heading)) if any(w in s for w in words)]
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("with agora", found[0].lower())
+            self.assertEqual(missing(found[0], words), [])
+        self.assertNotIn("one Agora participant", SKILL)
+
     def test_kit_text_has_no_agora_link(self):
         for path in sorted((ROOT / "kit").rglob("*.md")):
             text = path.read_text(encoding="utf-8").replace(NOT_VERIFIED_URL, "")      # the one pointer to docs/not-verified.md is no Agora link

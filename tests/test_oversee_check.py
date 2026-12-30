@@ -235,6 +235,30 @@ class CheckTests(unittest.TestCase):
                 w.row("a", scope="", handover="", lead="", session="", budget="", reported="")
                 self.assertEqual(w.start("a", offered_at="none")[0], 0)
 
+    def test_agora_none_is_the_same_as_no_line(self):
+        # Wrong versions: `none` counts as an address; only the small letters are read; the shorter `none` at the start of a value is enough.
+        full = "- Agora: http://127.0.0.1:8080, demo, main, owner"
+        cases = [((line,), True) for line in ("- Agora: none", "- Agora: None", "Agora:NONE", "  * agora:   none  ", "- Agora:\tnone\t")]
+        cases += [(("- Agora: none", "- Agora: none"), True)]
+        cases += [((line,), False) for line in ("- Agora: none.", "- Agora: `none`", "- Agora: none # later", "- Agora: none <!-- x -->",
+                                                "- Agora: none, demo, main, owner", "- Agora: nonesuch", "- Agora: none none")]
+        cases += [(("- Agora: none", full), False), ((full, "- Agora: none"), False)]
+        for lines, without in cases:
+            with self.subTest(lines=lines):
+                w, _ = self.agora_world(*lines)
+                w.rows = []
+                w.row("a", handover="none")
+                self.assertEqual(w.start("a")[0], 0 if without else 3)
+                w.rows = []
+                w.row("a", scope="", handover="", lead="", session="", budget="", reported="")
+                code, _, err = w.start("a", offered_at="none")
+                self.assertEqual((code, len(err.splitlines())), (0, 0) if without else (1, 6))
+        w, _ = self.agora_world("- Agora: none", "- Agora:")
+        self.assertEqual(w.check()[0], 2)
+        w, _ = self.agora_world("- Agora: none")
+        self.assertEqual(w.start("a")[0], 0)
+        self.assertEqual(w.check("--start", "a", "--offered-at", "none", "--load", "1", "--agora", "down")[0], 3)
+
     def test_unreadable_portfolio_and_usage_are_exit_2(self):
         self.assertEqual(run_tool("--portfolio", str(ROOT / "no-such-file.md"))[0], 2)
         self.assertEqual(run_tool()[0], 2)

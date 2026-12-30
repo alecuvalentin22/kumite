@@ -5,13 +5,13 @@ One main session runs several features at once and follows them, by files or thr
 ## When to use
 
 - Two or more features, each with a focus folder (`handover.md`).
-- The main session never does a lead's work. Each feature has one lead, one Agora participant; each generation is a new session of it.
+- The main session never does a lead's work. Each feature has one lead, with Agora one participant; each generation is a new session of it.
 - Agora is optional: without it, read "Without Agora".
 
 ## Setup
 
 - Before the first start the owner, who must be the project owner, creates the project and each scope `component:<project>/<feature>`. An agent cannot create a scope. When the hand-over open is refused as `not_found`, tell the owner once and start nothing.
-- Every charter's Limits hold one line: `Agora: <base URL>, <project>, <main-session participant>, <owner>`. The main session is the only ruling originator. The token comes from the environment and is never written or printed.
+- With Agora, every charter's Limits hold one line: `Agora: <base URL>, <project>, <main-session participant>, <owner>`. The main session is the only ruling originator. The token comes from the environment and is never written or printed.
 - The base URL must be loopback: the literal address `127.0.0.1` or `::1`. Agora binds `0.0.0.0` by default: bind it to loopback. A remote endpoint needs the owner's mark `approved <date> <endpoint>` on the `Agora:` line. A lead and the main session never write that mark. It covers every Agora call in this skill, reads included, by both roles. The owner's edit also gets its dated `## Changes` line; it changes the charter's sha256, so the lead's `next.md` is stale and is rewritten (`handover.md`). Without the mark, a non-loopback URL is a stop.
 
 ## Lead and Agora
