@@ -25,12 +25,14 @@ Pass the printed value when you start that role (`docs/models.md`).
 ## Worked example
 
 1. The lead writes a brief like `examples/lane-brief.md`: the task, a hard list of files, one check
-   command, and what done means. It lists what is promised, with a test for each entry, and what is not
+   command, and what done means. It holds the request word for word, or its path, and lists each place where it departs
+   from it. A change that is hard to undo or touches security, data or production: a reader of another model family compares
+   the two before any code (`docs/review-rounds.md`, part 5). The brief lists what is promised, with a test for each entry, and what is not
    (`docs/review-rounds.md`, "The promise").
 2. The lead asks the models command for the implementer's model and starts the implementer in a new
    worktree with the brief.
 3. The implementer edits only the listed files, runs the one check and reports its exact result. For each behaviour the change adds, it also shows one plausible wrong version failing a new test, in a scratch copy (a text-only unit is exempt).
-4. The lead asks for the reviewer's model and starts the reviewer with the change, the brief and that list. For a change that is applied or deployed, the brief names the CI and deploy files that apply it, or the search that shows there are none; the reviewer asks which paths apply it to the same target, and a brief with neither is an `important` finding.
+4. The lead asks for the reviewer's model and starts the reviewer with the change, the brief, the request and that list. A departure from the request that the brief does not list, or a missing requirement, is an `important` finding. For a change that is applied or deployed, the brief names the CI and deploy files that apply it, or the search that shows there are none; the reviewer asks which paths apply it to the same target, and a brief with neither is an `important` finding.
 5. The reviewer answers with findings, including how the repo already does the same thing, and one last line, `VERDICT: PASS` or `VERDICT: ISSUES`.
 6. If there are blocker or important findings, the implementer gets a fix pass, then a recheck by a reviewer.
 7. The target is set by the merge rule in `kit/skills/conduct.md`; under kumite, by step 6 of `kit/skills/kumite.md`.
@@ -56,7 +58,8 @@ progress, a finding that cannot be fixed inside the brief, a check that fails fo
 a review that nobody gave: a reviewer declined or was stopped by a safeguard, and the other permitted model gave no answer;
 `kit/skills/conduct.md` and `kit/skills/oversee.md` name other reasons to block. At a token, dollar or
 time cap of the charter it stops with its findings open and the owner is asked. A class of finding that
-comes back a second time gets a design question, not another case fix. One spar has at most 2 rounds.
+comes back a second time gets a design question, not another case fix, and both reviewers
+read the new design before tests or texts are built on it. One spar has at most 2 rounds.
 An `accepted-residual` needs the owner's recorded word; the verdict stays `ISSUES`, the finding open, the merge the owner's.
 
 ## A pause, a new chat, a newer kumite

@@ -273,7 +273,8 @@ class RareCasesTests(unittest.TestCase):
                 ("split", "## Steps", "4. **Order them.**", 1, "For a resumed branch: %s."),
                 ("conduct", "## Launch", "4. Start every ready unit", 5, "If the harness refuses agents started in the background: %s."),
                 ("conduct", "## Questions for the owner", "- Before you report a unit", 6, "For not started, first read %s."),
-                ("handover", "### Each new generation", "3. Read `next.md`", 7, "If it is stale and a chain (`split.md`) is open: read %s."))
+                ("handover", "### Each new generation", "3. Read `next.md`", 7, "If it is stale and a chain (`split.md`) is open: read %s."),
+                ("conduct", "## Launch", "5. Do not change tooling", 8, "macOS refuses a small one: %s);"))
 
     def test_each_step_names_its_part_and_no_other_place_names_one(self):
         # Wrong version: a pointer without its case, a pointer to a part that is not there, or a part that no step names.
@@ -2518,6 +2519,43 @@ class RulesOf0114Tests(unittest.TestCase):
                      "The gate keeps the whole output of an ordinary check that fails.")
         self.on_line("skill", "integrate", "8. **A failure**",
                      "Before anyone calls a failure \"by chance\", they compare the environments of the green and the red run.")
+
+
+class WorkerRulesTests(unittest.TestCase):
+    """The rules for a program that starts its own workers: conduct.md, the brief, the implementer, and macOS on RARE_PAGE."""
+
+    def line(self, rel, start):
+        found = [ln for ln in read_kit(rel).splitlines() if ln.startswith(start)]
+        self.assertEqual(len(found), 1, start)
+        return found[0]
+
+    def test_the_launch_step_has_each_of_the_five_rules(self):
+        # Wrong version: any one rule gone; a limit that is set and never read back; a smaller number of finished jobs that counts as green.
+        self.assertEqual(missing_phrases(self.line("kit/skills/conduct.md", "5. Do not change tooling"), [
+            "**Worker rules**, for an agent's program that starts its own workers: each gets a hard memory limit, read back before it works "
+            "(`ulimit -v`, or Python's `resource.setrlimit`;",
+            "each ends after a fixed number of jobs;",
+            "a long run is first measured alone for about two minutes: memory per worker, and whether it grows;",
+            "finished jobs are counted against the planned number, and fewer is no green run;",
+            "results from a time when the machine did not answer do not count, red ones and timeouts included."]), [])
+
+    def test_the_brief_carries_them_and_an_implementer_without_them_starts_no_workers(self):
+        self.assertIn('For a unit that starts its own workers it carries the worker rules (`conduct.md`, "Launch", step 5).',
+                      self.line("kit/skills/quick-lane.md", "1. **Brief.**"))
+        self.assertEqual(self.line("kit/agents/implementer.md", "- A program of yours"),
+                         "- A program of yours starts its own workers only under your brief's worker rules; "
+                         "with none, run the jobs one after another and say so.")
+
+    def test_the_page_says_what_macos_does_with_a_limit_and_what_to_do(self):
+        # Wrong versions: a page that calls a small limit enough on macOS; one that goes on after a refused limit.
+        self.assertEqual(missing_phrases(" ".join(rare_part(8).split()), [
+            "macOS refuses a small limit, and the program then goes on with none.",
+            "set the limit to the present size plus what the worker may use, in the worker itself, before its first job:",
+            "limit = size + 300 * 1024 * 1024 resource.setrlimit(resource.RLIMIT_AS, (limit, limit))",
+            "Let an error end the worker; never catch it and go on. In a shell write `ulimit -v <kB> && <command>`, not `;`.",
+            "Read the limit back, then try it once: one worker that asks for more than the limit, under 1 GB, must fail.",
+            "there is no hard limit: start no workers there, run the jobs one after another.",
+            "Not verified: another macOS version, an Intel Mac, a program that is not Python, and Linux."]), [])
 
 
 class HandBackPageTests(unittest.TestCase):

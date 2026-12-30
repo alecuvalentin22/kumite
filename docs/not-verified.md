@@ -11,6 +11,8 @@ Version 0.1.12 added two settings for command-line sides; the part "spar" says w
 ### New in 0.1.15, not released yet
 
 - The rules in `docs/rare-cases.md` stood in the skills until 0.1.14. Whether a live lead opens that page at the steps that name it was not tried.
+- No live run of these rules is recorded, and no tool checks them: the request beside the brief, the reader of another family before the code, the worker rules of `conduct`, and the reading of a new design by both reviewers.
+- The memory limit on macOS was tried on 2026-12-30, on one machine with macOS 26.6.2, one process at a time (`docs/rare-cases.md`, part 8). It was not tried on Linux for this text, nor with a run of many workers.
 
 ### New in 0.1.14
 

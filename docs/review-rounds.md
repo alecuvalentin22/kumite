@@ -137,6 +137,19 @@ item has the same count, that of the unit:
 
 A `;` stands only between two reviews, so none goes into the count.
 
+### A new design after the second return
+
+`quick-lane.md` ("Rounds", "Recurring class") asks for a new design when a class of finding comes back a second time. The
+order is then:
+
+1. The design is changed, or the promise is narrowed by the owner.
+2. Both reviewers read it. Where only one model family is there, one reads it. They get the changed code or the
+   decision, what it promises, and the evidence so far.
+3. They answer with counterexamples, simpler forms and weak points of the evidence. They give no verdict.
+4. Tests and texts are built after that.
+
+This reading is no review and counts as no round and no reading in the table above. The commit still needs its own review.
+
 ### A finding that comes back
 
 A finding that was answered with a quoted line comes back only with the reason why the quote fails. If the reason is
@@ -183,3 +196,24 @@ Which reading holds when:
 
 A spec unit keeps its own rules for fixes, new reviews and its merge (`split.md`, "Spec units"; `spar.md`, step 8). There
 the spec is fixed when the unit has merged, and step 3 ends no open finding.
+
+## Part 5: the brief against the request
+
+`kit/skills/quick-lane.md`, steps 1 and 5, and `kit/agents/reviewer.md` hold the rule. A review against the brief alone
+cannot show that the brief left out something the user asked for. So the reviewer reads the request too.
+
+| What the reviewer finds | Label |
+|---|---|
+| a `must` line of the brief is not met, also when the request asks for the same | `blocker` |
+| the brief or the change departs from the request, and the brief does not list it | `important` |
+| a requirement of the request is missing, and the brief does not list it as left out | `important` |
+| a departure that the brief lists | no finding for this rule |
+
+Both labels hold a merge. A listed departure is no approval: a change of goal or scope is still the owner's decision
+(`handover.md`, "Never covered").
+
+Where the change is hard to undo or touches security, data or production, one reader of another model family reads the brief
+against the request before any code. If the two readers of part 4 also get the request and compare it, that is this
+reading too.
+
+What this does not catch: a request that is wrong or unclear itself, and a risky change that the lead calls small.

@@ -1,5 +1,11 @@
 # Brief: add a `--version` flag to the sample tool
 
+## The request, word for word
+
+> Please add a `--version` flag to `sample-tool`. It prints the name and the version.
+
+Departs from the request: none.
+
 ## Task
 
 The command `sample-tool` prints its help text but has no way to print its version. Add a `--version`

@@ -162,6 +162,60 @@ class PromiseTests(TextCase):
                  "with one family, that review is the reading and nothing is added |")
 
 
+class RequestTests(TextCase):
+    """The brief is read against the request: by the reviewer always, by another family before the code for a risky change."""
+
+    UNLISTED = "a departure that the brief does not list, or a missing requirement, is `important`."
+
+    def test_the_brief_holds_the_request_and_each_departure(self):
+        # Wrong versions: a brief with its own words for the request; a secret copied from it; a departure left for the reader to find.
+        self.has(line("kit/skills/quick-lane.md", "1. **Brief.**"),
+                 "It holds the request word for word, or its path (with a secret in it: its path, or the value masked), "
+                 'and lists each departure from it (what another unit covers too), or "none".')
+        example = part("examples/lane-brief.md", "## The request, word for word")
+        self.has(example, "> Please add", "Departs from the request: none.")
+
+    def test_a_risky_brief_is_read_by_another_family_before_the_code(self):
+        # Wrong versions: a reader of the lead's own family; a reading after the code; one family and nobody reads.
+        self.has(line("kit/skills/quick-lane.md", "1. **Brief.**"),
+                 "Where the change is hard to undo or touches security, data or production, one reader of another family than the lead's "
+                 "reads the brief against the request before any code; its findings are settled first. "
+                 "With only one family, say so; the single reviewer or the owner reads it.")
+
+    def test_the_reviewer_gets_the_request_and_labels_what_is_missing(self):
+        # Wrong versions: "important" for a missed `must`; a request that nobody could read and a PASS.
+        self.has(line("kit/skills/quick-lane.md", "5. **Review.**"),
+                 "It gets the request too: an unlisted departure or a missing requirement is `important`.",
+                 "whether every `must` line is met (a miss is a `blocker`)")
+        self.assertEqual(line("kit/agents/reviewer.md", "- Compare the brief and the change with the request:"),
+                         "- Compare the brief and the change with the request: " + self.UNLISTED + " An unmet `must` stays a `blocker`. "
+                         "Name a request you cannot read as `could not check`.")
+        self.has(line("kit/skills/spar.md", "3. **Round 1, blind.**"),
+                 "Give both sides the same brief and change, and the request (`quick-lane.md`, step 5).",
+                 "only if it is a blocker, the change contradicts it, or it is `important` against the request;")
+
+    def test_the_page_gives_each_case_one_label(self):
+        text = part(PAGE, "## Part 5: the brief against the request")
+        self.has(text, "| a `must` line of the brief is not met, also when the request asks for the same | `blocker` |",
+                 "| the brief or the change departs from the request, and the brief does not list it | `important` |",
+                 "| a requirement of the request is missing, and the brief does not list it as left out | `important` |",
+                 "A listed departure is no approval: a change of goal or scope is still the owner's decision",
+                 "What this does not catch: a request that is wrong or unclear itself, and a risky change that the lead calls small.")
+
+
+class NewDesignTests(TextCase):
+    def test_both_reviewers_read_the_new_design_before_tests_are_built(self):
+        # Wrong versions: tests first; a verdict, so that the reading passes for a review; a reading that counts as a round.
+        self.has(line("kit/skills/quick-lane.md", "**Recurring class.**"),
+                 "Before any test or text is built on the new design, both reviewers (one, with one family) read it: the changed code or "
+                 "the decision, what it promises, the evidence so far. They give only counterexamples, simpler forms and weak points of "
+                 "the evidence, no verdict. It is no review and no round.")
+        self.has(part(PAGE, "### A new design after the second return"), "They give no verdict. 4. Tests and texts are built after that.",
+                 "This reading is no review and counts as no round and no reading in the table above. The commit still needs its own review.")
+        self.has(part("kit/agents/reviewer.md", "## Answer format"),
+                 "A design reading whose brief says `no verdict` has none. Else end with exactly one final line, either:")
+
+
 class PageTests(TextCase):
     def test_the_skill_gives_the_path_of_the_page(self):
         self.has(part("kit/skills/quick-lane.md", "## Review labels"), "Whole rule: `<kit>/%s`." % PAGE)

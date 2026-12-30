@@ -49,3 +49,24 @@ For not started, cite both tip shas, and the start entry or agent id that `log.m
 `handover.md`, "Each new generation", step 3, points here.
 
 A chain (`split.md`) may be finished on the older kit only if it started on the version this lead loaded, shown by the last `Kit:` or `Kit changed:` log entry above the chain's first start entry; then log `Kit kept: <old> (installed <new>) until <unit>[, <unit>...]`, one line naming every open unit of every chain that stays on the older kit. When a named unit is split, or an arbiter (b) unit or a new delta comes off it, append a new `Kit kept:` line that repeats every unit still open and also names the children; log `Kit kept end: <units>` only when none remain. With no such entry ask the main session and log its answer. In every other case stop and tell the user to restart (in Claude Code: or `move.md`, step 3).
+
+## Part 8: a memory limit for workers on macOS
+
+`conduct.md`, "Launch", step 5, points here. The worker rules stand there.
+
+macOS refuses a small limit, and the program then goes on with none. Seen on 2026-12-30 on macOS 26.6.2 (arm64), one process at a time, each under 1 GB:
+
+- `ulimit -v 307200` (300 MB) in `bash`, `zsh` and `sh` ended with an error, the limit stayed `unlimited`, and a Python process started after it took 600 MB. `resource.setrlimit` with 300 MB for `RLIMIT_AS`, `RLIMIT_DATA` or `RLIMIT_RSS` raised `ValueError` (Python 3.14.7).
+- The limit counts the address space that a process has from its start, about 425,000 MB there. The lowest limit that was taken was that size. A limit of that size plus 300 MB was taken, read back, and stopped the process with a `MemoryError` before it held 600 MB.
+
+So on macOS set the limit to the present size plus what the worker may use, in the worker itself, before its first job:
+
+    size = int(subprocess.run(["ps", "-o", "vsz=", "-p", str(os.getpid())], capture_output=True, text=True, check=True).stdout) * 1024
+    limit = size + 300 * 1024 * 1024
+    resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+
+- Let an error end the worker; never catch it and go on. In a shell write `ulimit -v <kB> && <command>`, not `;`.
+- Read the limit back, then try it once: one worker that asks for more than the limit, under 1 GB, must fail.
+- If the limit is refused or the try does not fail, there is no hard limit: start no workers there, run the jobs one after another.
+
+Not verified: another macOS version, an Intel Mac, a program that is not Python, and Linux.
