@@ -217,6 +217,7 @@ WHILE_RUNNING = "## While units run"
 HAND_BACK_PAGE = "docs/hand-back.md"
 CLEAN_UP_PAGE = "docs/clean-up.md"
 ROUNDS_PAGE = "docs/review-rounds.md"
+RARE_PAGE = "docs/rare-cases.md"
 MOVED_STEPS = (3, 5, 6)      # of "The next lead": they stand whole on HAND_BACK_PAGE, the skill says when to read them
 
 
@@ -235,6 +236,76 @@ def whole_hand_back():
         at, = [i for i, ln in enumerate(lines) if ln.startswith("%d. " % number)]
         lines[at] = moved_step(number)
     return before + "\nThe next lead:\n" + "\n".join(lines)
+
+
+def rare_part(number):
+    """The text of one part of RARE_PAGE, up to the next part."""
+    page = read_kit(RARE_PAGE)
+    heading, = [ln for ln in page.splitlines() if ln.startswith("## Part %d: " % number)]
+    return section(page, heading)
+
+
+def rare_pointer(rel, heading, start, number):
+    """The one line of a skill that sends the reader to a part of RARE_PAGE; it must name the page and the part."""
+    line, = [ln for ln in section(read_kit(rel), heading).splitlines() if ln.startswith(start)]
+    if "`<kit>/docs/rare-cases.md`, part %d" % number not in line:
+        raise AssertionError("%s: %r does not name part %d" % (rel, start, number))
+    return line
+
+
+def whole_generation():
+    """The part "Each new generation" as a new lead reads it: the skill, with its pointer replaced by part 7 of RARE_PAGE."""
+    before, after = section(read_kit("kit/skills/handover.md"), "### Each new generation").split(
+        "If it is stale and a chain (`split.md`) is open: read `<kit>/docs/rare-cases.md`, part 7.")
+    return before + rare_part(7).strip() + after
+
+
+class RareCasesTests(unittest.TestCase):
+    """The rules on RARE_PAGE and the lines of the skills that send a reader there."""
+
+    POINTERS = (("kumite", "## Steps", "4. **Make a worktree.**", 1), ("kumite", "## Steps", "6. **Run**", 2),
+                ("quick-lane", "## Steps", "2. **Worktree and baseline.**", 1), ("quick-lane", "## Steps", "   If the implementer's tool", 3),
+                ("quick-lane", "## Rounds", "**Accepted residual.**", 4), ("split", "## Steps", "4. **Order them.**", 1),
+                ("conduct", "## Launch", "4. Start every ready unit", 5), ("conduct", "## Questions for the owner", "- Before you report a unit", 6),
+                ("handover", "### Each new generation", "3. Read `next.md`", 7))
+
+    def test_each_step_names_its_part_and_no_other_place_names_one(self):
+        # Wrong version: a pointer to a part that is not there, or a part that no step names.
+        for name, heading, start, number in self.POINTERS:
+            with self.subTest(skill=name, part=number):
+                rare_pointer("kit/skills/%s.md" % name, heading, start, number)
+                self.assertTrue(rare_part(number).strip())
+        found = [(p.stem, int(n)) for p in kit_listing(ROOT / "kit" / "skills", KIT_SKILL_COUNT)
+                 for n in re.findall(r"rare-cases\.md`, part (\d+)", p.read_text(encoding="utf-8"))]
+        self.assertEqual(sorted(found), sorted((name, number) for name, _, _, number in self.POINTERS))
+        parts = [int(n) for n in re.findall(r"^## Part (\d+): ", read_kit(RARE_PAGE), re.M)]
+        self.assertEqual(parts, sorted({number for _, _, _, number in self.POINTERS}))
+        self.assertIn("`docs/rare-cases.md`", read_kit("docs/parts.md"))
+
+    def test_what_prevents_harm_stands_in_the_skill_before_the_pointer(self):
+        # Wrong version: a reader who does not open the page retries a denied tool, or starts the researcher without the word.
+        for name, heading, start, number, rule in (
+                ("quick-lane", "## Steps", "   If the implementer's tool", 3, "do not retry unchanged."),
+                ("kumite", "## Steps", "6. **Run**", 2, "only with the owner's recorded word for public web reads"),
+                ("conduct", "## Questions for the owner", "- Before you report a unit", 6, "`units.md` and your memory are not proof.")):
+            line = rare_pointer("kit/skills/%s.md" % name, heading, start, number)
+            self.assertIn(rule, line)
+            self.assertLess(line.index(rule), line.index("rare-cases.md`, part %d" % number))
+        self.assertIn("else the lead stops and asks.", rare_pointer("kit/skills/quick-lane.md", "## Steps", "   If the implementer's tool", 3))
+
+    def test_the_rules_for_branches_that_exist_and_for_a_refused_background_start_stand_whole(self):
+        self.assertEqual(missing_phrases(rare_part(1), [
+            "one lead worktree per repo, on a new branch from the branch the task names;", "its charter lists every repo, branch and worktree path.",
+            "check its real base now: `git log <target>..<branch>`;", "(`git worktree add <path> <branch>`, no `-b`)",
+            "rebased or merged onto its fresh base sha before its check runs, except after a `restart` ruling",
+            "runs in a fresh checkout of it."]), [])
+        self.assertEqual(missing_phrases(rare_part(5), [
+            "(the harness started nothing and returned no id), start them in the foreground.",
+            "its unit stays `planned (dispatching)` while it runs, then its start entry with that id and its result entry are appended together."]), [])
+
+    def test_a_repos_own_merge_gate_gets_the_answer_of_any_other_merge(self):
+        self.assertIn("If the task, or a repo's own merge gate, asks to merge into another branch or into the default branch, kumite does not do it: "
+                      "the report names that merge (for a gate, its command) as the user's next step", read_kit("kit/skills/kumite.md"))
 
 
 class HandBackRuleTests(unittest.TestCase):
@@ -468,8 +539,11 @@ class R019TextTests(unittest.TestCase):
                    "cite both tip shas", "for every sha", "not only the newest", "not only its subject",
                    "`log.md` has for the unit", "git log --name-only", "git show --stat", "as `unknown`",
                    "means the unit is not unstarted, even with no commit"]
-        self.assertEqual(missing_phrases(body, phrases), [])
-        self.assertNotIn("git show <sha>", body)
+        rare = rare_part(6)       # "not started" stands there whole
+        self.assertEqual(missing_phrases(body, phrases[:2]), [])
+        self.assertEqual(missing_phrases(rare, phrases[2:]), [])
+        self.assertIn("The ancestor check is `git merge-base --is-ancestor <sha> <branch>`", rare)
+        self.assertNotIn("git show <sha>", body + rare)
 
     def test_spar_forbids_exported_home(self):
         steps = section(read_kit("kit/skills/spar.md"), "## Steps")
@@ -545,7 +619,7 @@ class KitVersionTests(unittest.TestCase):
         self.assertIn("Entry 1 also holds `- Kit: <value>`", kumite)
 
     def test_handover_generation_continues_only_on_a_safe_equal_kit(self):
-        gen = section(read_kit("kit/skills/handover.md"), "### Each new generation")
+        gen = whole_generation()
         phrases = ["not stale, not `unknown`, and equals the charter's `Kit:` value: continue",
                    "`Kit changed: <old> -> <new>`", "In every other case stop"]
         self.assertEqual(missing_phrases(gen, phrases), [])
@@ -554,13 +628,13 @@ class KitVersionTests(unittest.TestCase):
         self.assertLess(gen.index("Kit kept:"), gen.index("In every other case stop"))
 
     def test_handover_kept_needs_the_chain_start_version(self):
-        gen = section(read_kit("kit/skills/handover.md"), "### Each new generation")
+        gen = whole_generation()
         phrases = ["started on the version this lead loaded", "the last `Kit:` or `Kit changed:` log entry",
                    "above the chain's first start entry"]
         self.assertEqual(missing_phrases(gen, phrases), [])
 
     def test_handover_kept_is_one_cumulative_line_for_every_chain(self):
-        gen = section(read_kit("kit/skills/handover.md"), "### Each new generation")
+        gen = whole_generation()
         phrases = ["`Kit kept: <old> (installed <new>) until <unit>[, <unit>...]`", "every open unit of every chain",
                    "or an arbiter (b) unit or a new delta comes off it", "also names the children", "`Kit kept end: <units>` only when none remain"]
         self.assertEqual(missing_phrases(gen, phrases), [])
@@ -603,7 +677,7 @@ class KitVersionTests(unittest.TestCase):
         self.assertIn("\nKit: ", read_kit("examples/focus/charter.md"))
 
     def test_edited_skills_keep_their_line_counts(self):
-        counts = {"handover": 81, "conduct": 74, "kumite": 57, "quick-lane": 63, "budget": 69, "oversee": 90}
+        counts = {"handover": 81, "conduct": 69, "kumite": 57, "quick-lane": 58, "budget": 69, "oversee": 90}
         for name, count in counts.items():
             self.assertEqual(len(read_kit("kit/skills/%s.md" % name).splitlines()), count, name)
 
@@ -702,7 +776,8 @@ class LoadedKitRuleTests(unittest.TestCase):
     def test_the_researcher_answer_may_hold_the_line_and_the_lead_takes_it_off_before_the_check(self):
         self.assertIn("any other line voids all, except the Loaded kit: line.", flat("kit/agents/researcher.md"))
         self.assertNotIn("voids all.", flat("kit/agents/researcher.md"))
-        step = self.one_line("kit/skills/kumite.md", "## Steps", "6. **Run**")
+        rare_pointer("kit/skills/kumite.md", "## Steps", "6. **Run**", 2)
+        step = rare_part(2)
         self.assertIn("takes its answer's `Loaded kit:` line off (`conduct.md`), writes its answer to a file and runs "
                       "`python3 <kit>/tools/research_check.py", step)
 
@@ -1907,13 +1982,15 @@ class ResearcherTextTests(unittest.TestCase):
         self.assertEqual(missing_phrases(step, [
             "The researcher (`kit/agents/researcher.md`) starts after the worktree and the log exist, under the usual "
             "Intent, model and budget rules, and only with the owner's recorded word for public web reads "
-            "(in the task or the charter; else the lead asks once, before the start).",
+            "(in the task or the charter; else the lead asks once, before the start). "
+            "Before its start, and before you use its answer, read `<kit>/docs/rare-cases.md`, part 2."]), [])
+        self.assertEqual(missing_phrases(rare_part(2), [
             "The lead writes the question, the version in use (read from the lockfile or tag) and the owner's word "
             "into its brief"]), [])
 
     def test_kumite_starts_no_researcher_where_its_web_tools_are_not_shown_to_be_enforced(self):
-        # Wrong version: a step 6 that trusts the `tools:` line of every harness.
-        step = flat("kit/skills/kumite.md").split(" 6. **Run**")[1].split(" 7. **Stop**")[0]
+        # Wrong version: a rule that trusts the `tools:` line of every harness.
+        step = rare_part(2)
         check = ("Before the start the lead checks that the harness holds the agent to its web tools (Claude Code does); "
                  "where this is not shown, as on Copilot, nothing starts and the answer is "
                  "`not verified: read-only unavailable`.")
@@ -1921,7 +1998,7 @@ class ResearcherTextTests(unittest.TestCase):
         self.assertLess(step.index(check), step.index("The lead writes the question"))
 
     def test_kumite_lead_writes_the_answer_file_and_cites_only_a_pass(self):
-        step = flat("kit/skills/kumite.md").split(" 6. **Run**")[1].split(" 7. **Stop**")[0]
+        step = rare_part(2)
         self.assertEqual(missing_phrases(step, [
             "writes its answer to a file and runs `python3 <kit>/tools/research_check.py --answer <file>`.",
             "A claim goes into a brief only on a `pass`;",

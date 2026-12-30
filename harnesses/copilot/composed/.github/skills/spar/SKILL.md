@@ -13,6 +13,7 @@ Two reviewers from different model families review the same change, then each an
 
 - A change must pass two model families before it merges.
 - Two plain reviews disagree, or one may have missed what the other saw.
+- Not for a change that cannot be pinned (step 1), or a single reviewer: use the quick lane.
 
 ## Roles
 
@@ -80,11 +81,6 @@ Under the table, one line: `merge: yes` or `merge: no`, and why. For a spar on a
 ## Cost
 
 Record each side's figure as `conduct.md` says.
-
-## Not for
-
-- A change that cannot be pinned (step 1).
-- A single reviewer: use the quick lane.
 
 ## Credits
 

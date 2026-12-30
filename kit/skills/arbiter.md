@@ -5,6 +5,7 @@ When a spar ends `merge: no`, one fresh agent sorts every open finding into four
 ## When to use
 
 - A spar (`spar.md`) ended `merge: no` because a blocker or important finding is open. A disputed fact that a safe run can decide goes through that run first (`spar.md`, "Rules"); its output comes with the finding.
+- Not for a change that cannot be pinned, or a finding the owner has already decided, an accepted residual excepted (`quick-lane.md`, "Rounds").
 
 The owner is asked only for `accepted-residual`, for a design choice (kind c), for a choice that `<kit>/docs/review-rounds.md` calls due (asked of whoever it names) or when a cap of the charter is reached.
 
@@ -59,11 +60,6 @@ One arbiter may cover several sibling units of one chain and says which unit own
 - **Confirms.** What follows a failed confirm is in `quick-lane.md`, "Rounds"; a further arbiter pass takes the new open findings. A confirm answer must end with one `VERDICT:` line. A confirm that ends `VERDICT: PASS` on the new head is that head's review for the merge rule in `quick-lane.md`. Each confirm, a quote-only one too, counts in the chain's count of reviews (`split.md`, "Chain count").
 - A finding that comes back each round with moving numbers (a hand-counted sum) gets a computed check or a test, not new arithmetic.
 - The arbiter never overrules the owner and never starts a spar.
-
-## Not for
-
-- A change that cannot be pinned.
-- A finding the owner has already decided, an accepted residual excepted (`quick-lane.md`, "Rounds").
 
 ## Not verified
 

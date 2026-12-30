@@ -282,7 +282,7 @@ class KeptRulesTests(TextCase):
         self.has(read("kit/skills/integrate.md"), "- **Lead**: starts the merger and reads its report.",
                  "recorded as already present (not given to a unit, does not block) only if on both the check ran to its end, "
                  "with no fail-fast, and the same tests fail;")
-        self.has(read("kit/skills/quick-lane.md"), "commits the implementer's files in the brief's scope unchanged on the unit branch, "
+        self.has(part("docs/rare-cases.md", "## Part 3: the implementer's tool for the check or the commit is denied"), "commits the implementer's files in the brief's scope unchanged on the unit branch, "
                  "staged by explicit path (never another person's edits in a reused worktree), reports anything "
                  "else, never commits it,")
         self.has(part("kit/agents/reviewer.md", "## Before you drop a finding"), "\"Callers send good data\": open a caller and quote it.",
@@ -294,7 +294,7 @@ class KeptRulesTests(TextCase):
         self.has(line("kit/skills/oversee.md", "- A lead posts only when"), "A write whose arrival is not known (the main session's too) is "
                  "never sent again blindly: first read the state in Agora.")
         self.has(line("kit/skills/quick-lane.md", "4. **Run the check.**"), "never print secret values, generated throwaway ones included: mask them.")
-        self.has(line("kit/skills/conduct.md", "- Before you report a unit"), "secret values masked (`quick-lane.md`, \"Run the check\")")
+        self.has(part("docs/rare-cases.md", "## Part 6: before you report a unit as not started"), "secret values masked (`quick-lane.md`, \"Run the check\")")
 
     def test_the_owners_decisions_stand_whole_and_conduct_points_there(self):
         # Wrong version: spend or acceptance is named only by its caps or by the accepted residual.

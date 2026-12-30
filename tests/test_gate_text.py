@@ -51,9 +51,18 @@ def limits(text):
     return text.split("\n## Not verified\n", 1)[-1]
 
 
+def rare_cases():
+    return (ROOT / "docs" / "rare-cases.md").read_text(encoding="utf-8")
+
+
+def form_rule(text):
+    """The rule on the form of the owner's word, in part 4 of docs/rare-cases.md."""
+    return line(text.split("\n## Part 4: ", 1)[-1].split("\n## ", 1)[0], "K6 of ")
+
+
 def owner_form(text):
     """The form of the owner's word that the text gives, as a log line."""
-    found = re.findall(r"`(- Accepted residual: [^`]*)`", residual(text))
+    found = re.findall(r"`(- Accepted residual: [^`]*)`", form_rule(text))
     return found[0] if len(found) == 1 else ""
 
 
@@ -122,10 +131,14 @@ class FullCheckTests(unittest.TestCase):
 
 
 class OwnersWordTests(unittest.TestCase):
-    """quick-lane.md, "Accepted residual" and "Not verified"."""
+    """quick-lane.md, "Accepted residual" and "Not verified", and part 4 of docs/rare-cases.md."""
+
+    def test_the_skill_says_where_the_form_stands(self):
+        # Wrong version: the word is quoted in a form of the lead's own, which the tool does not read.
+        self.assertIn("The word is quoted in a log entry. Its form: `<kit>/docs/rare-cases.md`, part 4.", residual(skill("quick-lane")))
 
     def test_the_form_in_the_text_is_the_form_that_the_tool_reads(self):
-        form = owner_form(skill("quick-lane"))
+        form = owner_form(rare_cases())
         code, out = focus_check(filled(form))
         self.assertEqual(code, 0, out)
         # Wrong version: the parts that the old sentence named, in another order.
@@ -135,18 +148,18 @@ class OwnersWordTests(unittest.TestCase):
 
     def test_the_place_of_the_word_is_the_one_that_the_tool_needs(self):
         place = "only in this form, on one line, in an entry after the review's and before the merge's: `- Accepted"
-        text = skill("quick-lane")
-        self.assertIn(place, residual(text))
-        self.assertNotIn(place, residual(text.replace("in an entry after the review's", "in the review's entry")))
+        text = rare_cases()
+        self.assertIn(place, form_rule(text))
+        self.assertNotIn(place, form_rule(text.replace("in an entry after the review's", "in the review's entry")))
         word = filled(owner_form(text))
         self.assertEqual(focus_check(word)[0], 0)
         self.assertEqual(focus_check(word, same_entry=True)[0], 1)
         self.assertEqual(focus_check(word.replace(": \"", ":\n  \""))[0], 1)
 
     def test_the_text_says_that_an_open_finding_can_be_left_out_of_the_word(self):
-        text = skill("quick-lane")
-        self.assertIn(NO_PROOF, residual(text))
-        self.assertNotIn(NO_PROOF, residual(text.replace("It does not check", "It checks")))
+        text = rare_cases()
+        self.assertIn(NO_PROOF, form_rule(text))
+        self.assertNotIn(NO_PROOF, form_rule(text.replace("It does not check", "It checks")))
         code, out = focus_check(filled(owner_form(text), "P1"))      # the review left P2 and P3 open too
         self.assertEqual(code, 0, out)
 

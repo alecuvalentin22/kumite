@@ -140,8 +140,23 @@ class ComposeTests(unittest.TestCase):
         for rel in ("harnesses/claude-code/composed/skills/kumite/SKILL.md",
                     "harnesses/copilot/composed/.github/skills/kumite/SKILL.md"):
             text = (ROOT / rel).read_text(encoding="utf-8")
-            self.assertIn("python3 <kit>/tools/research_check.py", text, rel)
+            self.assertIn("<kit>/docs/rare-cases.md", text, rel)
             self.assertIn("Kit location.", text, rel)
+
+    def test_two_skills_hold_the_part_on_the_kit_root_and_a_pointer_and_the_others_the_whole_note(self):
+        # Wrong version: a short note without the kit root, or one that points to a skill that has no whole note either.
+        for harness, form in (("claude-code", "harnesses/claude-code/composed/skills/%s/SKILL.md"),
+                              ("copilot", "harnesses/copilot/composed/.github/skills/%s/SKILL.md")):
+            note = (ROOT / "harnesses" / harness / "kit-location.md").read_text(encoding="utf-8")
+            root = note.split("\n\nKit version.")[0]
+            self.assertIn("kumite_models show --harness " + harness, root)
+            for skill in ("quick-lane", "oversee", "handover", "kumite", "walkthrough"):
+                self.assertTrue((ROOT / (form % skill)).read_text(encoding="utf-8").endswith("\n" + note), (harness, skill))
+            for skill in ("budget", "conduct"):
+                text = (ROOT / (form % skill)).read_text(encoding="utf-8")
+                self.assertIn("\n" + root + "\n\nThe whole note, with the `Kit:` value", text, (harness, skill))
+                self.assertIn('the end of `quick-lane.md`, "Kit location".', text.split(root)[1], (harness, skill))
+                self.assertNotIn("Kit version. ", text, (harness, skill))
 
     def test_every_skill_file_of_the_kit_is_in_each_harness_and_in_the_installer(self):
         # Wrong version: a new kit/skills/<name>.md that no harness composes or installs, while other skills already point to it.

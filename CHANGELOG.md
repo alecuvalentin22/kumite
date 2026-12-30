@@ -2,6 +2,13 @@
 
 All notable changes are listed here, in the keep-a-changelog style.
 
+## 0.1.15 - not released yet
+
+- Rules for rare cases moved from the skills to the new page `docs/rare-cases.md`, and the step says when to read them: branches that exist already, the researcher, a denied tool, the log line of an accepted residual, a refused background start, a unit reported as not started, and a stale kit with an open chain. No rule was dropped.
+- The composed skills `budget` and `conduct` hold only the part of the kit-location text on the kit root, and a pointer to the whole text in `quick-lane`.
+- `kit/skills` and `kit/agents` without the walkthrough hold 21,554 words, against 22,200 in 0.1.14.
+- CI runs the tests with Python 3.13 and 3.14, as in 0.1.14.
+
 ## [0.1.14] - 2026-12-29
 
 - **Changed, and you may have to act: Python 3.9 is no longer supported.** kumite needs Python 3.13 or later. CI runs the tests with Python 3.13 and 3.14. What to do: run `python3 --version`; if it names an older version, install Python 3.13 or later, so that `python3` is that one.

@@ -1,5 +1,7 @@
 # Integrate
 
+Not for a single unit, the first of a chain too: `split.md`, step 8.
+
 ## Roles
 
 - **Lead**: starts the merger and reads its report.
@@ -27,10 +29,6 @@ When shared, read the whole staged diff before every commit, and let one agent c
 ## Close-out
 
 Account for every path in `git status` of each worktree: committed, handed over, or kept with a reason (step 12). Never delete a lock, a log or raw output to make a tree look clean.
-
-## Not for
-
-- A single unit, the first of a chain too: `split.md`, step 8.
 
 ## Not verified
 
