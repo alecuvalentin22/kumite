@@ -3350,8 +3350,10 @@ class LeftToDo(Base):
                 "rename nothing, tell the main session"]
         cancel, early = entry(13, "- Cancelled: HANDED-BACK"), LOG[:LOG.index("## 12")]
         old = early + cancel.replace("## 13", "## 3") + LOG[len(early):]
-        for log, below, older, want in ((LOG, cancel, False, held), (old, "", False, self.RENAME), (old, "", True, held)):
-            with self.subTest(below=bool(below), older=older):
+        # The third row: a cancel line on each side of the count; the latest one decides.
+        for log, below, older, want in ((LOG, cancel, False, held), (old, "", False, self.RENAME), (old, cancel, False, held),
+                                        (old, "", True, held)):
+            with self.subTest(old=log is old, below=bool(below), older=older):
                 self.write("inbox.md", "")
                 self.stop_line(number=2)
                 self.stop_line()
@@ -3382,6 +3384,117 @@ class LeftToDo(Base):
         self.stop_line("a1 finished before the stop")
         self.stop_line("a1 running", word="stop failed", lead="running")       # after a success: the latest one counts
         self.assertEqual(self.left("--task", "a1=running"), (1, ("WAIT", "NO"), self.STOP))
+
+    def test_the_help_says_that_check_prints_it(self):
+        self.assertIn(" `check` also prints what is left to do.\n", lead_handover.__doc__)
+
+    def test_a_marker_hash_that_does_not_match_beside_a_sound_saved_one(self):
+        # Wrong version: only the saved hash forbids to write.
+        early = LOG[:LOG.index("## 12")]
+        self.stop_line(number=2)
+        self.stop_line()
+        self.append(fix(13))
+        for digest, older in (("0" * 64, sha(early)), (sha(LOG), "0" * 64)):
+            with self.subTest(older=digest == sha(LOG)):
+                self.put_marker(digest=digest)
+                self.put_marker(name="HANDED-BACK.2", number=2, count=early.count("\n"), digest=older)
+                name, count = ("HANDED-BACK.2", early.count("\n")) if digest == sha(LOG) else ("HANDED-BACK", COUNT)
+                code, answers, out, _ = self.check()
+                self.assertEqual((code, answers[1], self.parts(out)[1]), (1, "NO", self.HASH))
+                self.assertIn("  %s: log.md: the first %d lines do not have the marker's sha256" % (name, count), out.splitlines())
+                self.assertNotIn("saved sha256", out)
+                self.write("new.txt", "x")      # with .2 another reason stands first
+                self.assertEqual(self.left()[2], self.HASH)
+                (self.focus / "new.txt").unlink()
+
+    def test_a_missing_stop_line_that_is_not_the_first_reason(self):
+        # Wrong version: only the first reason is looked at, and a line to write is ordered.
+        self.put_marker(result="Result: handed back | new files: as listed (intent 13)")
+        code, answers, out, _ = self.check()
+        self.assertEqual((code, self.reasons(out, "next"), self.parts(out)[1]), (1, [
+            "HANDED-BACK: marker: its Result closes intent 13, not 12", "HANDED-BACK: no stop line of this marker in inbox.md"], self.STOP))
+
+    def test_an_older_marker_with_no_line_count(self):
+        # Wrong version: its count is compared all the same, and exit 1 becomes exit 2.
+        self.stop_line(number=2)
+        self.stop_line()
+        self.append(fix(13))
+        self.put_marker()
+        self.put_marker(self.mark_text(number=2).replace("14 lines", "x lines"), name="HANDED-BACK.2")
+        code, answers, out, err = self.check()
+        self.assertEqual((code, answers, err, self.parts(out)[1]), (1, ("DONE", "NO"), "", self.STEPS))
+        self.assertIn("  HANDED-BACK.2: marker: field line count unreadable", out.splitlines())
+
+    def test_a_marker_that_counts_up_to_the_head_of_the_cancelling_entry(self):
+        # Wrong version: `<=` holds a rename after which check still judges the marker.
+        head = LOG.index("- Intent: lead | run: write HANDED-BACK")
+        log, count = LOG[:head] + "- Cancelled: HANDED-BACK\n" + LOG[head:], LOG[:LOG.index("## 12")].count("\n") + 1
+        now = log + fix(13, late(count + 1, log.count("\n")))
+        self.write("log.md", now)
+        self.put_marker(count=count, digest=sha("".join(log.splitlines(True)[:count])))
+        self.stop_line()
+        saved = "%d:%s" % (now.count("\n"), sha(now))
+        self.assertEqual(self.left(saved=saved), (0, ("DONE", "YES"), self.RENAME))
+        self.marker.rename(self.focus / "HANDED-BACK.12")
+        self.assertEqual(self.left(*self.OLD, saved=saved), (0, ("DONE", "YES"), self.DONE))
+
+    def test_each_agent_against_its_stop_lines_once(self):
+        # Wrong versions: only the first agent; a line for each stop line that shows it.
+        self.put_marker(agents=["agents:", "- agent a1: a1.txt", "- agent a2: a2.txt"])
+        again = ["left to do: read the state of agent a2 again; if it stays so, tell the main session: no log line settles it"]
+        tasks = ("--task", "a1=ended", "--task", "a2=running")
+        for _ in range(2):      # the second time each of the two has two reasons
+            self.stop_line("a1 running", "a2 finished before the stop")
+            self.assertEqual(self.left(*tasks), (1, ("WAIT", "NO"), self.NEW_STOP + again))
+        self.assertEqual(len(self.reasons(self.check(*tasks)[2], "next")), 4)
+
+    def test_an_added_line_that_cannot_be_printed_keeps_the_exit_code(self):
+        # Wrong versions: the added lines are plain strings; the lines to write, the answers or the reasons are notes too.
+        real = lead_handover.put
+
+        def run(lost):
+            seen = []
+
+            def put(stream, line):
+                seen.append(line)
+                return not lost(len(seen) - 1) and real(stream, line)
+            with mock.patch.object(lead_handover, "put", put):
+                return self.check_quiet(), seen
+
+        def folders():
+            yield 1                                                 # no marker
+            self.put_marker(agents=["agents:", "- agent a1: a1.txt"])
+            self.write("a1.txt", "", -90)
+            self.at("a1.txt.exit", "0", "10:15")
+            self.stop_line("a1 finished before the stop")
+            yield 0                                                 # a line to write above
+            self.append(entry(13, "- Settled: not resumed a1: no valid review (stop line 1)"))
+            yield 0
+            self.write("new.txt", "x")
+            yield 1
+            (self.focus / "HANDED-BACK.12").mkdir()
+            yield 2                                                 # nothing was judged
+
+        for code in folders():
+            now, lines = run(lambda k: False)
+            self.assertEqual(now, code)
+            first = next((k for k, line in enumerate(lines) if line.startswith("left to do")), len(lines))
+            self.assertTrue(lines[first:] and all(line.startswith(("left to do", "  ")) for line in lines[first:]), lines)
+            for k in range(len(lines)):
+                for rest in (False, True):                          # this line alone, or the output ends here
+                    with self.subTest(code=code, line=lines[k], rest=rest):
+                        self.assertEqual(run(lambda n: n == k or rest and n > k)[0], code if k >= first else 2)
+
+    def check_quiet(self):
+        return run_tool("check", "--focus", self.focus, "--saved", "%d:%s" % (COUNT, sha(LOG)))[0]
+
+    def test_a_later_hand_back_with_a_count_and_no_number_is_not_seen(self):
+        # Wrong version: its number is compared all the same, and exit 0 becomes exit 2.
+        self.put_marker(name="HANDED-BACK.12")
+        self.stop_line()
+        self.append(fix(13))
+        self.put_marker(self.mark_text().replace("Log: entry 12, ", "- log: "))
+        self.assertEqual(self.left(*self.OLD), (0, ("DONE", "YES"), self.DONE))
 
     def test_only_a_later_hand_back_that_is_not_cancelled_comes_first(self):
         # Wrong versions: any HANDED-BACK beside --marker is a later one; one that the log cancels is one.
@@ -3443,6 +3556,8 @@ class LeftToDo(Base):
             undo()
         with mock.patch.object(lead_handover, "View", side_effect=KeyError("x")):
             self.assertEqual(self.check(), (2, (), "", "error: internal: KeyError: 'x'\n" + line))
+        with mock.patch.object(lead_handover, "parse", side_effect=KeyError("x")):      # not known to be a `check`
+            self.assertEqual(self.check(), (2, (), "", "error: internal: KeyError: 'x'\n"))
         self.log.write_bytes(b"\xff\n")
         code, _, out, err = self.check()
         self.assertEqual((code, out, err.count("\n"), err.splitlines(True)[1:]), (2, "", 2, [line]))

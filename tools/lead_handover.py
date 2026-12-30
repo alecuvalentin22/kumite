@@ -1490,7 +1490,7 @@ def check(args, out, err):
     view = View(args)
     if view.marker is None:
         out += ["stop the old lead: STOP NOW", "  no marker", "next lead can work: NO", "  no marker"]
-        out += left_to_do(view, [], []) + next_note(args.focus)
+        out += [Note(line) for line in left_to_do(view, [], [])] + next_note(args.focus)
         return 1
     answer, reasons, recover, notes = view.stop_old()
     against = view.next_works()
@@ -1499,7 +1499,7 @@ def check(args, out, err):
     out.append("next lead can work: " + ("NO" if against else "YES"))
     out += ["  %s: %s" % (marker.name, r.text) for marker, r in against]
     written = to_write([(view.marker, r) for r in reasons + recover] + against)
-    out += written + left_to_do(view, against, written)
+    out += written + [Note(line) for line in left_to_do(view, against, written)]
     if answer != "DONE" and not view.whole:
         notes += ["note: marker: line: " + line for line in view.marker.shown_lines()]
     notes += ["note: agent %s: its paths do not lead to one answer file and one .exit beside it: no answer counts" % a.id
@@ -1818,7 +1818,7 @@ def parse(argv):
 
 def not_judged(args, out):
     """The line on what is left to do beside the error of a `check` that has no answer; OUT holds its own after a failed `ps`."""
-    return [NOT_JUDGED] if args and args.command == "check" and not out else []
+    return [Note(NOT_JUDGED)] if args and args.command == "check" and not out else []
 
 
 COMMANDS = {"mark": mark, "check": check, "stopline": stopline, "brief": brief}

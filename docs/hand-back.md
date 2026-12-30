@@ -26,7 +26,8 @@ Follow the printed lines where they differ from the order in this text. The firs
 
 1. The next lead writes nothing, also no line that stands above, and renames nothing: there is no marker, the log does not
    match a hash, the marker cannot be read whole, or its latest stop line is missing or not a success.
-2. `--task` goes against the stop lines or the `.exit` file of an agent: ask or read again, as the line says.
+2. `check` itself reports, as a reason, that `--task` goes against the stop lines or the `.exit` file of an agent: ask or read
+   again, as the line says. It compares this only for an agent whose answer file the marker names, so not for one with `no file`.
 3. The call has `--marker HANDED-BACK.<n>` and a later `HANDED-BACK` is there: nothing is written before `check` without
    `--marker`, also after `YES`. The later one is not seen if a line `- Cancelled: HANDED-BACK` stands in the log, an old one too,
    or if it is in an older form with a line count and no entry number.
