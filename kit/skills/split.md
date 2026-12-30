@@ -27,7 +27,7 @@ Two units that may run at the same time never share a file. If they must, make o
 
 ## The unit table
 
-Keep it in `units.md` in the feature's focus folder, `.kumite/focus/<feature>/units.md`. The lead of that feature keeps it: the main session, or the orchestrator that owns the folder. Every file in it must be inside the charter's scope.
+Keep it in `units.md` in the feature's focus folder, `.kumite/focus/<feature>/units.md`. Only the lead of that feature writes it: the main session, or the orchestrator that owns the folder. Every file in it must be inside the charter's scope.
 
 | unit | files | depends on | base sha | check | done | state | wait |
 |---|---|---|---|---|---|---|---|
@@ -50,7 +50,7 @@ Rounds, extra rounds and what stops a unit are in `quick-lane.md`, "Rounds". Rou
 
 **Spec units.** A spec unit has no check command and no baseline run: its check is its review. A skill-text unit is a spec unit, and its check line is `review`. Its file list may be one spec file. In the quick lane it skips the baseline and the check, and merges on its review alone. A spec unit meets "tested" for a clause only by naming the test (module and name) and the assertion it makes; a clause that names neither is untested. A spec for a checker (code whose answer is "pass" or "safe") says that every error counts as unsafe, lists each call it uses that can hide an error with what the checker does instead, and names a test for each class of error, not for one case. Spec units that run at once each write their own delta file; the lead folds them into the spec in dependency order.
 
-**The spec first.** Where a unit's spec is risky or others build on it, both reviewers (one, with one family) read it once before any code: contradictions, points with no test, words such as "every" or "never" that nothing checks. The author settles the points in one commit or version; then the spec is fixed. It is no review of the change. A spec unit's own spar is this reading. Not for small quick lane work. Rest: `<kit>/docs/review-rounds.md`, part 4. Each cut of a spec unit adds an author and a spar (about 4 sessions).
+**The spec first.** Where a unit's spec is risky or others build on it, both reviewers (one, with one family) read it once before any code: contradictions, points with no test, words such as "every" or "never" that nothing checks. The author settles the points in one commit or version; then the spec is fixed. It is no review of the change. A spec unit's own spar is this reading. Not for small quick lane work. Rest: `<kit>/docs/review-rounds.md`, part 4.
 
 **Chain count.** A chain is a unit and every unit split off it, by a cut, an arbiter (b) unit or a new delta. A child keeps its parent's count: the chain has one count of its reviews, kept in `log.md` by the lead, who charges each review to it before starting it; a resumed lead first counts the chain's earlier reviews there. A later entry takes back the charge of a launch `spar.md` does not count. Each review, spar session (each side, failed ones too), arbiter pass and confirm is one, though for rounds a whole spar is still one review. A review needed only because main moved counts too. The count shows the cost and stops nothing by itself.
 

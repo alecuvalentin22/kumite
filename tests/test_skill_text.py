@@ -263,23 +263,30 @@ def whole_generation():
 class RareCasesTests(unittest.TestCase):
     """The rules on RARE_PAGE and the lines of the skills that send a reader there."""
 
-    POINTERS = (("kumite", "## Steps", "4. **Make a worktree.**", 1), ("kumite", "## Steps", "6. **Run**", 2),
-                ("quick-lane", "## Steps", "2. **Worktree and baseline.**", 1), ("quick-lane", "## Steps", "   If the implementer's tool", 3),
-                ("quick-lane", "## Rounds", "**Accepted residual.**", 4), ("split", "## Steps", "4. **Order them.**", 1),
-                ("conduct", "## Launch", "4. Start every ready unit", 5), ("conduct", "## Questions for the owner", "- Before you report a unit", 6),
-                ("handover", "### Each new generation", "3. Read `next.md`", 7))
+    # skill, part of the skill, start of the line, number of the part, the words that send the reader there: the case, then the page
+    POINTERS = (("kumite", "## Steps", "4. **Make a worktree.**", 1, "To resume work on existing branches, in one repo or several: first read %s"),
+                ("kumite", "## Steps", "6. **Run**", 2, "Before its brief and before you use its answer, read %s"),
+                ("quick-lane", "## Steps", "2. **Worktree and baseline.**", 1, "(a resumed branch: %s;"),
+                ("quick-lane", "## Steps", "   If the implementer's tool", 3,
+                 "   If the implementer's tool for the check or commit is denied, do not retry unchanged. Read %s, on when the lead may"),
+                ("quick-lane", "## Rounds", "**Accepted residual.**", 4, "The word is quoted in a log entry. Its form: %s."),
+                ("split", "## Steps", "4. **Order them.**", 1, "For a resumed branch: %s."),
+                ("conduct", "## Launch", "4. Start every ready unit", 5, "If the harness refuses agents started in the background: %s."),
+                ("conduct", "## Questions for the owner", "- Before you report a unit", 6, "For not started, first read %s."),
+                ("handover", "### Each new generation", "3. Read `next.md`", 7, "If it is stale and a chain (`split.md`) is open: read %s."))
 
     def test_each_step_names_its_part_and_no_other_place_names_one(self):
-        # Wrong version: a pointer to a part that is not there, or a part that no step names.
-        for name, heading, start, number in self.POINTERS:
+        # Wrong version: a pointer without its case, a pointer to a part that is not there, or a part that no step names.
+        for name, heading, start, number, says in self.POINTERS:
             with self.subTest(skill=name, part=number):
-                rare_pointer("kit/skills/%s.md" % name, heading, start, number)
+                self.assertIn(says % ("`<kit>/docs/rare-cases.md`, part %d" % number),
+                              rare_pointer("kit/skills/%s.md" % name, heading, start, number))
                 self.assertTrue(rare_part(number).strip())
         found = [(p.stem, int(n)) for p in kit_listing(ROOT / "kit" / "skills", KIT_SKILL_COUNT)
                  for n in re.findall(r"rare-cases\.md`, part (\d+)", p.read_text(encoding="utf-8"))]
-        self.assertEqual(sorted(found), sorted((name, number) for name, _, _, number in self.POINTERS))
+        self.assertEqual(sorted(found), sorted((row[0], row[3]) for row in self.POINTERS))
         parts = [int(n) for n in re.findall(r"^## Part (\d+): ", read_kit(RARE_PAGE), re.M)]
-        self.assertEqual(parts, sorted({number for _, _, _, number in self.POINTERS}))
+        self.assertEqual(parts, sorted({row[3] for row in self.POINTERS}))
         self.assertIn("`docs/rare-cases.md`", read_kit("docs/parts.md"))
 
     def test_what_prevents_harm_stands_in_the_skill_before_the_pointer(self):
@@ -295,8 +302,9 @@ class RareCasesTests(unittest.TestCase):
 
     def test_the_rules_for_branches_that_exist_and_for_a_refused_background_start_stand_whole(self):
         self.assertEqual(missing_phrases(rare_part(1), [
-            "one lead worktree per repo, on a new branch from the branch the task names;", "its charter lists every repo, branch and worktree path.",
-            "check its real base now: `git log <target>..<branch>`;", "(`git worktree add <path> <branch>`, no `-b`)",
+            "one lead worktree per repo, on a new branch from the branch the task names;", "the focus folder sits in the first one,", "its charter lists every repo, branch and worktree path.",
+            "check its real base now: `git log <target>..<branch>`;",
+            "a branch built on another unit's unmerged commits depends on that unit.", "(`git worktree add <path> <branch>`, no `-b`)",
             "rebased or merged onto its fresh base sha before its check runs, except after a `restart` ruling",
             "runs in a fresh checkout of it."]), [])
         self.assertEqual(missing_phrases(rare_part(5), [
@@ -304,8 +312,20 @@ class RareCasesTests(unittest.TestCase):
             "its unit stays `planned (dispatching)` while it runs, then its start entry with that id and its result entry are appended together."]), [])
 
     def test_a_repos_own_merge_gate_gets_the_answer_of_any_other_merge(self):
-        self.assertIn("If the task, or a repo's own merge gate, asks to merge into another branch or into the default branch, kumite does not do it: "
-                      "the report names that merge (for a gate, its command) as the user's next step", read_kit("kit/skills/kumite.md"))
+        # Wrong version: only a gate that asks. A gate that merges by itself never asks.
+        self.assertIn("If the task asks to merge into another branch or the default branch, or a repo's own merge gate merges into one, "
+                      "kumite does not do it: the report names that merge (for a gate, its command) as the user's next step",
+                      rare_pointer("kit/skills/kumite.md", "## Steps", "6. **Run**", 2))
+
+    def test_conduct_launches_no_units_that_share_a_file_and_only_the_lead_writes_the_table(self):
+        # Wrong version: these rules stand only where the table is planned, or as "the lead keeps it".
+        ready, = [ln for ln in section(read_kit("kit/skills/conduct.md"), "## Launch").splitlines() if ln.startswith("1. ")]
+        self.assertIn("Units that share a file never start together: fix the split first (`split.md`). A single unit: use the quick lane.", ready)
+        table = section(read_kit("kit/skills/split.md"), "## The unit table")
+        self.assertIn("`.kumite/focus/<feature>/units.md`. Only the lead of that feature writes it: the main session, or the orchestrator that owns the folder.", table)
+
+    def test_the_page_names_the_folder_of_the_records(self):
+        self.assertIn("`units.md`, `log.md`, `next.md` and `intents/` are in the focus folder of the feature.", flat(RARE_PAGE))
 
 
 class HandBackRuleTests(unittest.TestCase):
@@ -626,6 +646,9 @@ class KitVersionTests(unittest.TestCase):
         self.assertLess(gen.index("value: continue"), gen.index("Kit changed:"))
         self.assertLess(gen.index("Kit changed:"), gen.index("Kit kept:"))
         self.assertLess(gen.index("Kit kept:"), gen.index("In every other case stop"))
+        # the general stop stands in the skill itself, behind the pointer; the page repeats it for its own case
+        skill = section(read_kit("kit/skills/handover.md"), "### Each new generation")
+        self.assertIn("`<kit>/docs/rare-cases.md`, part 7. In every other case stop and tell the user to restart", skill)
 
     def test_handover_kept_needs_the_chain_start_version(self):
         gen = whole_generation()
@@ -1983,19 +2006,20 @@ class ResearcherTextTests(unittest.TestCase):
             "The researcher (`kit/agents/researcher.md`) starts after the worktree and the log exist, under the usual "
             "Intent, model and budget rules, and only with the owner's recorded word for public web reads "
             "(in the task or the charter; else the lead asks once, before the start). "
-            "Before its start, and before you use its answer, read `<kit>/docs/rare-cases.md`, part 2."]), [])
+            "Before the start the lead checks"]), [])
+        self.assertIn("Before its brief and before you use its answer, read `<kit>/docs/rare-cases.md`, part 2.", step)
         self.assertEqual(missing_phrases(rare_part(2), [
             "The lead writes the question, the version in use (read from the lockfile or tag) and the owner's word "
             "into its brief"]), [])
 
     def test_kumite_starts_no_researcher_where_its_web_tools_are_not_shown_to_be_enforced(self):
-        # Wrong version: a rule that trusts the `tools:` line of every harness.
-        step = rare_part(2)
+        # Wrong versions: a step 6 that trusts the `tools:` line of every harness; the check only on the page.
+        step = flat("kit/skills/kumite.md").split(" 6. **Run**")[1].split(" 7. **Stop**")[0]
         check = ("Before the start the lead checks that the harness holds the agent to its web tools (Claude Code does); "
                  "where this is not shown, as on Copilot, nothing starts and the answer is "
                  "`not verified: read-only unavailable`.")
         self.assertIn(check, step)
-        self.assertLess(step.index(check), step.index("The lead writes the question"))
+        self.assertLess(step.index(check), step.index("`<kit>/docs/rare-cases.md`, part 2"))
 
     def test_kumite_lead_writes_the_answer_file_and_cites_only_a_pass(self):
         step = rare_part(2)

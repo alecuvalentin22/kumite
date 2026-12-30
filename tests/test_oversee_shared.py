@@ -26,6 +26,15 @@ def step(text, prefix):
     return lines[0]
 
 
+def page_part(name, start):
+    """The part of a page in docs/ whose heading starts with START."""
+    return (ROOT / "docs" / name).read_text(encoding="utf-8").split("\n## " + start, 1)[1].split("\n## ", 1)[0]
+
+
+REUSE = "Its worktree and branch are reused as they are: no `git worktree add` runs once the old agent has ended"
+TO_REUSE = "after a `restart` ruling: `<kit>/docs/oversee.md`, \"Restart a unit\"."
+
+
 class SharedClauseTests(unittest.TestCase):
     def test_conduct_launch_steps_2_and_3_name_restart(self):
         conduct = skill("conduct")
@@ -33,7 +42,8 @@ class SharedClauseTests(unittest.TestCase):
         two, three = step(launch, "2. "), step(launch, "3. ")
         self.assertIn("after a `restart` ruling", two)
         self.assertIn("old worktree and branch", two)
-        self.assertIn("after a `restart` ruling, reuse the old worktree and branch as they are and run no `git worktree add`", three)
+        self.assertIn(TO_REUSE, three)
+        self.assertIn(REUSE, page_part("oversee.md", "Restart a unit\n"))
 
     def test_conduct_before_each_launch_step_5_applies_open_rulings(self):
         before = skill("conduct").split("## Before each launch")[1].split("## Launch")[0]
@@ -54,7 +64,7 @@ class SharedClauseTests(unittest.TestCase):
         self.assertIn("command, result and sha", after)
 
     def test_conduct_question_clause_names_decided_thread(self):
-        questions = skill("conduct").split("## Questions for the owner")[1].split("## Not for")[0]
+        questions = skill("conduct").split("## Questions for the owner")[1].split("\n## ")[0]
         third = [l for l in questions.splitlines() if l.startswith("- Keep the other units moving")]
         self.assertEqual(len(third), 1)
         self.assertIn("post each as one Agora decision instead (`oversee.md`, \"Questions\").", third[0])
@@ -88,17 +98,17 @@ class SharedClauseTests(unittest.TestCase):
         self.assertIn("counts toward the cap (`oversee.md`)", states)
 
     def test_split_and_quick_lane_name_reuse(self):
-        # The reuse rule stands in docs/oversee.md and conduct.md; the two worktree steps name the exception and point there.
+        # The reuse rule stands in docs/oversee.md; the rule for a resumed branch (docs/rare-cases.md, part 1) and the quick lane name the exception.
         split = step(skill("split"), "4. **Order them.**")
         lane = step(skill("quick-lane"), "2. **Worktree and baseline.**")
         pointer = "`restart` ruling (`oversee.md`, \"Rulings and stops\")"
-        self.assertIn("except after a " + pointer, split)
+        self.assertIn("For a resumed branch: `<kit>/docs/rare-cases.md`, part 1.", split)
+        self.assertIn("except after a " + pointer, page_part("rare-cases.md", "Part 1: "))
         self.assertIn("after a `restart` ruling: `oversee.md`, \"Rulings and stops\"", lane)
         # oversee.md points to its page for the restart, where the rule stands whole.
         self.assertIn("first read `<kit>/docs/oversee.md`, \"Restart a unit\".", skill("oversee"))
-        self.assertIn("Its worktree and branch are reused as they are: no `git worktree add` runs once the old agent has ended",
-                      (ROOT / "docs" / "oversee.md").read_text(encoding="utf-8").split("\n## Restart a unit\n", 1)[1].split("\n## ", 1)[0])
-        self.assertIn("after a `restart` ruling, reuse the old worktree and branch as they are and run no `git worktree add`", skill("conduct"))
+        self.assertIn(REUSE, page_part("oversee.md", "Restart a unit\n"))
+        self.assertIn(TO_REUSE, skill("conduct"))
 
     def test_arbiter_step_5_points_to_questions(self):
         five = step(skill("arbiter"), "5. **Route the rest.**")

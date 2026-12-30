@@ -8,6 +8,10 @@ The part `walkthrough` is new in 0.1.13; the part "New in 0.1.13" says what was 
 Version 0.1.11 changed most skill texts after that; the part "New in 0.1.11" says what was not run since.
 Version 0.1.12 added two settings for command-line sides; the part "spar" says what was measured of them.
 
+### New in 0.1.15, not released yet
+
+- The rules in `docs/rare-cases.md` stood in the skills until 0.1.14. Whether a live lead opens that page at the steps that name it was not tried.
+
 ### New in 0.1.14
 
 - No live run of these rules is recorded: which kit's tools a stale main session runs, the scratch files of an implementer, a test unit for a disputed fact in a spar, a deadline for every wait, and the gate's own forms before a gate. They hold by instruction.

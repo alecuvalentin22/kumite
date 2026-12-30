@@ -19,9 +19,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 NEEDS_KIT_ROOT = ("quick-lane", "budget", "oversee", "handover", "kumite", "conduct", "walkthrough")     # skills that run a kit command; the note comes from harnesses/<name>/kit-location.md
-SHORT_NOTE = ("budget", "conduct")     # of these, the skills that get only the part on the kit root, and a pointer to the whole note
-POINTER = ('\n\nThe whole note, with the `Kit:` value (`version` in `plugin.json`) and what to do when the kit root is not there: '
-           'the end of `quick-lane.md`, "Kit location". Read it there if you have not read it in this session.\n')
 MANIFEST = ".claude-plugin/plugin.json"
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:\.?[A-Za-z]|[-+][0-9A-Za-z])[0-9A-Za-z.+-]*)?")     # as in kumite_models/reader.py
 
@@ -72,14 +69,6 @@ def kit_version():
     return version
 
 
-def short_note(note, rel):
-    """The part of a kit-location note on the kit root, with a pointer to the rest."""
-    root, version, _ = note.partition("\n\nKit version.")
-    if not version:
-        raise Refused('%s: no part "Kit version."' % rel)
-    return root + POINTER
-
-
 def compose(front, loaded, text):
     lines = ["%s: %s" % (k, v) for k, v in front.items()]
     return "---\n" + "\n".join(lines) + "\n---\n\n" + loaded + "\n\n" + text
@@ -100,7 +89,7 @@ def outputs():
         for skill, front in fm["skills"].items():
             text = read("kit/skills/%s.md" % skill)
             if skill in NEEDS_KIT_ROOT and note is not None:
-                text = text.rstrip("\n") + "\n" + (short_note(note, base + "kit-location.md") if skill in SHORT_NOTE else note)
+                text = text.rstrip("\n") + "\n" + note
             result[base + skill_fmt % skill] = compose(front, loaded, text)
         for agent, front in fm["agents"].items():
             text = read("kit/agents/%s.md" % agent)

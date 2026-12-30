@@ -1,8 +1,8 @@
 # Rare cases
 
 The skills in `kit/skills/` point here from the step where such a case comes up. Each rule stands here whole: read the
-part that the step names before you act. Files named without a folder are in `kit/skills/`; "the lead" is the one that
-follows the skill. It is text for people and agents: no tool checks that it was followed.
+part that the step names before you act. Skills named without a folder are in `kit/skills/`; `units.md`, `log.md`,
+`next.md` and `intents/` are in the focus folder of the feature. "The lead" is the one that follows the skill. It is text for people and agents: no tool checks that it was followed.
 
 ## Part 1: work on branches that exist already
 
@@ -14,9 +14,9 @@ follows the skill. It is text for people and agents: no tool checks that it was 
 
 ## Part 2: the researcher
 
-`kumite.md`, step 6, points here. When it may start at all, and the owner's word that it needs, stand there.
+`kumite.md`, step 6, points here. When it may start at all, the owner's word that it needs and the check of its web tools stand there.
 
-Before the start the lead checks that the harness holds the agent to its web tools (Claude Code does); where this is not shown, as on Copilot, nothing starts and the answer is `not verified: read-only unavailable`. The lead writes the question, the version in use (read from the lockfile or tag) and the owner's word into its brief, takes its answer's `Loaded kit:` line off (`conduct.md`), writes its answer to a file and runs `python3 <kit>/tools/research_check.py --answer <file>`. A claim goes into a brief only on a `pass`; for `not checked` the lead opens the source itself or leaves the question `not verified`.
+The lead writes the question, the version in use (read from the lockfile or tag) and the owner's word into its brief, takes its answer's `Loaded kit:` line off (`conduct.md`), writes its answer to a file and runs `python3 <kit>/tools/research_check.py --answer <file>`. A claim goes into a brief only on a `pass`; for `not checked` the lead opens the source itself or leaves the question `not verified`.
 
 ## Part 3: the implementer's tool for the check or the commit is denied
 
