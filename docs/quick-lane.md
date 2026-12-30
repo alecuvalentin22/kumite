@@ -27,7 +27,7 @@ Pass the printed value when you start that role (`docs/models.md`).
 1. The lead writes a brief like `examples/lane-brief.md`: the task, a hard list of files, one check
    command, and what done means. It holds the request word for word, or its path, and lists each place where it departs
    from it. A change that is hard to undo or touches security, data or production: a reader of another model family compares
-   the two before any code (`docs/review-rounds.md`, part 5). The brief lists what is promised, with a test for each entry, and what is not
+   the two before any code; with only one family, the single reviewer or the owner does (`docs/review-rounds.md`, part 5). The brief lists what is promised, with a test for each entry, and what is not
    (`docs/review-rounds.md`, "The promise").
 2. The lead asks the models command for the implementer's model and starts the implementer in a new
    worktree with the brief.

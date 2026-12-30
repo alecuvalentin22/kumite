@@ -5,6 +5,8 @@
 > Please add a `--version` flag to `sample-tool`. It prints the name and the version.
 
 Departs from the request: none.
+Read against the request before the code: not needed, the change is easy to undo and touches no security, data or production.
+(Where it is needed: by a reader of another model family; with only one family, by the single reviewer or the owner.)
 
 ## Task
 

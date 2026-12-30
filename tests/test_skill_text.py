@@ -2532,7 +2532,8 @@ class WorkerRulesTests(unittest.TestCase):
     def test_the_launch_step_has_each_of_the_five_rules(self):
         # Wrong version: any one rule gone; a limit that is set and never read back; a smaller number of finished jobs that counts as green.
         self.assertEqual(missing_phrases(self.line("kit/skills/conduct.md", "5. Do not change tooling"), [
-            "**Worker rules**, for an agent's program that starts its own workers: each gets a hard memory limit, read back before it works "
+            "**Worker rules**, for a program an agent wrote for a run (not the repo's suite) with its own workers: "
+            "each gets a hard memory limit, read back before it works "
             "(`ulimit -v`, or Python's `resource.setrlimit`;",
             "each ends after a fixed number of jobs;",
             "a long run is first measured alone for about two minutes: memory per worker, and whether it grows;",
@@ -2542,19 +2543,25 @@ class WorkerRulesTests(unittest.TestCase):
     def test_the_brief_carries_them_and_an_implementer_without_them_starts_no_workers(self):
         self.assertIn('For a unit that starts its own workers it carries the worker rules (`conduct.md`, "Launch", step 5).',
                       self.line("kit/skills/quick-lane.md", "1. **Brief.**"))
-        self.assertEqual(self.line("kit/agents/implementer.md", "- A program of yours"),
-                         "- A program of yours starts its own workers only under your brief's worker rules; "
+        self.assertEqual(self.line("kit/agents/implementer.md", "- A program you wrote"),
+                         "- A program you wrote for a run (not the repo's suite) starts its own workers only under your brief's worker rules; "
                          "with none, run the jobs one after another and say so.")
 
     def test_the_page_says_what_macos_does_with_a_limit_and_what_to_do(self):
         # Wrong versions: a page that calls a small limit enough on macOS; one that goes on after a refused limit.
         self.assertEqual(missing_phrases(" ".join(rare_part(8).split()), [
             "macOS refuses a small limit, and the program then goes on with none.",
+            "The limit counts the address space that a process has from its start,",
+            # Wrong version: a page that says the limit ends the process; the log shows a failed allocation that the test caught.
+            "an allocation then failed with a `MemoryError` before the process held 600 MB. The test caught the error, so the process ran "
+            "on to its normal end.",
+            "The limit makes an allocation fail; that the worker ends then is the duty of the program.",
+            "size = int(subprocess.run([\"ps\", \"-o\", \"vsz=\", \"-p\", str(os.getpid())], capture_output=True, text=True, check=True).stdout) * 1024",
             "set the limit to the present size plus what the worker may use, in the worker itself, before its first job:",
             "limit = size + 300 * 1024 * 1024 resource.setrlimit(resource.RLIMIT_AS, (limit, limit))",
             "Let an error end the worker; never catch it and go on. In a shell write `ulimit -v <kB> && <command>`, not `;`.",
             "Read the limit back, then try it once: one worker that asks for more than the limit, under 1 GB, must fail.",
-            "there is no hard limit: start no workers there, run the jobs one after another.",
+            "If the limit is refused or the try does not fail, there is no hard limit: start no workers there, run the jobs one after another.",
             "Not verified: another macOS version, an Intel Mac, a program that is not Python, and Linux."]), [])
 
 

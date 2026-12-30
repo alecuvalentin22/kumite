@@ -165,15 +165,18 @@ class PromiseTests(TextCase):
 class RequestTests(TextCase):
     """The brief is read against the request: by the reviewer always, by another family before the code for a risky change."""
 
-    UNLISTED = "a departure that the brief does not list, or a missing requirement, is `important`."
-
     def test_the_brief_holds_the_request_and_each_departure(self):
         # Wrong versions: a brief with its own words for the request; a secret copied from it; a departure left for the reader to find.
         self.has(line("kit/skills/quick-lane.md", "1. **Brief.**"),
                  "It holds the request word for word, or its path (with a secret in it: its path, or the value masked), "
-                 'and lists each departure from it (what another unit covers too), or "none".')
+                 'and lists each departure from it (what another unit covers too), or "none"; '
+                 "with no person's request, the finding or decision it comes from. Where the change")
         example = part("examples/lane-brief.md", "## The request, word for word")
-        self.has(example, "> Please add", "Departs from the request: none.")
+        self.has(example, "> Please add", "Departs from the request: none.",
+                 "Read against the request before the code: not needed, the change is easy to undo and touches no security, data or production.",
+                 "(Where it is needed: by a reader of another model family; with only one family, by the single reviewer or the owner.)")
+        self.has(part("docs/quick-lane.md", "## Worked example"),
+                 "It holds the request word for word, or its path, and lists each place where it departs from it.")
 
     def test_a_risky_brief_is_read_by_another_family_before_the_code(self):
         # Wrong versions: a reader of the lead's own family; a reading after the code; one family and nobody reads.
@@ -181,6 +184,15 @@ class RequestTests(TextCase):
                  "Where the change is hard to undo or touches security, data or production, one reader of another family than the lead's "
                  "reads the brief against the request before any code; its findings are settled first. "
                  "With only one family, say so; the single reviewer or the owner reads it.")
+        # Wrong version: a page that names the other family and leaves a lead with one family without a reader.
+        self.has(part("docs/quick-lane.md", "## Worked example"),
+                 "A change that is hard to undo or touches security, data or production: a reader of another model family compares the two "
+                 "before any code; with only one family, the single reviewer or the owner does (`docs/review-rounds.md`, part 5).")
+        self.has(part(PAGE, "## Part 5: the brief against the request"),
+                 "Where the change is hard to undo or touches security, data or production, one reader of another model family reads the "
+                 "brief against the request before any code. With only one family, the lead says so, and the single reviewer or the owner "
+                 "reads it. The findings are settled first. If the two readers of part 4 also get the request and compare it, that is "
+                 "this reading too.")
 
     def test_the_reviewer_gets_the_request_and_labels_what_is_missing(self):
         # Wrong versions: "important" for a missed `must`; a request that nobody could read and a PASS.
@@ -188,18 +200,35 @@ class RequestTests(TextCase):
                  "It gets the request too: an unlisted departure or a missing requirement is `important`.",
                  "whether every `must` line is met (a miss is a `blocker`)")
         self.assertEqual(line("kit/agents/reviewer.md", "- Compare the brief and the change with the request:"),
-                         "- Compare the brief and the change with the request: " + self.UNLISTED + " An unmet `must` stays a `blocker`. "
+                         "- Compare the brief and the change with the request: an unlisted departure or a missing requirement is `important`. "
+                         "What the list gives to a named unit or decision is not missing. An unmet `must` stays a `blocker`. "
                          "Name a request you cannot read as `could not check`.")
         self.has(line("kit/skills/spar.md", "3. **Round 1, blind.**"),
                  "Give both sides the same brief and change, and the request (`quick-lane.md`, step 5).",
-                 "only if it is a blocker, the change contradicts it, or it is `important` against the request;")
+                 # The scope of the spar as it was before 0.1.15; wrong version: the request widens it.
+                 "A finding outside them gets a number only if it is a blocker or the change contradicts it; any other such finding is a "
+                 "nit, or a candidate unit (`split.md`) named in the table, with no number.",
+                 "a departure is a finding on the change's own lines and gets a number. "
+                 "A missing requirement or unlisted departure from the request is one.")
+        self.has(part("docs/quick-lane.md", "## Worked example"),
+                 "starts the reviewer with the change, the brief, the request and that list. A departure from the request that the brief "
+                 "does not list, or a missing requirement, is an `important` finding.")
+        self.has(part("docs/reference.md", "## How the reviewer works"),
+                 "The reviewer also gets the request: a departure from it that the brief does not list, or a missing requirement, is "
+                 "`important` (`docs/review-rounds.md`, part 5).")
 
     def test_the_page_gives_each_case_one_label(self):
         text = part(PAGE, "## Part 5: the brief against the request")
         self.has(text, "| a `must` line of the brief is not met, also when the request asks for the same | `blocker` |",
                  "| the brief or the change departs from the request, and the brief does not list it | `important` |",
-                 "| a requirement of the request is missing, and the brief does not list it as left out | `important` |",
-                 "A listed departure is no approval: a change of goal or scope is still the owner's decision",
+                 "| a requirement of the request is missing, also when the brief only lists it as left out | `important` |",
+                 # Wrong version: a list alone waives what was asked for.
+                 "| a requirement is missing, and the list names the unit that covers it, or the decision that took it out (of the owner, "
+                 "or of whom `Decides:` names) | no finding for this rule |",
+                 "| any other departure that the brief lists | no finding for this rule |",
+                 "`kit/skills/quick-lane.md`, steps 1 and 5, and `kit/agents/reviewer.md` hold the rule.", "So the reviewer reads the request too.",
+                 "Both labels hold a merge. A listed departure is no approval: a change of goal or scope is still the owner's decision "
+                 '(`handover.md`, "Never covered").',
                  "What this does not catch: a request that is wrong or unclear itself, and a risky change that the lead calls small.")
 
 
@@ -210,10 +239,20 @@ class NewDesignTests(TextCase):
                  "Before any test or text is built on the new design, both reviewers (one, with one family) read it: the changed code or "
                  "the decision, what it promises, the evidence so far. They give only counterexamples, simpler forms and weak points of "
                  "the evidence, no verdict. It is no review and no round.")
-        self.has(part(PAGE, "### A new design after the second return"), "They give no verdict. 4. Tests and texts are built after that.",
+        self.has(part(PAGE, "### A new design after the second return"), "asks for a new design when a class of finding comes back a second time. The order is then: 1. The design is changed, or the promise is narrowed by the owner. "
+                 "2. Both reviewers read it. Where only one model family is there, one reads it. They get the changed code or the decision, "
+                 "what it promises, and the evidence so far. "
+                 "3. They answer with counterexamples, simpler forms and weak points of the evidence. They give no verdict. "
+                 "4. Tests and texts are built after that.",
+                 "It is due in a small unit with one reviewer too: work whose class of finding came back twice is no small job any more. "
                  "This reading is no review and counts as no round and no reading in the table above. The commit still needs its own review.")
         self.has(part("kit/agents/reviewer.md", "## Answer format"),
-                 "A design reading whose brief says `no verdict` has none. Else end with exactly one final line, either:")
+                 "A design reading whose brief says `no verdict` has no verdict line, labels or pattern line. "
+                 "Any other keeps the whole format and ends with exactly one final line, either:")
+        self.has(part("docs/reference.md", "## Rounds, repeated findings and accepted residuals"),
+                 "Both reviewers (one, with one model family) read a new design before tests or texts are built on it; that reading gives no verdict.")
+        self.has(part("docs/quick-lane.md", "## Rounds"),
+                 "not another case fix, and both reviewers read the new design before tests or texts are built on it.")
 
 
 class PageTests(TextCase):

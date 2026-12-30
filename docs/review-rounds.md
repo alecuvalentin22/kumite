@@ -148,6 +148,7 @@ order is then:
 3. They answer with counterexamples, simpler forms and weak points of the evidence. They give no verdict.
 4. Tests and texts are built after that.
 
+It is due in a small unit with one reviewer too: work whose class of finding came back twice is no small job any more.
 This reading is no review and counts as no round and no reading in the table above. The commit still needs its own review.
 
 ### A finding that comes back
@@ -206,14 +207,16 @@ cannot show that the brief left out something the user asked for. So the reviewe
 |---|---|
 | a `must` line of the brief is not met, also when the request asks for the same | `blocker` |
 | the brief or the change departs from the request, and the brief does not list it | `important` |
-| a requirement of the request is missing, and the brief does not list it as left out | `important` |
-| a departure that the brief lists | no finding for this rule |
+| a requirement of the request is missing, also when the brief only lists it as left out | `important` |
+| a requirement is missing, and the list names the unit that covers it, or the decision that took it out (of the owner, or of whom `Decides:` names) | no finding for this rule |
+| any other departure that the brief lists | no finding for this rule |
 
 Both labels hold a merge. A listed departure is no approval: a change of goal or scope is still the owner's decision
 (`handover.md`, "Never covered").
 
 Where the change is hard to undo or touches security, data or production, one reader of another model family reads the brief
-against the request before any code. If the two readers of part 4 also get the request and compare it, that is this
+against the request before any code. With only one family, the lead says so, and the single reviewer or the owner reads it.
+The findings are settled first. If the two readers of part 4 also get the request and compare it, that is this
 reading too.
 
 What this does not catch: a request that is wrong or unclear itself, and a risky change that the lead calls small.
