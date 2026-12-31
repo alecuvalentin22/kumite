@@ -2589,7 +2589,7 @@ class HandBackPageTests(unittest.TestCase):
         3: "5faef798089ce2e81a530329caab6e400d6c8b4ab9f724a35f2d5e3f0c1f97d1",
         5: "1e906e808fdeca83e542fec01ad0c394fc906deab9fd14bb6b6c5e180896a761",
         6: "c7289b2e50a23207e855eb7eda587fdea4bcedee1caa8e10ad3b76d6ae54d46c"}
-    ADDED = {6: " with one older than a stop line that shows the wrapper running,"}      # words put in since, each once
+    ADDED = {6: " with one older than a stop line of this or an older hand-back that shows the wrapper running,"}      # words put in since, each once
 
     def test_the_moved_steps_lost_no_word(self):
         for number in MOVED_STEPS:
@@ -2884,7 +2884,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         self.assertEqual(case.partition(" Step 4 has this order here: ")[2], (
             '- Stop: as soon as the gate and the words above permit step 4, call `stopline --before`, then stop the old lead\'s task at once. Stop nothing if the harness or the latest stop line shows the old lead stopped. '
             '- Look: read the state of the old lead and of each listed agent, then look at all their `.exit` files. If an agent that has such a file still runs, wait for its end; step 3 there says what to do when the deadline passes. If the clock does not show a later minute than the time of each file, one that does not come twice that day, wait for it. After each wait do this whole look again. '
-            '- Line: when a whole look asks for no wait, read each state again, then call `stopline --after` at once with these states. If a state or a file is then another than in that look, or if one of the agents runs and the minute in which the look began is over, do this whole look again first; such a repeat is a wait like those of the look, with the same deadline. An answer can still be lost after the look: `docs/not-verified.md`, "handover". '
+            '- Line: when a whole look asks for no wait, read each state and look at the files again, then call `stopline --after` at once with these states. If a state or a file is then another than in that look, or if one of the agents runs and the minute in which the look began is over, do this whole look again first; such a repeat is a wait like those of the look, with the same deadline. An answer can still be lost after the look: `docs/not-verified.md`, "handover". '
             "Then the next lead calls `check` again. If the same line comes back, tell the owner."))
 
     def test_the_two_comparisons_that_a_good_answer_has_to_pass_are_named(self):
@@ -2970,7 +2970,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             (new, 5): ["a state read (step 3, before each new start, or when the session resumes)",
                        "it is saved only after step 4", "it does not poll"],
             (new, 6): ["a wrapper that a stop line shows ended, with no single numeric `.exit` older than that line's time, with one "
-                       "older than a stop line that shows the wrapper running, with one of 124 or above 128, however old, or with more than one answer or `.exit` file, or",
+                       "older than a stop line of this or an older hand-back that shows the wrapper running, with one of 124 or above 128, however old, or with more than one answer or `.exit` file, or",
                        "is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`",
                        "starts again, its process group ended, by the usual rules (`spar.md`, step 2)",
                        "under a fresh tag", "the 8th too, recorded as \"no result\"", "the spar's 6 sessions",

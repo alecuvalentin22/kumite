@@ -4226,7 +4226,7 @@ class TwoMarkers(AddedLines):
                 '`WAIT` and `NO STOP` hold as they stand there, but a new stop line ends a reason `--task=<id>=ended goes against`: so do step 4 also on a `WAIT` whose other reasons, if any, all end in `(no reason to wait: the old lead has ended)`, and on `DONE`. Step 4 has this order here:',
                 '- Stop: as soon as the gate and the words above permit step 4, call `stopline --before`, then stop the old lead\'s task at once. Stop nothing if the harness or the latest stop line shows the old lead stopped.',
                 '- Look: read the state of the old lead and of each listed agent, then look at all their `.exit` files. If an agent that has such a file still runs, wait for its end; step 3 there says what to do when the deadline passes. If the clock does not show a later minute than the time of each file, one that does not come twice that day, wait for it. After each wait do this whole look again.',
-                '- Line: when a whole look asks for no wait, read each state again, then call `stopline --after` at once with these states. If a state or a file is then another than in that look, or if one of the agents runs and the minute in which the look began is over, do this whole look again first; such a repeat is a wait like those of the look, with the same deadline. An answer can still be lost after the look: `docs/not-verified.md`, "handover".'):
+                '- Line: when a whole look asks for no wait, read each state and look at the files again, then call `stopline --after` at once with these states. If a state or a file is then another than in that look, or if one of the agents runs and the minute in which the look began is over, do this whole look again first; such a repeat is a wait like those of the look, with the same deadline. An answer can still be lost after the look: `docs/not-verified.md`, "handover".'):
             self.assertEqual(cases.count(words), 1, words)
         self.assertIn("The newest is `HANDED-BACK` if it is in the folder, else the `HANDED-BACK.<n>` with the highest number that is not cancelled: \"the marker of the "
                       "call\" below, and \"the line\" is the one of its call with the states.", head)
@@ -6069,25 +6069,29 @@ class HandMade(AddedLines):
     def test_the_order_of_case_3_keeps_the_answer_of_a_wrapper_that_has_just_ended(self):
         # The tool compares the time of a7.txt.exit with the minutes of the stop lines, and with nothing else: not before one that shows the wrapper running, and before
         # the first that shows it ended. Each row: that time, then for each stop line the state given to `--after`, its minute, the state of the old lead, and what the
-        # `check` after it says: its exit code, both answers, whether it prints `recover: a7`, the kind of the result. The files are there before the first line is written.
-        saved, lost = (1, "DONE", "NO", False, "saved"), (1, "DONE", "NO", True, "recover")
+        # `check` after it says: its exit code, both answers, each line with `recover:` and each with `- Settled:`, whole, and the kind of the result in the view of that
+        # call. The files are there before the first line is written. Wrong versions: another settling line beside the right `recover:`; `recover:` for another agent.
+        gone, no_result = ["  recover: a7 ended with no valid answer"], "  - Settled: run stopped at hand-back, no result: a7 (stop line %d)"
+        saved = lambda *k: (1, "DONE", "NO", [], ["  - Settled: not resumed a7: its answer counts (stop line %d)" % n for n in k], "saved")      # noqa: E731
+        lost = lambda *k: (1, "DONE", "NO", gone, [no_result % n for n in k], "recover")      # noqa: E731
+        view_of, views = lead_handover.View, []
         self.addCleanup(time.tzset)
         with mock.patch.dict(os.environ, {"TZ": "Europe/Bucharest"}):
             time.tzset()
             for day, second, fold, *lines in (
-                    ("2026-12-22", "12:00:10", 0, ("ended", "12:00", "stopped", lost)), ("2026-12-22", "12:00:10", 0, ("ended", "12:01", "stopped", saved)),
-                    ("2026-12-22", "12:01:01", 0, ("ended", "12:01", "stopped", lost)), ("2026-12-22", "12:01:01", 0, ("ended", "12:02", "stopped", saved)),
-                    ("2026-12-22", "12:01:40", 0, ("ended", "12:01", "stopped", lost)),       # though the file came before the line
-                    ("2026-12-22", "12:01:59", 0, ("running", "12:02", "stopped", (1, "WAIT", "NO", False, "wrapper runs")), ("ended", "12:03", "stopped", lost)),
-                    ("2026-12-22", "12:02:00", 0, ("running", "12:02", "stopped", saved), ("ended", "12:03", "stopped", saved)),
-                    ("2026-12-22", "12:01:59", 0, ("running", "12:01", "stopped", saved)),
-                    ("2026-12-22", "12:01:40", 0, ("ended", "12:01", "running", (1, "STOP NOW", "NO", True, "recover")), ("ended", "12:03", "stopped", lost)),       # `stop failed` first
-                    ("2026-10-25", "03:10:10", 1, ("ended", "03:11", "stopped", lost)), ("2026-10-25", "03:10:10", 1, ("ended", "04:00", "stopped", saved))):     # 03:00 to 03:59 comes twice
+                    ("2026-12-22", "12:00:10", 0, ("ended", "12:00", "stopped", lost(1))), ("2026-12-22", "12:00:10", 0, ("ended", "12:01", "stopped", saved(1))),
+                    ("2026-12-22", "12:01:01", 0, ("ended", "12:01", "stopped", lost(1))), ("2026-12-22", "12:01:01", 0, ("ended", "12:02", "stopped", saved(1))),
+                    ("2026-12-22", "12:01:40", 0, ("ended", "12:01", "stopped", lost(1))),       # though the file came before the line
+                    ("2026-12-22", "12:01:59", 0, ("running", "12:02", "stopped", (1, "WAIT", "NO", [], [], "contrary")), ("ended", "12:03", "stopped", lost(2))),
+                    ("2026-12-22", "12:02:00", 0, ("running", "12:02", "stopped", saved()), ("ended", "12:03", "stopped", saved(2))),
+                    ("2026-12-22", "12:01:59", 0, ("running", "12:01", "stopped", saved())),
+                    ("2026-12-22", "12:01:40", 0, ("ended", "12:01", "running", (1, "STOP NOW", "NO", gone, [no_result % 1], "recover")), ("ended", "12:03", "stopped", lost(1, 2))),       # `stop failed` first
+                    ("2026-10-25", "03:10:10", 1, ("ended", "03:11", "stopped", lost(1))), ("2026-10-25", "03:10:10", 1, ("ended", "04:00", "stopped", saved(1)))):     # 03:00 to 03:59 comes twice
                 shutil.rmtree(self.focus / "stop", ignore_errors=True)
                 self.folder(("HANDED-BACK", 12, self.A7, (), None))
                 self.write("new.txt", "x\n", 100)
                 check = lambda state: run_tool("check", "--focus", self.focus, "--saved", self.saved, "--task", "a7=" + state)[:2]      # noqa: E731
-                self.assertIn("stop the old lead: STOP NOW\n", check("running")[1])
+                self.assertIn("stop the old lead: STOP NOW", check("running")[1].splitlines())
                 stamp = datetime.strptime(day + " " + second, "%Y-%m-%d %H:%M:%S").replace(fold=fold).timestamp()
                 before = "running"
                 for k, (state, line, lead, wanted) in enumerate(lines):
@@ -6098,10 +6102,11 @@ class HandMade(AddedLines):
                             if not k and half == "--before":
                                 for name, text in (("a7.txt", "of a7\n"), ("a7.txt.exit", "0\n")):
                                     os.utime(str(self.write(name, text)), (stamp, stamp))
-                        code, out = check("ended")
-                        kind, text = self.result("HANDED-BACK", "a7")
-                        self.assertEqual((code, *(re.findall("^%s: (.*)$" % words, out, re.M) for words in ("stop the old lead", "next lead can work")), "recover: a7" in out, kind, text),
-                                         (wanted[0], [wanted[1]], [wanted[2]], *wanted[3:], "of a7\n"))
+                        with mock.patch.object(lead_handover, "View", lambda args: views.append(view_of(args)) or views[-1]):
+                            code, out = check("ended")
+                        self.assertEqual((code, *(re.findall("^%s: (.*)$" % words, out, re.M) for words in ("stop the old lead", "next lead can work")),
+                                          *([line for line in out.splitlines() if words in line] for words in ("recover:", "- Settled:")), views[-1].kind(views[-1].marker, "a7")),
+                                         (wanted[0], [wanted[1]], [wanted[2]], *wanted[3:]))
                         before = state
 
     def test_g6_one_agent_in_two_markers(self):
