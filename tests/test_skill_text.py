@@ -2730,6 +2730,25 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         for n, line_at in zip(steps, at):
             self.assertIn(wanted[n][0], lines[line_at], n)
 
+    def test_the_next_lead_looks_at_the_older_markers_and_at_the_charter(self):
+        # What the sentences do is held by the model in tests/test_lead_handover.py, `take_over`. The one on the charter is for a person: no tool compares it.
+        self.assertIn("Else, before its first write, before the rename and before its first start, it calls `<tool> check --marker HANDED-BACK.<n>` for each other "
+                      "marker that `log.md` does not cancel, with `--task` for each agent listed there, read just then. If such a call ends with exit 2, or prints a "
+                      "line that begins with `left to do` and says to write or rename nothing, other than `call check without --marker first`, it does not do that "
+                      "step and tells the main session. With `--task`", self.hand_step("The next lead:", 2))
+        self.assertIn("then each `- Late` line that `check` prints or that the main session hands on from a `stop failed`.", self.hand_step("The next lead:", 4))
+        new = section(read_kit("kit/skills/handover.md"), "### Each new generation")
+        # Wrong version: a charter with another sha256 only makes `next.md` stale, so the lead works from bytes that nobody explained.
+        self.assertIn("Before each step and before you replace `next.md`, compare the sha256 of `charter.md` with the one in `next.md`; if they differ and no dated "
+                      "`## Changes` line explains it, stop and ask the main session. With later log entries, or a sha256 that such a line explains, `next.md` is stale:",
+                      self.one_line(new, "3. "))
+        self.assertIn("Before each step read `charter.md` again and compare it (step 3).", self.one_line(new, "5. "))
+        self.assertNotIn("or another sha256 of `charter.md`, `next.md` is stale", new)
+        self.assertEqual(missing_phrases(not_verified_page("handover"), [
+            "`saved` means a numeric `.exit` older than the stop line and an answer that is not empty.",
+            "A `- Late file` line records a name only, not what the file held, and after the rename no line is asked for a newer file.",
+            "nobody checks who wrote a `## Changes` line, and a charter that is replaced together with the sha256 in `next.md` passes."]), [])
+
     def test_a_cheaper_take_over_is_held_in_its_step(self):
         # Wrong versions: the wait is ended after the last entry; the whole log is read; the size of next.md is checked by nothing.
         text = read_kit("kit/skills/handover.md")
