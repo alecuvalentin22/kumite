@@ -2788,7 +2788,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             "1. The group is each older marker whose call prints a line that forbids, never the newest, less those that step 2 leaves out. Each line that forbids in a call for the group says one of these, in any mix: - The newest `has an open line on agent`, for an agent that the newest lists.",
             "- `the last stop line shows` an agent running and `--task says ended`, or the marker has no stop line, or its latest one is no success.", "Otherwise this permits the entry only. Each line of the newest holds again after it.", "2. Left out of the group is, and stays called:", "Look again after each marker left out, until nothing changes. The lines of those left out go on to hold every other step. With no marker left in the group there is no entry."]),
         ("what may forbid in a call for the newest, and that a true `- Settled:` line goes before the entry of a group", "page", ["For the newest only an open line as in case 2 below, or running and ended as above after a successful latest stop, may forbid.",
-            "While a call for the newest names a marker of the group in an open line, do not offer or write the entry. For one true `- Settled:` line of case 2 for that marker alone, the lines of the group above do not forbid. Begin again at the top after it.",
+            "While a call for the newest names a marker of the group in an open line, do not offer or write the entry. For one true `- Settled:` line of case 2 for that marker alone, the lines of the group above do not forbid. Begin again at the top after it. The next lead's own look at the older markers (`handover.md`, \"The next lead\", step 2) does not hold that line back: your word stands in its place.",
             "- What the step settles, in all calls for the newest only. See also step 1 of the group below."]),
         ("the word of an agent that an open line of the newest named", "page", ["An agent of the group that an open line in a call for the newest named, also one settled since, gets `run again as <step>` or `not known`, never `result used`."]),
         ("an entry of a group that was cut, and that nothing starts then", "page", ["Before the calls look in `log.md` for a line that begins with `- Group:` (step 6 below). Its entry is incomplete if it is visibly cut, also before the first whole name, or if it names a marker that `log.md` does not cancel. Then write and start nothing and tell the owner, though a call can say `YES`. This page has no way on from there: no answer of the owner permits a write or a start under this page. What is done then is the owner's own decision.",
@@ -2803,7 +2803,8 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         ("`result used` only if the log shows where, and for a shared file only where an entry names the agent", "page", ["A file that two agents share proves no result: `result used` for such an agent only where a log entry names its id.", "The word is `result used: <where>`, only if the log shows where, or `run again as <step>`, or `not known`, for a process also while it still runs.",
             "- The first line names the whole group: `- Group: HANDED-BACK.<n>, HANDED-BACK.<n>`. - Then one word for each agent and process of the group, each agent id once: `- agent <id>: <word>` or `- pid <pid>: <word>`.", "Used results can stand on one line: `- result used: <id> entry <n>; <id> entry <n>`.", "- Last, on a line of its own for each marker of the group, `- Cancelled: HANDED-BACK.<n>`."]),
         ("the next `next.md` names each open step, also at a hand-back", "page", [
-            "6. The next lead writes one entry in `log.md`, whole and in one write, and changes no other file:", "7. Each `run again` and `not known` is an open step. The next `next.md` that anyone writes, also at a hand-back, names each, before any start."]),
+            "6. The next lead writes one entry in `log.md`, whole and in one write, and changes no other file:", "7. Each `run again` and `not known` is an open step. The next `next.md` that anyone writes, also at a hand-back, names each, or the entry that lists them, before any start.",
+            "The next lead's own look at the older markers (`handover.md`, \"The next lead\", step 2) does not hold back this one write: your word stands in its place. All else that forbids stays."]),
         ("a late line kept in the notes and handed on", "page", [
             "and keep each `- Late file` line that these calls print, as said below.", "When a call prints a `- Late file` line, copy it word for word into your own notes, beside the saved pair, with the number of "
             "the hand-back. Keep it there until you see it in `log.md`, also when the owner decides on a marker in between. Give it to the next lead, with that number, in your message after the success "
@@ -2811,8 +2812,8 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             "entry goes first.", "Then the next lead writes the late line below a `- Correction:` line for that hand-back, in the entry that `check` asks for, or in one more where it asks for none, and before any start. Do not wait for `check` to print it again. Example: a marker with no agents is renamed and has its correction entry, then `new.txt` is written and a stop fails, and the next stop is good. `check` then says `YES`, does not name `new.txt` and asks for no line on it. A file that is written still later is not named there either."]),
         ("the work looked for before a new run, and whether a later lead ran it again", "page", [
             "Before such a step is started, its work is looked for first (above, the paragraph \"This goes before step 6\").", "An agent or a wrapper that writes, pushes, posts or pays is not run "
-            "again before its work has been looked for:", "or it cannot be seen whether the work was done, the main session decides before any run. It holds also where `brief` or `check` prints `recover:` or orders a new start.",
-            "read in `log.md` whether a later lead ran it again already: if so, it is not started again."]),
+            "again before its work has been looked for:", "or it cannot be seen whether the work was done, the main session decides before any run. It holds also where `brief` or `check` prints `recover:`, or one of them or `focus_doctor.py` orders a new start.",
+            "Before a new start for an older marker's agent or process, read in `log.md` whether a later lead ran it again already: if so, it is not started again."]),
         ("what only `next.md` held goes into the log first", "skill", ["`next.md` alone is replaced; what only it held goes into the log first."]),
         ("the compare of the charter", "skill", ["Before each step and before you replace `next.md`, compare the sha256 of `charter.md` with the one in `next.md`; if they differ and no dated `## Changes` line "
                                                  "explains it, stop and ask the main session.", "Before each step read `charter.md` again and compare it (step 3)."]),
@@ -2852,6 +2853,50 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
                          "with each lead, agent and file, and keep each `- Late file` line that these calls print, as said below. The entry is written only "
                          "if the output of the calls, the group, each case, each state, file and word are the ones of the calls and notes at the offer "
                          "(step 3). On any difference, a new `- Late file` line too, nothing is written: keep the late line and begin again at the top.")
+
+    def test_the_sentences_that_join_the_page_and_the_skills(self):
+        # Each stands once, where it is needed. Wrong version of each: the words before, by which the page and a skill ordered two things.
+        page = read_kit("docs/hand-back.md")
+        part = lambda first, after: " ".join(page.partition(first)[2].partition(after)[0].split())       # noqa: E731
+        head = part("# Hand-back: agents, results and runs with no result\n", "\n## ")
+        self.assertIn('The next lead reads "What `check` says is left to do" before its first call of `check`; the main session reads "Tell the main '
+                      'session" when a line of `check` names it.', head)
+        # right behind step 3: an ordinary failure goes from there to the ladder, which knows no look at the work already done
+        self.assertEqual(part(moved_step(3), "\n### "), 'Before a retry of that ladder, or any other new start in step 3, the look at the work already done comes '
+                         'first: the paragraph "This goes before step 6" below. An entry with a line that settles an agent holds no other field than '
+                         "`- Intent:` and `- Result:`, so no `- Kit:`. `- Kit:` stands in the first entry after it that settles nothing.")
+        self.assertTrue(self.one_line(read_kit("kit/skills/handover.md"), "- `log.md`: ").startswith(
+            "- `log.md`: append-only. The first entry of each generation that settles nothing holds `- Kit: <value>`; the last `Kit:` field counts."))
+        self.assertIn("- a `--task` that goes against the last stop line, for an agent that a later marker lists too and that `log.md` settled for the marker of "
+                      "the call before that later one: only the call for the later marker has the line;", part("What these lines do not see:", "\n## "))
+        self.assertTrue(part("\n## Tell the main session\n", "\n## ").startswith(
+            "This part is for the main session. For this part alone it also reads in `log.md` what the part names, beside the two commands of "
+            "`kit/skills/oversee.md`. The part starts from a line of `check` that says what does not fit and points here."))
+        case = part("\n3. The line has the words `stop line`.", "\n4. ")
+        self.assertTrue(case.endswith(
+            "If the clock does not show a later minute than the time of the file, wait for that minute. Else a saved answer that counts now can be lost. On "
+            "`STOP NOW`, or if the old lead writes or sends anything, nothing of this delays the stop: call `stopline --before` and stop the old lead's task at "
+            "once. This look and its waits then come between that stop and `stopline --after`, whose time the stop line gets. Then the next lead calls `check` "
+            "again. If the same line comes back, tell the owner."), case)
+
+    def test_the_changelog_promises_no_more_than_the_texts(self):
+        # Wrong versions: the words before: each old marker is cancelled, each line goes to the owner, two families always, every `units.md`.
+        log = " ".join(read_kit("CHANGELOG.md").partition("\n## [")[0].split())
+        self.assertEqual(missing_phrases(log, [
+            "A brief holds the request word for word, or its path (with a secret in it: its path, or the value masked), and lists each place where it departs from it.",
+            "a departure that is not listed, or a missing requirement that no other unit and no decision covers, is `important`;",
+            "both reviewers (one, with only one model family) read the new design before tests or texts are built on it, and give no verdict (#33, in part).",
+            "`tools/oversee_check.py` names in one run every bad row and table of each `units.md` that a portfolio row with the right number of cells names, each with "
+            "the full path of the file (#26; limits: `docs/not-verified.md`).",
+            "before each step it calls `check` for every marker that the log does not cancel, and a line that forbids a write or a rename, or an exit 2, holds the step "
+            "back, with the exceptions that stand there.",
+            "With older markers there, also when nothing is grouped, one line more counts them: `older markers: <n>, <m> with an open line; ...`. `--old-markers` prints "
+            "each line on its own and leaves that one out.",
+            "the owner can be asked at a hand-over, in new features too, once for all such markers that the page lets into one entry.",
+            "Once the newest hand-back has its success line, the main session asks you once for all those that `docs/hand-back.md`, \"Tell the main session\", lets into "
+            "one group; one answer and one log entry cancel these. For the others, and before that line, the page can have no way on: `docs/not-verified.md`, "
+            "\"handover\"."]), [])
+        self.assertIn("- The rules in parts 1 to 7 of `docs/rare-cases.md` stood in the skills until 0.1.14.", read_kit("docs/not-verified.md"))
 
     def test_a_cheaper_take_over_is_held_in_its_step(self):
         # Wrong versions: the wait is ended after the last entry; the whole log is read; the size of next.md is checked by nothing.

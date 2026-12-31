@@ -19,9 +19,9 @@ lead_handover.py brief --focus <folder> --saved <count>:<sha256> --harness <name
 
 --task <id>=ended|running|unreadable gives the state the harness shows; repeatable.
 --marker HANDED-BACK.<n> judges an archived marker in place of HANDED-BACK.
---lead-state ended for check and brief: the harness shows that the old lead ended. What only runs is then no reason to
-wait, and in place of YES the first answer is NO STOP: nothing to stop, write the stop line with the two calls it prints.
-A path that cannot be printed whole stands there as <kit>/tools/lead_handover.py or <the --focus of this call>.
+--lead-state ended for check and brief: the harness shows the old lead ended. What only runs is then no reason to wait, and in place
+of YES the first answer is NO STOP: nothing to stop, write the stop line with the two calls it prints, unless another marker's call
+forbids it. A path that cannot be printed whole stands there as <kit>/tools/lead_handover.py or <the --focus of this call>.
 It stops, starts and messages nothing, and writes only what `stopline` says. `check` also prints what is left to do.
 
 The first answer of check reads only the form that `mark` prints: any other line, or one that is missing, gives
@@ -37,13 +37,13 @@ If the spellings of a path lead to more than one file, the `.exit` is not beside
 agents share a file, also as agents of two hand-backs, no answer counts and check says so; nor does one whose `.exit` is
 older than the time of a stop line, of this or an older hand-back, that shows the wrapper running. What cannot be read
 or looked up, or an answer replaced meanwhile, gives exit 2, but the exit code of a run with no result comes first: its
-answer is not opened. A line after the next marker that lists the agent too is of that hand-back only, also when that
-one is cancelled, and one in an entry that began before it is of none; an earlier one that is still open then ends only
-with its `- Cancelled:` line. A marker later than the one of --marker, or a cancelled one later than any that is judged,
-gives exit 2 if it, its line count or its agents cannot be read, if it counts more lines than log.md has, if its name and
-`Log:` line differ in the number, if the number in its file name has over 18 digits, or if it is cancelled and seen to be gone.
-YES can still be false if a cancelled one is gone unseen, vanishes meanwhile, was altered by hand, has another number in an old
-`last log entry:` line or too small a count (HANDED-BACK beside another --marker too). No answer path may be another's `.exit`.
+answer is not opened. A line after the next marker that lists the agent too is of that hand-back only, also when that one is
+cancelled, and one in an entry that began before it is of none; an earlier one that is still open then ends only with its
+`- Cancelled:` line. A marker later than the one of --marker, or a cancelled one later than any that is judged, gives exit 2 if it,
+its line count or its agents cannot be read, if it counts more lines than log.md has, if its name and `Log:` line differ in the
+number, if the number in its file name is 10**18 or more and it has a `Log: entry` line, or if cancelled and seen to be gone. YES
+can still be false if a cancelled one is gone unseen, vanishes meanwhile, was altered by hand, has another number in an old `last
+log entry:` line or too small a count (HANDED-BACK beside another --marker too). No answer path may be another's `.exit`.
 A list that stopline cannot read ends in `stop failed`, outside this tool, and goes back to the owner.
 
 Exit 2: a usage error, or something could not be read, listed, run or written. mark: 0 printed, 1 refused.

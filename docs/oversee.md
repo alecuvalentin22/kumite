@@ -44,7 +44,7 @@ rulings went mostly outside Agora. No record of a run is published.
 | One question for the owner, each with a recommendation | `agora_post` with kind `decision`, audience `everyone`, options and a recommendation, with no named approver: the decider is then the lead's owner, and the main session can read the thread |
 | The owner answers | `agora_decide`; the lead reads the thread and acts only on state `decided` |
 | Replace a dead lead | the owner releases the hand-over; takeover is not used |
-| A hand-over's state, short (rc19) | `agora_status_request`: holder, checkpoint and last note, not the whole thread. It also asks the lead for a progress note, so it is a write. A second request of the same participant within 300 seconds is refused (429, `rate_limited`), also when the lead has answered: then read the thread. A request with no answer proves nothing about the lead. Without Agora: the feature's `next.md`, and of `log.md` only the two commands that the skill allows |
+| A hand-over's state, short (rc19) | `agora_status_request`: holder, checkpoint and last note, not the whole thread. It also asks the lead for a progress note, so it is a write. A second request of the same participant within 300 seconds is refused (429, `rate_limited`), also when the lead has answered: then read the thread. A request with no answer proves nothing about the lead. Without Agora: the feature's `next.md`, and of `log.md` only the two commands that the skill allows; only the part "Tell the main session" of `docs/hand-back.md` has it read the lines that the part names |
 | Wait for one event (rc19) | the events stream: see "Waiting for one Agora event". Without Agora: the end of the agent or of the background command, or the file it writes, with a deadline |
 | End your own open decision, answered elsewhere (rc19) | `agora_withdraw`; the outcome line says where the answer is. Another agent is refused (403), the main session too. `agora_thread_state` is only for discussions and questions; on a decision it is refused (400). Without Agora: the log entry with the answer, and the line `Open decisions:` without it |
 | Live alert to the owner (rc19) | the events stream with `needs_me=true&actionable=true`, and the owner's `agora_inbox`. With `needs_me=true` alone a decision to `everyone` is not announced; the inbox shows it. `actionable` is in the source of rc18 and rc19, not in that of rc14 and rc17. Without Agora: the question in the chat |
@@ -72,7 +72,7 @@ for the file it writes, with a deadline.
 Add `--start <feature> --offered-at <value>` before a lead starts; `--load <n>` sets the load average and
 `--agora down` refuses every start. Exit 0 is ok, 1 a bad row, 2 a file that cannot be read or a usage error, also a table of `units.md` with no state column or more than one, a row there with no state, or an `Agora:` line that is empty or holds only a comment or the template's text, 3 a refused start, also
 when the charter has an `Agora:` line and the `hand-over` cell is `none`: make the hand-over first. Each bad row or table
-of each `units.md` is named in one run, with the full path. A bad row in another feature's file refuses the start too (exit 2), and the line says so. It
+of each `units.md` that a portfolio row with the right number of cells names is named in one run, with the full path. A bad row in another feature's file refuses the start too (exit 2), and the line says so. It
 reads files only and never writes the portfolio. For a feature whose charter has no `Agora:` line, pass `--offered-at none`; the state to write is then `starting (try <n>, offered_at none)`. `- Agora: none` in a charter is the same as no line: only the word `none`, in any case, with nothing behind it; with a comment behind it, it counts as an address. Do not pass `none` for a feature that uses Agora. The template is `examples/portfolio.md`.
 
 ## Waits and their deadlines
@@ -135,7 +135,7 @@ Not proven: whether leads and hand-overs with the new kit's tools work safely be
 
 ## Replacing a lead after a hand-back
 
-`tools/lead_handover.py` does the reading for the main session; its `check` gives two answers, and `--help` has the calls and exit codes. The main session reads both answers and then follows `kit/skills/oversee.md`, "Start or replace a lead"; an answer alone permits nothing.
+`tools/lead_handover.py` does the reading for the main session; its `check` gives two answers, and `--help` has the calls and exit codes. The main session reads both answers and then follows `kit/skills/oversee.md`, "Start or replace a lead"; an answer alone permits nothing. Where a `left to do` line names `docs/hand-back.md`, that part comes first, and its gate holds for the stop line too.
 Before a start the main session adds `; next: dispatching` to the `lead` cell of the portfolio, and then the id of that lead. After the success line, or the answer `DONE`, the cell names only the next lead, or `none` when no next lead starts. Read it before you message a lead.
 The next lead starts no new work before the second answer is `YES`; what it does before that is in `kit/skills/handover.md`, "Hand-back".
 

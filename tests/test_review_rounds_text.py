@@ -197,12 +197,12 @@ class RequestTests(TextCase):
                  "this reading too.")
 
     def test_the_reviewer_gets_the_request_and_labels_what_is_missing(self):
-        # Wrong versions: "important" for a missed `must`; a request that nobody could read and a PASS; a decision of anybody that waives.
+        # Wrong versions: "a missing requirement", also one that another unit covers (part 5 of the page: no finding); "important" for a missed `must`; a request that nobody could read and a PASS; a decision of anybody that waives.
         self.has(line("kit/skills/quick-lane.md", "5. **Review.**"),
-                 "It gets the request too: an unlisted departure or a missing requirement is `important`.",
+                 "It gets the request too: an unlisted departure or uncovered requirement is `important`.",
                  "whether every `must` line is met (a miss is a `blocker`)")
-        self.assertEqual(line("kit/agents/reviewer.md", "- Compare the brief and the change with the request:"),
-                         "- Compare the brief and the change with the request: an unlisted departure or a missing requirement is `important`. "
+        self.assertEqual(line("kit/agents/reviewer.md", "- Compare brief and change with the request:"),
+                         "- Compare brief and change with the request: an unlisted departure or uncovered requirement is `important`. "
                          "An unmet `must` stays a `blocker`. "
                          "Name a request you cannot read as `could not check`.")
         self.has(line("kit/skills/spar.md", "3. **Round 1, blind.**"),

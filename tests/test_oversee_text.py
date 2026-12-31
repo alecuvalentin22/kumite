@@ -137,7 +137,7 @@ class LeadAndAgoraTests(Base):
 
     def test_ruling_needs_named_originator(self):
         self.has(self.lead, "a ruling whose originator the `Agora:` line names")
-        self.has(section(SKILL, "Setup"), "The main session is the only ruling originator")
+        self.has(section(SKILL, "Rulings and stops"), "The main session is the only originator and posts the owner's too.")
 
     def test_outage_lead_starts_nothing(self):
         last = [l for l in self.lead.splitlines() if l.strip()][-1]
@@ -181,7 +181,7 @@ class PortfolioTests(Base):
                  "`dead` to `offered` after the owner's release", "`paused` to `starting` by `--start`")
 
     def test_none_is_literal_and_cells_are_never_empty(self):
-        self.has(self.portfolio, "the literal `none`", "and is never empty", "newest `progress` message",
+        self.has(self.portfolio, "The cell holds the literal `none` when there is none, in any state.", "newest `progress` message",
                  "Only the main session writes `.kumite/portfolio.md`", "Head lines: `leads:`, `units:`, `load:`")
 
     def test_row_keeps_budget_through_a_pause(self):
@@ -459,7 +459,8 @@ class OptionalAgoraTests(Base):
         # Wrong version: "Without Agora: `next.md` and all of `log.md`", which the read set of the main session forbids.
         for heading, call, skill_way, page_way in (
                 ("What the main session reads", "agora_status_request", "`next.md`, the log as below.",
-                 "the feature's `next.md`, and of `log.md` only the two commands that the skill allows |"),
+                 "the feature's `next.md`, and of `log.md` only the two commands that the skill allows; only the part \"Tell the main session\" of "
+                 "`docs/hand-back.md` has it read the lines that the part names |"),
                 ("What the main session reads", "events stream", "the agent's or command's end, or its file, with a deadline.",
                  "the end of the agent or of the background command, or the file it writes, with a deadline |"),
                 ("Questions", "agora_withdraw", "the log entry with the answer, and `Open decisions:` without it.",
@@ -570,6 +571,25 @@ class DocsAndTemplateTests(Base):
         # Both steps of conduct.md that ask for an `Agora:` line send the reader to oversee.md.
         steps = [ln for ln in (ROOT / "kit/skills/conduct.md").read_text(encoding="utf-8").splitlines() if "`Agora:` line" in ln]
         self.assertEqual([("With an `Agora:` line" in ln, "`oversee.md`" in ln.partition("With an `Agora:` line")[2]) for ln in steps], [(True, True)] * 2)
+
+    def test_the_page_says_of_which_units_files_each_bad_row_is_named(self):
+        # Wrong version: "each `units.md`", also one behind a portfolio row with a wrong number of cells, which the tool does not open.
+        self.has(" ".join(USE_PAGE.split()), "Each bad row or table of each `units.md` that a portfolio row with the right number of cells names is "
+                 "named in one run, with the full path.")
+
+    def test_a_left_to_do_line_that_names_the_hand_back_page_comes_before_the_sequence(self):
+        # Wrong version: the stop line is ordered though the call for an older marker forbids it, and nothing here names the page.
+        for path in ("kit/skills/oversee.md", "harnesses/claude-code/composed/skills/oversee/SKILL.md",
+                     "harnesses/copilot/composed/.github/skills/oversee/SKILL.md"):
+            with self.subTest(path=path):
+                part = section((ROOT / path).read_text(encoding="utf-8"), "Start or replace a lead")
+                first, second = [ln for ln in part.splitlines() if ln.startswith("- ")][:2]
+                self.assertTrue(first.endswith(" If `left to do` names `<kit>/docs/hand-back.md`, that part comes first and gates step 4."), first)
+                self.assertTrue(second.startswith("- A lead that hands back is replaced in this order"), second)
+        self.has(section(USE_PAGE, "Replacing a lead after a hand-back"), "an answer alone permits nothing. Where a `left to do` line names "
+                 "`docs/hand-back.md`, that part comes first, and its gate holds for the stop line too.")
+        self.has(" ".join(REFERENCE.split()), "an answer alone permits nothing. What `left to do` names in `docs/hand-back.md` comes first and gates "
+                 "the stop line.")
 
     def test_kit_text_has_no_agora_link(self):
         for path in sorted((ROOT / "kit").rglob("*.md")):

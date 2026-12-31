@@ -3,13 +3,21 @@
 `kit/skills/handover.md` ("Hand-back", "The next lead") points here from its steps 2, 3, 5 and 6. This page holds steps 3,
 5 and 6 whole, with the same numbers. Steps 1, 2, 4 and 7 stand only in the skill, and "step 4" below means that one.
 It is text for people and agents: no tool checks it.
-The parts "Name a background run", "Stop a run" and "The size of the context" are for each lead.
+The parts "Name a background run", "Stop a run" and "The size of the context" are for each lead. The next lead reads "What
+`check` says is left to do" before its first call of `check`; the main session reads "Tell the main session" when a line of
+`check` names it.
 
 ## The next lead
 
 ### When the marker or `next.md` names an agent or a process: read before step 2, agents
 
 3. Agents. For each listed agent it reads the state itself, from the harness or the end of the transcript, not only its result file. Then it settles each that a stop line shows `interrupted` or `unknown`. A `no-file` agent of these that ended before its final answer, with no ordinary failure (out of turns, a tool or model error) and no new start under a fresh tag or run number: log its `Settling` line, resume it at once by its id with only the message `go on`, read its state again, log its `resumed` line if it runs. The agent keeps its row in `next.md`, with the wait "state of <id>". A `Settling` with no `Settled` after it is finished the same way, with a new message only if it still shows ended. One that still runs gets its `resumed` line and no message. A resume is not a start: no new tag, run number or charge. Every other of these gets its `not resumed` line, or step 6's alone; an ordinary failure takes the ladder (`conduct.md`, "When something goes wrong"), and so does a `no-file` agent not of these that ended before its final answer. An agent whose state nobody can read keeps its row and its wait; nothing is started or resumed for it, and the main session is told. An agent that this read shows running, and no stop line `interrupted` or `unknown`, gets one message, only where the harness can: report to the next lead (a repeat after a restart is allowed: it starts nothing). A result by file stays as it is. The old lead's id never gets a message.
+
+Before a retry of that ladder, or any other new start in step 3, the look at the work already done comes first: the paragraph
+"This goes before step 6" below.
+
+An entry with a line that settles an agent holds no other field than `- Intent:` and `- Result:`, so no `- Kit:`. `- Kit:` stands
+in the first entry after it that settles nothing.
 
 ### When the marker or `next.md` names an agent or a process: read before step 2, results
 
@@ -23,8 +31,8 @@ This goes before step 6 and before each other new start. An agent or a wrapper t
 again before its work has been looked for: the file, the commit, the remote branch, the post, the payment. If all of it is
 there, it is not run again, and the log says what was found. If none of it is there, the usual rules hold. If only a part is
 there, or it cannot be seen whether the work was done, the main session decides before any run. It holds also where `brief` or
-`check` prints `recover:` or orders a new start. Before a new start for an older marker's agent, read in `log.md` whether a later
-lead ran it again already: if so, it is not started again.
+`check` prints `recover:`, or one of them or `focus_doctor.py` orders a new start. Before a new start for an older marker's agent
+or process, read in `log.md` whether a later lead ran it again already: if so, it is not started again.
 
 ## What `check` says is left to do
 
@@ -67,6 +75,8 @@ What these lines do not see:
   next lead", step 2);
 - for example: a late file that a call printed while the latest stop line was `stop failed`, once the marker is renamed and the next
   stop is good. The part below says who keeps it;
+- a `--task` that goes against the last stop line, for an agent that a later marker lists too and that `log.md` settled for the
+  marker of the call before that later one: only the call for the later marker has the line;
 - in the part for the main session: what the call for a marker that `log.md` cancels would print, such as a missing stop line;
 - a second `HANDED-BACK` for the same entry: an old success line in `inbox.md` that fits it counts for it.
 
@@ -74,7 +84,8 @@ What these lines do not see:
 
 ## Tell the main session
 
-This part is for the main session. It starts from a line of `check` that says what does not fit and points here.
+This part is for the main session. For this part alone it also reads in `log.md` what the part names, beside the two commands of
+`kit/skills/oversee.md`. The part starts from a line of `check` that says what does not fit and points here.
 
 Before the calls look in `log.md` for a line that begins with `- Group:` (step 6 below). Its entry is incomplete if it is visibly
 cut, also before the first whole name, or if it names a marker that `log.md` does not cancel. Then write and start nothing and tell
@@ -123,7 +134,8 @@ a group. These steps stand in place of the gate for that write:
    For the newest only an open line as in case 2 below, or running and ended as above after a successful latest stop, may forbid.
    While a call for the newest names a marker of the group in an open line, do not offer or write the entry.
    For one true `- Settled:` line of case 2 for that marker alone, the lines of the group above do not forbid. Begin again at the
-   top after it. Otherwise this permits the entry only. Each line of the newest holds again after it.
+   top after it. The next lead's own look at the older markers (`handover.md`, "The next lead", step 2) does not hold that line
+   back: your word stands in its place. Otherwise this permits the entry only. Each line of the newest holds again after it.
 2. Left out of the group is, and stays called:
    - a marker whose old lead still runs: wait for its end, or end it first;
    - a marker with an agent that still runs: wait for its end;
@@ -156,8 +168,12 @@ a group. These steps stand in place of the gate for that write:
 
    All or nothing: an entry that was cut, also inside its first line or before the first whole name, is incomplete (above, before
    the calls).
-7. Each `run again` and `not known` is an open step. The next `next.md` that anyone writes, also at a hand-back, names each, before
-   any start. Before such a step is started, its work is looked for first (above, the paragraph "This goes before step 6").
+
+   The next lead's own look at the older markers (`handover.md`, "The next lead", step 2) does not hold back this one write: your
+   word stands in its place. All else that forbids stays.
+7. Each `run again` and `not known` is an open step. The next `next.md` that anyone writes, also at a hand-back, names each, or
+   the entry that lists them, before any start. Before such a step is started, its work is looked for first (above, the
+   paragraph "This goes before step 6").
 8. Begin again at the top of this part.
 
 If a line still forbids, or a call still ends with exit 2, and neither a wait, nor these steps, nor the step of case 2 or 3 below
@@ -212,7 +228,9 @@ Then the first case that fits:
      stop line shows the old lead stopped.
    - Before step 4 look at the `.exit` file of each listed agent. If one that has such a file still runs, wait for
      its end; step 3 there says what to do when the deadline passes. If the clock does not show a later minute than the time of
-     the file, wait for that minute. Else a saved answer that counts now can be lost.
+     the file, wait for that minute. Else a saved answer that counts now can be lost. On `STOP NOW`, or if the old lead writes or
+     sends anything, nothing of this delays the stop: call `stopline --before` and stop the old lead's task at once. This look and
+     its waits then come between that stop and `stopline --after`, whose time the stop line gets.
 
    Then the next lead calls `check` again. If the same line comes back, tell the owner.
 4. The line has the words `is there already, or cannot be looked at`, or it is any other line that points here: nothing is
