@@ -94,8 +94,9 @@ none that a case below asks for, ended with exit 2 and none prints a line that f
 to write or to rename nothing (also `rename nothing` alone, but not the lines of an order below it). Else nothing is written or
 renamed, also no stop line: tell the owner, with each such line and a Result held back. These do not forbid:
 
-- What the step settles, in all calls for the newest only. The step of case 2 is the write that the next lead makes there: it
-  settles `has an open line on agent`. The step of case 3 is the stop line: it settles `stop line`. No other step settles one.
+- What the step settles, in all calls for the newest only. See also step 1 of the group below. The step of case 2 is the write
+  that the next lead makes there: it settles `has an open line on agent`. The step of case 3 is the stop line: it settles
+  `stop line`. No other step settles one.
 - What says only which call to make, since you made it: `--task is missing` in a call without `--task`, `HANDED-BACK is there: call
   check without --marker first`, and `no marker` if you called the newest by its name.
 
@@ -113,15 +114,16 @@ No stop line is written for an older marker. Only its cancel line can end what i
 in old ones. An exit 2 of any call forbids the offer and the write. One entry cancels all such markers, the group; one marker can be
 a group. These steps stand in place of the gate for that write:
 
-1. The group is each older marker whose call prints a line that forbids, never the newest, less those that step 2 leaves out. One of
-   two cases fits all lines that forbid in the calls for the group and for the newest:
-   - Each line says that the newest `has an open line on agent`, for an agent that the newest lists, and is printed by the call for
-     a marker of the group. For such an older marker, whose own agents are settled, the owner can have it cancelled in `log.md`:
-     that line is written on the owner's word, not held by the gate. If the call for the newest prints such a line, this is case 2
-     below.
-   - Each line says that `the last stop line shows` an agent running and `--task says ended`, or that the marker has no stop line,
-     or that its latest one is no success. The call for the newest may print the first of these three too, if its latest stop line
-     is a success. This permits the entry only; that line holds again after it.
+1. The group is each older marker whose call prints a line that forbids, never the newest, less those that step 2 leaves out.
+   Each line that forbids in a call for the group says one of these, in any mix:
+   - The newest `has an open line on agent`, for an agent that the newest lists.
+   - `the last stop line shows` an agent running and `--task says ended`, or the marker has no stop line, or its latest one is no
+     success.
+
+   For the newest only an open line as in case 2 below, or running and ended as above after a successful latest stop, may forbid.
+   While a call for the newest names a marker of the group in an open line, do not offer or write the entry.
+   For one true `- Settled:` line of case 2 for that marker alone, the lines of the group above do not forbid. Begin again at the
+   top after it. Otherwise this permits the entry only. Each line of the newest holds again after it.
 2. Left out of the group is, and stays called:
    - a marker whose old lead still runs: wait for its end, or end it first;
    - a marker with an agent that still runs: wait for its end;
@@ -141,14 +143,15 @@ a group. These steps stand in place of the gate for that write:
    fact.
 5. "Cancel them." Directly before the one write make each call again, look at case 1 below first, then at steps 1 and 2 with each
    lead, agent and file, and keep each `- Late file` line that these calls print, as said below. The entry is written only if the
-   output of the calls, the group, the case, each state, file and word are the ones of the calls and notes at the offer (step 3).
+   output of the calls, the group, each case, each state, file and word are the ones of the calls and notes at the offer (step 3).
    On any difference, a new `- Late file` line too, nothing is written: keep the late line and begin again at the top.
 6. The next lead writes one entry in `log.md`, whole and in one write, and changes no other file:
    - The first line names the whole group: `- Group: HANDED-BACK.<n>, HANDED-BACK.<n>`.
    - Then one word for each agent and process of the group, each agent id once: `- agent <id>: <word>` or `- pid <pid>: <word>`. The
      word is `result used: <where>`, only if the log shows where, or `run again as <step>`, or `not known`, for a process also while
      it still runs. Used results can stand on one line: `- result used: <id> entry <n>; <id> entry <n>`. A file that two agents share
-     proves no result: `result used` for such an agent only where a log entry names its id.
+     proves no result: `result used` for such an agent only where a log entry names its id. An agent of the group that an open
+     line in a call for the newest named, also one settled since, gets `run again as <step>` or `not known`, never `result used`.
    - Last, on a line of its own for each marker of the group, `- Cancelled: HANDED-BACK.<n>`.
 
    All or nothing: an entry that was cut, also inside its first line or before the first whole name, is incomplete (above, before
@@ -160,7 +163,7 @@ a group. These steps stand in place of the gate for that write:
 If a line still forbids, or a call still ends with exit 2, and neither a wait, nor these steps, nor the step of case 2 or 3 below
 is permitted, this page has no way on: nothing is written, all files stay, and the owner is told each line, each error, and what is
 needed to stop an old lead that may still run. Example: the only stop line of an older marker is `stop failed` and shows an agent
-interrupted, and that agent has no `.exit` file.
+interrupted, and that agent is not listed in the marker.
 
 When a call prints a `- Late file` line, copy it word for word into your own notes, beside the saved pair, with the number of the
 hand-back. Keep it there until you see it in `log.md`, also when the owner decides on a marker in between. Give it to the next
