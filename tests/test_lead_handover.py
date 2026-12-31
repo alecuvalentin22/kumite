@@ -3499,8 +3499,8 @@ class LeftToDo(AddedLines):
 
     def test_the_help_says_that_check_prints_it(self):
         self.assertIn(" `check` also prints what is left to do.\n", lead_handover.__doc__)
-        # Wrong version: the stop line is ordered whatever the call for an older marker says.
-        self.assertIn("nothing to stop, write the stop line with the two calls it prints, unless another marker's call forbids it. ", " ".join(lead_handover.__doc__.split()))
+        # Wrong versions: the stop line is ordered whatever the calls say; only the call for another marker can forbid it.
+        self.assertIn("nothing to stop, write the stop line with the two calls it prints, only when `left to do` and the gate of docs/hand-back.md permit it. ", " ".join(lead_handover.__doc__.split()))
 
     def test_a_number_of_over_18_digits_is_refused_only_in_the_file_name(self):
         # Wrong versions: the texts say it of each later marker, or also of the older form of the line; zeros in front count; a HANDED-BACK with such
@@ -4175,7 +4175,7 @@ class TwoMarkers(AddedLines):
     def test_the_part_that_these_lines_name_is_in_the_docs(self):
         text = (ROOT / "docs" / "hand-back.md").read_text(encoding="utf-8")
         self.assertEqual(self.TELL, 'tell the main session (docs/hand-back.md, "Tell the main session")')
-        self.assertEqual(SOURCE.read_text(encoding="utf-8").count("docs/hand-back.md"), 1)
+        self.assertEqual(SOURCE.read_text(encoding="utf-8").replace(lead_handover.__doc__, "", 1).count("docs/hand-back.md"), 1)      # the help names it too
         self.assertIn("1. Another marker in the folder, cancelled or not, has the same or a higher entry number", " ".join(text.split()))
         self.assertEqual(text.count("\n## Tell the main session\n\nThis part is for the main session. "), 1)
 
@@ -4223,12 +4223,10 @@ class TwoMarkers(AddedLines):
         for words in (
                 "1. Another marker in the folder, cancelled or not, has the same or a higher entry number than the marker of the call, in its file name or in its "
                 "`Log:` line, or that line counts more lines, or one of these cannot be read. Leave all files as they are, start no lead, write no stop line.",
-                "- A new stop line ends a reason `--task=<id>=ended goes against`. So do step 4 also on a `WAIT` whose other reasons, if any, all end in `(no reason "
-                "to wait: the old lead has ended)`, and on `DONE`. Stop nothing if the harness or the latest stop line shows the old lead stopped.",
-                "- Before step 4 look at the `.exit` file of each listed agent. If one that has such a file still runs, wait for its end; step 3 there says what to do "
-                "when the deadline passes. If the clock does not show a later minute than the time of the file, wait for that minute. Else a saved answer that counts "
-                "now can be lost. On `STOP NOW`, or if the old lead writes or sends anything, nothing of this delays the stop: call `stopline --before` and stop the "
-                "old lead's task at once. This look and its waits then come between that stop and `stopline --after`, whose time the stop line gets."):
+                '`WAIT` and `NO STOP` hold as they stand there, but a new stop line ends a reason `--task=<id>=ended goes against`: so do step 4 also on a `WAIT` whose other reasons, if any, all end in `(no reason to wait: the old lead has ended)`, and on `DONE`. Step 4 has this order here:',
+                '- Stop: as soon as the gate and the words above permit step 4, call `stopline --before`, then stop the old lead\'s task at once. Stop nothing if the harness or the latest stop line shows the old lead stopped.',
+                '- Look: read the state of the old lead and of each listed agent, then look at all their `.exit` files. If an agent that has such a file still runs, wait for its end; step 3 there says what to do when the deadline passes. If the clock does not show a later minute than the time of each file, one that does not come twice that day, wait for it. After each wait do this whole look again.',
+                '- Line: when a whole look asks for no wait, call `stopline --after` with its states. If one of them is an agent that runs, call it in the same minute as the look at the files, else look again. Else a saved answer that counts now can be lost.'):
             self.assertEqual(cases.count(words), 1, words)
         self.assertIn("The newest is `HANDED-BACK` if it is in the folder, else the `HANDED-BACK.<n>` with the highest number that is not cancelled: \"the marker of the "
                       "call\" below, and \"the line\" is the one of its call with the states.", head)
@@ -6068,6 +6066,31 @@ class HandMade(AddedLines):
         self.stops("old lead stopped 12: 2026-12-22 10:35 L1 stopped; a7 interrupted")
         self.sees("HANDED-BACK.12 a7=ended", "NO", *self.on(12, self.ALONE, self.form("cut", "a7", 2)), *self.STEPS)
 
+    def test_the_order_of_case_3_keeps_the_answer_of_a_wrapper_that_has_just_ended(self):
+        # The page: the stop, whole looks with their waits, then the line. Each row: when a7.txt.exit is written, the state given to `--after`, the time of the
+        # line, whether the answer counts then. The rows with False are what the page has the main session wait, or look again, for.
+        self.addCleanup(time.tzset)
+        with mock.patch.dict(os.environ, {"TZ": "Europe/Bucharest"}):
+            time.tzset()
+            for day, second, fold, state, line, counts in (
+                    ("2026-12-22", "12:00:10", 0, "ended", "12:00", False), ("2026-12-22", "12:00:10", 0, "ended", "12:01", True),
+                    ("2026-12-22", "12:01:01", 0, "ended", "12:01", False), ("2026-12-22", "12:01:01", 0, "ended", "12:02", True),       # it ended while the first minute was waited for
+                    ("2026-12-22", "12:01:59", 0, "running", "12:02", False), ("2026-12-22", "12:01:59", 0, "running", "12:01", True),      # it ended after the last look
+                    ("2026-10-25", "03:10:10", 1, "ended", "03:11", False), ("2026-10-25", "03:10:10", 1, "ended", "04:00", True)):     # 03:00 to 03:59 comes twice
+                with self.subTest(day=day, second=second, state=state, line=line):
+                    shutil.rmtree(self.focus / "stop", ignore_errors=True)
+                    self.folder(("HANDED-BACK", 12, self.A7, (), None))
+                    self.write("new.txt", "x\n", 100)
+                    check = lambda state: run_tool("check", "--focus", self.focus, "--saved", self.saved, "--task", "a7=" + state)[1]      # noqa: E731
+                    self.assertIn("stop the old lead: STOP NOW\n", check("running"))
+                    for half, clock, given in (("--before", "02:00", ["running"]), ("--after", line, [state, "--lead-state", "stopped"])):
+                        with mock.patch.object(lead_handover, "now", lambda: day + " " + clock):
+                            self.assertEqual(run_tool("stopline", half, "--focus", self.focus, "--lead", "L1", "--task", "a7=" + given[0], *given[1:])[0], 0)
+                    stamp = datetime.strptime(day + " " + second, "%Y-%m-%d %H:%M:%S").replace(fold=fold).timestamp()
+                    for name, text in (("a7.txt", "of a7\n"), ("a7.txt.exit", "0\n")):
+                        os.utime(str(self.write(name, text)), (stamp, stamp))
+                    self.assertEqual("recover: a7" not in check("ended") and self.result("HANDED-BACK", "a7") == ("saved", "of a7\n"), counts)
+
     def test_g6_one_agent_in_two_markers(self):
         self.folder(("HANDED-BACK.2", 2, self.B8, (), "10:10 L1 stopped; b8 running"), ("HANDED-BACK.5", 5, self.B8, (), "10:15 L1 stopped; b8 running"), ("HANDED-BACK.12", 12, (), (), "10:20 L1 stopped"), log=[self.corr(12)])
         self.sees("HANDED-BACK.12", "YES", self.nothing_left())
@@ -6124,6 +6147,8 @@ class HandMade(AddedLines):
         came, went = (sorted(line.partition(":")[0] for line in lines.elements()) for lines in (after[1] - before, before - after[1]))
         self.assertEqual((after[0], came, went), (codes, ["older markers", "rows checked"], ["grouped row 1", "older markers", "rows checked"]))      # the two sums, and the line that the entry ends
         self.assertIn("older markers: 20, 0 with an open line; --old-markers prints each line on its own", after[1])
+        for lines, whole in ((before - after[1], "rows checked: 15 of 16; broken 42, noted 0, warning 0, unreadable 1"), (after[1] - before, "rows checked: 15 of 16; broken 22, noted 0, warning 0, unreadable 1")):       # Wrong version: another count of broken rows after the entry.
+            self.assertEqual([line for line in lines.elements() if line.startswith("rows checked:")], [whole])
 
     def test_known_limits_that_the_docs_name(self):
         # If one of these fails, the limit is gone: change docs/not-verified.md, "handover".

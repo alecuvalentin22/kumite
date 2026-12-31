@@ -165,7 +165,7 @@ broken state, or one `grouped` line for several, with the evidence and the next 
 
 A lead writes one `Kit:` line: the version of the kit it loaded, read from `version` in that kit's `plugin.json`.
 A lead works the value out again before each new unit, because the kit can be updated while the session runs. The line goes in
-the charter, in the first log entry of each lead generation, in each brief and in each `HANDED-BACK` marker.
+the charter, in the first log entry of each lead generation that settles nothing, in each brief and in each `HANDED-BACK` marker.
 
 The first body line of every composed skill and agent is `Loaded kit: <version>`. `python3 tools/build_harness.py` reads the version from `version` in `.claude-plugin/plugin.json`; a manifest it cannot read, or one with no version of the form `<n>.<n>.<n>` (a suffix such as `-rc.1` may follow), stops the build (exit 2) and nothing is written. From these lines a lead can see that the kit was updated in place under a running session. An installed folder alone does not show that the loaded kit is current. The exact comparison is in `kit/skills/quick-lane.md`, "Roles", and `harnesses/<name>/kit-location.md`. The line says which kit a text was composed from; nothing proves that an agent obeys it.
 

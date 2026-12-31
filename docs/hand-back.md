@@ -76,7 +76,7 @@ What these lines do not see:
 - for example: a late file that a call printed while the latest stop line was `stop failed`, once the marker is renamed and the next
   stop is good. The part below says who keeps it;
 - a `--task` that goes against the last stop line, for an agent that a later marker lists too and that `log.md` settled for the
-  marker of the call before that later one: only the call for the later marker has the line;
+  marker of the call before that later one;
 - in the part for the main session: what the call for a marker that `log.md` cancels would print, such as a missing stop line;
 - a second `HANDED-BACK` for the same entry: an old success line in `inbox.md` that fits it counts for it.
 
@@ -222,15 +222,16 @@ Then the first case that fits:
    true, or each true one already stands in `log.md`: tell the owner. If the call prints more than one line with these words,
    nothing is written before you have a true line for each.
 3. The line has the words `stop line`. Follow `kit/skills/oversee.md`, "Start or replace a lead", from step 1, for the marker of
-   the call. `WAIT` and `NO STOP` hold as they stand there, with two additions:
-   - A new stop line ends a reason `--task=<id>=ended goes against`. So do step 4 also on a `WAIT` whose other reasons, if
-     any, all end in `(no reason to wait: the old lead has ended)`, and on `DONE`. Stop nothing if the harness or the latest
-     stop line shows the old lead stopped.
-   - Before step 4 look at the `.exit` file of each listed agent. If one that has such a file still runs, wait for
-     its end; step 3 there says what to do when the deadline passes. If the clock does not show a later minute than the time of
-     the file, wait for that minute. Else a saved answer that counts now can be lost. On `STOP NOW`, or if the old lead writes or
-     sends anything, nothing of this delays the stop: call `stopline --before` and stop the old lead's task at once. This look and
-     its waits then come between that stop and `stopline --after`, whose time the stop line gets.
+   the call. `WAIT` and `NO STOP` hold as they stand there, but a new stop line ends a reason `--task=<id>=ended goes against`: so
+   do step 4 also on a `WAIT` whose other reasons, if any, all end in `(no reason to wait: the old lead has ended)`, and on
+   `DONE`. Step 4 has this order here:
+   - Stop: as soon as the gate and the words above permit step 4, call `stopline --before`, then stop the old lead's task at once.
+     Stop nothing if the harness or the latest stop line shows the old lead stopped.
+   - Look: read the state of the old lead and of each listed agent, then look at all their `.exit` files. If an agent that has such
+     a file still runs, wait for its end; step 3 there says what to do when the deadline passes. If the clock does not show a later
+     minute than the time of each file, one that does not come twice that day, wait for it. After each wait do this whole look again.
+   - Line: when a whole look asks for no wait, call `stopline --after` with its states. If one of them is an agent that runs, call
+     it in the same minute as the look at the files, else look again. Else a saved answer that counts now can be lost.
 
    Then the next lead calls `check` again. If the same line comes back, tell the owner.
 4. The line has the words `is there already, or cannot be looked at`, or it is any other line that points here: nothing is

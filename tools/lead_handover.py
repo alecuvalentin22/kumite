@@ -20,8 +20,9 @@ lead_handover.py brief --focus <folder> --saved <count>:<sha256> --harness <name
 --task <id>=ended|running|unreadable gives the state the harness shows; repeatable.
 --marker HANDED-BACK.<n> judges an archived marker in place of HANDED-BACK.
 --lead-state ended for check and brief: the harness shows the old lead ended. What only runs is then no reason to wait, and in place
-of YES the first answer is NO STOP: nothing to stop, write the stop line with the two calls it prints, unless another marker's call
-forbids it. A path that cannot be printed whole stands there as <kit>/tools/lead_handover.py or <the --focus of this call>.
+of YES the first answer is NO STOP: nothing to stop, write the stop line with the two calls it prints, only when `left to do` and
+the gate of docs/hand-back.md permit it. A path that cannot be printed whole stands there as <kit>/tools/lead_handover.py or
+<the --focus of this call>.
 It stops, starts and messages nothing, and writes only what `stopline` says. `check` also prints what is left to do.
 
 The first answer of check reads only the form that `mark` prints: any other line, or one that is missing, gives

@@ -2867,17 +2867,20 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
                          "`- Intent:` and `- Result:`, so no `- Kit:`. `- Kit:` stands in the first entry after it that settles nothing.")
         self.assertTrue(self.one_line(read_kit("kit/skills/handover.md"), "- `log.md`: ").startswith(
             "- `log.md`: append-only. The first entry of each generation that settles nothing holds `- Kit: <value>`; the last `Kit:` field counts."))
+        self.assertIn("The line goes in the charter, in the first log entry of each lead generation that settles nothing, in each brief and in each `HANDED-BACK` "
+                      "marker.", " ".join(read_kit("docs/reference.md").split()))
         self.assertIn("- a `--task` that goes against the last stop line, for an agent that a later marker lists too and that `log.md` settled for the marker of "
-                      "the call before that later one: only the call for the later marker has the line;", part("What these lines do not see:", "\n## "))
+                      "the call before that later one; - in the part for the main session:", part("What these lines do not see:", "\n## "))
         self.assertTrue(part("\n## Tell the main session\n", "\n## ").startswith(
             "This part is for the main session. For this part alone it also reads in `log.md` what the part names, beside the two commands of "
             "`kit/skills/oversee.md`. The part starts from a line of `check` that says what does not fit and points here."))
+        # One order: the stop, then the looks with their waits, then the line. Wrong versions: a wait before the stop; one look only; a stop of a lead that ended.
         case = part("\n3. The line has the words `stop line`.", "\n4. ")
-        self.assertTrue(case.endswith(
-            "If the clock does not show a later minute than the time of the file, wait for that minute. Else a saved answer that counts now can be lost. On "
-            "`STOP NOW`, or if the old lead writes or sends anything, nothing of this delays the stop: call `stopline --before` and stop the old lead's task at "
-            "once. This look and its waits then come between that stop and `stopline --after`, whose time the stop line gets. Then the next lead calls `check` "
-            "again. If the same line comes back, tell the owner."), case)
+        self.assertEqual(case.partition(" Step 4 has this order here: ")[2], (
+            '- Stop: as soon as the gate and the words above permit step 4, call `stopline --before`, then stop the old lead\'s task at once. Stop nothing if the harness or the latest stop line shows the old lead stopped. '
+            '- Look: read the state of the old lead and of each listed agent, then look at all their `.exit` files. If an agent that has such a file still runs, wait for its end; step 3 there says what to do when the deadline passes. If the clock does not show a later minute than the time of each file, one that does not come twice that day, wait for it. After each wait do this whole look again. '
+            '- Line: when a whole look asks for no wait, call `stopline --after` with its states. If one of them is an agent that runs, call it in the same minute as the look at the files, else look again. Else a saved answer that counts now can be lost. '
+            "Then the next lead calls `check` again. If the same line comes back, tell the owner."))
 
     def test_the_changelog_promises_no_more_than_the_texts(self):
         # Wrong versions: the words before: each old marker is cancelled, each line goes to the owner, two families always, every `units.md`.
