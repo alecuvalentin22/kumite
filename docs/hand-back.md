@@ -133,7 +133,7 @@ in old ones. An exit 2 of any call forbids the offer and the write. These steps 
    each agent and process of that marker, `- agent <id>: <word>` or `- pid <pid>: <word>`. The word is `result used: <where>`,
    only if the log shows where, or `run again as <step>`, or `not known`, for a process also while it still runs.
 7. Each of the last two is an open step. The next `next.md` that anyone writes, also at a hand-back, names each, before any start.
-   Before such a step is started, its work is looked for first (above, the part before step 6 of the next lead's results).
+   Before such a step is started, its work is looked for first (above, the paragraph "This goes before step 6").
 8. Begin again at the top of this part. For a marker that the owner's answer covers already, go on at step 5.
 
 If a line still forbids, or a call still ends with exit 2, and neither a wait, nor these steps, nor the step of case 2 or 3 below

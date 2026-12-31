@@ -2757,20 +2757,25 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
     BY_HAND = [
         ("whether an old lead still runs or cannot be seen", "page", ["- while its old lead still runs: wait for its end, or end it first;", "If it cannot be seen whether that lead ended, say this first: the cancel line does not stop it."]),
         ("what the owner is told, in one message", "page", [
-            "an earlier lead handed over its work, and the file `HANDED-BACK.<n>` that it left holds up the next lead; each agent and process that the file names, what it worked on, its state, "
+            "3. Tell the owner, in words that need no knowledge of this page: an earlier lead handed over its work, and the file `HANDED-BACK.<n>` that it left holds up the next lead; each agent and process that the file names, what it worked on, its state, "
             "and whether it would be run again or stay not known; what each answer leads to.", "One message names all such markers, and one answer can cover them.",
-            "Tell the owner the file names, the entry numbers, the line counts, each agent with its state, and that nothing in the folder is lost while the files stay as they are.",
+            "Tell the owner the file names, the entry numbers, the line counts, each agent with its state, and that nothing in the folder is lost while the files stay as they are. If an agent still runs, say so: none "
+            "of this stops it.",
             "\"This one is right.\" There is no permitted way on from here, in the tool or on this page.", "\"Cancel both.\" This is not safe: never offer it.",
             "If a line still forbids, or a call still ends with exit 2, and neither a wait, nor these steps, nor the step of case 2 or 3 below is permitted, this page has no way on: nothing is "
             "written, all files stay, and the owner is told each line, each error, and what is needed to stop an old lead that may still run."]),
         ("\"I do not know\"", "page", ["4. \"I do not know.\" Nothing is written, all files stay and no lead starts. Look further, as in case 1, and ask again on a new fact.",
-                                     "\"I do not know.\" This is a state with a name, `markers not decided`, and not an end. All files stay as they are and no lead starts."]),
+                                     "\"I do not know.\" This is a state with a name, `markers not decided`, and not an end. All files stay as they are and no lead starts. The main session looks "
+                                     "further, in the harness, the transcripts, `log.md` and `inbox.md`, and asks again when it has found a new fact."]),
+        ("which older marker may be cancelled", "page", [
+            "No stop line is written for an older marker. Only its cancel line can end what its call still forbids, in every feature, not only in old ones.",
+            "1. One of two cases fits whole. The marker to cancel is the older one whose call prints the line, never the newest:"]),
         ("whether each state is still the one that the owner was told", "page", [
             "Take one marker at a time. Directly before the write make each call again, look at case 1 below first, then at the lead, the agents and the files again,",
             "The line is written only if the same case of step 1 still fits, step 2 refuses nothing and each state is the one that the owner was told. Else nothing is written: begin again at the top.",
-            "- while an agent of it still runs: wait for its end;", "For a marker that the owner's answer covers already, go on at step 5."]),
+            "- while an agent of it still runs: wait for its end;", "8. Begin again at the top of this part. For a marker that the owner's answer covers already, go on at step 5."]),
         ("a file in common that cannot be seen, or a shared name with no file there", "page", [
-            "of any other marker that is called here (also `HANDED-BACK` itself if `log.md` cancels it), have an answer file or an `.exit` file in common: by name, by another spelling, by a link, or "
+            "- while an agent of it and an agent with another id, of any other marker that is called here (also `HANDED-BACK` itself if `log.md` cancels it), have an answer file or an `.exit` file in common: by name, by another spelling, by a link, or "
             "as the same file on disk; or if this cannot be seen. The result of one could then count for the other."]),
         ("`result used` only if the log shows where", "page", ["The word is `result used: <where>`, only if the log shows where, or `run again as <step>`, or `not known`, for a process also while it still runs."]),
         ("the next `next.md` names each open step, also at a hand-back", "page", [
@@ -2781,8 +2786,8 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             "line, or with its brief if it starts later. If the stop was good and the next lead has its brief already, hand on a line that you newly see at once. A line that `check` orders alone in an "
             "entry goes first.", "in the entry that `check` asks for, or in one more where it asks for none, and before any start. Do not wait for `check` to print it again."]),
         ("the work looked for before a new run, and whether a later lead ran it again", "page", [
-            "Before such a step is started, its work is looked for first (above, the part before step 6 of the next lead's results).", "An agent or a wrapper that writes, pushes, posts or pays is not run "
-            "again before its work has been looked for:", "or it cannot be seen whether the work was done, the main session decides before any run. It holds also where `brief` or `check` prints `recover:`",
+            "Before such a step is started, its work is looked for first (above, the paragraph \"This goes before step 6\").", "An agent or a wrapper that writes, pushes, posts or pays is not run "
+            "again before its work has been looked for:", "or it cannot be seen whether the work was done, the main session decides before any run. It holds also where `brief` or `check` prints `recover:` or orders a new start.",
             "read in `log.md` whether a later lead ran it again already: if so, it is not started again."]),
         ("what only `next.md` held goes into the log first", "skill", ["`next.md` alone is replaced; what only it held goes into the log first."]),
         ("the compare of the charter", "skill", ["Before each step and before you replace `next.md`, compare the sha256 of `charter.md` with the one in `next.md`; if they differ and no dated `## Changes` line "

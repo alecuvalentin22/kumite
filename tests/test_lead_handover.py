@@ -5155,13 +5155,15 @@ class HandMade(AddedLines):
         "correction": ("skill", "One correction entry, also with nothing to correct: ", ", then each `- Late` line"), "head": ("page", "the late line below a ", " line for that hand-back,"),
         "late": ("page", "When a call prints a ", " line, copy it word for word"), "cut": ("page", "is logged ", ". Its old file is never read,"),
         "Settled": ("page", "It is a ", " line. Only for a `no file` agent"), "Settling": ("page", "before its final answer it can be the ", " line; then step 3"),
-        "open": ("page", "says that the newest ", ", for an agent that the newest lists,"), "case 2": ("page", "2. The line has the words ", ". A line below"),
+        "below": ("page", "A line below ", " that marker is true"), "open": ("page", "says that the newest ", ", for an agent that the newest lists,"), "case 2": ("page", "2. The line has the words ", ". A line below"),
         "shows": ("page", "says that ", " an agent running and"), "ended": ("page", "an agent running and ", ", or that the marker has no stop line,"),
         "running": ("page", "If a line of an older marker says ", ", wait for that agent's end"), "case 3": ("page", "3. The line has the words ", ". Follow"),
         "case 4": ("page", "4. The line has the words ", ", or it is any other line"), "beside": ("page", "in a call without `--task`, ", ", and `no marker` if"),
         "look": ("skill", "says to write or rename nothing, other than ", ", it does not do that step"), "nothing left": ("page", "until the newest's call prints ", " and no call forbids")}
     A7, B8, P7 = ("a7: a7.txt",), ("b8: b8.txt",), ("7: sh run | run.log",)
     OK_2, OK_12, FAILED_2 = "old lead stopped 2: 2026-12-22 10:10 L1 stopped\n", "old lead stopped 12: 2026-12-22 10:20 L1 stopped\n", "stop failed 2: 2026-12-22 10:10 L1 running\n"
+    CORR, CUT = "- Correction: written after hand-back %d, writer not known", "- Settled: run stopped at hand-back, no result: %s (stop line %d)"        # by hand, for `wrote`
+    ALONE, TOGETHER = "in an entry with no other field than Intent and Result", "in one correction entry (after any other new entry run check again: the range changes)"
     DONE_RENAME = "- Result: pass - renamed | new files: as listed (intent 12)"
 
     # -- the driver
@@ -5192,6 +5194,7 @@ class HandMade(AddedLines):
         self.write("inbox.md", stops if inbox is None else inbox, -5)
         for line in log:
             self.adds(line)
+        self.looked = self.text_of("log.md")
 
     def text_of(self, name):
         return (self.focus / name).read_text(encoding="utf-8")
@@ -5201,25 +5204,40 @@ class HandMade(AddedLines):
         log = self.text_of("log.md")
         self.write("log.md", log + "\n" + entry(max(map(int, re.findall(r"^## (\d+) - ", log, re.M))) + 1, *lines))
 
+    def wrote(self, *lines):
+        """What was just written, read back from the log: one entry with these lines, which the row names again by hand. `sees` makes no call before this look."""
+        old, self.looked = self.looked, self.text_of("log.md")
+        self.assertEqual((self.looked[:len(old)], re.sub(r"\A\n## \d+ - 2026-12-23 09:00\n\n", "", self.looked[len(old):])), (old, "\n".join(lines) + "\n"))
+
     def stops(self, line):
         self.write("inbox.md", self.text_of("inbox.md") + line + "\n", -5)
 
-    def renames(self, name, new):
+    def renames(self, name, new, *markers):
+        """MARKERS: the hand-backs that the folder holds then, before the Result is in the log."""
         (self.focus / name).rename(self.focus / new)
+        if markers:
+            self.assertEqual((sorted(p.name for p in self.focus.glob("HANDED-BACK*")), self.text_of("log.md")), (list(markers), self.looked))
 
     def marks(self, name):
         """The lead hands back again: the entry, then what `mark` prints, in the file NAME."""
         self.adds(HAND_BACK)
+        self.wrote("- Intent: lead | run: write HANDED-BACK | at: focus@0123abc | files: HANDED-BACK | stop: marker written")
         code, out, err = run_tool("mark", "--focus", self.focus, "--kit", "0.1.9")
         self.assertEqual((code, err), (0, ""))
         self.write(name, out, 1)
 
     def sees(self, call, answer, *lines, code=None, err=()):
         """One call of the merged tool: the marker and the states; whether the next lead may work; all that is printed for the log, then all from `left to do` on, word for word."""
+        self.assertEqual(self.text_of("log.md"), self.looked, "written, and not looked at")
         name, _, tasks = call.partition(" ")
         got, self.out, errors = run_tool("check", "--focus", self.focus, "--saved", self.saved, *(["--marker", name] if name != "HANDED-BACK" else []), *(["--task", *tasks.split()] if tasks else []))
         self.assertEqual((got, (re.findall("^next lead can work: (.*)$", self.out, re.M) or [None])[0], self.to_write(self.out) + added(self.out)[1], errors.splitlines()),
                          ({"YES": 0, "NO": 1}[answer] if code is None else code, answer, list(lines), list(err)))
+
+    def under(self, name, when, *lines):
+        """In that call each line stood once, below the heading for this marker with this condition."""
+        blocks = re.findall("^" + re.escape(self.form("below")) + r" (\S+), (.*):\n((?:  .*\n)+)", self.out, re.M)
+        self.assertEqual([(n, w, line[2:]) for n, w, body in blocks for line in body.splitlines() if line[2:] in lines], [(name, when, line) for line in lines])
 
     def result(self, name, agent):
         """What the tool makes of the answer of an agent: "saved" if it counts."""
@@ -5241,13 +5259,13 @@ class HandMade(AddedLines):
     @contextlib.contextmanager
     def anyway(self):
         """A copy of the folder, for what is written although the page refuses it."""
-        real, self.focus = self.focus, self.tmp / "anyway"
+        real, looked, self.focus = self.focus, self.looked, self.tmp / "anyway"
         shutil.copytree(str(real), str(self.focus), symlinks=True)
         try:
             yield
         finally:
             shutil.rmtree(str(self.focus))
-            self.focus = real
+            self.focus, self.looked = real, looked
 
     # -- the lines of the tool, with the words of the page in them
     def corr(self, n):
@@ -5301,49 +5319,56 @@ class HandMade(AddedLines):
             self.assertNotIn("a7", self.out)
         with self.anyway():     # with no look at .12
             self.adds(self.corr(14))
-            self.renames("HANDED-BACK", "HANDED-BACK.14")
+            self.wrote(self.CORR % 14)
+            self.renames("HANDED-BACK", "HANDED-BACK.14", "HANDED-BACK.12", "HANDED-BACK.14")
             self.adds(self.DONE_RENAME)
+            self.wrote("- Result: pass - renamed | new files: as listed (intent 12)")
             self.sees("HANDED-BACK.14", "YES", self.nothing_left())
             self.assertNotIn("a7", self.out)
 
     def test_a02_the_agent_ends_before_the_rename(self):
         self.fa2()
         self.adds(self.corr(14))
+        self.wrote(self.CORR % 14)
         self.sees("HANDED-BACK.12 a7=running", "YES", self.beside(12))
         with self.refused():
             self.sees("HANDED-BACK.12 a7=ended", "NO", self.contrary(12, "a7"))
             self.sees("HANDED-BACK", "YES", *self.nth(self.RENAME, 14))
         self.adds(*self.off(12, self.lost("a7")))       # the owner's word
-        self.assertEqual(sorted(p.name for p in self.focus.glob("HANDED-BACK*")), ["HANDED-BACK", "HANDED-BACK.12"])
+        self.wrote("- Cancelled: HANDED-BACK.12", "- agent a7: not known")
         self.sees("HANDED-BACK", "YES", *self.nth(self.RENAME, 14))
         self.assertNotIn("a7", self.out)
-        self.renames("HANDED-BACK", "HANDED-BACK.14")
+        self.renames("HANDED-BACK", "HANDED-BACK.14", "HANDED-BACK.12", "HANDED-BACK.14")
         self.adds(self.DONE_RENAME)
+        self.wrote("- Result: pass - renamed | new files: as listed (intent 12)")
         self.sees("HANDED-BACK.14", "YES", self.nothing_left())
-        self.assertRegex(self.text_of("log.md"), "(?s)%s.*\n%s\n- agent a7: not known\n.*%s" % tuple(map(re.escape, (self.corr(14), "- Cancelled: HANDED-BACK.12", self.DONE_RENAME))))
 
     def test_a03_the_agent_ends_between_the_rename_and_its_result(self):
         self.fa2()
         self.adds(self.corr(14))
-        self.renames("HANDED-BACK", "HANDED-BACK.14")
+        self.wrote(self.CORR % 14)
+        self.renames("HANDED-BACK", "HANDED-BACK.14", "HANDED-BACK.12", "HANDED-BACK.14")
         self.sees("HANDED-BACK.12 a7=running", "YES", self.nothing_left())
         with self.refused():        # the main session holds the Result back
             self.sees("HANDED-BACK.14", "YES", self.nothing_left())
             self.sees("HANDED-BACK.12 a7=ended", "NO", self.contrary(12, "a7"))
-            self.assertNotIn(self.DONE_RENAME, self.text_of("log.md"))
         self.adds(self.DONE_RENAME)     # a lead alone, by step 2: the Result is no point of its three; the look before the start still stops it
+        self.wrote("- Result: pass - renamed | new files: as listed (intent 12)")
         self.sees("HANDED-BACK.12 a7=ended", "NO", self.contrary(12, "a7"))
 
     def test_a04_the_agent_ends_after_the_result(self):
         self.fa2()
         self.adds(self.corr(14))
-        self.renames("HANDED-BACK", "HANDED-BACK.14")
+        self.wrote(self.CORR % 14)
+        self.renames("HANDED-BACK", "HANDED-BACK.14", "HANDED-BACK.12", "HANDED-BACK.14")
         self.adds(self.DONE_RENAME)
+        self.wrote("- Result: pass - renamed | new files: as listed (intent 12)")
         self.sees("HANDED-BACK.12 a7=running", "YES", self.nothing_left())
         with self.refused():        # only a new call, with the state read just then, forbids the start
             self.sees("HANDED-BACK.12 a7=ended", "NO", self.contrary(12, "a7"))
             self.sees("HANDED-BACK.14", "YES", self.nothing_left())
         self.adds(*self.off(12, self.lost("a7")))
+        self.wrote("- Cancelled: HANDED-BACK.12", "- agent a7: not known")
         self.sees("HANDED-BACK.14", "YES", self.nothing_left())
         self.sees("HANDED-BACK.12 a7=ended", "NO", self.contrary(12, "a7"))      # a cancelled marker is still judged if it is called; the page asks for no such call
 
@@ -5370,6 +5395,7 @@ class HandMade(AddedLines):
         self.folder(("HANDED-BACK", 2, (), (), "10:10 L1 stopped"), ("HANDED-BACK.12", 12, self.A7, (), "10:20 L1 stopped; a7 running"), log=[self.corr(2), self.corr(12)])
         with self.anyway():     # case 1 passed over: `.12` cancelled as if it were an older one
             self.adds(*self.off(12))
+            self.wrote("- Cancelled: HANDED-BACK.12")
             self.sees("HANDED-BACK", "YES", *self.nth(self.RENAME, 2))
             self.assertNotRegex(self.out, "a7|HANDED-BACK.12")
 
@@ -5379,8 +5405,10 @@ class HandMade(AddedLines):
             self.sees("HANDED-BACK a7=ended", "YES", *self.nth(self.FIRST, 14))
             self.sees("HANDED-BACK.12 a7=ended", "NO", self.contrary(12, "a7"))
         self.adds(*self.off(12, self.lost("a7")))
+        self.wrote("- Cancelled: HANDED-BACK.12", "- agent a7: not known")
         self.sees("HANDED-BACK a7=ended", "NO", self.corr(14), late(23, 26), *self.STEPS)
         self.adds(self.corr(14), late(23, 26))
+        self.wrote(self.CORR % 14, "- Late lines: 23-26")
         self.sees("HANDED-BACK a7=ended", "YES", *self.nth(self.RENAME, 14))
 
     # -- A8 to A16: the two cases of the cancel line, case 2, the wait, and no way on
@@ -5399,7 +5427,9 @@ class HandMade(AddedLines):
             self.sees("HANDED-BACK.2", "NO", *two, code=2, err=[no_ps])
         with self.anyway():
             self.adds(*self.off(2))
+            self.wrote("- Cancelled: HANDED-BACK.2")
             self.adds(self.corr(3), late(15, 17))
+            self.wrote(self.CORR % 3, "- Late lines: 15-17")
             self.sees("HANDED-BACK", "YES", *self.nth(self.RENAME, 3))      # no call looks at pid 7 any more
             self.assertNotIn("pid 7", self.out)
 
@@ -5422,7 +5452,9 @@ class HandMade(AddedLines):
             self.sees("HANDED-BACK.5", "NO", cut, self.is_open("HANDED-BACK.12", "a7", "HANDED-BACK.5"))
         with self.anyway():
             self.adds(self.form("cancel", 2), self.form("cancel", 5))
+            self.wrote("- Cancelled: HANDED-BACK.2", "- Cancelled: HANDED-BACK.5")
             self.adds(cut)
+            self.wrote(self.CUT % ("a7", 1))
             self.sees("HANDED-BACK.12 a7=ended", "YES", self.nothing_left())
             self.assertNotIn("b8", self.out)
 
@@ -5434,21 +5466,28 @@ class HandMade(AddedLines):
             self.sees("HANDED-BACK.12 a7=ended", "NO", cut, *self.STEPS)
             self.sees("HANDED-BACK.2 b8=ended", "NO", cut, self.is_open("HANDED-BACK.12", "a7", "HANDED-BACK.2"))
         self.adds(*self.off(2, self.form("agent", "b8", self.form("again", "step 4"))))
+        self.wrote("- Cancelled: HANDED-BACK.2", "- agent b8: run again as step 4")
         self.sees("HANDED-BACK.12 a7=ended", "NO", cut, self.corr(12), late(20, 23), *self.STEPS)
         self.adds(cut)
+        self.wrote(self.CUT % ("a7", 1))
         self.adds(self.corr(12), late(20, 27))
+        self.wrote(self.CORR % 12, "- Late lines: 20-27")
         self.sees("HANDED-BACK.12 a7=ended", "YES", self.nothing_left())
         self.assertNotIn("b8", self.out)
         # F5: b8 is not settled. The newest prints a line too: case 2, no cancel line; the line of case 2 alone in its entry.
         self.folder(old, bare, log=[cut])
         both = self.form("cut", "b8", 1)
-        self.assertTrue(both.startswith(self.form("Settled")))
+        self.assertEqual(self.form("Settled"), "- Settled:")
         with self.refused():
             self.sees("HANDED-BACK.12 a7=ended", "NO", both, self.is_open("HANDED-BACK.2", "b8", "HANDED-BACK.12"))
+            self.under("HANDED-BACK.2", self.ALONE, both)
             self.sees("HANDED-BACK.2 b8=ended", "NO", both, *self.STEPS)
+            self.under("HANDED-BACK.2", self.ALONE, both)
         with self.anyway():     # the newest cancelled in place of it: YES for the older hand-back
             self.adds(*self.off(12))
+            self.wrote("- Cancelled: HANDED-BACK.12")
             self.adds(both)
+            self.wrote(self.CUT % ("b8", 1))
             self.sees("HANDED-BACK.2 b8=ended", "YES", self.nothing_left())
             self.assertNotRegex(self.out, "a7|HANDED-BACK.12")
 
@@ -5456,12 +5495,15 @@ class HandMade(AddedLines):
         cut, own = self.form("cut", "b8", 1), self.form("cut", "a7", 1)
         old, new = ("HANDED-BACK.2", 2, self.B8, (), "10:10 L1 stopped; b8 interrupted"), ("HANDED-BACK.12", 12, self.A7, (), "10:20 L1 stopped; a7 interrupted")
         self.folder(old, new, log=[own])
-        self.sees("HANDED-BACK.12 a7=ended", "NO", cut, self.is_open("HANDED-BACK.2", "b8", "HANDED-BACK.12"))
-        self.sees("HANDED-BACK.2 b8=ended", "NO", cut, *self.STEPS)
+        for call, last in (("HANDED-BACK.12 a7=ended", [self.is_open("HANDED-BACK.2", "b8", "HANDED-BACK.12")]), ("HANDED-BACK.2 b8=ended", self.STEPS)):
+            self.sees(call, "NO", cut, *last)
+            self.under("HANDED-BACK.2", self.ALONE, cut)
         self.adds(cut)      # case 2: the line that both print, alone in its entry
+        self.wrote(self.CUT % ("b8", 1))
         for call in ("HANDED-BACK.12 a7=ended", "HANDED-BACK.2 b8=ended"):
             self.sees(call, "NO", self.corr(12), late(23, 25), *self.STEPS)
         self.adds(self.corr(12), late(23, 25))
+        self.wrote(self.CORR % 12, "- Late lines: 23-25")
         self.sees("HANDED-BACK.12 a7=ended", "YES", self.nothing_left())
         self.assertNotIn("- Cancelled:", self.text_of("log.md"))
         self.folder(old, new, ("HANDED-BACK.14", 14, (), (), "10:30 L1 stopped"), settled=[own])
@@ -5477,25 +5519,32 @@ class HandMade(AddedLines):
             self.sees("HANDED-BACK.12", "NO", *self.STEPS)
         with self.anyway():
             self.adds(*self.off(2, self.lost("b8")))
+            self.wrote("- Cancelled: HANDED-BACK.2", "- agent b8: not known")
             self.sees("HANDED-BACK.12", "NO", *self.STEPS)      # the cancel line ends nothing, and there is still no line to write
             self.assertIn("agent a7: `interrupted` in stop line 1, not settled in log.md, not listed in the marker", self.out)
 
     def test_a14_an_agent_with_no_file_that_was_cut_before_its_answer(self):
         resume, runs, whole = "- Settling: resume b8 (stop line 1)", "- Settled: resumed b8: running (stop line 1)", "- Settled: not resumed b8: it ended with its final answer (stop line 1)"
         cut = self.form("cut", "b8", 1)
-        self.assertTrue(resume.startswith(self.form("Settling")))
+        self.assertEqual(self.form("Settling"), "- Settling:")
         self.folder(("HANDED-BACK.2", 2, ("b8: no file",), (), "10:10 L1 stopped; b8 interrupted"), ("HANDED-BACK.12", 12, (), (), "10:20 L1 stopped"), log=[self.corr(12)])
         other = self.is_open("HANDED-BACK.2", "b8", "HANDED-BACK.12")
         self.sees("HANDED-BACK.12", "NO", resume, runs, whole, other)
         self.sees("HANDED-BACK.2 b8=ended", "NO", resume, whole, *self.STEPS)       # the state says which of the two is true
+        self.under("HANDED-BACK.2", "before a resume of agent b8", resume)
+        self.under("HANDED-BACK.2", "if agent b8 ended with its final answer; for another reason not to resume it, that reason", whole)
         with self.anyway():     # the wrong one: b8 had no final answer
             self.adds(whole)
+            self.wrote("- Settled: not resumed b8: it ended with its final answer (stop line 1)")
             self.sees("HANDED-BACK.12", "YES", self.nothing_left())
             self.assertNotIn("b8", self.out)
         self.adds(resume)
+        self.wrote("- Settling: resume b8 (stop line 1)")
         self.sees("HANDED-BACK.12", "NO", cut, resume, runs, whole, other)       # `Settling` settles nothing yet; then b8 runs
         self.sees("HANDED-BACK.2 b8=running", "NO", runs, *self.STEPS)
+        self.under("HANDED-BACK.2", "if agent b8 runs, also after a resume", runs)
         self.adds(runs)
+        self.wrote("- Settled: resumed b8: running (stop line 1)")
         self.sees("HANDED-BACK.12", "YES", self.nothing_left())
 
     def test_a15_a_failed_stop_that_shows_an_agent_interrupted(self):
@@ -5503,11 +5552,14 @@ class HandMade(AddedLines):
         self.folder(("HANDED-BACK.2", 2, self.A7, (), None), new, inbox=self.FAILED_2.replace("running", "running; a7 interrupted") + self.OK_12)
         with self.refused():        # both print the line on a7. The stop line of `.2` forbids it: case 2 settles nothing in the call for `.2`
             self.sees("HANDED-BACK", "NO", self.corr(12), "- Cancelled: HANDED-BACK.2", cut, self.is_open("HANDED-BACK.2", "a7", "HANDED-BACK"))
+            self.under("HANDED-BACK.2", self.ALONE, cut)
             self.sees("HANDED-BACK.2 a7=ended", "NO", cut, self.no_stop(2, "stop line 1 is `stop failed`"))
+            self.under("HANDED-BACK.2", self.ALONE, cut)
         self.folder(("HANDED-BACK.2", 2, self.A7, (), "10:10 L1 stopped; a7 interrupted"), new)     # control: a good stop
         self.sees("HANDED-BACK", "NO", cut, self.is_open("HANDED-BACK.2", "a7", "HANDED-BACK"))
         self.sees("HANDED-BACK.2 a7=ended", "NO", cut, self.beside(2))
         self.adds(cut)
+        self.wrote(self.CUT % ("a7", 1))
         self.sees("HANDED-BACK", "NO", self.corr(12), late(19, 21), *self.STEPS)
         self.sees("HANDED-BACK.2 a7=ended", "YES", self.beside(2))
 
@@ -5543,11 +5595,14 @@ class HandMade(AddedLines):
                     self.assertNotEqual(self.result("HANDED-BACK", "a7"), "saved")
                 with self.anyway():
                     self.adds(*self.off(2, self.lost("b-8")))
+                    self.wrote("- Cancelled: HANDED-BACK.2", "- agent b-8: not known")
                     self.sees("HANDED-BACK a7=ended", "NO", *wrong, self.corr(3), late(20, 23), *self.STEPS)
                     self.assertEqual(self.result("HANDED-BACK", "a7") == "saved", bool(files))
                     for line in wrong:
                         self.adds(line)
+                        self.wrote("- Settled: not resumed a7: its answer counts (stop line 1)")
                     self.adds(self.corr(3), late(20, 23 + 4 * len(wrong)))
+                    self.wrote(self.CORR % 3, "- Late lines: 20-%d" % (27 if files else 23))
                     self.sees("HANDED-BACK a7=ended", "YES", *self.nth(self.RENAME, 3))
 
     def test_a18_a_file_in_common_by_another_way(self):
@@ -5556,18 +5611,26 @@ class HandMade(AddedLines):
                                           ("b8: b8.txt", "a7: a7.txt", own, os.symlink), ("b8: b8.txt", "a7: a7.txt", own, os.link)):
             with self.subTest(theirs=theirs, link=link):
                 self.of_bare_3(theirs, ours, files)
-                if link:        # a7's `.exit` file is that of b8
-                    link("b8.txt.exit" if link is os.symlink else str(self.focus / "b8.txt.exit"), str(self.focus / "a7.txt.exit"))
+                def join():     # a7's `.exit` file is that of b8
+                    if link:
+                        (self.focus / "a7.txt.exit").unlink(missing_ok=True)
+                        link("b8.txt.exit" if link is os.symlink else str(self.focus / "b8.txt.exit"), str(self.focus / "a7.txt.exit"))
+                join()
                 with self.refused():
                     self.sees("HANDED-BACK.2 b8=ended", "NO", self.corr(2), late(11, 17), self.no_stop(2))
                     self.sees("HANDED-BACK a7=ended", "NO", self.corr(3), "- Cancelled: HANDED-BACK.2", self.corr(2), late(11, 17), *self.STEPS)
                     self.assertNotEqual(self.result("HANDED-BACK", "a7"), "saved")
-                self.adds(*self.off(2, self.lost("b8")))        # written anyway, in the folder itself: a copy would part a hard link
-                self.sees("HANDED-BACK a7=ended", "NO", self.COUNTS, self.corr(3), late(19, 22), *self.STEPS)
-                self.assertEqual(self.result("HANDED-BACK", "a7"), "saved")
-                self.adds(self.COUNTS)
-                self.adds(self.corr(3), late(19, 26))
-                self.sees("HANDED-BACK a7=ended", "YES", *self.nth(self.RENAME, 3))
+                with self.anyway():
+                    join()
+                    self.adds(*self.off(2, self.lost("b8")))
+                    self.wrote("- Cancelled: HANDED-BACK.2", "- agent b8: not known")
+                    self.sees("HANDED-BACK a7=ended", "NO", self.COUNTS, self.corr(3), late(19, 22), *self.STEPS)
+                    self.assertEqual(self.result("HANDED-BACK", "a7"), "saved")
+                    self.adds(self.COUNTS)
+                    self.wrote("- Settled: not resumed a7: its answer counts (stop line 1)")
+                    self.adds(self.corr(3), late(19, 26))
+                    self.wrote(self.CORR % 3, "- Late lines: 19-26")
+                    self.sees("HANDED-BACK a7=ended", "YES", *self.nth(self.RENAME, 3))
         self.of_bare_3("a7: x.txt", "a7: x.txt", self.X)        # control: the same agent in both is no such case
         self.sees("HANDED-BACK.2 a7=ended", "NO", self.corr(2), late(11, 17), self.no_stop(2))
 
@@ -5577,19 +5640,24 @@ class HandMade(AddedLines):
         self.sees("HANDED-BACK.2 b8=ended", "NO", cut, self.no_stop(2))
         with self.anyway():     # the form of a settling line in the entry: the tool takes it for the open line of the newest
             self.adds(*self.off(2, cut))
+            self.wrote("- Cancelled: HANDED-BACK.2", self.CUT % ("b8", 1))
             self.sees("HANDED-BACK.12 b8=ended", "NO", self.corr(12), late(19, 22), *self.STEPS)
             self.adds(self.corr(12), late(19, 22))
+            self.wrote(self.CORR % 12, "- Late lines: 19-22")
             self.sees("HANDED-BACK.12 b8=ended", "YES", self.nothing_left())
-        for word in (self.form("unknown"), self.form("again", "step 4"), self.form("used", "out/b8.txt")):
+        for word, literal in ((self.form("unknown"), "not known"), (self.form("again", "step 4"), "run again as step 4"), (self.form("used", "out/b8.txt"), "result used: out/b8.txt")):
             with self.anyway():     # the three words of the page leave b8 of the newest open
                 self.adds(*self.off(2, self.form("agent", "b8", word)))
+                self.wrote("- Cancelled: HANDED-BACK.2", "- agent b8: " + literal)
                 self.sees("HANDED-BACK.12 b8=ended", "NO", cut, self.corr(12), late(19, 22), *self.STEPS)
         # an open line is of one marker, one agent and one stop line
         self.folder(("HANDED-BACK.2", 2, self.B8, (), "10:10 L1 stopped; b8 interrupted\nold lead stopped 2: 2026-12-22 10:12 L1 stopped; b8 interrupted"), ("HANDED-BACK", 12, (), (), "10:20 L1 stopped"))
         self.sees("HANDED-BACK.2 b8=ended", "NO", cut, self.form("cut", "b8", 2), self.beside(2))
         self.adds(cut)
+        self.wrote(self.CUT % ("b8", 1))
         self.sees("HANDED-BACK.2 b8=ended", "NO", self.form("cut", "b8", 2), self.beside(2))
         self.adds(self.form("cut", "b8", 2))
+        self.wrote(self.CUT % ("b8", 2))
         self.sees("HANDED-BACK.2 b8=ended", "YES", self.beside(2))
         self.folder(("HANDED-BACK.2", 2, self.B8, (), "10:10 L1 stopped; b8 interrupted"), new, log=[cut])      # settled for `.12` alone
         self.sees("HANDED-BACK.12 b8=ended", "NO", self.corr(12), "- Cancelled: HANDED-BACK.2", self.is_open("HANDED-BACK.2", "b8", "HANDED-BACK.12"))
@@ -5605,6 +5673,7 @@ class HandMade(AddedLines):
             self.sees("HANDED-BACK.12 a7=ended", "NO", self.contrary(12, "a7"))
         b8 = self.form("agent", "b8", self.form("again", "step 4"))
         self.adds(*self.off(2, b8))
+        self.wrote("- Cancelled: HANDED-BACK.2", "- agent b8: run again as step 4")
         with self.refused():        # one marker at a time: `.12` still forbids each step, also a hand-back
             self.sees("HANDED-BACK.14", "YES", self.nothing_left())
             self.sees("HANDED-BACK.12 a7=ended", "NO", self.contrary(12, "a7"))
@@ -5612,11 +5681,12 @@ class HandMade(AddedLines):
             self.marks("HANDED-BACK")
             self.sees("HANDED-BACK.12 a7=ended", "NO", self.contrary(12, "a7"))
         self.adds(*self.off(12, self.lost("a7")))
+        self.wrote("- Cancelled: HANDED-BACK.12", "- agent a7: not known")
         self.assertEqual(self.text_of("next.md"), late_next)        # the cancel entries change no other file
         self.sees("HANDED-BACK.14", "YES", self.nothing_left())
         self.assertNotRegex(self.out, "a7|b8|next.md")      # no call names an open step or the note: the log and `next.md` alone keep them
         self.adds("- From next.md: " + note.strip())
-        self.assertIn(note.strip(), self.text_of("log.md"))     # before `next.md` is replaced
+        self.wrote("- From next.md: - the old lead: b8 waits for the owner")
         self.assertEqual(self.text_of("next.md"), late_next)
         self.write("next.md", NEXT + b8 + "\n" + self.lost("a7") + "\n")
         self.assertEqual(self.text_of("next.md"), "# Next\n- agent b8: run again as step 4\n- agent a7: not known\n")       # before `mark`
@@ -5631,15 +5701,16 @@ class HandMade(AddedLines):
                 self.folder(("HANDED-BACK.2", 2, self.B8, self.P7, None), ("HANDED-BACK.12", 12, (), (), "10:20 L1 stopped"), first=[shown], log=[self.corr(12)])
                 self.pids = {"7": ("running", "sh run")}
                 self.sees("HANDED-BACK.2 b8=ended", "NO", self.no_stop(2))
+                self.assertIn("\nnote: pid 7 runs: sh run | in the marker: ", self.out)
                 self.adds(*self.off(2, self.form("agent", "b8", word), self.form("pid", "7", self.form("unknown"))))
-                self.assertIn("\n- Cancelled: HANDED-BACK.2\n- agent b8: %s\n- pid 7: not known\n" % literal, self.text_of("log.md"))
+                self.wrote("- Cancelled: HANDED-BACK.2", "- agent b8: " + literal, "- pid 7: not known")
                 self.sees("HANDED-BACK.12", "YES", self.nothing_left())
                 self.assertNotRegex(self.out, "b8|pid 7")       # also with a process that still runs, and with no evidence for the word: no call says so
 
     # -- A22 to A24: a late file that no later call names
     def test_a22_a_late_file_between_the_offer_and_the_write(self):
         line = self.form("late") + ": late.txt"
-        self.assertTrue(self.corr(2).startswith(self.form("head")))
+        self.assertEqual(self.form("head"), "- Correction:")
         for agents, state, inbox, why in (((), "", self.OK_12, "no stop line of this marker in inbox.md"), ((), "", self.FAILED_2 + self.OK_12, "stop line 1 is `stop failed`"),
                                           (self.B8, " b8=ended", self.OK_2 + self.OK_12, "stop line 1 leaves out b8")):
             with self.subTest(why=why):
@@ -5649,12 +5720,14 @@ class HandMade(AddedLines):
                 with self.refused():        # directly before the write: the one call that names it
                     self.sees("HANDED-BACK.12", "NO", "- Cancelled: HANDED-BACK.2", *self.STEPS)
                     self.sees("HANDED-BACK.2" + state, "NO", self.corr(2), line, self.no_stop(2, why))
+                    self.under("HANDED-BACK.2", self.TOGETHER, self.corr(2), line)
                 self.adds(*self.off(2, *[self.lost("b8")] * len(agents)))
+                self.wrote("- Cancelled: HANDED-BACK.2", *["- agent b8: not known"] * len(agents))
                 self.sees("HANDED-BACK.12", "YES", self.nothing_left())     # not kept: YES, and no name
                 self.assertNotIn("late.txt", self.out)
                 self.adds(self.corr(2), line)       # kept: below the line of ITS hand-back, not that of `.12`
+                self.wrote(self.CORR % 2, "- Late file: late.txt")
                 self.sees("HANDED-BACK.12", "YES", self.nothing_left())
-                self.assertIn("\n- Correction: written after hand-back 2, writer not known\n- Late file: late.txt\n", self.text_of("log.md"))
 
     def test_a23_a_late_file_under_a_failed_stop_after_the_rename(self):
         line, cut = self.form("late") + ": new.txt", self.form("cut", "a7", 3)
@@ -5663,8 +5736,9 @@ class HandMade(AddedLines):
                 state = " a7=ended" * len(agents)
                 self.folder(("HANDED-BACK", 12, agents, (), "10:20 L1 stopped" + was), log=[self.corr(12)])
                 self.sees("HANDED-BACK" + state.replace("ended", "running"), "YES", *self.RENAME)
-                self.renames("HANDED-BACK", "HANDED-BACK.12")
+                self.renames("HANDED-BACK", "HANDED-BACK.12", "HANDED-BACK.12")
                 self.adds(self.DONE_RENAME)
+                self.wrote("- Result: pass - renamed | new files: as listed (intent 12)")
                 self.write("new.txt", "x\n")
                 self.sees("HANDED-BACK.12" + state.replace("ended", "running"), "YES", self.nothing_left())     # a good stop: no call asks for the file
                 self.stops("stop failed 12: 2026-12-22 10:30 L1 running" + was)
@@ -5674,13 +5748,14 @@ class HandMade(AddedLines):
                 self.assertNotIn("new.txt", self.out)
                 for order in orders:        # alone in its entry, and first
                     self.adds(order)
+                    self.wrote(self.CUT % ("a7", 3))
                 self.sees("HANDED-BACK.12" + state, "YES", self.nothing_left())
                 self.assertEqual("recover: a7" in self.out, bool(agents))       # above YES: no word on whether a7's work is there already
                 self.adds(self.corr(12), line)
+                self.wrote(self.CORR % 12, "- Late file: new.txt")
                 self.write("later.txt", "x\n", 1)
                 self.sees("HANDED-BACK.12" + state, "YES", self.nothing_left())
                 self.assertNotIn("later.txt", self.out)
-                self.assertEqual(self.text_of("log.md").count("\n%s\n%s\n" % (self.corr(12), line)), 1)
 
     def test_a24_a_late_file_that_one_call_names_after_a_good_stop(self):
         line, cut = self.form("late") + ": late.txt", self.form("cut", "a7", 1)
@@ -5691,14 +5766,28 @@ class HandMade(AddedLines):
         self.renames("late.txt", "../late.txt")
         self.sees("HANDED-BACK a7=ended", "NO", self.form("cut", "a7", 2), *self.STEPS)      # the name is in no call any more
         self.assertNotIn("late.txt", self.out)
+        self.adds(self.form("cut", "a7", 2))
+        self.wrote(self.CUT % ("a7", 2))
+        self.sees("HANDED-BACK a7=ended", "YES", *self.FIRST)
+        self.adds(self.corr(12))
+        self.wrote(self.CORR % 12)
+        self.sees("HANDED-BACK a7=ended", "YES", *self.RENAME)
+        self.adds(self.corr(12), line)      # handed on only now: one more such entry before the rename, and the tool takes it
+        self.wrote(self.CORR % 12, "- Late file: late.txt")
+        self.sees("HANDED-BACK a7=ended", "YES", *self.RENAME)
         self.folder(("HANDED-BACK.2", 2, self.A7, (), "10:10 L1 stopped; a7 interrupted"), ("HANDED-BACK", 12, (), (), "10:20 L1 stopped"))      # case 2
         self.write("late.txt", "x\n")
         self.sees("HANDED-BACK", "NO", self.corr(12), line, cut, self.is_open("HANDED-BACK.2", "a7", "HANDED-BACK"))
+        self.under("HANDED-BACK.2", self.ALONE, cut)
+        self.sees("HANDED-BACK.2 a7=ended", "NO", cut, self.beside(2))
+        self.under("HANDED-BACK.2", self.ALONE, cut)
         self.adds(cut)
+        self.wrote(self.CUT % ("a7", 1))
         self.renames("late.txt", "../late.txt")
         self.sees("HANDED-BACK", "NO", self.corr(12), late(19, 21), *self.STEPS)
         self.assertNotIn("late.txt", self.out)
         self.adds(self.corr(12), late(19, 21), line)        # handed on at once: the log has it, and the tool takes the entry
+        self.wrote(self.CORR % 12, "- Late lines: 19-21", "- Late file: late.txt")
         self.sees("HANDED-BACK", "YES", *self.RENAME)
 
     # -- A25: case 1, and the known limits
@@ -5721,7 +5810,8 @@ class HandMade(AddedLines):
                 with self.refused():        # "I do not know": the same files, and the same lines when it is asked again
                     self.sees(right, *now)
                 with self.anyway():     # "This one is right.": the other one cancelled, then moved away
-                    self.adds("- Cancelled: " + other)
+                    self.adds(self.form("cancel", "X").replace("HANDED-BACK.X", other))
+                    self.wrote("- Cancelled: " + other)
                     self.sees(right, *now)
                     self.renames(other, "old-a")
                     self.sees(right, *moved, **error)
@@ -5738,7 +5828,9 @@ class HandMade(AddedLines):
             self.sees("HANDED-BACK.4", "NO", self.corr(4), "- Cancelled: HANDED-BACK.2", *two[:2], self.beside(4))
         with self.anyway():
             self.adds(*self.off(2))
+            self.wrote("- Cancelled: HANDED-BACK.2")
             self.adds(self.corr(3), late(15, 21), self.corr(4), late(19, 21))
+            self.wrote(self.CORR % 3, "- Late lines: 15-21", self.CORR % 4, "- Late lines: 19-21")
             self.sees("HANDED-BACK", "YES", *self.nth(self.RENAME, 3))      # an older hand-back goes on over the newer one
             self.assertNotIn("HANDED-BACK.4", self.out)
 
@@ -5747,10 +5839,12 @@ class HandMade(AddedLines):
         with self.refused():
             self.sees("HANDED-BACK.012", "NO", self.form("cut", "a7", 1), self.is_open("HANDED-BACK.12", "a7", "HANDED-BACK.012"))
         with self.anyway():
-            self.adds("- Cancelled: HANDED-BACK.12", "- Cancelled: HANDED-BACK.012")
+            self.adds(self.form("cancel", 12), self.form("cancel", "012"))
+            self.wrote("- Cancelled: HANDED-BACK.12", "- Cancelled: HANDED-BACK.012")
             self.marks("HANDED-BACK")
             self.stops("old lead stopped 15: 2026-12-22 10:55 L1 stopped")
             self.adds(self.corr(15))
+            self.wrote(self.CORR % 15)
             self.sees("HANDED-BACK", "YES", *self.nth(self.RENAME, 15))
             self.assertNotIn("a7", self.out)
         self.folder(("HANDED-BACK", 12, (), (), "10:20 L1 stopped"))        # a line of the log that one marker counts with FAIL and the other with PASS
@@ -5759,20 +5853,24 @@ class HandMade(AddedLines):
             self.write(name, pair.sub("%d lines, sha256 %s" % (text.count("\n"), sha(text)), self.text_of("HANDED-BACK")), -80)
         self.renames("HANDED-BACK", "../first")
         self.sees("HANDED-BACK.012", "NO", *self.HASH)
-        self.adds("- Cancelled: HANDED-BACK.12", "- Cancelled: HANDED-BACK.012")
-        self.marks("HANDED-BACK")
-        self.stops("old lead stopped 14: 2026-12-22 10:55 L1 stopped")
-        self.sees("HANDED-BACK", "YES", *self.nth(self.FIRST, 14))
-        self.assertNotIn("sha256", self.out)
-        self.folder(("HANDED-BACK.2", 2, (), (), "10:10 L1 stopped"), ("HANDED-BACK.12", 12, (), (), "10:20 L1 stopped"))       # a file that was written late
+        with self.anyway():
+            self.adds(self.form("cancel", 12), self.form("cancel", "012"))
+            self.wrote("- Cancelled: HANDED-BACK.12", "- Cancelled: HANDED-BACK.012")
+            self.marks("HANDED-BACK")
+            self.stops("old lead stopped 14: 2026-12-22 10:55 L1 stopped")
+            self.sees("HANDED-BACK", "YES", *self.nth(self.FIRST, 14))
+            self.assertNotIn("sha256", self.out)
+        self.folder(("HANDED-BACK.2", 2, (), (), "10:10 L1 stopped"), ("HANDED-BACK.12", 12, (), (), None), inbox=self.OK_2 + "stop failed 12: 2026-12-22 10:20 L1 running\n")
         self.write("HANDED-BACK.012", self.text_of("HANDED-BACK.12"), -80)
-        self.write("r.md", "other\n")
-        self.renames("HANDED-BACK.012", "HANDED-BACK")
-        self.sees("HANDED-BACK", "NO", self.corr(12), "- Late file: r.md", *self.taken())
-        self.renames("HANDED-BACK", "HANDED-BACK.012")
-        self.adds("- Cancelled: HANDED-BACK.12", "- Cancelled: HANDED-BACK.012")
-        self.sees("HANDED-BACK.2", "YES", self.nothing_left())
-        self.assertNotIn("r.md", self.out)
+        self.write("r.md", "other\n")       # written late, and the stop of entry 12 failed
+        with self.refused():
+            self.sees("HANDED-BACK.12", "NO", self.corr(12), "- Late file: r.md", self.corr(12), "- Cancelled: HANDED-BACK.012", self.no_stop(12, "stop line 1 is `stop failed`"))
+            self.sees("HANDED-BACK.2", "NO", "- Cancelled: HANDED-BACK.012", "- Cancelled: HANDED-BACK.12", *self.STEPS)
+        with self.anyway():
+            self.adds(self.form("cancel", 12), self.form("cancel", "012"))
+            self.wrote("- Cancelled: HANDED-BACK.12", "- Cancelled: HANDED-BACK.012")
+            self.sees("HANDED-BACK.2", "YES", self.nothing_left())
+            self.assertNotIn("r.md", self.out)
 
     def test_known_limits_that_the_docs_name(self):
         # If one of these fails, the limit is gone: change docs/not-verified.md, "handover".
@@ -5782,6 +5880,9 @@ class HandMade(AddedLines):
             self.at("a7.txt", text, "10:14")
             self.sees("HANDED-BACK a7=ended", "YES", *self.RENAME)
             self.assertEqual(self.result("HANDED-BACK", "a7"), "saved")
+        self.write("a7.txt", "C\n", 1)      # also one that is newer than the `.exit` and the correction
+        self.sees("HANDED-BACK a7=ended", "YES", *self.RENAME)
+        self.assertEqual(self.result("HANDED-BACK", "a7"), "saved")
         self.folder(("HANDED-BACK", 12, ("a7: next.md",), (), "10:20 L1 stopped; a7 interrupted"))      # the answer file is `next.md`: a new one makes the result count
         self.at("next.md.exit", "0\n", "10:15")
         for text, line in (("", "- Settled: not resumed a7: no valid review (stop line 1)"), (NEXT, self.COUNTS)):
@@ -5791,6 +5892,7 @@ class HandMade(AddedLines):
         self.write("new.txt", "x\n")
         self.sees("HANDED-BACK", "NO", self.corr(12), "- Late file: new.txt", *self.STEPS)
         self.adds(self.corr(12), "- Late file: new.txt")
+        self.wrote(self.CORR % 12, "- Late file: new.txt")
         self.write("new.txt", "other\n", 1)     # a late line holds the name only
         self.sees("HANDED-BACK", "YES", *self.RENAME)
 
