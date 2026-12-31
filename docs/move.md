@@ -114,6 +114,9 @@ This way is for Claude Code only. Copilot and Codex have no reload: there you re
    `Kit changed: <old> -> <new>`. Only lines of the new generation count.
 5. If the loaded root is then still not the installed one, pause and go on in a new chat.
 
+Before the first take-over of a running feature under 0.1.15, follow "Tell the main session" in `docs/hand-back.md` for all its
+earlier hand-backs together, keeping every marker and carrying each open step forward.
+
 ## Examples
 
 A pause with one thing left open. You type `kumite pause`. In the start file:

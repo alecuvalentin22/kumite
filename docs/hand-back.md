@@ -76,6 +76,9 @@ What these lines do not see:
 
 This part is for the main session. It starts from a line of `check` that says what does not fit and points here.
 
+Before the calls look in `log.md` for a line that begins with `- Group:` (step 6 below). If it names a marker that `log.md` does
+not cancel, that entry is incomplete: write and start nothing and tell the owner, though a call can say `YES`.
+
 First make all these calls, each with the saved pair: `check` without `--marker` and `--task`; for the newest hand-back one call
 without `--task` and one with the state of each agent that the marker lists, read just then; and for each other marker in the
 folder that `log.md` does not cancel the one with the states. Only the line `- Cancelled: <its file name>` in an entry of `log.md`,
@@ -101,40 +104,54 @@ without success write none, tell the owner, though `check` says `stop line` agai
 the owner begins with: the old lead `<id>` may still be running (not if the harness shows it ended), and what is needed to stop
 it. If you wrote a stop line, it says so, and when.
 
-If a line of an older marker says `--task says running`, wait for that agent's end, then make the calls again.
+If a line of an older marker says `--task says running`, wait for that agent's end, then make the calls again. Only the group entry
+below does not wait for it: that marker is left out there.
 
 No stop line is written for an older marker. Only its cancel line can end what its call still forbids, in every feature, not only
-in old ones. An exit 2 of any call forbids the offer and the write. These steps stand in place of the gate for that write:
+in old ones. An exit 2 of any call forbids the offer and the write. One entry cancels all such markers, the group; one marker can be
+a group. These steps stand in place of the gate for that write:
 
-1. One of two cases fits whole. The marker to cancel is the older one whose call prints the line, never the newest:
-   - Each line that forbids says that the newest `has an open line on agent`, for an agent that the newest lists, and is printed
-     by the call for an older marker. For such an older marker, whose own agents are settled, the owner can have it cancelled in
-     `log.md`: that line is written on the owner's word, not held by the gate. If the call for the newest prints such a line, this
-     is case 2 below.
-   - Each line that forbids is printed by the call for an older marker and says that `the last stop line shows` an agent running
-     and `--task says ended`, or that the marker has no stop line, or that its latest one is no success.
-2. The cancel line of a marker is not offered:
-   - while its old lead still runs: wait for its end, or end it first;
-   - while an agent of it still runs: wait for its end;
-   - while an agent of it and an agent with another id, of any other marker that is called here (also `HANDED-BACK` itself if
-     `log.md` cancels it), have an answer file or an `.exit` file in common: by name, by another spelling, by a link, or as the
-     same file on disk; or if this cannot be seen. The result of one could then count for the other.
-3. Tell the owner, in words that need no knowledge of this page: an earlier lead handed over its work, and the file
-   `HANDED-BACK.<n>` that it left holds up the next lead; each agent and process that the file names, what it worked on, its
-   state, and whether it would be run again or stay not known; what each answer leads to. If it cannot be seen whether that lead
-   ended, say this first: the cancel line does not stop it. One message names all such markers, and one answer can cover them.
+1. The group is each older marker whose call prints a line that forbids, never the newest, less those that step 2 leaves out. One of
+   two cases fits all lines that forbid in the calls for the group and for the newest:
+   - Each line says that the newest `has an open line on agent`, for an agent that the newest lists, and is printed by the call for
+     a marker of the group. For such an older marker, whose own agents are settled, the owner can have it cancelled in `log.md`:
+     that line is written on the owner's word, not held by the gate. If the call for the newest prints such a line, this is case 2
+     below.
+   - Each line says that `the last stop line shows` an agent running and `--task says ended`, or that the marker has no stop line,
+     or that its latest one is no success. The call for the newest may print the first of these three too, if its latest stop line
+     is a success. This permits the entry only; that line holds again after it.
+2. Left out of the group is, and stays called:
+   - a marker whose old lead still runs: wait for its end, or end it first;
+   - a marker with an agent that still runs: wait for its end;
+   - a marker of which an agent and an agent with another id, of any marker that is still called after the entry (one left out, any
+     other older one, the newest, `HANDED-BACK` itself also if `log.md` cancels it), have an answer file or an `.exit` file in
+     common: by name, by another spelling, by a link, or as the same file on disk; or if this cannot be seen. The result of one
+     could then count for the other.
+
+   Look again after each marker left out, until nothing changes. The lines of those left out go on to hold every other step. With no
+   marker left in the group there is no entry.
+3. Tell the owner, in words that need no knowledge of this page: earlier leads handed over their work, and the files
+   `HANDED-BACK.<n>` that they left hold up the next lead; the number of agents and processes whose result the log shows as used;
+   each other one by name, what it worked on, its state, and whether it would be run again or stay not known; what each answer
+   leads to. If it cannot be seen whether such a lead ended, say this first: the cancel line does not stop it. One message and one
+   answer cover the whole group.
 4. "I do not know." Nothing is written, all files stay and no lead starts. Look further, as in case 1, and ask again on a new
    fact.
-5. "Cancel it." Take one marker at a time. Directly before the write make each call again, look at case 1 below first, then at the
-   lead, the agents and the files again, and keep each `- Late file` line that these calls print, as said below. The line is
-   written only if the same case of step 1 still fits, step 2 refuses nothing and each state is the one that the owner was told.
-   Else nothing is written: begin again at the top.
-6. The next lead writes one entry in `log.md` and changes no other file. The entry holds `- Cancelled: HANDED-BACK.<n>` and, for
-   each agent and process of that marker, `- agent <id>: <word>` or `- pid <pid>: <word>`. The word is `result used: <where>`,
-   only if the log shows where, or `run again as <step>`, or `not known`, for a process also while it still runs.
-7. Each of the last two is an open step. The next `next.md` that anyone writes, also at a hand-back, names each, before any start.
-   Before such a step is started, its work is looked for first (above, the paragraph "This goes before step 6").
-8. Begin again at the top of this part. For a marker that the owner's answer covers already, go on at step 5.
+5. "Cancel them." Directly before the one write make each call again, look at case 1 below first, then at steps 1 and 2 with each
+   lead, agent and file, and keep each `- Late file` line that these calls print, as said below. The entry is written only if the
+   group, the case, each state and each word are the ones that the owner was told. Else nothing is written: begin again at the top.
+6. The next lead writes one entry in `log.md`, whole and in one write, and changes no other file:
+   - The first line names the whole group: `- Group: HANDED-BACK.<n>, HANDED-BACK.<n>`.
+   - Then one word for each agent and process of the group, each agent id once: `- agent <id>: <word>` or `- pid <pid>: <word>`. The
+     word is `result used: <where>`, only if the log shows where, or `run again as <step>`, or `not known`, for a process also while
+     it still runs. Used results can stand on one line: `- result used: <id> entry <n>; <id> entry <n>`. A file that two agents share
+     proves no result: `result used` for such an agent only where a log entry names its id.
+   - Last, on a line of its own for each marker of the group, `- Cancelled: HANDED-BACK.<n>`.
+
+   All or nothing: an entry that was cut, also inside its first line, is incomplete (above, before the calls).
+7. Each `run again` and `not known` is an open step. The next `next.md` that anyone writes, also at a hand-back, names each, before
+   any start. Before such a step is started, its work is looked for first (above, the paragraph "This goes before step 6").
+8. Begin again at the top of this part.
 
 If a line still forbids, or a call still ends with exit 2, and neither a wait, nor these steps, nor the step of case 2 or 3 below
 is permitted, this page has no way on: nothing is written, all files stay, and the owner is told each line, each error, and what is

@@ -2748,17 +2748,17 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         self.assertEqual(missing_phrases(not_verified_page("handover"), [
             "`saved` says only what `check` accepted, not that the answer is whole or true.",
             "A `- Late file` line records a name only, not what the file held, and after the rename and a good stop no line is asked for a newer file.",
-            "whether the entry of a cancel line names each agent and process with a true word,",
+            "whether the entry of a group names each agent and process with a true word, whether it was written whole,",
+            "Each older marker that `log.md` does not cancel costs one call of `check` before each step.",
             "a `- Late file` line that a call printed reached the log,",
             "If the answer file or the `.exit` file of an agent is `next.md` itself, a new `next.md` can make that agent's result count.",
             "nobody checks who wrote a `## Changes` line, and a charter that is replaced together with the sha256 in `next.md` passes."]), [])
 
     # What only a person can do and see: no simulated person, only that each sentence stands. The first words name the rule in docs/not-verified.md, "Rules by hand".
     BY_HAND = [
-        ("whether an old lead still runs or cannot be seen", "page", ["- while its old lead still runs: wait for its end, or end it first;", "If it cannot be seen whether that lead ended, say this first: the cancel line does not stop it."]),
+        ("whether an old lead still runs or cannot be seen", "page", ["- a marker whose old lead still runs: wait for its end, or end it first;", "If it cannot be seen whether such a lead ended, say this first: the cancel line does not stop it."]),
         ("what the owner is told, in one message", "page", [
-            "3. Tell the owner, in words that need no knowledge of this page: an earlier lead handed over its work, and the file `HANDED-BACK.<n>` that it left holds up the next lead; each agent and process that the file names, what it worked on, its state, "
-            "and whether it would be run again or stay not known; what each answer leads to.", "One message names all such markers, and one answer can cover them.",
+            "3. Tell the owner, in words that need no knowledge of this page: earlier leads handed over their work, and the files `HANDED-BACK.<n>` that they left hold up the next lead; the number of agents and processes whose result the log shows as used; each other one by name, what it worked on, its state, and whether it would be run again or stay not known; what each answer leads to.", "One message and one answer cover the whole group.",
             "Tell the owner the file names, the entry numbers, the line counts, each agent with its state, and that nothing in the folder is lost while the files stay as they are. If an agent still runs, say so: none "
             "of this stops it.",
             "\"This one is right.\" There is no permitted way on from here, in the tool or on this page.", "\"Cancel both.\" This is not safe: never offer it.",
@@ -2767,19 +2767,20 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         ("\"I do not know\"", "page", ["4. \"I do not know.\" Nothing is written, all files stay and no lead starts. Look further, as in case 1, and ask again on a new fact.",
                                      "\"I do not know.\" This is a state with a name, `markers not decided`, and not an end. All files stay as they are and no lead starts. The main session looks "
                                      "further, in the harness, the transcripts, `log.md` and `inbox.md`, and asks again when it has found a new fact."]),
-        ("which older marker may be cancelled", "page", [
+        ("which older markers are in the group, and which are left out", "page", ["Only the group entry below does not wait for it: that marker is left out there.", "One entry cancels all such markers, the group; one marker can be a group.",
             "No stop line is written for an older marker. Only its cancel line can end what its call still forbids, in every feature, not only in old ones.",
-            "1. One of two cases fits whole. The marker to cancel is the older one whose call prints the line, never the newest:"]),
+            "1. The group is each older marker whose call prints a line that forbids, never the newest, less those that step 2 leaves out. One of two cases fits all lines that forbid in the calls for the group and for the newest:", "whose own agents are settled, the owner can have it cancelled", "The call for the newest may print the first of these three too, if its latest stop line is a success. This permits the entry only; that line holds again after it.", "Look again after each marker left out, until nothing changes. The lines of those left out go on to hold every other step. With no marker left in the group there is no entry."]),
+        ("an entry of a group that was cut, and that nothing starts then", "page", ["Before the calls look in `log.md` for a line that begins with `- Group:` (step 6 below). If it names a marker that `log.md` does not cancel, that entry is incomplete: write and start nothing and tell the owner, though a call can say `YES`.", "All or nothing: an entry that was cut, also inside its first line, is incomplete (above, before the calls)."]),
+        ("an entry of a group that was cut", "skill", ["Same if a `- Group:` line names a marker that `log.md` does not cancel."]),
+        ("which agents are passed with an answer file", "skill", ["with its answer file only if a wrapper writes `<file>.exit` at its end, else `no-file`, also when it writes a file (a run started again gets a new answer file);"]),
         ("whether each state is still the one that the owner was told", "page", [
-            "Take one marker at a time. Directly before the write make each call again, look at case 1 below first, then at the lead, the agents and the files again,",
-            "The line is written only if the same case of step 1 still fits, step 2 refuses nothing and each state is the one that the owner was told. Else nothing is written: begin again at the top.",
-            "- while an agent of it still runs: wait for its end;", "8. Begin again at the top of this part. For a marker that the owner's answer covers already, go on at step 5."]),
+            "5. \"Cancel them.\" Directly before the one write make each call again, look at case 1 below first, then at steps 1 and 2 with each lead, agent and file,", "The entry is written only if the group, the case, each state and each word are the ones that the owner was told. Else nothing is written: begin again at the top.", "- a marker with an agent that still runs: wait for its end;", "8. Begin again at the top of this part. If"]),
         ("a file in common that cannot be seen, or a shared name with no file there", "page", [
-            "- while an agent of it and an agent with another id, of any other marker that is called here (also `HANDED-BACK` itself if `log.md` cancels it), have an answer file or an `.exit` file in common: by name, by another spelling, by a link, or "
-            "as the same file on disk; or if this cannot be seen. The result of one could then count for the other."]),
-        ("`result used` only if the log shows where", "page", ["The word is `result used: <where>`, only if the log shows where, or `run again as <step>`, or `not known`, for a process also while it still runs."]),
+            "- a marker of which an agent and an agent with another id, of any marker that is still called after the entry (one left out, any other older one, the newest, `HANDED-BACK` itself also if `log.md` cancels it), have "
+            "an answer file or an `.exit` file in common: by name, by another spelling, by a link, or as the same file on disk; or if this cannot be seen. The result of one could then count for the other."]),
+        ("`result used` only if the log shows where, and for a shared file only where an entry names the agent", "page", ["A file that two agents share proves no result: `result used` for such an agent only where a log entry names its id.", "The word is `result used: <where>`, only if the log shows where, or `run again as <step>`, or `not known`, for a process also while it still runs."]),
         ("the next `next.md` names each open step, also at a hand-back", "page", [
-            "The next lead writes one entry in `log.md` and changes no other file.", "Each of the last two is an open step. The next `next.md` that anyone writes, also at a hand-back, names each, before any start."]),
+            "The next lead writes one entry in `log.md`, whole and in one write, and changes no other file:", "Each `run again` and `not known` is an open step. The next `next.md` that anyone writes, also at a hand-back, names each, before any start."]),
         ("a late line kept in the notes and handed on", "page", [
             "and keep each `- Late file` line that these calls print, as said below.", "When a call prints a `- Late file` line, copy it word for word into your own notes, beside the saved pair, with the number of "
             "the hand-back. Keep it there until you see it in `log.md`, also when the owner decides on a marker in between. Give it to the next lead, with that number, in your message after the success "
