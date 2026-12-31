@@ -200,10 +200,10 @@ either.
 Then the first case that fits:
 
 1. Another marker in the folder, cancelled or not, has the same or a higher entry number than the marker of the call, in its
-   file name or in its `Log:` line, or that line counts more lines, or one of these cannot be read. An older marker with no
-   `Log:` line can give its last log entry and its line count in other words, on one line or two, such as
-   `Last log entry: 52` and `log.md: 156 lines`, or `Last log entry 485. log.md lines 494`: these count as its `Log:` line; a
-   number that is not there, or that two readers could read in two ways, cannot be read. Leave all files as they
+   file name or in its `Log:` line, or that line counts more lines, or one of these cannot be read. A marker with no `Log:`
+   line, of an older kit or written by hand, can give its last log entry and the line count of `log.md` in other words, on one
+   line or two, such as `Last log entry: 52` and `log.md: 156 lines`, or `Last log entry 485. log.md lines 494`: these count as
+   its `Log:` line; a number that is not there, or that two readers could read in two ways, cannot be read. Leave all files as they
    are, start no lead, write no stop line. Read both markers and the state of every agent of both. Tell the owner the file
    names, the entry numbers, the line counts, each agent with its state, and that nothing in the folder is lost while the files
    stay as they are. If an agent still runs, say so: none of this stops it. Tell the owner also what each answer leads to:

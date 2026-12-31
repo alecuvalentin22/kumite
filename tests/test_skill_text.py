@@ -2788,9 +2788,9 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         ("\"I do not know\"", "page", ["4. \"I do not know.\" Nothing is written, all files stay and no lead starts. Look further, as in case 1, and ask again on a new fact.",
                                      "\"I do not know.\" This is a state with a name, `markers not decided`, and not an end. All files stay as they are and no lead starts. The main session looks "
                                      "further, in the harness, the transcripts, `log.md` and `inbox.md`, and asks again when it has found a new fact."]),
-        ("whether the words of an older marker with no `Log:` line give its last log entry and its line count, and give them in one way only", "page", [
-            "An older marker with no `Log:` line can give its last log entry and its line count in other words, on one line or two, such as `Last log entry: 52` and `log.md: 156 lines`, or "
-            "`Last log entry 485. log.md lines 494`: these count as its `Log:` line; a number that is not there, or that two readers could read in two ways, cannot be read."]),
+        ("whether the words of a marker with no `Log:` line give its last log entry and the line count of `log.md`, and give them in one way only", "page", [
+            "A marker with no `Log:` line, of an older kit or written by hand, can give its last log entry and the line count of `log.md` in other words, on one line or two, such as "
+            "`Last log entry: 52` and `log.md: 156 lines`, or `Last log entry 485. log.md lines 494`: these count as its `Log:` line; a number that is not there, or that two readers could read in two ways, cannot be read."]),
         ("which older markers are in the group, and which are left out", "page", ["If a line of an older marker says `--task says running`, wait for that agent's end, then make the calls again. Only the group entry below does not wait for it: that marker is left out there.", "One entry cancels all such markers, the group; one marker can be a group.",
             "No stop line is written for an older marker. Only its cancel line can end what its call still forbids, in every feature, not only in old ones. An exit 2 of any call forbids the offer and the write.", "These steps stand in place of the gate for that write:",
             "1. The group is each older marker whose call prints a line that forbids, never the newest, less those that step 2 leaves out. Each line that forbids in a call for the group says one of these, in any mix: - The newest `has an open line on agent`, for an agent that the newest lists.",
@@ -2801,7 +2801,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         ("the word of an agent that an open line of the newest named", "page", ["An agent of the group that an open line in a call for the newest named, also one settled since, gets `run again as <step>` or `not known`, never `result used`."]),
         ("an entry of a group that was cut, and that nothing starts then", "page", ["Before the calls look in `log.md` for a line that begins with `- Group:` (step 6 below). Its entry is incomplete if it is visibly cut, also before the first whole name, or if it names a marker that `log.md` does not cancel. Then write and start nothing and tell the owner, though a call can say `YES`. This page has no way on from there: no answer of the owner permits a write or a start under this page. What is done then is the owner's own decision.",
             "All or nothing: an entry that was cut, also inside its first line or before the first whole name, is incomplete (above, before the calls)."]),
-        ("an entry of a group that was cut", "skill", ["Same if a `- Group:` entry is visibly cut or names a marker that `log.md` does not cancel."]),
+        ("an entry of a group that was cut, and that nothing starts then", "skill", ["Same if a `- Group:` entry is visibly cut or names a marker that `log.md` does not cancel."]),
         ("which agents are passed with an answer file", "skill", ["with its answer file only if a wrapper writes `<file>.exit` at its end, else `no-file`, also when it writes a file (restarted runs get new filenames);"]),
         ("whether the calls, the group, each case, each state, file and word are still the ones of the offer", "page", ["Keep the output of the calls and the word for each agent in your notes.",
             "5. \"Cancel them.\" Directly before the one write make each call again, look at case 1 below first, then at steps 1 and 2 with each lead, agent and file,", "The entry is written only if the output of the calls, the group, each case, each state, file and word are the ones of the calls and notes at the offer (step 3). On any difference, a new `- Late file` line too, nothing is written: keep the late line and begin again at the top.", "- a marker with an agent that still runs: wait for its end;", "8. Begin again at the top of this part."]),
@@ -2831,10 +2831,17 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
     def test_each_rule_by_hand_stands_and_is_named_as_one(self):
         named = [line for line in not_verified_page("handover").split("\n") if line.startswith("Rules by hand: no tool and no test follows these;")]
         self.assertEqual(len(named), 1)
+        # Whole items, from one separator to the next, and no item without a row. An item with a row for each file stands in the list of its first row.
+        page_list, _, skill_list = named[0].partition(" In `docs/hand-back.md`: ")[2].partition(". In `handover.md`: ")
+        self.assertEqual(skill_list[-1:], ".")
+        rows = {}
+        for rule, where, _ in self.BY_HAND:
+            rows.setdefault(rule, where)
+        for where, items in (("page", page_list.split("; ")), ("skill", skill_list[:-1].split("; "))):
+            self.assertEqual(sorted(items), sorted(rule for rule in rows if rows[rule] == where))
         for rule, where, sentences in self.BY_HAND:
             for path in ["docs/hand-back.md"] if where == "page" else ["kit/skills/handover.md", *(form % "handover" for form in COMPOSED["skill"])]:
                 with self.subTest(rule=rule, path=path):
-                    self.assertIn(rule, named[0])
                     self.assertEqual([s for s in sentences if " ".join(read_kit(path).split()).count(s) != 1], [])
         # The look at a `- Group:` entry, the wait, steps 1 to 8 and what follows them: no clause of these stands on the page that is not named above.
         page = " ".join(read_kit("docs/hand-back.md").split())

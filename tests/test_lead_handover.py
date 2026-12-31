@@ -4222,8 +4222,8 @@ class TwoMarkers(AddedLines):
         # what `passage` below does by itself, so no walk shows that the page says it
         for words in (
                 "1. Another marker in the folder, cancelled or not, has the same or a higher entry number than the marker of the call, in its file name or in its "
-                "`Log:` line, or that line counts more lines, or one of these cannot be read. An older marker with no `Log:` line can give its last log entry and its "
-                "line count in other words, on one line or two, such as `Last log entry: 52` and `log.md: 156 lines`, or `Last log entry 485. log.md lines 494`: these "
+                "`Log:` line, or that line counts more lines, or one of these cannot be read. A marker with no `Log:` line, of an older kit or written by hand, can give "
+                "its last log entry and the line count of `log.md` in other words, on one line or two, such as `Last log entry: 52` and `log.md: 156 lines`, or `Last log entry 485. log.md lines 494`: these "
                 "count as its `Log:` line; a number that is not there, or that two readers could read in two ways, cannot be read. Leave all files as they are, "
                 "start no lead, write no stop line.",
                 '`WAIT` and `NO STOP` hold as they stand there, but a new stop line ends a reason `--task=<id>=ended goes against`: so do step 4 also on a `WAIT` whose other reasons, if any, all end in `(no reason to wait: the old lead has ended)`, and on `DONE`. Step 4 has this order here:',
