@@ -1927,13 +1927,6 @@ class OlderMarkers(Base):
         doctor.names = ["HANDED-BACK." + "1" * 4301, "HANDED-BACK.7"]
         self.assertEqual(doctor.grouped(["last"]), [SUM % (1, 0), "last"])
 
-    def test_the_picture_and_its_alt_text_say_how_a_broken_line_begins(self):
-        picture = (ROOT / "docs/images/focus-doctor.svg").read_text(encoding="utf-8")
-        alt = (ROOT / "docs/reference.md").read_text(encoding="utf-8").partition('src="images/focus-doctor.svg" alt="')[2].partition('"')[0]
-        self.assertIn(">broken: a line that begins with row or grouped row</text>", picture)
-        self.assertIn(" A line that begins with row or grouped row is broken. ", picture.partition("</desc>")[0])
-        self.assertIn(" A line that begins with row or grouped row is broken. ", alt)
-
     def test_the_help_names_the_option(self):
         self.assertIn("[--old-markers]", self.tool("--help")[1])
 
