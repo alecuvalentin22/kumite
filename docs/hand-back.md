@@ -76,8 +76,10 @@ What these lines do not see:
 
 This part is for the main session. It starts from a line of `check` that says what does not fit and points here.
 
-Before the calls look in `log.md` for a line that begins with `- Group:` (step 6 below). If it names a marker that `log.md` does
-not cancel, that entry is incomplete: write and start nothing and tell the owner, though a call can say `YES`.
+Before the calls look in `log.md` for a line that begins with `- Group:` (step 6 below). Its entry is incomplete if it is visibly
+cut, also before the first whole name, or if it names a marker that `log.md` does not cancel. Then write and start nothing and tell
+the owner, though a call can say `YES`. This page has no way on from there: no answer of the owner permits a write or a start under
+this page. What is done then is the owner's own decision.
 
 First make all these calls, each with the saved pair: `check` without `--marker` and `--task`; for the newest hand-back one call
 without `--task` and one with the state of each agent that the marker lists, read just then; and for each other marker in the
@@ -134,12 +136,13 @@ a group. These steps stand in place of the gate for that write:
    `HANDED-BACK.<n>` that they left hold up the next lead; the number of agents and processes whose result the log shows as used;
    each other one by name, what it worked on, its state, and whether it would be run again or stay not known; what each answer
    leads to. If it cannot be seen whether such a lead ended, say this first: the cancel line does not stop it. One message and one
-   answer cover the whole group.
+   answer cover the whole group. Keep the output of the calls and the word for each agent in your notes.
 4. "I do not know." Nothing is written, all files stay and no lead starts. Look further, as in case 1, and ask again on a new
    fact.
 5. "Cancel them." Directly before the one write make each call again, look at case 1 below first, then at steps 1 and 2 with each
    lead, agent and file, and keep each `- Late file` line that these calls print, as said below. The entry is written only if the
-   group, the case, each state and each word are the ones that the owner was told. Else nothing is written: begin again at the top.
+   output of the calls, the group, the case, each state, file and word are the ones of the calls and notes at the offer (step 3).
+   On any difference, a new `- Late file` line too, nothing is written: keep the late line and begin again at the top.
 6. The next lead writes one entry in `log.md`, whole and in one write, and changes no other file:
    - The first line names the whole group: `- Group: HANDED-BACK.<n>, HANDED-BACK.<n>`.
    - Then one word for each agent and process of the group, each agent id once: `- agent <id>: <word>` or `- pid <pid>: <word>`. The
@@ -148,7 +151,8 @@ a group. These steps stand in place of the gate for that write:
      proves no result: `result used` for such an agent only where a log entry names its id.
    - Last, on a line of its own for each marker of the group, `- Cancelled: HANDED-BACK.<n>`.
 
-   All or nothing: an entry that was cut, also inside its first line, is incomplete (above, before the calls).
+   All or nothing: an entry that was cut, also inside its first line or before the first whole name, is incomplete (above, before
+   the calls).
 7. Each `run again` and `not known` is an open step. The next `next.md` that anyone writes, also at a hand-back, names each, before
    any start. Before such a step is started, its work is looked for first (above, the paragraph "This goes before step 6").
 8. Begin again at the top of this part.
