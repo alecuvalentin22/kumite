@@ -13,6 +13,9 @@ Read against the request before the code: not needed, the change is easy to undo
 The command `sample-tool` prints its help text but has no way to print its version. Add a `--version`
 flag that prints `sample-tool 1.2.0` on one line and exits 0.
 
+Workers: this unit starts no program with its own workers.
+(Where a unit does, the brief carries the worker rules of `conduct.md`, "Launch", step 5: each gets a hard memory limit, read back before it works (`ulimit -v`, or Python's `resource.setrlimit`; macOS refuses a small one: `<kit>/docs/rare-cases.md`, part 8); each ends after a fixed number of jobs; a long run is first measured alone for about two minutes: memory per worker, and whether it grows; finished jobs are counted against the planned number, and fewer is no green run; results from a time when the machine did not answer do not count, red ones and timeouts included.)
+
 ## Scope
 
 Change only these files:

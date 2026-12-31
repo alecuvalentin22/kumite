@@ -556,6 +556,24 @@ class IntentLineTests(unittest.TestCase):
         self.assertEqual(missing_phrases(brief, ["Base sha:", "Intent record:"]), [])
         self.assertLess(brief.index("Intent record:"), brief.index("Do not edit any other file."))
 
+    def test_the_example_brief_has_the_line_on_workers(self):
+        # Wrong versions: no line; the line without its bracket, so that nobody sees what a unit with workers must carry.
+        task = section(read_kit("examples/lane-brief.md"), "## Task").splitlines()
+        line = "Workers: this unit starts no program with its own workers."
+        self.assertIn(line, task)
+        bracket = "".join(task[task.index(line) + 1:][:1])
+        self.assertTrue(bracket.startswith("(Where a unit does, the brief carries the worker rules of `conduct.md`, \"Launch\", step 5: "), bracket)
+        self.assertTrue(bracket.endswith(")"), bracket)
+        rules = section(read_kit("kit/skills/conduct.md"), "## Launch").split("**Worker rules**", 1)[1]
+        for rule in ("each gets a hard memory limit, read back before it works",
+                     "each ends after a fixed number of jobs",
+                     "a long run is first measured alone for about two minutes: memory per worker, and whether it grows",
+                     "finished jobs are counted against the planned number, and fewer is no green run",
+                     "results from a time when the machine did not answer do not count, red ones and timeouts included"):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, rules)
+                self.assertIn(rule, bracket)
+
 
 class R019TextTests(unittest.TestCase):
     def test_checker_rule_is_in_reviewer_and_split(self):
