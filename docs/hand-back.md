@@ -104,7 +104,7 @@ it. If you wrote a stop line, it says so, and when.
 If a line of an older marker says `--task says running`, wait for that agent's end, then make the calls again.
 
 No stop line is written for an older marker. Only its cancel line can end what its call still forbids, in every feature, not only
-in old ones. These steps stand in place of the gate for that write:
+in old ones. An exit 2 of any call forbids the offer and the write. These steps stand in place of the gate for that write:
 
 1. One of two cases fits whole. The marker to cancel is the older one whose call prints the line, never the newest:
    - Each line that forbids says that the newest `has an open line on agent`, for an agent that the newest lists, and is printed
@@ -133,21 +133,23 @@ in old ones. These steps stand in place of the gate for that write:
    each agent and process of that marker, `- agent <id>: <word>` or `- pid <pid>: <word>`. The word is `result used: <where>`,
    only if the log shows where, or `run again as <step>`, or `not known`, for a process also while it still runs.
 7. Each of the last two is an open step. The next `next.md` that anyone writes, also at a hand-back, names each, before any start.
-   Before such a step is started, its work is looked for first (the part before step 6 above).
+   Before such a step is started, its work is looked for first (above, the part before step 6 of the next lead's results).
 8. Begin again at the top of this part. For a marker that the owner's answer covers already, go on at step 5.
 
-If a line still forbids, and neither a wait, nor these steps, nor the step of case 2 or 3 below is permitted, this page has no way
-on: nothing is written, all files stay, and the owner is told each line. Example: the only stop line of an older marker is
-`stop failed` and shows an agent interrupted, and that agent has no `.exit` file.
+If a line still forbids, or a call still ends with exit 2, and neither a wait, nor these steps, nor the step of case 2 or 3 below
+is permitted, this page has no way on: nothing is written, all files stay, and the owner is told each line, each error, and what is
+needed to stop an old lead that may still run. Example: the only stop line of an older marker is `stop failed` and shows an agent
+interrupted, and that agent has no `.exit` file.
 
-When a call prints a `- Late file` line while the latest stop line is missing or is no success, copy it word for word into your
-own notes, beside the saved pair, with the number of the hand-back. Keep it there until you see it in `log.md`, also when the
-owner decides on a marker in between. Give it to the next lead, with that number, in your message after the success line, or with
-its brief if it starts later. A line that `check` orders alone in an entry goes first. Then the next lead writes the late line
-below a `- Correction:` line for that hand-back, in the entry that `check` asks for, or in one more where it asks for none, and
-before any start. Do not wait for `check` to print it again. Example: a marker with no agents is renamed and has its correction
-entry, then `new.txt` is written and a stop fails, and the next stop is good. `check` then says `YES`, does not name `new.txt` and
-asks for no line on it. A file that is written still later is not named there either.
+When a call prints a `- Late file` line, copy it word for word into your own notes, beside the saved pair, with the number of the
+hand-back. Keep it there until you see it in `log.md`, also when the owner decides on a marker in between. Give it to the next
+lead, with that number, in your message after the success line, or with its brief if it starts later. If the stop was good and the
+next lead has its brief already, hand on a line that you newly see at once. A line that `check` orders alone in an entry goes
+first. Then the next lead writes the late line below a `- Correction:` line for that hand-back, in the entry that `check` asks
+for, or in one more where it asks for none, and before any start. Do not wait for `check` to print it again. Example: a marker
+with no agents is renamed and has its correction entry, then `new.txt` is written and a stop fails, and the next stop is good.
+`check` then says `YES`, does not name `new.txt` and asks for no line on it. A file that is written still later is not named there
+either.
 
 - Give `unreadable` only if you tried the harness, then the end of the transcript, and both failed. Else an agent that still
   runs can be logged as without result, and its later good answer does not count; or a `no file` agent that was to be resumed
