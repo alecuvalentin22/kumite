@@ -3447,7 +3447,8 @@ class LeftToDo(AddedLines):
                     archive.rmdir()
                 elif what != "look":
                     archive.unlink()
-                # the log cancels a `.12`, there or not: its number is taken
+                # The log cancels a `.12`, there or not: its number is taken. So the rows folder and link hold only that the lines stay
+                # the same with such a thing there. Without the cancel line it is exit 2, which needs no look at the name.
                 self.assertEqual(self.left(saved=saved)[2], self.taken() if log == early else self.RENAME)
 
     def test_no_rename_is_printed_that_ends_the_next_check_in_exit_2(self):
@@ -4148,19 +4149,22 @@ class TwoMarkers(AddedLines):
         self.assertIn(first, head)
         for words in (
                 "It stands before each step, yours and each write or rename of the next lead, until the newest's call prints `nothing that check can "
-                "see` and no call forbids; make all calls again before each.",
-                "A step is permitted only if no call ended with exit 2 and none prints a line that forbids: one that begins with `left to do` and says "
+                "see` and no call forbids; make all calls again before each. A rename and its Result are two steps.",
+                "A step is permitted only if no call, also none that a case below asks for, ended with exit 2 and none prints a line that forbids: one that begins with `left to do` and says "
                 "to write or to rename nothing (also `rename nothing` alone, but not the lines of an order below it). Else nothing is written or "
                 "renamed, also no stop line: tell the owner, with each such line.",
                 "What the step settles, in the two calls for the newest only. The step of case 2 is the write that the next lead makes there:",
                 "No other step settles one.",
-                "One thing goes before the gate: the old lead may still run, so its first good stop line, also after a failed stop, does not wait for "
-                "`is there already, or cannot be looked at`, which `check` prints only after it. Each other line that forbids holds for it too.",
-                "If the newest's last stop line is missing or no success, each message to the owner begins with: the old lead `<id>` may still be running, "
-                "and the one thing that you need to stop it. If you wrote a stop line, the message says so, and when.",
-                "and that one's own agents are settled, the owner can have it cancelled in `log.md`."):
+                "One thing goes before the gate. While the newest's latest stop line is missing or no success, the old lead may still run: one stop "
+                "and its line do not wait for `is there already, or cannot be looked at`, which `check` prints only after a success. Each other "
+                "line that forbids holds, for a retry too. Once the latest is a success, no further line goes before the gate. "
+                "After two in a row without success write none, tell the owner, though `check` says `stop line` again.",
+                "Until the latest is a success, each message to the owner begins with: the old lead `<id>` may still be running (not if the harness shows it "
+                "ended), and what is needed to stop it. If you wrote a stop line, it says so, and when.",
+                "whose own agents are settled, the owner can have it cancelled in `log.md`: that line is written on the owner's word, not held by the gate."):
             self.assertEqual(head.count(words), 1, words)
         self.assertEqual(head.count("make all calls again"), 1)
+        self.assertNotIn("first good", head)
         self.assertIn(" what the call for a marker that `log.md` cancels would print, such as a missing stop line;", " ".join(
             text.partition("What these lines do not see:")[2].partition("\n## ")[0].split()))
         self.assertEqual(EveryPair.SETTLES, {"2": "has an open line on agent", "3": "stop line"})
@@ -4454,6 +4458,10 @@ class EveryPair(AddedLines):
                 new = re.search(r"rename HANDED-BACK to (\S+)", out)[1]
                 self.assertNotIn(new, self.now, "a rename over a marker")
                 self.now[new], name = self.now.pop("HANDED-BACK"), new
+                if main == self.passage and (self.first_case(name) or self.gate()):      # the Result is a write of its own
+                    return "1" if self.first_case(name) else "g", name, tasks
+                if main:
+                    self.barred("RESULT")
                 self.add("- Result: pass - renamed | new files: as listed (intent 12)")
             elif main and kind in "CSMT":
                 step, what = main(kind, out, name, asked)
@@ -4480,17 +4488,20 @@ class EveryPair(AddedLines):
         """The markers that the passage calls `check` for: the newest, and each other one that the log does not cancel."""
         return [m for m in self.markers() if m == self.newest() or not cancels(m, self.text("log.md"))]
 
-    def forbids(self, name, tasks):
+    def forbids(self, name, tasks, *more):
         """What one call says against a step: its exit status 2, and each line `left to do` that says to write or to rename nothing."""
-        out = self.ask(name, tasks)
+        out = self.ask(name, tasks, *more)
         return ["exit 2"] * (self.codes[self.key] == 2) + [
             line for line in added(out)[1] if line.startswith("left to do") and re.search(r"\b(writes?|rename) nothing\b", line)]
 
     def barred(self, step, settles=None):
         """At a write, a rename or a good end: each line that forbids it, in ANY call for a marker that is called, but for those that
         the page takes out. It makes the calls itself and does not ask `gate` for them. SETTLES: the case whose step this is."""
-        for name, tasks in [("HANDED-BACK", {})] + [(m, tasks) for m in self.called() for tasks in ({}, self.truth_for(m))]:
-            self.over += [(step, name, sorted(tasks), line) for line in self.forbids(name, tasks) if not self.excused(line, name, tasks, settles)]
+        calls = [("HANDED-BACK", {})] + [(m, tasks) for m in self.called() for tasks in ({}, self.truth_for(m))]
+        if settles == "3" and self.old_lead == "ended":     # the call that case 3 asks for
+            calls.append((self.newest(), self.truth_for(self.newest()), "--lead-state", "ended"))
+        for name, tasks, *more in calls:
+            self.over += [(step, name, sorted(tasks), line) for line in self.forbids(name, tasks, *more) if not self.excused(line, name, tasks, settles)]
 
     def newest(self):
         """`HANDED-BACK`, else the highest number that no line of the log cancels, else None."""
@@ -4548,8 +4559,17 @@ class EveryPair(AddedLines):
             return ("write", next(filter(None, true))) if None not in true and any(true) else ("owner", "2")
         if (name, kind) in asked:
             return "owner", "3"
-        full = self.truth_for(name)
-        answer, *reasons = self.ask(name, full, *(["--lead-state", "ended"] if self.old_lead == "ended" else [])).partition("\nnext lead")[0].split("\n")
+        self.sync()
+        view = lead_handover.View(argparse.Namespace(focus=str(self.focus), saved=None, lead_state=None, marker=name, tasks={}))
+        latest = [line.problem(view.marker) for line in view.stops(view.marker)][-2:]
+        if len(latest) == 2 and all(latest):        # two in a row without a success: oversee.md, step 4
+            return "owner", "3"
+        full, more = self.truth_for(name), ["--lead-state", "ended"] if self.old_lead == "ended" else []
+        self.why = [("X" if line == "exit 2" else self.kind(line), name, True) for line in self.forbids(name, full, *more)
+                    if not self.excused(line, name, full, step)]
+        if self.why:
+            return "owner", "g"
+        answer, *reasons = self.ask(name, full, *more).partition("\nnext lead")[0].split("\n")
         if answer == "stop the old lead: WAIT" and not all(
                 re.search(r"=ended goes against|\(no reason to wait: the old lead has ended\)$", line) for line in reasons if not line.startswith("  recover:")):
             return "owner", "w"
@@ -4830,6 +4850,10 @@ class EveryPair(AddedLines):
         for start in self.markers():
             self.assertEqual((self.ends(start), self.now), ("g", before))
             self.assertEqual({m for _, m, _ in self.why}, {"HANDED-BACK.2"})
+        # the one write that the gate does not hold: the page says so, and nothing but M of the older marker is against it
+        self.assertIn("the owner can have it cancelled in `log.md`: that line is written on the owner's word, not held by the gate.", self.PAGE)
+        self.barred("the cancel line of the owner")
+        self.assertEqual({(step, m, self.kind(line)) for step, m, _, line in self.over}, {("the cancel line of the owner", "HANDED-BACK.2", "M")})
         self.add("- Cancelled: HANDED-BACK.2")
         self.assertEqual(self.ends("HANDED-BACK.12"), "N")
         self.assertIn("\n- Settled: run stopped at hand-back, no result: a7 (stop line 1)\n", self.text("log.md"))
@@ -4870,8 +4894,85 @@ class EveryPair(AddedLines):
         self.assertEqual({kind for kind, _, _ in self.gate("3")}, {"X"})
         self.assertEqual(added(self.ask("HANDED-BACK", {}))[1], [])
 
-    def test_a_first_stop_line_goes_before_a_taken_name(self):
-        # The old lead may still run, so the line S stands above T. After T nothing is permitted.
+    def test_the_call_that_case_3_asks_for_permits_no_step_with_exit_2(self):
+        # Wrong version: the exit status of `check --lead-state ended` is thrown away. The calls before it could read all.
+        real = self.ask
+        for what in ("ps fails, the answers are there", "log.md cannot be read, nothing is judged"):
+            def ask(name, tasks, *more, what=what):
+                if not more:
+                    return real(name, tasks)
+                self.sync()
+                self.pids["7"] = ("unreadable" if what[0] == "p" else "ended", None)
+                self.log.chmod(0o644 if what[0] == "p" else 0)
+                try:
+                    with mock.patch.dict(globals(), order_of_y5=lambda *_: None):       # it reads the same log.md
+                        return real(name, tasks, *more)
+                finally:
+                    self.pids["7"] = ("ended", None)
+                    self.log.chmod(0o644)
+            with self.subTest(what=what), mock.patch.object(self, "ask", ask):
+                self.known.clear()
+                self.pids["7"] = ("ended", None)
+                self.no_stop()
+                self.now["HANDED-BACK"] = (self.text("HANDED-BACK").replace("processes: none", "processes:\n- pid 7: x | none"), -50)
+                self.add("- Done: late")
+                before = dict(self.now)
+                self.assertEqual(self.gate("3"), [])
+                out = self.ask("HANDED-BACK", {}, "--lead-state", "ended")
+                self.assertEqual((self.codes[self.key], NOT_JUDGED in out), (2, what[0] == "l"))
+                self.assertEqual((self.ends("HANDED-BACK"), self.now), ("g", before))
+
+    def test_the_gate_stands_before_the_result_of_the_rename_too(self):
+        # Wrong version: the rename and its Result are one step. a7 ends without an `.exit` file between the two.
+        class Ends(dict):
+            def __setitem__(folder, name, value):
+                super().__setitem__(name, value)
+                if name == "HANDED-BACK.12":
+                    self.true["a7"] = "ended"
+        result = "- Result: pass - renamed"
+        for ends in (False, True):
+            with self.subTest(a7_ends=ends):
+                self.one("a7 running")
+                self.now = Ends(self.now) if ends else self.now
+                self.assertEqual(self.ends("HANDED-BACK", true="running"), "g" if ends else "N")
+                self.assertEqual((self.markers(), result in self.text("log.md")), (["HANDED-BACK.12"], not ends))
+        self.assertEqual({(k, m) for k, m, _ in self.why}, {("C", "HANDED-BACK.12")})
+        # what is left: C has its own step, and after it no call says that the Result is missing
+        self.assertEqual((self.ends("HANDED-BACK.12"), result in self.text("log.md")), ("N", False))
+
+    def test_a_stop_line_waits_for_no_taken_name_while_the_latest_is_no_success(self):
+        # Wrong versions: only the first success counts; a third try after two failures; the retry goes before each prohibition.
+        def tries(stops):
+            return "".join(("old lead stopped 12: 2026-12-22 10:%d L1 stopped\n" if stop == "s" else "stop failed 12: 2026-12-22 10:%d L1 running\n") % k
+                           for k, stop in enumerate(stops, 12))
+
+        def absent():
+            self.no_stop()
+            self.add("- Cancelled: HANDED-BACK.12")
+
+        def no_stop_2():
+            self.no_stop()
+            self.put_in("HANDED-BACK.2", 2, self.OLD_LOG, ())
+        for what, make, stops, end, new in (
+                ("a failure alone", absent, "f", "4", 1), ("a success, then a failure", absent, "sf", "4", 1),
+                ("a failure, then a success", absent, "fs", "4", 0), ("two failures", absent, "ff", "3", 0),
+                ("two failures after a success", absent, "sff", "3", 0), ("two failures, a success between", absent, "fsf", "4", 1),
+                ("a success, then a failure, and `.2` has no stop line", no_stop_2, "sf", "g", 0),
+                ("a success, then a failure, and `.2` prints M", lambda: self.two("a7 interrupted"), "f", "g", 0)):
+            for old_lead in ("ended", "running"):
+                with self.subTest(what=what, old_lead=old_lead):
+                    make()
+                    self.now["inbox.md"] = (self.text("inbox.md") + tries(stops), -40)
+                    before, name, self.true = dict(self.now), self.newest(), {"a7": "ended"}
+                    self.assertEqual(self.kind(self.ask(name, self.truth_for(name))), "S" if stops[-1] == "f" else "T")
+                    self.assertEqual(self.ends(name, old_lead=old_lead), end)
+                    self.assertEqual(self.text("inbox.md").count("\n") - before["inbox.md"][0].count("\n"), new)
+                    self.assertEqual({k: v for k, v in self.now.items() if k != "inbox.md"}, {k: v for k, v in before.items() if k != "inbox.md"})
+                    if new:
+                        self.assertEqual(self.kind(self.ask(name, {})), "T")
+
+    def test_a_stop_line_goes_before_a_taken_name(self):
+        # The old lead may still run, so the line S stands above T. After T nothing is permitted. The folders of the walk that end so.
         def older(agents, shown, own, files=(), log=()):
             def make():
                 self.beside(self.OLD_LOG, agents, shown, own=own)
@@ -4890,36 +4991,35 @@ class EveryPair(AddedLines):
         def absent():
             self.no_stop()
             self.add("- Cancelled: HANDED-BACK.12")
+        def files(clock, code=None):
+            return {"a7.txt": ("an answer\n", clock), **({"a7.txt.exit": (code + "\n", clock)} if code else {})}
         a7, b8, both, cut = ("a7: a7.txt",), ("b8: b8.txt",), ("a7: a7.txt", "b8: b8.txt"), "- Cancelled: HANDED-BACK.2"
-        answer = {"a7.txt": ("an answer\n", "10:00"), "a7.txt.exit": ("0\n", "10:00")}
-        near, resumed = {"a7.txt": ("an answer\n", "10:00"), "a7.txt.exit": ("0\n", "10:15")}, "- Settled: resumed a7: running (stop line 1)"
-        rows = [("the log cancels a .12 that is not there", False, absent)] + [("the look fails: " + what, True, make) for what, make in (
-            ("no other marker", alone()), ("no other marker, an answer", alone(answer)), ("no other marker, a later .exit", alone(near)),
-            ("the older one has no agent, cancelled", older((), "", a7, answer, (cut, resumed))),
-            ("the older one has no agent", older((), "", both, answer)),
-            ("a7 and b8 in the older one", older(both, "a7 unknown before and after; b8 interrupted", a7, answer, (resumed,))),
-            ("b8 in both, cancelled", older(b8, "b8 interrupted", b8, answer, (cut, resumed))),
-            ("a7 and b8 in both", older(both, "a7 unknown before and after; b8 unknown before and after", both, answer)),
-            ("a7 in both, cancelled", older(a7, "a7 finished before the stop", a7, answer, (cut, resumed))),
-            ("no file a7 and b8 in both, cancelled", older(("a7: no file", "b8: b8.txt"), "a7 running; b8 interrupted", ("a7: no file", "b8: b8.txt"), (), (cut,))),
-            ("a7 in the older one, cancelled", older(a7, "a7 interrupted", b8, {"a7.txt": ("an answer\n", "10:00")}, (cut,))))]
+        no_file, resumed = ("a7: no file", "b8: b8.txt"), "- Settled: resumed a7: running (stop line 1)"
+        # The end in four states: a7 ended or running, each with the old lead ended, then running. `4`: one stop line, then T, the owner.
+        rows = [("the log cancels a .12 that is not there", False, "4444", absent)] + [("the look fails: " + what, True, ends, make) for what, ends, make in (
+            ("no other marker", "444w", alone()), ("no other marker, an answer", "44xw", alone(files("10:15", "0"))),
+            ("no other marker, a later .exit", "44xw", alone(files("10:21:10", "0"))),
+            ("the older one has no agent, cancelled", "44xx", older((), "", a7, files("10:00", "124"), (cut, resumed))),
+            ("the older one has no agent", "44xw", older((), "", both, files("10:21:10", "0"))),
+            ("a7 and b8 in the older one", "44gg", older(both, "a7 unknown before and after; b8 interrupted", a7, files("10:00", "124"), (resumed,))),
+            ("b8 in both, cancelled", "4444", older(b8, "b8 interrupted", b8, files("10:00", "0"), (cut, resumed))),
+            ("a7 and b8 in both", "44gg", older(both, "a7 unknown before and after; b8 unknown before and after", both, files("10:00", "0"))),
+            ("a7 in both, cancelled", "44xx", older(a7, "a7 finished before the stop", a7, files("10:00", "124"), (cut, resumed))),
+            ("no file a7 and b8 in both, cancelled", "4444", older(no_file, "a7 running; b8 interrupted", no_file, (), (cut,))),
+            ("a7 in the older one, cancelled", "4444", older(a7, "a7 interrupted", b8, files("10:00"), (cut,))))]
         self.assertEqual(len(rows), 12)
-        permitted = 0
-        for what, blind, make in rows:
-            for true, old_lead in itertools.product(("ended", "running"), repeat=2):
+        for what, blind, ends, make in rows:
+            for (true, old_lead), end in zip(itertools.product(("ended", "running"), repeat=2), ends, strict=True):
                 with self.subTest(what=what, true=true, old_lead=old_lead):
                     make()
                     self.blind, self.true, log, stops = blind, {"a7": true, "b8": "ended"}, self.text("log.md"), self.text("inbox.md")
                     self.assertEqual(self.kind(self.ask("HANDED-BACK", self.truth_for("HANDED-BACK"))), "S")
-                    end, wrote = self.ends("HANDED-BACK", true=true, old_lead=old_lead, blind=blind), self.text("inbox.md")[len(stops):]
-                    self.assertEqual(self.text("log.md"), log)
-                    self.assertIn(end, "4gwx")
-                    self.assertEqual(wrote.count("\n"), end == "4" or bool(wrote))
+                    self.assertEqual(self.ends("HANDED-BACK", true=true, old_lead=old_lead, blind=blind), end)
+                    wrote = self.text("inbox.md")[len(stops):]
+                    self.assertEqual((self.text("log.md"), wrote.count("\n")), (log, int(end == "4")))
                     if wrote:
-                        permitted += 1
                         self.assertIn("T", [self.kind(self.ask("HANDED-BACK", tasks)) for tasks in ({}, self.truth_for("HANDED-BACK"))])
                         self.assertNotEqual(self.passage("T", self.ask("HANDED-BACK", {}), "HANDED-BACK", set())[0], "stop line")
-        self.assertGreater(permitted, 11)
 
     def test_a_look_that_fails_ends_at_the_owner(self):
         # Wrong version: the line has no step of its own, so the last case writes one more stop line though the line says to write nothing.

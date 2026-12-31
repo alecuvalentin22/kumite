@@ -54,7 +54,7 @@ What these lines do not see:
 
 - a log line after the correction entry that neither names an agent nor cancels a marker;
 - a file that is written between the last `check` and the rename;
-- a missing Result of the rename;
+- a missing Result of the rename, also one that the gate below held back: name it to the owner;
 - in the part for the main session: what the call for a marker that `log.md` cancels would print, such as a missing stop line;
 - a second `HANDED-BACK` for the same entry: an old success line in `inbox.md` that fits it counts for it.
 
@@ -70,22 +70,25 @@ folder that `log.md` does not cancel the one with the states. Only the line `- C
 alone but for spaces around it, cancels one. The newest is `HANDED-BACK` if it is in the folder, else the `HANDED-BACK.<n>` with
 the highest number that is not cancelled: "the marker of the call" below, and "the line" is the one of its call with the states.
 
-Then look at case 1 below, before all else here: if it fits, no other sentence permits a step. Then the gate. It stands before each
-step, yours and each write or rename of the next lead, until the newest's call prints `nothing that check can see` and no call
-forbids; make all calls again before each. A step is permitted only if no call ended with exit 2 and none prints a line that forbids:
-one that begins with `left to do` and says to write or to rename nothing (also `rename nothing` alone, but not the lines of an order
-below it). Else nothing is written or renamed, also no stop line: tell the owner, with each such line. These do not forbid:
+Then look at case 1 below, before all else here: if it fits, no other sentence permits a step. Then the gate. It stands before
+each step, yours and each write or rename of the next lead, until the newest's call prints `nothing that check can see` and no
+call forbids; make all calls again before each. A rename and its Result are two steps. A step is permitted only if no call, also
+none that a case below asks for, ended with exit 2 and none prints a line that forbids: one that begins with `left to do` and says
+to write or to rename nothing (also `rename nothing` alone, but not the lines of an order below it). Else nothing is written or
+renamed, also no stop line: tell the owner, with each such line. These do not forbid:
 
 - What the step settles, in the two calls for the newest only. The step of case 2 is the write that the next lead makes there: it
   settles `has an open line on agent`. The step of case 3 is the stop line: it settles `stop line`. No other step settles one.
 - What says only which call to make, since you made it: `--task is missing` in a call without `--task`, `HANDED-BACK is there: call
   check without --marker first`, and `no marker` if you called the newest by its name.
 
-One thing goes before the gate: the old lead may still run, so its first good stop line, also after a failed stop, does not wait for
-`is there already, or cannot be looked at`, which `check` prints only after it. Each other line that forbids holds for it too.
-If the newest's last stop line is missing or no success, each message to the owner begins with: the old lead `<id>` may still be
-running, and the one thing that you need to stop it. If you wrote a stop line, the message says so, and when. If only `has an open
-line on agent` of an older marker holds, and that one's own agents are settled, the owner can have it cancelled in `log.md`.
+One thing goes before the gate. While the newest's latest stop line is missing or no success, the old lead may still run: one stop
+and its line do not wait for `is there already, or cannot be looked at`, which `check` prints only after a success. Each other
+line that forbids holds, for a retry too. Once the latest is a success, no further line goes before the gate. After two in a row
+without success write none, tell the owner, though `check` says `stop line` again. Until the latest is a success, each message to
+the owner begins with: the old lead `<id>` may still be running (not if the harness shows it ended), and what is needed to stop
+it. If you wrote a stop line, it says so, and when. If only `has an open line on agent` of an older marker holds, whose own agents
+are settled, the owner can have it cancelled in `log.md`: that line is written on the owner's word, not held by the gate.
 
 - Give `unreadable` only if you tried the harness, then the end of the transcript, and both failed. Else an agent that still
   runs can be logged as without result, and its later good answer does not count; or a `no file` agent that was to be resumed
