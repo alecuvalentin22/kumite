@@ -2,7 +2,7 @@
 """What is broken in a focus folder (standard library only, no network).
 
 focus_doctor.py <focus> [--saved <count>:<sha256>] [--harness claude-code|codex|copilot]
-                [--kit-root <folder>]
+                [--kit-root <folder>] [--old-markers]
 
 It searches the folder, decides nothing and writes nothing. It starts, stops and messages
 no agent and no process. It prints numbers, ids, keys, sizes and paths, never the text of a file.
@@ -13,6 +13,12 @@ The last part is the key. A line with nothing in front is a broken state; `warni
 only listed. `noted` is a line of row 4, 5, 6 or 10 whose key a later log entry holds as
 `- Handled: <key>`, alone on its line. Where one file has several states, the key is the
 path, a colon and the agent, pid or unit.
+
+`grouped` is in front of several lines on older markers (each HANDED-BACK.<n>, but the highest one if
+there is no HANDED-BACK) that have the same words: the words once, with <n> for the marker and <id> for
+the agent or pid, and behind the key each id with its markers. An id can stand in several such lines.
+Lines with other words stay apart. `older markers:` counts these markers, and those with a line that is
+not `noted`. Lines of row 4 and `unreadable:` lines are never grouped. --old-markers prints each line on its own.
 
    1 an agent cut off by the stop of the old lead     9 an old kit in the charter or a brief
    2 a background process cut off                    10 a log time ahead of the clock, or going back
@@ -104,6 +110,10 @@ FACTS = re.compile(r" {0,3}#+\s+Facts\s*$|Written against:", re.I)
 NO_STAT = re.compile(r"lsof: WARNING: can't stat\(\) .+? file system (/[^\\^]*)")
 NO_STAT_END = "Output information may be incomplete."
 NO_REPO = re.compile(r"fatal: not a git repository \(or any")
+
+# They stand in a line for the name of a marker and for its agent or pid, until `fill`. An escape in the
+# path of an answer can give these characters too, but no way was found for them into a line that goes through `fill`.
+NAME, WHO = "\ud801", "\ud802"
 
 
 class Skip(Exception):
@@ -354,15 +364,25 @@ class Doctor:
         self.unread = {}        # text -> None, in order
         self.unjudged = set()   # rows with something unreadable
         self.row = None
+        self.names = []         # the files of the folder
+        self.forms = {}         # line -> (the line before `fill`, name of the marker, agent or pid)
         self.kept = {}          # what was read: name -> (True, value), or (False, why) if it could not be read
 
     # what a row reports
 
-    def unreadable(self, exc):
+    def unreadable(self, exc, marker=False):
+        """`marker`: the path is that of a marker, which has an open line then."""
         self.unread[str(exc)] = None
         self.unjudged.add(self.row)
+        if marker:
+            self.fill("unreadable: %s" % exc, str(exc)[len("cannot read " + self.path("")):].partition(":")[0])
 
-    def report(self, what, evidence, step, key, kind="broken", after=None):
+    def fill(self, text, name="", who=""):
+        line = text.replace(NAME, name).replace(WHO, who)
+        self.forms[line] = text, name, who
+        return line
+
+    def report(self, what, evidence, step, key, kind="broken", after=None, of=()):
         """One line. `after`: the entries of the log later than the state, for a row that can be noted."""
         key = "doctor:%d:%s" % (self.row, key)
         if self.row in CAN_BE_NOTED:
@@ -371,7 +391,7 @@ class Doctor:
             if any(line in entry.lines for entry in after or ()):
                 kind = "noted"
         text = "row %d: %s | %s | %s | %s" % (self.row, what, evidence, step, key)
-        self.found.setdefault(self.row, []).append((kind, text if kind == "broken" else kind + " " + text))
+        self.found.setdefault(self.row, []).append((kind, self.fill(text if kind == "broken" else kind + " " + text, *of)))
 
     # what the rows read, each thing once
 
@@ -382,7 +402,7 @@ class Doctor:
             try:
                 self.kept[name] = (True, read())
             except Unreadable as exc:
-                self.unreadable(exc)
+                self.unreadable(exc, MARKER_FILE.fullmatch(name))
                 self.kept[name] = (False, exc)
         good, value = self.kept[name]
         if not good:
@@ -488,7 +508,7 @@ class Doctor:
                 try:
                     view.bounded(marker)
                 except Unreadable as exc:
-                    self.unreadable(exc)
+                    self.unreadable(exc, marker=True)
                     sure = False        # a line that seems to settle it can be of the later hand-back
                 try:
                     why = view.cut_off(agent)
@@ -501,7 +521,7 @@ class Doctor:
                     except Unreadable as other:
                         self.unreadable(other)
                     continue
-                step = "ask the harness for `%s`; " % agent.id
+                step = "ask the harness for `%s`; " % WHO
                 if not marker.names(agent.id):
                     step += "the marker does not show what kind of agent it is: do not resume it"
                 elif agent.answer:
@@ -509,8 +529,8 @@ class Doctor:
                 else:
                     step += ("resume it only if a stop line shows it `interrupted` or `unknown` and it ended before its "
                              "final answer")
-                self.report("agent %s was cut off or has no result" % agent.id, "%s: %s, not settled in log.md"
-                            % (marker.name, why), step, "%s:%s" % (marker.name, agent.id))
+                self.report("agent %s was cut off or has no result" % WHO, "%s: %s, not settled in log.md"
+                            % (NAME, why), step, "%s:%s" % (NAME, WHO), of=(marker.name, agent.id))
 
     def row2(self):
         for marker in self.markers():
@@ -525,10 +545,10 @@ class Doctor:
                     continue
                 step = "its output is no result: run the step again"
                 if runs:
-                    step += " once `ps -p %s` shows no process" % process.pid
+                    step += " once `ps -p %s` shows no process" % WHO
                 self.report("a background process was cut off", "%s: pid %s %s, %d stop lines"
-                            % (marker.name, process.pid, "running" if runs else "does not run", len(stops)),
-                            step, "%s:%s" % (marker.name, process.pid))
+                            % (NAME, WHO, "running" if runs else "does not run", len(stops)),
+                            step, "%s:%s" % (NAME, WHO), of=(marker.name, process.pid))
 
     def row3(self):
         pids = [str(int(pid)) for line in self.text("next.md").splitlines() if PARTIAL.search(line)
@@ -572,7 +592,7 @@ class Doctor:
             evidence = "%s: lines %s, %d files" % (marker.name, log.spans(lines) or "none", len(files))
             self.report("lines or files after the hand-back", evidence, step,
                         marker.name if marker.number is None else marker.number,
-                        after=[] if marker.count is None else log.after(marker.count))
+                        after=[] if marker.count is None else log.after(marker.count), of=(marker.name,))
 
     def scan(self):
         """`scan_folder` of the focus folder, less each marker that the log cancels: it is not opened."""
@@ -656,7 +676,7 @@ class Doctor:
                         for state in ("missing", "unreadable")]
             text = "; ".join("%s: %s" % (state, ", ".join(fields)) for state, fields in by_state if fields)
             if text:
-                self.report("a marker without its fields", marker.name, "the fields, " + text, marker.name)
+                self.report("a marker without its fields", NAME, "the fields, " + text, NAME, of=(marker.name,))
 
     def row9(self):
         run = kit_version_check.Run()
@@ -875,7 +895,7 @@ class Doctor:
         for name, count, sha in facts:
             if log.sha(count) != sha:
                 self.report("the log does not match its hash", "%s: the first %d lines of log.md (it has %d)"
-                            % (name, count, log.total), lead_handover.STOP_AND_TELL, name)
+                            % (NAME, count, log.total), lead_handover.STOP_AND_TELL, NAME, of=(name,))
 
     def row16(self):
         folders = {}        # in order
@@ -922,7 +942,7 @@ class Doctor:
             if link_in(self.focus):
                 self.unreadable("the path of the focus folder goes through a link: give the real path")
             else:
-                self.once("the folder", lambda: list_folder(self.focus))
+                self.names = self.once("the folder", lambda: list_folder(self.focus))
         except Unreadable as exc:
             self.unreadable(exc)
         except Skip:
@@ -941,6 +961,41 @@ class Doctor:
                    % (ROWS - len(self.unjudged), ROWS, counts["broken"], counts["noted"], counts["warning"],
                       len(self.unread)))
         return (2 if self.unread else 1 if counts["broken"] else 0), out
+
+    def grouped(self, out):
+        """`out` with the lines on older markers that have one form as one line, at the place of
+        the first, and the sum of these markers."""
+        def size(name):         # no `int`: it raises on a long number
+            number = name[len("HANDED-BACK."):].lstrip("0")
+            return len(number), number
+        markers = sorted(filter(MARKER_FILE.fullmatch, self.names), key=size)
+        top = [name for name in markers if size(name) == size(markers[-1])]
+        latest = "HANDED-BACK" if "HANDED-BACK" in markers else top[0] if len(top) == 1 else None
+        groups, last, still = [], {}, set()     # groups: (line, form, {agent or pid: its numbers})
+        for line in out:
+            form, name, who = self.forms.get(line, (line, "", ""))
+            old, number = name.startswith("HANDED-BACK.") and name != latest, name[len("HANDED-BACK."):]
+            if old and not line.startswith("noted"):
+                still.add(name)
+            ids = last.get(form) if old else None
+            if ids is None:
+                ids = {}
+                groups.append((line, form, ids))
+                if old:
+                    last[form] = ids
+            ids.setdefault(who, []).append(number)
+        out = []
+        for line, form, ids in groups:
+            if sum(map(len, ids.values())) > 1:
+                text = form.replace(NAME, "HANDED-BACK.<n>").replace(WHO, "<id>")
+                items = "; ".join((who and who + ": ") + " ".join(ns) for who, ns in ids.items())
+                line = "grouped %s | %s<n>: %s" % (text, "<id>: " if WHO in form else "", items)
+            out.append(line)
+        older = {name for name in markers if name != latest}
+        if older:
+            out.insert(-1, "older markers: %d, %d with an open line; --old-markers prints each line on its own"
+                       % (len(older), len(older & still)))
+        return out
 
 
 def clock():
@@ -975,6 +1030,7 @@ def parse(argv):
     parser.add_argument("--saved")
     parser.add_argument("--harness", choices=kit_version_check.HARNESSES, default="claude-code")
     parser.add_argument("--kit-root")
+    parser.add_argument("--old-markers", action="store_true")
     args = parser.parse_args(argv)
     if not args.focus:
         raise Usage("the focus folder is empty")
@@ -995,7 +1051,7 @@ def main(argv=None):
     doctor = Doctor(args)
     doctor.run()
     code, out = doctor.lines()
-    written = [put(sys.stdout, one_line(line)) for line in out]
+    written = [put(sys.stdout, one_line(line)) for line in (out if args.old_markers else doctor.grouped(out))]
     return code if all(written) else 2
 
 

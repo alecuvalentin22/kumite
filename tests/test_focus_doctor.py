@@ -4,6 +4,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_git  # noqa: E402,F401
 
 import contextlib
+import errno
 import hashlib
 import io
 import json
@@ -776,14 +777,18 @@ class TheLog(Base):
         self.append(entry(14, "- Correction: written after hand-back 12, writer not known",
                           "- Late lines: %d-%d" % (COUNT + 1, COUNT + 3)))
         self.put(path.name + "/late.txt", "x", 0)
-        self.clean()
+        lines = ["older markers: 1, 0 with an open line; --old-markers prints each line on its own",
+                 "rows checked: 16 of 16; broken 0, noted 0, warning 0, unreadable 0"]
+        self.assertEqual(self.doctor(), (0, lines))
         path.chmod(0)
         try:
-            self.clean()
+            self.assertEqual(self.doctor(), (0, lines))
         finally:
             path.chmod(0o700)
         self.put("r/deep/late.txt", "x", 0)
-        self.assertIn("`- Late file: r/deep/late.txt`", self.one(4))
+        late = self.doctor()[1]
+        self.assertIn("`- Late file: r/deep/late.txt`", late[0])
+        self.assertEqual(late[1:-1], lines[:1])
         (self.focus / "HANDED-BACK").unlink()
         shutil.rmtree(str(path))
         self.marker(name=path.name, drop=("Log",))
@@ -1592,6 +1597,308 @@ class Left(Base):
         path.symlink_to(self.home / "moved")
         self.assertIn("%s: link, not read;" % path, self.only(path, "link, not read").replace(" |", ";"))
 
+
+# Lines on markers, by hand. HANDED-BACK.<n> stands for the marker and <id> for the agent or pid.
+ROW1 = ("row 1: agent <id> was cut off or has no result | HANDED-BACK.<n>: %s, not settled in log.md | ask the harness for "
+        "`<id>`; %s | doctor:1:HANDED-BACK.<n>:<id>")
+NO_FILE = ROW1 % ("no file", "resume it only if a stop line shows it `interrupted` or `unknown` and it ended before its final answer")
+NEVER = "it is a command-line run: never resume it"
+NOT_SHOWN = "the marker does not show what kind of agent it is: do not resume it"
+NO_ANSWER = ROW1 % ("no answer and no .exit", NEVER)
+ROW2 = ("row 2: a background process was cut off | HANDED-BACK.<n>: pid <id> %s | its output is no result: run the step again%s | "
+        "doctor:2:HANDED-BACK.<n>:<id>")
+ROW4 = ("row 4: lines or files after the hand-back | HANDED-BACK%s: lines %s, %d files | one correction entry with the lines "
+        "`- Correction: written after hand-back %s, writer not known`, %s; when that is done, a later log entry with the line "
+        "`- Handled: doctor:4:%s` | doctor:4:%s")
+ROW8 = "row 8: a marker without its fields | HANDED-BACK.<n> | the fields, %s | doctor:8:HANDED-BACK.<n>"
+ROW15 = ("row 15: the log does not match its hash | HANDED-BACK.<n>: the first %d lines of log.md (it has %d) | stop and tell the "
+         "main session | doctor:15:HANDED-BACK.<n>" % (COUNT, COUNT))
+SUM = "older markers: %d, %d with an open line; --old-markers prints each line on its own"
+FIFTY = sorted(str(n) for n in range(1, 51))        # the order of the names
+ALL = " ".join(FIFTY)
+
+
+def put_in(words, number, who=""):
+    """A line of today; `number` None is HANDED-BACK."""
+    return words.replace("HANDED-BACK.<n>", "HANDED-BACK." + number if number else "HANDED-BACK").replace("<id>", who)
+
+
+def alone(line):
+    """A line of today that is not on an older marker or is never grouped."""
+    return line, None, ""
+
+
+def group(words, items):
+    return "grouped %s | %s: %s" % (words, "<id>: <n>" if "<id>" in words else "<n>", items)
+
+
+def not_kept(today, new):
+    """What is broken in the lines `new`: from them each line of `today`, a (words, number, id), is made again, as often as
+    it is there; all lines with the same words stand in one place, that of the first; each id has its numbers in their order."""
+    bad, made, places = [], [], {}
+    for k, (words, number, who) in enumerate(today):
+        places.setdefault(words if number else k, []).append((words, number, who))
+    if len(new) != len(places):
+        bad.append("places")
+    for line, members in zip(new, places.values()):
+        words, ids = members[0][0], {}
+        for _, number, who in members:
+            ids.setdefault(who, []).append(number)
+        if len(members) == 1:
+            bad += [] if line == put_in(*members[0]) else ["line"]
+        elif not line.startswith("grouped " + words + " | "):
+            bad.append("place or words")
+        else:
+            items = [item.rpartition(": ") for item in line[len("grouped " + words + " | "):].partition("<n>: ")[2].split("; ")]
+            if [(who, numbers.split(" ")) for who, _, numbers in items] != list(ids.items()):
+                bad.append("ids or numbers")
+    for line in new:
+        head, _, tail = line.rpartition(" | <id>: <n>: " if " | <id>: <n>: " in line else " | <n>: ")
+        for item in tail.split("; ") if line.startswith("grouped ") else ():
+            who, _, numbers = item.rpartition(": ")
+            made += [put_in(head[len("grouped "):], number, who) for number in numbers.split(" ")]
+        made += [] if line.startswith("grouped ") else [line]
+    return bad + ([] if sorted(made) == sorted(put_in(*x) for x in today) else ["today's lines"])
+
+
+class OlderMarkers(Base):
+    """`grouped`, `older markers:` and `--old-markers`. Each case makes its folder and gives, by hand, today's lines on markers,
+    the new lines and the two numbers of the sum line."""
+
+    def hand_back(self, number, *items, **more):
+        """A marker with nothing after it; `number` None is HANDED-BACK."""
+        log = (self.focus / "log.md").read_text(encoding="utf-8")
+        more.setdefault("digest", sha(log))
+        return self.marker(*items, name="HANDED-BACK" + (".%s" % number if number else ""), number=int(number or 60),
+                           count=log.count("\n"), **more)
+
+    def agents(self, numbers, *ids, answer="no file", latest=()):
+        for number in numbers:
+            self.hand_back(number, *["- agent %s: %s" % (who, answer) for who in ids])
+        self.hand_back(None, *latest)
+
+    def cancel(self, *numbers):
+        self.append(entry(13, *["- Cancelled: HANDED-BACK.%s" % n for n in numbers]))
+
+    def no_right(self, name):
+        path = self.focus / name
+        path.chmod(0)
+        return alone("unreadable: cannot read %s: [Errno 13] Permission denied: '%s'" % (path, path))
+
+    def fifty_with_two_agents_each(self):
+        for n in FIFTY:
+            self.hand_back(n, "- agent wk-x%s0: no file" % n, "- agent wk-x%s1: no file" % n)
+        self.hand_back(None, "- agent wk-x500: no file")
+        return ([(NO_FILE, None, "wk-x500")] + [(NO_FILE, n, "wk-x%s%d" % (n, k)) for n in FIFTY for k in (0, 1)],
+                [put_in(NO_FILE, None, "wk-x500"),
+                 group(NO_FILE, "; ".join("wk-x%s0: %s; wk-x%s1: %s" % (n, n, n, n) for n in FIFTY))], (50, 50))
+
+    def one_old_problem(self):
+        self.hand_back(9, "- agent wk-b1: no file")
+        self.hand_back(12)
+        return [(NO_FILE, "9", "wk-b1")], [put_in(NO_FILE, "9", "wk-b1")], (1, 1)
+
+    def one_agent_in_the_latest_and_three_old(self):
+        self.agents("789", "wk-a1", latest=["- agent wk-a1: no file"])
+        return ([(NO_FILE, n, "wk-a1") for n in (None, "7", "8", "9")],
+                [put_in(NO_FILE, None, "wk-a1"), group(NO_FILE, "wk-a1: 7 8 9")], (3, 3))
+
+    def one_agent_with_other_words_in_the_old(self):
+        self.agents("9", "wk-a1", answer="r/a1.txt", latest=["- agent wk-a1: no file"])
+        return ([(NO_FILE, None, "wk-a1"), (NO_ANSWER, "9", "wk-a1")],
+                [put_in(NO_FILE, None, "wk-a1"), put_in(NO_ANSWER, "9", "wk-a1")], (1, 1))
+
+    def ids_that_are_words_of_the_line(self):
+        self.agents("12", "never", "not", answer="x")
+        return [(NO_ANSWER, n, who) for n in "12" for who in ("never", "not")], [group(NO_ANSWER, "never: 1 2; not: 1 2")], (2, 2)
+
+    def long_answer_names_like_markers(self):
+        names = ["HANDED-BACK." + d * 4301 for d in "12"]
+        self.agents("", latest=["- agent a: " + names[0], "- agent b: " + names[1]])
+        today = ["unreadable: cannot read %s: %s" % (self.focus / n, OSError(errno.ENAMETOOLONG, os.strerror(errno.ENAMETOOLONG),
+                                                                            str(self.focus / n))) for n in names]
+        return [alone(line) for line in today], today, None
+
+    def unreadable_answers_named_like_markers(self):
+        self.hand_back(3)
+        self.hand_back(4)
+        for n in "34":
+            self.put("r/HANDED-BACK." + n, "x")
+            self.put("r/HANDED-BACK.%s.exit" % n, "0")
+        self.hand_back(None, "- agent a: r/HANDED-BACK.3", "- agent b: r/HANDED-BACK.4")
+        today = [self.no_right("r/HANDED-BACK." + n) for n in "34"]
+        return today, [put_in(*x) for x in today], (2, 0)
+
+    def exit_codes_that_are_the_ids(self):
+        for n in ("30", "31"):
+            self.hand_back(n, "- agent 1%s: r/%s.txt" % (n, n))
+            self.put("r/%s.txt" % n, "x")
+            self.put("r/%s.txt.exit" % n, "1" + n)
+        self.hand_back(None)
+        today = [(ROW1 % ("exit 1" + n, NEVER), n, "1" + n) for n in ("30", "31")]
+        return today, [put_in(*x) for x in today], (2, 2)
+
+    def two_agents_in_the_other_order(self):
+        for n, ids in (("7", "ab"), ("8", "ba"), ("9", "aba")):
+            self.hand_back(n, *["- agent %s: no file" % who for who in ids])
+        self.hand_back(None)
+        twice = [alone(put_in(ROW8 % "unreadable: agents", "9")), alone("unreadable: cannot read %s: its line count (log.md has %d "
+                                                                       "lines) or its agents" % (self.focus / "HANDED-BACK.9", COUNT))]
+        unknown = ROW1 % ("no file", NOT_SHOWN)
+        return ([(NO_FILE, n, who) for n, ids in (("7", "ab"), ("8", "ba")) for who in ids]
+                + [(unknown, "9", who) for who in "aba"] + twice,
+                [group(NO_FILE, "a: 7 8; b: 7 8"), group(unknown, "a: 9 9; b: 9")] + [put_in(*x) for x in twice], (3, 3))
+
+    def fifty_with_two_agents_in_turn(self):
+        for n in FIFTY:
+            self.hand_back(n, *["- agent %s: no file" % who for who in ("ab" if int(n) % 2 else "ba")])
+        self.hand_back(None)
+        return ([(NO_FILE, n, who) for n in FIFTY for who in ("ab" if int(n) % 2 else "ba")],
+                [group(NO_FILE, "a: %s; b: %s" % (ALL, ALL))], (50, 50))
+
+    def an_older_form(self):
+        path = self.hand_back(9, drop=("agents",))
+        self.put(path.name, path.read_text(encoding="utf-8").replace("processes: none", "Running agents: a\nprocesses: none"), -50)
+        self.hand_back(12)
+        words = ROW1 % ("answer file not known", NOT_SHOWN)
+        return [(words, "9", "a")], [put_in(words, "9", "a")], (1, 1)
+
+    def a_pid_with_a_zero_in_front(self):
+        pid = str(self.dead())
+        self.hand_back(9, "- pid 0%s: x | y" % pid)
+        self.hand_back(12)
+        words = ROW2 % ("does not run, 0 stop lines", "")
+        return [(words, "9", pid)], [put_in(words, "9", pid)], (1, 1)
+
+    def an_answer_that_is_a_cancelled_marker(self):
+        self.cancel(8, 9)
+        self.hand_back(7, "- agent a: HANDED-BACK.9")
+        self.hand_back(8)
+        self.hand_back(9)
+        self.hand_back(None)
+        today = [self.no_right("HANDED-BACK.8"), self.no_right("HANDED-BACK.9")]
+        return today, [put_in(*x) for x in today], (3, 1)
+
+    def a_cancelled_number_of_4301_digits(self):
+        self.cancel("1" * 4301)
+        self.agents("9", "a")
+        return [(NO_FILE, "9", "a")], [put_in(NO_FILE, "9", "a")], (1, 1)
+
+    def the_highest_number_is_cancelled(self):
+        self.cancel(9)
+        for n in "78":
+            self.hand_back(n, "- agent a: no file")
+        self.hand_back(9)
+        return [(NO_FILE, "7", "a"), (NO_FILE, "8", "a")], [group(NO_FILE, "a: 7 8")], (2, 2)
+
+    def fifty_unreadable(self):
+        self.agents(FIFTY, latest=["- agent wk-a1: no file"])
+        today = [(NO_FILE, None, "wk-a1")] + [self.no_right("HANDED-BACK." + n) for n in FIFTY]
+        return today, [put_in(*x) for x in today], (50, 50)
+
+    def fifty_exit_codes(self):
+        for n in FIFTY:
+            self.hand_back(n, "- agent wk-x%s: r/%s.txt" % (n, n))
+            self.put("r/%s.txt" % n, "x")
+            self.put("r/%s.txt.exit" % n, str(129 + int(n)))
+        self.hand_back(None)
+        today = [(ROW1 % ("exit %d" % (129 + int(n)), NEVER), n, "wk-x" + n) for n in FIFTY]
+        return today, [put_in(*x) for x in today], (50, 50)
+
+    def fifty_with_the_same_late_files(self):
+        self.agents(FIFTY)
+        self.put("reports/a.md", "x", -10)
+        self.put("reports/b.md", "x", -10)
+        late = "`- Late file: reports/a.md`, `- Late file: reports/b.md`"
+        today = [alone(ROW4 % (n and "." + n, "none", 2, n or 60, late, n or 60, n or 60)) for n in [""] + FIFTY]
+        return today, [put_in(*x) for x in today], (50, 50)
+
+    def processes_and_fields(self):
+        dead, runs = str(self.dead()), str(self.child())
+        for n in "89":
+            self.hand_back(n, "- pid %s: r/o | x" % dead, "- pid %s: r/o | x" % runs, drop=("Time",))
+            self.stop("pid %s still running" % runs, number=int(n))
+        self.hand_back(12)
+        fields = ROW8 % "missing: Time"
+        words = [ROW2 % ("does not run, 1 stop lines", ""), ROW2 % ("running, 1 stop lines", " once `ps -p <id>` shows no process")]
+        return ([(w, n, who) for n in "89" for w, who in zip(words, (dead, runs))] + [(fields, "8", ""), (fields, "9", "")],
+                [group(words[0], dead + ": 8 9"), group(words[1], runs + ": 8 9"), group(fields, "8 9")], (2, 2))
+
+    def a_wrong_hash_in_the_latest_too(self):
+        for n in ("7", "8", "9", "12"):
+            self.hand_back(n, digest="0" * 64)
+        latest = put_in(ROW15, "12")
+        return [alone(latest)] + [(ROW15, n, "") for n in "789"], [latest, group(ROW15, "7 8 9")], (3, 3)
+
+    def a_noted_line(self):
+        self.hand_back(9)
+        self.append(entry(13, "- Handled: doctor:4:9"))
+        self.hand_back(12)
+        lines = "%d-%d" % (COUNT + 1, COUNT + 3)
+        line = "noted " + ROW4 % (".9", lines, 0, "9", "`- Late lines: %s`" % lines, "9", "9")
+        return [alone(line)], [line], (1, 0)
+
+    def two_names_of_the_highest_number(self):
+        for n in ("012", "12", "9"):
+            self.hand_back(n, "- agent a: no file")
+        return [(NO_FILE, n, "a") for n in ("012", "12", "9")], [group(NO_FILE, "a: 012 12 9")], (3, 3)
+
+    def a_cancelled_marker_that_is_gone(self):
+        self.cancel(12)
+        self.hand_back(9, "- agent a: HANDED-BACK.12")
+        self.hand_back(13)
+        gone = "unreadable: cannot read %s: the log cancels it and it is not there" % (self.focus / "HANDED-BACK.12")
+        return [(NO_ANSWER, "9", "a"), alone(gone)], [put_in(NO_ANSWER, "9", "a"), gone], (1, 1)
+
+    # name: (the folder, rows checked, lines of the new output)
+    CASES = {
+        "T01": (fifty_with_two_agents_each, 16, 4), "T05": (one_old_problem, 16, 3),
+        "T06": (one_agent_in_the_latest_and_three_old, 16, 4), "T07": (one_agent_with_other_words_in_the_old, 16, 4),
+        "TC1": (ids_that_are_words_of_the_line, 16, 3), "TC4": (long_answer_names_like_markers, 15, 3),
+        "TC6": (unreadable_answers_named_like_markers, 15, 4), "TC7": (exit_codes_that_are_the_ids, 16, 4),
+        "TD4": (two_agents_in_the_other_order, 15, 6), "TE1": (an_older_form, 16, 3), "TE2": (a_pid_with_a_zero_in_front, 16, 3),
+        "TE3": (an_answer_that_is_a_cancelled_marker, 15, 4), "TE5": (a_cancelled_number_of_4301_digits, 16, 3),
+        "TE6": (the_highest_number_is_cancelled, 16, 3), "TE7": (fifty_with_two_agents_in_turn, 16, 3),
+        "T29": (fifty_unreadable, 11, 53), "T93": (fifty_exit_codes, 16, 52), "T96": (fifty_with_the_same_late_files, 16, 53),
+        "rows 2 and 8": (processes_and_fields, 16, 5), "row 15": (a_wrong_hash_in_the_latest_too, 16, 4),
+        "noted": (a_noted_line, 16, 3), "two names": (two_names_of_the_highest_number, 16, 3),
+        "gone": (a_cancelled_marker_that_is_gone, 15, 4)}
+
+    def test_each_case(self):
+        fresh = self.focus
+        for name, (make, rows, count) in self.CASES.items():
+            self.focus = self.home / name
+            shutil.copytree(str(fresh), str(self.focus))
+            today, new, older = make(self)
+            lines = [put_in(*x) for x in today]
+            kinds = [sum(l.startswith(front) for l in lines) for front in ("row ", "noted ", "unreadable: ")]
+            code = 2 if kinds[2] else 1 if kinds[0] else 0
+            last = ["rows checked: %d of 16; broken %d, noted %d, warning 0, unreadable %d" % (rows, *kinds)]
+            got = self.tool(self.focus, "--kit-root", self.kit)
+            out = got[1].splitlines()
+            with self.subTest(name=name, part="--old-markers prints today's lines"):
+                self.assertEqual(self.tool(self.focus, "--kit-root", self.kit, "--old-markers"), (code, "\n".join(lines + last) + "\n", ""))
+            with self.subTest(name=name, part="exit code and last line of today"):
+                self.assertEqual((got[0], got[2], out[-1:]), (code, "", last))
+            with self.subTest(name=name, part="the new lines"):
+                self.assertEqual(out[:-1], new + ([SUM % older] if older else []))
+                self.assertEqual(len(out), count)
+            with self.subTest(name=name, part="the property"):
+                self.assertEqual(not_kept(today, [l for l in out[:-1] if not l.startswith("older markers: ")]), [])
+
+    def test_the_property_refuses_a_wrong_group(self):
+        today = [(NO_ANSWER, n, who) for n in "12" for who in ("never", "not")]
+        self.assertEqual(not_kept(today, [group(NO_ANSWER, "never: 1 2; not: 1 2")]), [])
+        apart = put_in(NO_ANSWER, "1", "not")
+        for wrong in ([group(NO_ANSWER, "never: 1 2; not: 2"), apart],      # TE4: the second one fits and stands apart
+                      [group(NO_ANSWER, "never: 1 2; not: 2")], [group(NO_ANSWER, "never: 1 2; not: 2 1")],
+                      [group(NO_ANSWER, "never: 1 2; not: 1 2; bad: 1")], [group(NO_ANSWER, "never: 1; never: 2; not: 1 2")],
+                      [group(NO_ANSWER.replace("never", "<id>"), "never: 1 2; not: 1 2")], [put_in(*x) for x in today]):
+            with self.subTest(wrong=wrong):
+                self.assertNotEqual(not_kept(today, wrong), [])
+
+    def test_the_help_names_the_option(self):
+        self.assertIn("[--old-markers]", self.tool("--help")[1])
 
 if __name__ == "__main__":
     unittest.main()
