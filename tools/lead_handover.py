@@ -376,6 +376,13 @@ class Marker:
         """Every entry number that the marker gives, in its field and in each line that begins like the `Log:` line."""
         return ({self.number} | {int(found.group(1)) for found in map(LOG_SAYS.match, self.lines) if found}) - {None}
 
+    def gives(self, number):
+        """True if the marker gives this entry number in any line, also in an older form, in its Result or in a line that is
+        damaged elsewhere. Only for the new name of another marker."""
+        lines = [plain(ODD.sub(" ", line)).strip() for line in self.lines]
+        said = [n for line in lines for form in (LOG_ENTRY, focus_check.LAST_ENTRY, focus_check.REF) for n in form.findall(line)]
+        return number in self.entry_numbers() or str(number) in [n.lstrip("0") or "0" for n in said]     # no int: of any length
+
     def other_number(self):
         """The largest entry number that the marker gives and its file name does not, None if the two agree or one is not
         there."""
@@ -1247,7 +1254,7 @@ def name_taken(view):
     by each entry number that the other markers give, cancelled or not. A failed look counts as something there."""
     number = view.marker.number
     name = "HANDED-BACK.%d" % number
-    same = [m.name for m in (*view.others, *view.dropped) if number in m.entry_numbers()] + list(view.unsure)
+    same = [m.name for m in (*view.others, *view.dropped) if m.gives(number)] + list(view.unsure)
     try:
         same = [name] * present(os.path.join(view.folder, name)) + [
             f for f in list_folder(view.folder) if MARKER_FILE.fullmatch(f) and f != "HANDED-BACK"

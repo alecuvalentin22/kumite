@@ -62,16 +62,16 @@ What these lines do not see:
 
 This part is for the main session. It starts from a line of `check` that says what does not fit and points here.
 
-First: call `check` once for the newest hand-back, and once for each other marker in the folder that no `- Cancelled:` line of
-`log.md` names, each time with the state of each agent that the marker lists (`--task`), read just then. The newest is
-`HANDED-BACK` if it is in the folder, else the `HANDED-BACK.<n>` with the highest number that no `- Cancelled:` line names. Then go
-on with the line that the call for the newest prints: that one is "the marker of the call" below.
+First: call `check` once for the newest hand-back, and once for each other marker in the folder that `log.md` does not cancel,
+each time with the state of each agent that the marker lists (`--task`), read just then. Only the exact line
+`- Cancelled: <its file name>` cancels one. The newest is `HANDED-BACK` if it is in the folder, else the `HANDED-BACK.<n>` with the
+highest number that is not cancelled: "the marker of the call" below, and "the line" is the one that its call prints.
 
-One rule stands above all that follows: a line that says to write nothing holds, also if the call for another marker does not
-repeat it. If one of the other markers that you called has such a line, nothing is written or renamed, also no stop line: tell the
-owner, as in case 1. A line for a marker that `log.md` cancels does not count, unless it is the newest. Only two other
-lines do not count: `HANDED-BACK is there: call check without --marker first`, since you made that call, and `has an open line on
-agent`, which case 2 is for.
+Then look at case 1 below, before all else here: if it fits, no other sentence permits a step. One rule stands above all that
+follows: a line that says to write nothing holds, also if the call for another marker does not repeat it. If one of the other
+markers that you called has such a line, nothing is written or renamed, also no stop line: tell the owner, as in case 1. A line
+for a marker that `log.md` cancels does not count, unless it is the newest. Only two other lines do not count:
+`HANDED-BACK is there: call check without --marker first`, since you made that call, and `has an open line on agent`, which case 2 is for.
 
 - Give `unreadable` only if you tried the harness, then the end of the transcript, and both failed. Else an agent that still
   runs can be logged as without result, and its later good answer does not count; or a `no file` agent that was to be resumed
@@ -84,25 +84,28 @@ agent`, which case 2 is for.
 Then the first case that fits:
 
 1. Another marker in the folder, cancelled or not, has the same or a higher entry number than the marker of the call, in its
-   file name or in its `Log:` line, or that line counts more lines, or one of these cannot be read. The kit has no step for
-   this. Leave all files as they are, start no lead, write no stop line. Read both markers and the state of every agent of
-   both. Tell the owner the file names, the entry numbers, the line counts, each agent with its state, and that nothing in the
-   folder is lost while the files stay as they are. If an agent still runs, say so: none of this stops it.
-2. The line says that an older marker has an open line on an agent. A line below `write in log.md for` that marker is true if it
-   fits the state that you read, and the call for the newest and the call for that marker both print it. Tell the next lead the
-   true line: it writes that one alone in an entry, then calls `check` again. It is a `- Settled:` line. Only for a `no file`
-   agent that ended before its final answer it can be the `- Settling:` line; then step 3 of "The next lead" holds.
-   If no line is true, or the true one already stands in `log.md`: tell the owner.
-3. Else: `kit/skills/oversee.md`, "Start or replace a lead", from step 1, for the marker of the call. `WAIT` and `NO STOP` hold
-   as they stand there, with two additions:
+   file name or in its `Log:` line, or that line counts more lines, or one of these cannot be read. Leave all files as they
+   are, start no lead, write no stop line. Read both markers and the state of every agent of both. Tell the owner the file
+   names, the entry numbers, the line counts, each agent with its state, and that nothing in the folder is lost while the files
+   stay as they are. If an agent still runs, say so: none of this stops it.
+2. The line has the words `has an open line on agent`. A line below `write in log.md for` that marker is true if it fits the
+   state that you read, and the call for the newest and the call for that marker both print it. Tell the next lead the true
+   line: it writes that one alone in an entry, then calls `check` again. It is a `- Settled:` line. Only for a `no file` agent
+   that ended before its final answer it can be the `- Settling:` line; then step 3 of "The next lead" holds. If no line is
+   true, or the true one already stands in `log.md`: tell the owner. If the call prints more than one line with these words,
+   nothing is written before you have a true line for each.
+3. The line has the words `stop line`. Follow `kit/skills/oversee.md`, "Start or replace a lead", from step 1, for the marker of
+   the call. `WAIT` and `NO STOP` hold as they stand there, with two additions:
    - A new stop line ends a reason `--task=<id>=ended goes against`. So do step 4 also on a `WAIT` whose other reasons, if
      any, all end in `(no reason to wait: the old lead has ended)`, and on `DONE`. Stop nothing if the harness or the latest
      stop line shows the old lead stopped.
    - Before step 4 look at the `.exit` file of each listed agent. If one that has such a file still runs, wait for
      its end; step 3 there says what to do when the deadline passes. If the clock does not show a later minute than the time of
-     the file, wait for that minute. Else a saved answer that counts now is lost.
+     the file, wait for that minute. Else a saved answer that counts now can be lost.
 
    Then the next lead calls `check` again. If the same line comes back, tell the owner.
+4. The line has the words `is there already, or cannot be looked at`, or it is any other line that points here: nothing is
+   written or renamed, also no stop line. Tell the owner.
 
 A person who works without a main session decides here as the main session does.
 
