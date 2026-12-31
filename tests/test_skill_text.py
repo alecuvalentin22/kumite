@@ -2746,8 +2746,9 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         self.assertIn("Before each step read `charter.md` again and compare it (step 3).", self.one_line(new, "5. "))
         self.assertNotIn("or another sha256 of `charter.md`, `next.md` is stale", new)
         self.assertEqual(missing_phrases(not_verified_page("handover"), [
-            "Where a stop line shows an agent ended, `saved` means only a numeric `.exit`, not 124 or above 128, that is older than that line, and an answer that is not empty.",
+            "`saved` says only what `check` accepted, not that the answer is whole or true.",
             "A `- Late file` line records a name only, not what the file held, and after the rename and a good stop no line is asked for a newer file.",
+            "whether the entry of a cancel line names each agent and process with a true word,",
             "nobody checks who wrote a `## Changes` line, and a charter that is replaced together with the sha256 in `next.md` passes."]), [])
 
     def test_a_cheaper_take_over_is_held_in_its_step(self):

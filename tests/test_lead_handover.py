@@ -5202,9 +5202,13 @@ class EveryPair(AddedLines):
         found = [(line, max(self.numbers(name))) for line in dict.fromkeys(line for _, _, line in self.to_do(out) if line.startswith("- Late file: "))]
         self.late_files += [x for x in found if x not in self.late_files]
         copy = "copy it word for word into your own notes, beside the saved pair, with the number of the hand-back." in page
-        if copy and ("When a call prints a `- Late` line while the latest stop line is `stop failed`, " if "`stop failed`" in out else
+        if copy and ("When a call prints a `- Late file` line while the latest stop line is `stop failed`, " if "`stop failed`" in out else
                      "Do the same while there is no stop line yet.") in page:
             self.notes += [x for x in found if x not in self.notes]
+
+    def handed(self, name, numbered):
+        """The notes as the next lead gets them; with no number it takes a late line for one of its own hand-back."""
+        return [(line, number if numbered else max(self.numbers(name))) for line, number in self.notes]
 
     def take_over(self, name, true, step2=None, page=None, events=None, stop_again=None, main=False, decided=False):
         """(the end, where it stands): "start", or "look" at the point where another marker forbids it, or the letter of the line that sends the
@@ -5212,9 +5216,10 @@ class EveryPair(AddedLines):
         MAIN: the main session acts, so its gate stands before each write. DECIDED: it goes on after a decision of the owner, with its notes."""
         points, told, cancelled, ignored = self.looks(step2 or self.STEP_2)
         page = page or self.WHOLE_PAGE
-        gives = " Give it to the next lead in your message after the success line, or with its brief if it starts later." in page
+        gives = " Give it to the next lead" in page and " in your message after the success line, or with its brief if it starts later." in page
         writes = ("the next lead writes the late line below a `- Correction:` line for that hand-back, in the entry that `check` asks for, or in one more where it "
                   "asks for none, and before any start.") in page
+        numbered = " Give it to the next lead, with that number," in page
         over = "Keep it there until you see it in `log.md`, also when the owner decides on a marker in between." in page
         alone_first = "A line that `check` orders alone in an entry goes first." in page
         # the gate is for the main session: a lead that follows step 2 alone writes the Result of a rename that is done
@@ -5222,7 +5227,7 @@ class EveryPair(AddedLines):
         result_alone = main and "A rename and its Result are two steps." in page
         self.true, self.trail, self.events, self.late_files, self.seen = {"a7": "ended", "b8": "ended", **true}, [], dict(events or {}), self.late_files if decided else [], []
         self.notes = self.notes if decided and over else []
-        given = list(self.notes) if gives and writes else []        # what the next lead has from the main session
+        given = self.handed(name, numbered) if gives and writes else []        # what the next lead has from the main session
         self.old_lead, self.clock, self.lost = "ended", "10:40", []
         for _ in range(24):
             out = self.ask(name, self.truth_for(name))
@@ -5235,7 +5240,7 @@ class EveryPair(AddedLines):
             if kind == "S" and stop_again:
                 self.keep(name, page)
                 stop_again()
-                given = list(self.notes) if gives and writes else []
+                given = self.handed(name, numbered) if gives and writes else []
                 continue
             if kind not in ("STEPS", "ENTRY", "RENAME", "N"):
                 return kind, self.trail[-1:]
@@ -5284,9 +5289,10 @@ class EveryPair(AddedLines):
             self.done("write")
         self.fail("no end\n" + out)
 
-    def hand_backs(self, *markers, log=(), corrected=True):
-        """MARKERS: (name, entry number, agents, the time and the agents of its stop line, or None). CORRECTED: each older one has its entry."""
-        self.late_files, self.notes = [], []
+    def hand_backs(self, *markers, log=(), corrected=True, settled=()):
+        """MARKERS: (name, entry number, agents, the time and the agents of its stop line, or None). CORRECTED: each older one has its entry,
+        with the lines SETTLED."""
+        self.late_files, self.notes, self.leads = [], [], {}
         text, stops, last = "# Log: f\n\n## 1 - 2026-12-22 10:00\n\n- Done: x\n", [], len(markers) - 1
         self.now = {"log.md": (text, 0), "next.md": (NEXT, -100)}
         for k, (name, number, agents, stop) in enumerate(markers):
@@ -5295,7 +5301,7 @@ class EveryPair(AddedLines):
                                              agents=["agents:"] + ["- agent " + a for a in agents] if agents else ["agents: none"]), -90 + 10 * k)
             self.pair = "%d:%s" % (text.count("\n"), sha(text))
             stops += ["old lead stopped %d: 2026-12-22 %s\n" % (number, stop)] if stop else []
-            text += "\n" + fix(number + 1, marker=number) if k < last and corrected else ""
+            text += "\n" + fix(number + 1, *settled, marker=number) if k < last and corrected else ""
         self.now["log.md"], self.now["inbox.md"] = (text, 0), ("".join(stops), -5)
         for line in log:
             self.add(line)
@@ -5393,138 +5399,150 @@ class EveryPair(AddedLines):
         self.add("- Cancelled: HANDED-BACK.12")
         self.assertEqual(self.take_over("HANDED-BACK", {}, self.STEP_2.replace(" that `log.md` does not cancel", "")), ("look", "write"))
 
-    KINDS = (("C", "- It says that `the last stop line shows` an agent running and `--task says ended`."),
-             ("S", "- It says that the marker has no stop line, or that its latest one is no success."))
-    ONE_MORE = "- One more stop line for that marker, only if all of this holds, else do not offer this write, only the cancel line: "
+    # -- the cancel line of an older marker, the one write there. `offer` reads the rules from the page; `may_cancel` holds them by itself, by the
+    # calls that it makes directly before the write, so a wrong sentence fails on an assertion.
+    FORBIDS = (("C", "it says that `the last stop line shows` an agent running and `--task says ended`,"),
+             ("S", "or that the marker has no stop line, or that its latest one is no success."))
+    WORD = r"(result used: \S.*|run again as \S.*|not known)"
+    leads = {}      # what the harness shows of the old lead of an older marker: "running", "not to be seen", else it ended
+
+    def sort(self, line):
+        return "X" if line == "exit 2" else "wait" if "--task says running" in line else self.kind(line)
 
     def still(self):
         """(marker, line) for each line that forbids a step, over all calls of the page, less what the gate itself takes out."""
         return list(dict.fromkeys((m, line) for m, tasks in self.calls() for line in self.forbids(m, tasks) if not self.excused(line, m, tasks, None)))
 
+    def shares(self, name, spelled=True, ends=("", ".exit"), same_id=False):
+        """(agent, other agent, marker) where an agent of NAME and one of another marker, that is not cancelled, lead to one file."""
+        def files(m):
+            return [(a, {os.path.realpath(str(self.focus / (p + end))) if spelled else p + end for end in ends})
+                    for a, p in re.findall(r"^- agent (\w+): (?!no file$)(\S+)$", self.text(m), re.M)]
+        return [(a, b, m) for m in self.markers() if m != name and not cancels(m, self.text("log.md"))
+                for a, ours in files(name) for b, theirs in files(m) if (same_id or a != b) and ours & theirs]
+
+    def who(self, name):
+        """The state of each agent and process that a marker names, as the harness and `ps` show it."""
+        return {**{"agent " + a: state for a, state in self.truth_for(name).items()},
+                **{"pid " + p: self.fake_ps(p)[0] for p in re.findall(r"^- pid (\d+):", self.text(name), re.M)}}
+
+    def offer(self, name, page=None):
+        """Why the page does not offer the cancel line of NAME now, "" if it does."""
+        page = page or self.WHOLE_PAGE
+        lines, newest = self.still(), self.newest()
+        found = {(m, self.sort(line)) for m, line in lines}
+        if any(kind == "wait" and m != newest for m, kind in found) and "the agent still runs: wait for its end, then make the calls again." in page:
+            return "the wait"
+        if "Each line that forbids is from the call for an older marker," in page and newest in {m for m, _ in found}:
+            return "another line"
+        kinds = {kind for m, kind in found if m != newest}
+        gate = kinds == {"M"} and ("whose own agents are settled," not in page or name not in {m for m, _, _ in self.obligations()})
+        if name not in {m for m, _ in found} or not (gate or kinds and kinds <= {kind for kind, words in self.FORBIDS if words in page}):
+            return "another line"
+        if self.leads.get(name) == "running" and "- while the harness shows that its old lead still runs: wait for the end of that lead, or end it first;" in page:
+            return "the lead runs"
+        if "while an agent of it and another agent, of another marker that `log.md` does not cancel, name the same answer file" in page and self.shares(
+                name, ", also in two spellings" in page, ("", ".exit") if "or one names the `.exit` file of the other." in page else ("",),
+                "The same agent in both markers is no such case." not in page):
+            return "a shared file"
+        self.case = "gate" if gate else "older"
+        return ""
+
+    def may_cancel(self, name, case):
+        """What has to hold at the write, whatever the page says; `barred` makes the calls. CASE: the one that the owner was asked about."""
+        was, self.over = self.over, []
+        self.barred("cancel line")
+        found, self.over = {(m, self.sort(line)) for _, m, _, line in self.over}, was
+        kinds = {kind for _, kind in found}
+        self.assertTrue(name in {m for m, _ in found} and name != self.newest() and self.newest() not in {m for m, _ in found}
+                        and kinds <= ({"M"} if case == "gate" else {"C", "S"}), "a line forbids the cancel line: %s" % sorted(found))
+        self.assertFalse(kinds == {"M"} and name in {m for m, _, _ in self.obligations()}, "an own agent of the marker is not settled")
+        self.assertNotEqual(self.leads.get(name), "running", "the old lead still runs")
+        self.assertEqual(self.shares(name), [], "the wrong agent can get the credit")
+
     def way(self, page=None):
         """What the page has where a line forbids: (the words for it in its last sentence, or "no way on", or "" if it says nothing; what the owner is told)."""
         page = page or self.WHOLE_PAGE
-        rule = re.search(r"As long as a line still forbids, and neither (.*?) is permitted, this page has no way on: nothing is written, all files stay, and the owner "
-                         r"is told each line\.", page)
+        rule = re.search(r"If a line still forbids, and neither (.*?) is permitted, this page has no way on: nothing is written, all files stay, and the owner is told "
+                         r"each line\.", page)
         lines, newest = self.still(), self.newest()
         if not lines:
             return "nothing forbids", []
-        kinds, others = {self.kind(line) for _, line in lines}, {m for m, _ in lines} - {newest}
         out = self.ask(newest, self.truth_for(newest))
         step = self.passage(self.kind(out), out, newest, set())[0] if self.points(out) else None
-        found = None
-        if any(m != newest and "--task says running" in line for m, line in lines):
-            found = "the wait above"
-        elif step in ("write", "stop line"):
-            found = "the step of case 2 or 3 below"
-        elif kinds == {"M"} and not {m for m, _, _ in self.obligations()} & others:
-            found = "the cancel line of the gate"
-        elif kinds <= {kind for kind, words in self.KINDS if words in page} and newest not in {m for m, _ in lines}:
-            found = "one of these two writes"
+        offers = {self.offer(m, page) for m, _ in lines if m != newest}
+        found = "the wait" if offers & {"the wait", "the lead runs"} else "the step of case 2 or 3 below" if step in ("write", "stop line") else "the cancel line" if "" in offers else None
         if found and (not rule or found in rule[1]):
             return found, []
         return ("no way on", lines) if rule else ("", [])
 
-    def one_more(self, name, seen, rule):
-        """Whether the text permits one more stop line now: "", "not offered" or "wait". The clock is waited for. RULE: the part of the page on it."""
-        full = self.truth_for(name)
-        later = [m for m in self.markers() if max(self.numbers(m)) > max(self.numbers(name)) and set(self.listed(m)) & set(full)]
-        if "nor a cancelled one whose file is still there" not in rule:
-            later = [m for m in later if not cancels(m, self.text("log.md"))]
-        if ("the harness shows its old lead ended;" in rule and seen != "ended" or "no later marker lists an agent of it" in rule and later
-                or "If the state of one cannot be read, this does not hold;" in rule and "unreadable" in full.values()):
-            return "not offered"
-        exits = {agent: self.now[agent + ".txt.exit"][1] for agent in full if agent + ".txt.exit" in self.now}
-        if "If one that has such a file still runs, wait for its end." in rule and any(full[agent] == "running" for agent in exits):
-            return "wait"
-        if "the clock shows a later minute than the time of each `.exit` file of a listed agent." in rule and exits and max(exits.values())[:5] >= self.clock:
-            self.clock = "%s:%02d" % (max(exits.values())[:2], int(max(exits.values())[3:5]) + 1)
-        return ""
-
-    def older_stop_line(self, name, seen, rule, between=None):
-        """Both calls of `stopline` for an older marker. BETWEEN: what happens between them. The tool itself says what is lost."""
-        held = self.one_more(name, seen, rule)
+    def owners_word(self, name, word, who, page=None, between=None, how=None):
+        """What the main session and the next lead do for the marker NAME: "asked", "written", or why nothing is written. WORD: the owner's, None: none yet.
+        WHO: what the owner has to be told, each agent and process with its state, WRITTEN BY HAND in each row. BETWEEN: what happens between the owner's
+        word and the write. HOW: what the lead finds of an agent or process, else `not known`."""
+        page = page or self.WHOLE_PAGE
+        part = page.partition(" No stop line is written for an older marker.")[2].partition(" This can come up ")[0]
+        for m, _ in self.still():
+            self.keep(m, page)
+        held = self.offer(name, page)
         if held:
             return held
-        self.assertEqual(seen, "ended", "a stop line for a lead that can still run")
-        self.assertNotIn("unreadable", self.truth_for(name).values(), "a stop line with a state that nobody read")
-        before = self.only_a_cancel_ends()
-        for half in (["--before"], ["--after", "--lead-state", "stopped"]):
-            if half[0] == "--after":
-                (between or (lambda: None))()
-                held = "and once more directly before `stopline --after`" in rule and self.one_more(name, seen, rule)
-                if held:
-                    return held
-            counted, full = self.counted(), self.truth_for(name)
-            self.sync()
-            self.assertEqual(run_tool("stopline", *half, "--focus", self.focus, "--lead", "L1", "--marker", name,
-                                      *(["--task", *("%s=%s" % x for x in full.items())] if full else []))[0], 0)
-        self.now["inbox.md"] = (self.inbox.read_text(encoding="utf-8"), -4)
-        self.on_disk.pop("inbox.md", None)
-        shutil.rmtree(str(self.focus / "stop"))
-        self.assertEqual(counted - self.counted(), set(), self.NO_ANSWER)
-        self.assertEqual(self.only_a_cancel_ends() - before, set(), self.STUCK)
+        lead, told, case = self.leads.get(name), [], self.case
+        if lead and "If it cannot be seen whether that lead ended, say this before all else: the cancel line does not stop it." in part:
+            told.append("old lead: " + lead)
+        if "each agent and process that the file names, what it worked on and its state;" in part:
+            told += ["%s: %s" % x for x in self.who(name).items()]
+        self.assertEqual(told, ["old lead: not to be seen"] * bool(lead) + ["%s: %s" % x for x in who.items()], "the owner was not told")
+        if word is None and "on the owner's word only," in part:
+            return "asked"
+        self.assertIsNotNone(word, "a write without the owner's word")
+        if word == "I do not know" and "\"I do not know.\" Nothing is written, all files stay and no lead starts." in part:
+            return "asked again"
+        (between or (lambda: None))()
+        if "Directly before the write make each call again and look at the lead and the answer files again." in part:
+            held = self.offer(name, page) or ("another line" if self.case != case and "only if the same one of the two cases still fits," in part else "")
+            if held:
+                return held
+        if "and each state is still the one that the owner was told." in part and (self.who(name), self.leads.get(name)) != (who, lead):
+            return "another state"
+        self.assertEqual((self.who(name), self.leads.get(name)), (who, lead), "the owner was told another state")
+        self.may_cancel(name, case)
+        self.cancel(name, list(who), part, how or {})
         return "written"
 
-    def owners_word(self, name, write, seen="ended", page=None, between=None, others=None):
-        """What the main session does where only the lines of older markers hold: (the end, what it told the owner). WRITE: what the owner chose for
-        NAME, None: no answer yet. SEEN: what the harness shows of the old lead of that marker. OTHERS: the choice for each other such marker."""
-        page, choices = page or self.WHOLE_PAGE, {name: write, **(others or {})}
-        part = page.partition("If only lines of older markers hold, and each is of one of these two kinds")[2].partition(" This can come up ")[0]
-        lines = self.still()
-        self.gate()
-        for m, _ in lines:
-            self.keep(m, page)
-        kinds, told = {self.kind(line) for m, line in lines if m == name}, []
-        if not {self.kind(line) for _, line in lines} <= {kind for kind, words in self.KINDS if words in part}:
-            return "held by the gate", told
-        if "S" in kinds and "If it still runs or cannot be seen, tell the owner that before all else: neither write stops it." in part and seen != "ended":
-            told.append("old lead: " + seen)
-        if "First tell the owner each agent and process of the marker, with its state." in part:
-            told += ["%s: %s" % x for x in self.truth_for(name).items()]
-        if None in choices.values() and ", only the owner's word ends them:" in part:
-            return "asked", told
-        if "The owner decides on all of them before the first write." in part and {m for m, _ in lines} - set(choices):
-            return "asked", told
-        self.assertIsNotNone(write, "a write without the owner's word")
-        self.assertEqual({m for m, _ in lines} - set(choices), set(), "a write before the owner decided on each")
-        self.assertEqual(told, ["old lead: " + seen] * ("S" in kinds and seen != "ended") + ["%s: %s" % x for x in self.truth_for(name).items()], "the owner was not told")
-        rule = part.partition(self.ONE_MORE)[2].partition(" - The line `- Cancelled:")[0]
-        self.assertTrue(rule)
-        for marker, choice in choices.items():
-            if choice == "stop line":
-                end = self.older_stop_line(marker, seen, rule, between)
-                if end != "written":
-                    return end, told
+    def cancel(self, name, who, part, how):
+        """The entry of the next lead, with its lines in `next.md`. WHO: written by hand in the row."""
+        counted, log, lines = self.counted(), self.text("log.md"), []
+        for x in self.who(name) if "for each agent and process of that marker, a line" in part else ():
+            word = how.get(x, "not known")
+            if word.startswith("result used: ") and "only if the log shows where," in part and word[13:] not in log:
+                word = "not known"
+            lines.append("- %s: %s" % (x, word))
+        self.add("- Cancelled: " + name, *lines)
+        steps = [line for line in lines if ": result used: " not in line] if "Each of the last two also becomes an open step in `next.md`." in part else []
+        if steps and ("are one step: the gate does not stand between them." in part or not self.still()):
+            self.now["next.md"] = (self.text("next.md") + "\n".join(steps) + "\n", 0)
+        entry_ = self.text("log.md")[len(log):].split("\n")
+        for x in who:
+            found = [line for line in entry_ if re.fullmatch("- %s: %s" % (x, self.WORD), line)]
+            self.assertEqual(len(found), 1, "the entry does not say what became of " + x)
+            if ": result used: " in found[0]:
+                self.assertIn(found[0].partition(": result used: ")[2], log, "a result that the log does not show")
             else:
-                self.add("- Cancelled: " + marker)
-        return "written", told
+                self.assertIn("\n%s\n" % found[0], self.text("next.md"), "nobody asks for %s again" % x)
+        self.assertEqual(self.counted() - counted, set(), "the wrong agent gets the credit")
+        for m in self.all_calls().values():         # no line of the entry settles something, or is one that `check` cannot place
+            self.assertFalse([line for line in lines if line in m])
 
-    def test_the_owners_word_ends_what_goes_against_an_older_marker(self):
-        # docs/hand-back.md: one more stop line for that marker, or its cancel line. Nothing but the lines of C is against the write.
-        for words in (self.ONE_MORE, "Both calls have `--marker HANDED-BACK.<n>` and the states read just then.",
-                      "- The line `- Cancelled: HANDED-BACK.<n>` in an entry of `log.md`.", "the owner chooses one of the two writes below, and the gate does not hold that write."):
-            self.assertEqual(self.PAGE.count(words), 1, words)
-        for what, make in (("CARRY", self.carry), ("FA2e", self.fa2)):
-            for write in ("stop line", "cancel line"):
-                with self.subTest(what=what, write=write):
-                    make()
-                    before = dict(self.now)
-                    self.assertEqual(self.take_over("HANDED-BACK", {}), ("look", "write"))
-                    self.assertEqual((self.owners_word("HANDED-BACK.12", None), self.now), (("asked", ["a7: ended"]), before))
-                    self.assertEqual({(k, m) for k, m, _ in self.why}, {("C", "HANDED-BACK.12")})
-                    self.over = []
-                    self.barred("the write of the owner's word")
-                    self.assertEqual({(m, self.kind(line)) for _, m, _, line in self.over}, {("HANDED-BACK.12", "C")})
-                    if (what, write) == ("CARRY", "stop line"):     # `.14` lists a7 too: no line could settle it for `.12`
-                        self.assertEqual((self.owners_word("HANDED-BACK.12", write)[0], self.now), ("not offered", before))
-                        continue
-                    self.assertEqual(self.owners_word("HANDED-BACK.12", write)[0], "written")
-                    if write == "stop line":
-                        self.assertEqual(self.kind(self.ask("HANDED-BACK", self.truth_for("HANDED-BACK"))), "M")
-                        self.assertEqual(self.ends("HANDED-BACK"), "N")         # by case 2
-                        self.assertIn("\n- Settled: run stopped at hand-back, no result: a7 (stop line 2)\n", self.text("log.md"))
-                    self.assertEqual(self.take_over(self.newest(), {}), ("start", "HANDED-BACK.14"))
+    def open_step(self, page, done, seen):
+        """How often the work of an open step of `next.md` is done, once the next lead comes to it."""
+        rule = "Before such an open step is started, the part before step 6 above holds: its work is looked for first."
+        return self.new_run(page, done, seen, None)[1] if rule in page else done + 1
+
+    NO_STOP, FAILED = "or that the marker has no stop line, or that its latest one is no success.", "stop failed 2: 2026-12-22 10:10 L1 running\n"
+
+    def processes(self, name, *pids):
+        self.now[name] = (self.text(name).replace("processes: none" if pids else "\n\n", "\n".join(["processes:"] + ["- pid %s: sh run | run-%s.log" % (p, p) for p in pids])), self.now[name][1])
 
     def no_success(self, latest=None, agents=(), more=()):
         """Row 33: the latest stop line of the older marker is missing (None) or no success; the newest is good, and a file is newer than both."""
@@ -5533,150 +5551,265 @@ class EveryPair(AddedLines):
         self.now.update({"new.txt": ("x\n", -1), **dict(more)})
         self.true, self.old_lead, self.clock, self.lost = {"a7": "ended", "b8": "ended"}, "ended", "10:40", []
 
-    def test_an_older_marker_with_no_success_ends_on_the_owners_word(self):
-        # Row 33 with both ends. Wrong versions: the page names no end; the main session writes without the owner's word; it does not say that the
-        # old lead may still run, or which agents the marker lists; it writes a success line for a lead that may still run.
-        failed = "stop failed 2: 2026-12-22 10:10 L1 running\n"
-        for what, make in (("no stop line", self.no_success), ("`stop failed` is the latest", functools.partial(self.no_success, failed)),
-                           ("no stop line, a7 listed", functools.partial(self.no_success, None, self.A7))):
-            for write in ("stop line", "cancel line"):
-                with self.subTest(what=what, write=write):
-                    make()
-                    before = dict(self.now)
-                    self.assertEqual(self.take_over("HANDED-BACK", {}), ("look", "write"))
-                    agents = ["a7: ended"] * ("a7" in what)
-                    self.assertEqual((self.owners_word("HANDED-BACK.2", None), self.now), (("asked", agents), before))
-                    self.assertEqual({(k, m) for k, m, _ in self.why}, {("S", "HANDED-BACK.2")})
-                    for seen in ("running", "not to be seen"):
-                        self.assertEqual(self.owners_word("HANDED-BACK.2", None, seen), ("asked", ["old lead: " + seen] + agents))
-                        self.assertEqual((self.owners_word("HANDED-BACK.2", "stop line", seen)[0], self.now), ("not offered", before))
-                    self.assertEqual(self.owners_word("HANDED-BACK.2", write), ("written", agents))
-                    if agents and write == "stop line":     # the agent then has an open line, by case 2
-                        self.assertEqual(self.obligations(), {("HANDED-BACK.2", "a7", "1")})
-                        self.assertEqual(self.way()[0], "the step of case 2 or 3 below")
-                        self.assertEqual(self.ends("HANDED-BACK"), "N")
-                        self.assertIn("\n- Late file: new.txt\n", self.text("log.md"))
-                    self.assertEqual(self.take_over(self.newest(), {}, decided=True), ("start", "HANDED-BACK.12"))
-        for old, new, seen, write, why in (
-                (", only the owner's word ends them:", ", the main session ends them:", "ended", None, "a write without the owner's word"),
-                ("First tell the owner each agent and process of the marker, with its state.", "", "ended", "cancel line", "the owner was not told"),
-                ("tell the owner that before all else: neither write stops it.", "go on.", "running", "cancel line", "the owner was not told"),
-                ("- the harness shows its old lead ended;", "", "running", "stop line", "a stop line for a lead that can still run")):
-            with self.subTest(old=old):
-                self.assertEqual(self.WHOLE_PAGE.count(old), 1)
-                self.no_success(None, self.A7)
-                with self.assertRaisesRegex(AssertionError, why):
-                    self.owners_word("HANDED-BACK.2", write, seen, self.WHOLE_PAGE.replace(old, new))
-        self.no_success()
-        page = self.WHOLE_PAGE.replace("- It says that the marker has no stop line, or that its latest one is no success.", "")
-        self.assertEqual(self.owners_word("HANDED-BACK.2", "cancel line", page=page)[0], "held by the gate")
+    def of_bare_3(self, agents=(), theirs=(), shown=""):
+        """Good bare 3, and `.2` with no stop line; nothing else."""
+        self.hand_backs(("HANDED-BACK.2", 2, agents, None), ("HANDED-BACK", 3, theirs, "10:40 L1 stopped" + shown), corrected=False)
+        self.true, self.clock = {"a7": "ended", "b8": "ended"}, "10:50"
 
-    def test_the_gate_holds_after_one_more_stop_line(self):
-        # `.14`, `.12` and `.2`, no HANDED-BACK. Wrong version: case 2 alone, and no word of the call for `.2`, which names the open line of `.12`.
-        self.assertIn("That is for case 2, and the gate still holds there: if the call for another older marker names that open line, the owner's cancel line for that "
-                      "other marker, as above, can be needed first.", self.PAGE)
-        self.hand_backs(("HANDED-BACK.2", 2, (), "10:10 L1 stopped"), ("HANDED-BACK.12", 12, self.A7, "10:20 L1 stopped; a7 running"), ("HANDED-BACK.14", 14, (), "10:30 L1 stopped"))
-        self.assertEqual(self.take_over("HANDED-BACK.14", {}), ("look", "write"))
-        self.assertEqual(self.owners_word("HANDED-BACK.12", "stop line"), ("written", ["a7: ended"]))
-        self.over, before = [], dict(self.now)
-        self.barred("the line of case 2", "2")
-        self.assertEqual({(m, self.kind(line)) for _, m, _, line in self.over}, {("HANDED-BACK.2", "M")})
-        self.assertEqual((self.ends("HANDED-BACK.14"), self.now), ("g", before))
-        self.assertEqual(self.way(), ("the cancel line of the gate", []))
-        page = self.WHOLE_PAGE.replace("nor the cancel line of the gate, ", "")
-        self.assertEqual(self.way(page)[0], "no way on")        # wrong version: the last sentence takes the gate's own cancel line away
-        self.add("- Cancelled: HANDED-BACK.2")
-        self.assertEqual(self.ends("HANDED-BACK.14"), "N")
-        self.assertIn("\n%s\n" % self.CUT_LINE.replace("line 1", "line 2"), self.text("log.md"))
-        self.assertEqual(self.take_over("HANDED-BACK.14", {}), ("start", "HANDED-BACK.14"))
+    def gates_own(self, ours="b8.txt", b8="interrupted", settled=True):
+        """`.2` with b8, settled, and `.12` with a7, cut off; no HANDED-BACK. The call for `.2` names the open line of `.12`."""
+        self.hand_backs(("HANDED-BACK.2", 2, ("b8: " + ours,), "10:10 L1 stopped; b8 " + b8), ("HANDED-BACK.12", 12, self.A7, "10:20 L1 stopped; a7 interrupted"),
+                        settled=[self.CUT_LINE.replace("a7", "b8")] if settled else [])
+        self.true, self.clock = {"a7": "ended", "b8": "ended"}, "10:40"
 
-    def test_a_stop_line_for_an_older_marker_loses_no_saved_answer(self):
-        # Row 33 with a7: `.exit` 0 in the minute of the stop line. First folder: it is there at the first call; second: it comes between the two calls.
-        def comes():
-            self.true["a7"] = "ended"
-            self.now.update(exit_file)
-        exit_file = {"a7.txt": ("A\n", "10:40:10"), "a7.txt.exit": ("0\n", "10:40:10")}
-        clock = "- the clock shows a later minute than the time of each `.exit` file of a listed agent."
-        again, lost = ", and once more directly before `stopline --after`", "a saved answer counts no more"
-        for what, there, old in (("there at the first call", True, clock), ("comes between the two calls", False, again)):
+    def wrong(self, old, new=""):
+        self.assertEqual(self.WHOLE_PAGE.count(old), 1, old)
+        return self.WHOLE_PAGE.replace(old, new)
+
+    def test_the_owners_word_ends_what_goes_against_an_older_marker(self):
+        # The cancel line is the only end. Folders where a later marker lists a7 too, and one with a saved answer in the minute of the write, end the same way.
+        self.assertEqual(self.PAGE.count("No stop line is written for an older marker. Only its cancel line can end what its call still forbids, on the owner's word only, "
+                                         "and the gate does not hold that write."), 1)
+
+        def later():
+            self.hand_backs(("HANDED-BACK.2", 2, self.A7, "10:05 L1 stopped; a7 running"), ("HANDED-BACK.5", 5, self.A7, "10:07 L1 stopped; a7 running"),
+                            ("HANDED-BACK", 12, (), "10:20 L1 stopped"), log=["- Cancelled: HANDED-BACK.5"])
+        for what, name, make, kind, who in (
+                ("CARRY", "HANDED-BACK.12", self.carry, "C", {"agent a7": "ended"}), ("FA2e", "HANDED-BACK.12", self.fa2, "C", {"agent a7": "ended"}),
+                ("a cancelled `.5` lists a7", "HANDED-BACK.2", later, "C", {"agent a7": "ended"}), ("no stop line", "HANDED-BACK.2", self.no_success, "S", {}),
+                ("`stop failed`", "HANDED-BACK.2", functools.partial(self.no_success, self.FAILED), "S", {}),
+                ("no stop line, a7 saved", "HANDED-BACK.2", functools.partial(self.no_success, None, self.A7, {"a7.txt": ("A\n", "10:40:10"), "a7.txt.exit": ("0\n", "10:40:10")}), "S",
+                 {"agent a7": "ended"})):
             with self.subTest(what=what):
-                self.assertEqual(self.WHOLE_PAGE.count(old), 1)
-                for page in (None, self.WHOLE_PAGE.replace(old, "")):
-                    self.no_success(None, self.A7, exit_file if there else ())
-                    self.true["a7"] = "ended" if there else "running"
-                    go = functools.partial(self.owners_word, "HANDED-BACK.2", "stop line", page=page, between=None if there else comes)
-                    if page:
-                        with self.assertRaisesRegex(AssertionError, lost):
-                            go()
-                        continue
-                    self.assertEqual((go()[0], self.clock), ("written", "10:41"))
-                    self.assertIn("old lead stopped 2: 2026-12-22 10:41 L1 stopped; a7 " + ("finished before the stop" if there else "interrupted"), self.text("inbox.md"))
-                    real, seen = self.done, []
-
-                    def done(point):
-                        seen.append(("HANDED-BACK.2", "a7") in self.counted())
-                        real(point)
-                    with mock.patch.object(self, "done", done):
-                        self.assertEqual(self.ends("HANDED-BACK") if not there else "N", "N")       # case 2, the line on a7
-                        self.assertIn(("HANDED-BACK.2", "a7"), self.counted())
-                        self.assertEqual(self.take_over(self.newest(), {}, decided=True), ("start", "HANDED-BACK.12"))
-                    self.assertTrue(seen and all(seen), seen)
-
-    def test_when_one_more_stop_line_is_not_offered(self):
-        # A closed list: each condition left out gives a folder where the write does harm, or is made on what nobody read.
-        def later(cancelled):
-            self.hand_backs(("HANDED-BACK.2", 2, self.A7, "10:05 L1 stopped; a7 running"), ("HANDED-BACK.5", 5, self.A7 if cancelled else (), "10:07 L1 stopped" + "; a7 running" * cancelled),
-                            ("HANDED-BACK", 12, () if cancelled else self.A7, "10:20 L1 stopped" + "; a7 interrupted" * (not cancelled)),
-                            log=["- Cancelled: HANDED-BACK.5"] if cancelled else [self.CUT_LINE])
-            self.true, self.clock, self.lost = {"a7": "ended"}, "10:40", []
-
-        def runs():
-            self.no_success(None, self.A7, {"a7.txt": ("A\n", "10:15"), "a7.txt.exit": ("0\n", "10:15")})
-            self.true["a7"] = "running"
-
-        def unreadable():
-            self.no_success(None, self.A7)
-            self.true["a7"] = "unreadable"
-        stuck = "only a cancel line ends a reason"
-        for what, make, end, old, new, why in (
-                ("the newest lists a7", lambda: later(False), "not offered", "- no later marker lists an agent of it, neither the newest nor a cancelled one whose file is still there;", "", stuck),
-                ("a cancelled `.5` lists a7", lambda: later(True), "not offered", "nor a cancelled one whose file is still there", "nor another open one", stuck),
-                ("a7 runs and has an `.exit` file", runs, "wait", "If one that has such a file still runs, wait for its end.", "", "a saved answer counts no more"),
-                ("a7 cannot be read", unreadable, "not offered", "If the state of one cannot be read, this does not hold;", "", "a state that nobody read")):
-            with self.subTest(what=what):
-                self.assertEqual(self.WHOLE_PAGE.count(old), 1)
                 make()
                 before = dict(self.now)
-                self.assertEqual((self.owners_word("HANDED-BACK.2", "stop line")[0], self.now), (end, before))
+                self.assertEqual((self.take_over("HANDED-BACK", {}), self.owners_word(name, None, who), self.now), (("look", "write"), "asked", before))
+                self.assertEqual(({(m, self.sort(line)) for m, line in self.still()}, self.way()), ({(name, kind)}, ("the cancel line", [])))
+                with self.assertRaisesRegex(AssertionError, "a write without the owner's word"):
+                    self.owners_word(name, None, who, self.wrong("on the owner's word only, and"))
+                self.assertEqual(self.offer(name, self.wrong(dict(self.FORBIDS)[kind])), "another line")      # wrong version: the page names no end for this kind
+                self.assertEqual(self.owners_word(name, "Cancel it", who), "written")
+                self.assertEqual(self.take_over("HANDED-BACK", {}, decided=True)[0], "start")
+
+    def test_no_work_of_a_cancelled_marker_is_forgotten(self):
+        # b8 of `.2` ended with no `.exit` file and nobody ran it again: once `.2` is cancelled no call names it. The same for a process, and for an agent that runs.
+        entry_, steps = "for each agent and process of that marker, a line", "Each of the last two also becomes an open step in `next.md`."
+        for what, agents, pids, true, who, how, lines in (
+                ("b8 ended", self.B8, (), "ended", {"agent b8": "ended"}, {"agent b8": "run again as step 4"}, ["- agent b8: run again as step 4"]),
+                ("b8 runs", self.B8, (), "running", {"agent b8": "running"}, {}, ["- agent b8: not known"]),
+                ("a process alone", (), ("7",), "ended", {"pid 7": "running"}, {}, ["- pid 7: not known"]),
+                ("both", self.B8, ("7", "9"), "ended", {"agent b8": "ended", "pid 7": "running", "pid 9": "ended"}, {"pid 9": "run again as step 5"},
+                 ["- agent b8: not known", "- pid 7: not known", "- pid 9: run again as step 5"])):
+            def make():
+                self.of_bare_3(agents)
+                self.processes("HANDED-BACK.2", *pids)
+                self.pids, self.true["b8"] = {"7": ("running", "sh run")}, true
+            with self.subTest(what=what):
+                make()
+                self.assertEqual(self.owners_word("HANDED-BACK.2", "Cancel it", who, how=how), "written")
+                self.assertEqual([line for line in self.text("log.md").split("\n") if line in lines], lines)
+                self.assertEqual([line for line in self.text("next.md").split("\n") if line.startswith("- ")], lines)
+                self.assertFalse(any(re.search(r"\bb8\b|\bpid [79]\b", out) for out in self.all_calls().values()))
+                self.assertEqual(self.take_over("HANDED-BACK", {"b8": true}), ("start", "HANDED-BACK.3"))
+                for old, why in ((entry_, "the entry does not say what became of "), (steps, "nobody asks for "),
+                                 ("each agent and process that the file names, what it worked on and its state;", "the owner was not told")):
+                    make()
+                    with self.assertRaisesRegex(AssertionError, why):
+                        self.owners_word("HANDED-BACK.2", "Cancel it", who, self.wrong(old), how=how)
+        # a result counts as used only where the log shows it
+        for shown, word in ((True, "result used: out/b8.txt"), (False, "not known")):
+            self.of_bare_3(self.B8)
+            self.add("- Done: merged out/b8.txt" if shown else "- Done: y")
+            log, only = dict(self.now), "only if the log shows where, or"
+            self.assertEqual(self.owners_word("HANDED-BACK.2", "Cancel it", {"agent b8": "ended"}, how={"agent b8": "result used: out/b8.txt"}), "written")
+            self.assertIn("\n- agent b8: %s\n" % word, self.text("log.md"))
+            self.assertEqual("b8" in self.text("next.md"), not shown)
+        self.now = log
+        with self.assertRaisesRegex(AssertionError, "a result that the log does not show"):
+            self.owners_word("HANDED-BACK.2", "Cancel it", {"agent b8": "ended"}, self.wrong(only, "or"), how={"agent b8": "result used: out/b8.txt"})
+        # the open step is no order to run at once: b8 may have posted already
+        self.assertEqual([self.open_step(self.WHOLE_PAGE, 1, seen) for seen in ("all", "a part", "not to be seen")], [1, 1, 1])
+        self.assertEqual(self.open_step(self.wrong("Before such an open step is started, the part before step 6 above holds:"), 1, "all"), 2)
+
+    def test_the_lines_of_the_entry_settle_nothing_and_next_md_forbids_nothing(self):
+        # What `check` then asks for: the late lines, and `next.md` as a late file while the newest is still HANDED-BACK. Neither forbids a step.
+        for name, late_file in (("HANDED-BACK", True), ("HANDED-BACK.12", False)):
+            with self.subTest(newest=name):
+                self.hand_backs(("HANDED-BACK.2", 2, self.B8, None), (name, 12, self.B8, "10:20 L1 stopped; b8 interrupted"))
+                self.true, self.clock = {"b8": "ended"}, "10:40"
+                open_ = {("%s" % name, "b8", "1")}
+                self.assertEqual(self.obligations(), open_)
+                self.assertEqual(self.owners_word("HANDED-BACK.2", "Cancel it", {"agent b8": "ended"}), "written")
+                self.assertEqual((self.obligations(), self.still()), (open_, []))
+                asked = [line for _, _, line in self.to_do(self.ask(name, {"b8": "ended"}))]
+                self.assertEqual((sum(line.startswith("- Late lines: ") for line in asked), "- Late file: next.md" in asked), (1, late_file))
+                self.assertEqual(self.take_over(name, {}), ("start", "HANDED-BACK.12"))
+
+    def test_no_cancel_line_while_two_agents_name_one_answer_file(self):
+        # Astra: both name x.txt with b8's answer. With `.2` gone a7 counts as saved. CARRY, the same agent in both, is no such case.
+        rule = "- while an agent of it and another agent, of another marker that `log.md` does not cancel, name the same answer file,"
+        spelled, exit_file, same = ", also in two spellings,", ", or one names the `.exit` file of the other.", "The same agent in both markers is no such case."
+        self.assertEqual(self.PAGE.count("The result of one could then count for the other."), 1)
+        for what, theirs, ours, old, why in (
+                ("plain", "b8: x.txt", "a7: x.txt", rule, "the wrong agent can get the credit"), ("two spellings", "b8: ./x.txt", "a7: x.txt", spelled, "the wrong agent can get the credit"),
+                ("the `.exit` file", "b8: x.txt.exit", "a7: x.txt", exit_file, "the wrong agent can get the credit"),
+                ("the other way", "b8: x.txt", "a7: x.txt.exit", exit_file, "the wrong agent can get the credit"), ("the same agent", "a7: x.txt", "a7: x.txt", None, None)):
+            with self.subTest(what=what):
+                self.of_bare_3((theirs,), (ours,), "; a7 interrupted")
+                self.now.update({"x.txt": ("of b8\n", "10:15"), "x.txt.exit": ("0\n", "10:15")})
+                before, who = dict(self.now), {"agent %s" % theirs[:2]: "ended"}
+                if not old:
+                    self.assertEqual(self.offer("HANDED-BACK.2", self.wrong(same)), "a shared file")       # wrong version: CARRY is refused
+                    self.assertEqual(self.owners_word("HANDED-BACK.2", "Cancel it", who), "written")
+                    self.assertEqual(self.take_over("HANDED-BACK", {}), ("start", "HANDED-BACK.3"))
+                    continue
+                self.assertEqual((self.owners_word("HANDED-BACK.2", "Cancel it", who), self.now, self.counted()), ("a shared file", before, set()))
+                self.assertEqual(self.way(), ("no way on", self.still()))
+                self.assertEqual({m for m, _ in self.way()[1]}, {"HANDED-BACK.2"})
                 with self.assertRaisesRegex(AssertionError, why):
-                    self.owners_word("HANDED-BACK.2", "stop line", page=self.WHOLE_PAGE.replace(old, new))
-                make()          # the cancel line is still an end
-                self.assertEqual(self.owners_word("HANDED-BACK.2", "cancel line")[0], "written")
-                self.assertEqual(self.take_over("HANDED-BACK", self.true, decided=True), ("start", "HANDED-BACK.12"))
+                    self.owners_word("HANDED-BACK.2", "Cancel it", who, self.wrong(old))
+                if what != "the other way":         # what the tool then says: a7 has the answer of b8
+                    self.now = dict(before)
+                    self.add("- Cancelled: HANDED-BACK.2")
+                    self.assertEqual(self.counted(), {("HANDED-BACK", "a7")})
+
+    def test_the_old_lead_of_an_older_marker_runs_or_cannot_be_seen(self):
+        who = {"agent a7": "ended"}
+        for make, name in ((functools.partial(self.no_success, None, self.A7), "HANDED-BACK.2"), (self.fa2, "HANDED-BACK.12")):
+            with self.subTest(name=name):
+                make()
+                before, self.leads = dict(self.now), {name: "running"}
+                self.assertEqual((self.owners_word(name, "Cancel it", who), self.way(), self.now), ("the lead runs", ("the wait", []), before))
+                self.leads = {name: "not to be seen"}
+                self.assertEqual((self.owners_word(name, None, who), self.now), ("asked", before))
+                with self.assertRaisesRegex(AssertionError, "the owner was not told"):
+                    self.owners_word(name, "Cancel it", who, self.wrong("If it cannot be seen whether that lead ended, say this before all else: the cancel line does not stop it."))
+                self.assertEqual(self.owners_word(name, "Cancel it", who), "written")       # the owner may decide
+                make()
+                self.assertEqual(self.owners_word(name, "Cancel it", who), "written")
+        # wrong version: no word of a lead that runs
+        self.fa2()
+        self.leads = {"HANDED-BACK.12": "running"}
+        with self.assertRaisesRegex(AssertionError, "the owner was not told"):
+            self.owners_word("HANDED-BACK.12", "Cancel it", who, self.wrong("- while the harness shows that its old lead still runs: wait for the end of that lead, or end it first;"))
 
     def two_older(self, newest):
         self.hand_backs(("HANDED-BACK.2", 2, self.B8, "10:10 L1 stopped; b8 running"), ("HANDED-BACK.12", 12, self.A7, "10:20 L1 stopped; a7 running"), (newest, 14, (), "10:30 L1 stopped"))
         self.true, self.clock = {"a7": "ended", "b8": "ended"}, "10:40"
 
     def test_two_older_markers_and_the_owners_word(self):
-        # The owner decides on both before the first write. With `.14` the newest, two stop lines block each other, as the page says.
+        # One at a time, each with its own calls, its own word and its own entry; both orders reach the start. The second still forbids while `next.md` is written.
+        self.assertIn("This can come up for each such marker in every feature, not only in old ones.", self.PAGE)
+        self.assertNotRegex(self.PAGE, "come up once")
+        self.assertNotIn("can be asked once", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+        both = (("HANDED-BACK.2", {"agent b8": "ended"}), ("HANDED-BACK.12", {"agent a7": "ended"}))
+        for newest in ("HANDED-BACK", "HANDED-BACK.14"):
+            for order in (both, both[::-1]):
+                with self.subTest(newest=newest, order=order):
+                    self.two_older(newest)
+                    for k, (name, who) in enumerate(order):
+                        self.assertEqual(self.take_over(newest, {}), ("look", "write"))
+                        self.assertEqual(self.owners_word(name, "Cancel it", who), "written")
+                        self.assertEqual({m for m, _ in self.still()}, {m for m, _ in order[k + 1:]})
+                    log = self.text("log.md").split("\n## ")
+                    self.assertEqual([[line for line in e.split("\n") if line.startswith(("- Cancelled", "- agent"))] for e in log[-2:]],
+                                     [["- Cancelled: " + name, "- %s: not known" % list(who)[0]] for name, who in order])
+                    self.assertEqual(self.take_over(newest, {}), ("start", "HANDED-BACK.14"))
         self.two_older("HANDED-BACK")
+        with self.assertRaisesRegex(AssertionError, "nobody asks for agent a7 again"):       # wrong version: the gate, still held by `.2`, stands before `next.md`
+            self.owners_word("HANDED-BACK.12", "Cancel it", {"agent a7": "ended"}, self.wrong("The entry and its lines in `next.md` are one step: the gate does not stand between them."))
+
+    def test_nothing_is_written_when_something_changed_after_the_owners_word(self):
+        again, told = "Directly before the write make each call again and look at the lead and the answer files again.", "and each state is still the one that the owner was told."
+        who, gone = {"agent a7": "ended"}, []
+
+        def newest_lists_b8():
+            self.hand_backs(("HANDED-BACK.2", 2, self.A7, "10:10 L1 stopped; a7 running"), ("HANDED-BACK", 12, self.B8, "10:20 L1 stopped; b8 running"))
+            self.true = {"a7": "ended", "b8": "running"}
+
+        def failed():
+            newest_lists_b8()
+            self.now["inbox.md"] = (self.text("inbox.md").replace("old lead stopped 2: 2026-12-22 10:10 L1 stopped", "stop failed 2: 2026-12-22 10:10 L1 running"), -5)
+
+        def linked(link, to):
+            def act():
+                self.sync()
+                os.symlink(to, str(self.focus / link))
+                gone.append(self.focus / link)
+                self.known.clear()
+            return act
+
+        def runs(name):
+            return lambda: setattr(self, "leads", {name: "running"})
+        two, b8 = "HANDED-BACK.2", {"agent b8": "ended"}
+        for what, make, name, who, between, end, old, why in (
+                ("a line of the newest comes", newest_lists_b8, two, who, self.ends_now("b8"), "another line", again, "a line forbids the cancel line"),
+                ("the old lead runs again", newest_lists_b8, two, who, runs(two), "the lead runs", (again, told), "the owner was told another state"),
+                ("the agent runs again", newest_lists_b8, two, who, lambda: self.true.update(a7="running"), "another line", (again, told), "the owner was told another state"),
+                ("the agent runs again, `stop failed`", failed, two, who, lambda: self.true.update(a7="running"), "another state", told, "the owner was told another state"),
+                ("a shared file comes", newest_lists_b8, two, who, linked("a7.txt", "b8.txt"), "a shared file", again, "the wrong agent can get the credit"),
+                ("the gate's own: its lead runs again", self.gates_own, two, b8, runs(two), "the lead runs", (again, told), "the owner was told another state"),
+                ("the gate's own: a shared file comes", self.gates_own, two, b8, linked("b8.txt", "a7.txt"), "a shared file", again, "the wrong agent can get the credit"),
+                ("the gate's own: a line of another kind comes", self.gates_own, two, b8, lambda: self.now.update({"inbox.md": (self.text("inbox.md") + self.FAILED, -5)}),
+                 "another line", "the same one of the two cases", "a line forbids the cancel line")):
+            with self.subTest(what=what):
+                page = self.WHOLE_PAGE
+                for words in (old,) if isinstance(old, str) else old:
+                    self.assertEqual(page.count(words), 1)
+                    page = page.replace(words, "one of the two cases" if words.startswith("the same") else "")
+                for text in (None, page):
+                    make()
+                    log = [self.text(f) for f in ("log.md", "next.md")]
+                    go = functools.partial(self.owners_word, name, "Cancel it", who, text, between)
+                    if text:
+                        with self.assertRaisesRegex(AssertionError, why):
+                            go()
+                    else:
+                        self.assertEqual((go(), [self.text(f) for f in ("log.md", "next.md")]), (end, log))
+                    for link in gone:
+                        link.unlink()
+                    gone.clear()
+                    self.known.clear()
+
+    def test_the_guards_at_the_gates_own_cancel_line(self):
+        # `.2` is good and b8 is settled; its call names the open line of `.12`. Its marker is the one to cancel. Each guard can come up here too.
+        name, who = "HANDED-BACK.2", {"agent b8": "ended"}
+        self.gates_own()
         before = dict(self.now)
-        self.assertEqual((self.owners_word("HANDED-BACK.12", "stop line")[0], self.now), ("asked", before))
-        with self.assertRaisesRegex(AssertionError, "before the owner decided on each"):
-            self.owners_word("HANDED-BACK.12", "stop line", page=self.WHOLE_PAGE.replace("The owner decides on all of them before the first write.", ""))
-        self.assertIn("Example: `.14` is the newest, `.2` and `.12` each get one, and each then has an open line on its own agent. This page has no way on from there,", self.PAGE)
-        for newest, second, end in (("HANDED-BACK", "stop line", "N"), ("HANDED-BACK", "cancel line", "N"), ("HANDED-BACK.14", "cancel line", "N"), ("HANDED-BACK.14", "stop line", "g")):
-            with self.subTest(newest=newest, second=second):
-                self.two_older(newest)
-                self.assertEqual(self.owners_word("HANDED-BACK.12", "stop line", others={"HANDED-BACK.2": second})[0], "written")
-                before = dict(self.now)
-                if end == "g":
-                    self.assertEqual(self.obligations(), {("HANDED-BACK.2", "b8", "2"), ("HANDED-BACK.12", "a7", "2")})
-                    self.assertEqual((self.way()[0], self.ends(newest), self.now), ("no way on", "g", before))
-                else:
-                    self.assertEqual(self.ends(newest), "N")
-                    self.assertEqual(self.take_over(self.newest(), {}), ("start", "HANDED-BACK.14"))
+        self.assertEqual((self.ends("HANDED-BACK.12"), self.now, self.way()), ("g", before, ("the cancel line", [])))
+        self.assertEqual({(m, self.sort(line)) for m, line in self.still()}, {(name, "M")})
+        self.assertIn("The marker to cancel is the one whose call prints the line, not the one that the line names.", self.PAGE)
+        self.assertEqual((self.owners_word("HANDED-BACK.12", "Cancel it", {"agent a7": "ended"}), self.owners_word(name, None, who), self.now), ("another line", "asked", before))
+        self.assertEqual(self.way(self.wrong(", nor the cancel line, nor", ", nor"))[0], "no way on")
+        self.assertEqual(self.owners_word(name, "Cancel it", who, how={"agent b8": "run again as step 4"}), "written")
+        self.assertEqual(self.ends("HANDED-BACK.12"), "N")
+        self.assertEqual(self.take_over("HANDED-BACK.12", {}), ("start", "HANDED-BACK.12"))
+        for lead, end in (("running", "the lead runs"), ("not to be seen", "asked")):
+            self.gates_own()
+            self.leads = {name: lead}
+            self.assertEqual(self.owners_word(name, None, who), end)
+        self.gates_own(ours="a7.txt")       # b8's answer in the file of both: with `.2` gone it is saved for a7
+        self.now.update({"a7.txt": ("of b8\n", "10:05"), "a7.txt.exit": ("0\n", "10:05")})
+        before = dict(self.now)
+        self.assertEqual((self.owners_word(name, "Cancel it", who), self.way(), self.now), ("a shared file", ("no way on", self.still()), before))
+        self.add("- Cancelled: " + name)
+        self.assertEqual(self.counted(), {("HANDED-BACK.12", "a7")})
+        self.gates_own(settled=False)       # b8 not settled: the call for the newest names it, so this is case 2 and no cancel line
+        self.assertEqual(self.offer(name), "another line")
+
+    def test_i_do_not_know_about_an_older_marker_changes_nothing(self):
+        for make, name, who in ((self.of_bare_3, "HANDED-BACK.2", {}), (self.fa2, "HANDED-BACK.12", {"agent a7": "ended"}), (self.gates_own, "HANDED-BACK.2", {"agent b8": "ended"})):
+            with self.subTest(name=name, who=who):
+                make()
+                self.sync()
+                before = [(p.name, p.read_bytes(), p.stat().st_mtime_ns) for p in sorted(self.focus.iterdir())]
+                for _ in range(2):          # asked again on a new fact
+                    self.assertEqual(self.owners_word(name, "I do not know", who), "asked again")
+                    self.sync()
+                    self.assertEqual([(p.name, p.read_bytes(), p.stat().st_mtime_ns) for p in sorted(self.focus.iterdir())], before)
+                self.owners_word(name, "I do not know", who, self.wrong("\"I do not know.\" Nothing is written, all files stay and no lead starts. The main session looks further,", ""))
+                self.sync()
+                self.assertNotEqual([(p.name, p.read_bytes(), p.stat().st_mtime_ns) for p in sorted(self.focus.iterdir())], before)
 
     def test_what_still_forbids_has_no_way_on_and_the_owner_is_told_each_line(self):
         cut_off = "stop failed 2: 2026-12-22 10:10 L1 running; a7 interrupted\n"
@@ -5684,71 +5817,51 @@ class EveryPair(AddedLines):
         self.no_success(cut_off, self.A7)
         before = dict(self.now)
         end, told = self.way()
-        self.assertEqual((end, sorted((m, self.kind(line)) for m, line in told)), ("no way on", [("HANDED-BACK", "M"), ("HANDED-BACK.2", "S")]))
-        for write in ("stop line", "cancel line"):
-            self.assertEqual(self.owners_word("HANDED-BACK.2", write)[0], "held by the gate")
+        self.assertEqual((end, sorted((m, self.sort(line)) for m, line in told)), ("no way on", [("HANDED-BACK", "M"), ("HANDED-BACK.2", "S")]))
+        self.assertEqual(self.owners_word("HANDED-BACK.2", "Cancel it", {"agent a7": "ended"}), "another line")
         self.assertEqual((self.ends("HANDED-BACK"), self.now), ("g", before))
-        sentence = re.search(r"As long as a line still forbids, .*? the owner is told each line\.", self.WHOLE_PAGE)[0]
-        self.assertEqual(self.way(self.WHOLE_PAGE.replace(sentence, "")), ("", []))        # wrong version: the page says nothing of it
+        with self.assertRaisesRegex(AssertionError, "a line forbids the cancel line"):       # wrong version: the line of the newest does not count
+            self.owners_word("HANDED-BACK.2", "Cancel it", {"agent a7": "ended"}, self.wrong("Each line that forbids is from the call for an older marker,"))
+        sentence = re.search(r"If a line still forbids, and .*? the owner is told each line\.", self.WHOLE_PAGE)[0]
+        self.assertEqual(self.way(self.wrong(sentence)), ("", []))        # wrong version: the page says nothing of it
         # what the page let through before goes on: case 2, for a good stop line that shows a7 interrupted
         self.hand_backs(("HANDED-BACK.2", 2, self.A7, "10:10 L1 stopped; a7 interrupted"), ("HANDED-BACK", 12, (), "10:20 L1 stopped"))
         self.assertEqual(self.way(), ("the step of case 2 or 3 below", []))
-        self.assertEqual(self.way(self.WHOLE_PAGE.replace(", nor the step of case 2 or 3 below", ""))[0], "no way on")      # wrong version: it is refused
+        self.assertEqual(self.way(self.wrong(", nor the step of case 2 or 3 below"))[0], "no way on")      # wrong version: it is refused
         self.assertEqual(self.ends("HANDED-BACK"), "N")
         self.assertIn("\n%s\n" % self.CUT_LINE, self.text("log.md"))
         self.assertEqual(self.take_over(self.newest(), {}), ("start", "HANDED-BACK.12"))
-        # and the wait for an agent that runs against its stop line, and the two writes
+        # and the wait for an agent that runs against its stop line
         self.fa2()
-        self.assertEqual(self.way(), ("one of these two writes", []))
-        self.assertEqual(self.way(self.WHOLE_PAGE.replace("nor one of these two writes, ", ""))[0], "no way on")
         self.now["inbox.md"], self.true = (self.text("inbox.md").replace("a7 running", "a7 finished before the stop"), -5), {"a7": "running"}
-        self.assertEqual(self.way(), ("the wait above", []))
-        self.assertEqual(self.way(self.WHOLE_PAGE.replace("neither the wait above, nor the cancel", "neither the cancel"))[0], "no way on")
+        self.assertEqual((self.way(), self.owners_word("HANDED-BACK.12", "Cancel it", {"agent a7": "running"})), (("the wait", []), "the wait"))
+        self.assertEqual(self.way(self.wrong("neither the wait, nor the cancel", "neither the cancel"))[0], "no way on")
 
     def test_a_late_file_of_an_older_marker_outlives_the_owners_decision(self):
-        # Row 33 with `new.txt` between the two markers: only the call for `.2` names it, and after its good stop line no call does.
+        # Row 33 with `new.txt` between the two markers: only the call for `.2` names it, and once `.2` is cancelled no call does.
         lost, line = "a late file is lost at the start", "- Late file: new.txt"
         for what, latest, old in (
-                ("`stop failed`", "stop failed 2: 2026-12-22 10:10 L1 running\n", ""), ("no stop line", None, ""),
+                ("`stop failed`", self.FAILED, ""), ("no stop line", None, ""),
                 ("dropped at the owner's decision", None, ", also when the owner decides on a marker in between"),
-                ("kept with no number", None, ", with the number of the hand-back"), ("only under `stop failed`", None, "Do the same while there is no stop line yet."),
-                ("not under `stop failed`", "stop failed 2: 2026-12-22 10:10 L1 running\n", "When a call prints a `- Late` line while the latest stop line is `stop failed`, "),
+                ("kept with no number", None, ", with the number of the hand-back"), ("handed on with no number", None, ", with that number,"),
+                ("only under `stop failed`", None, "Do the same while there is no stop line yet."),
+                ("not under `stop failed`", self.FAILED, "When a call prints a `- Late file` line while the latest stop line is `stop failed`, "),
                 ("below the line of another hand-back", None, " below a `- Correction:` line for that hand-back")):
-            for write in ("stop line", "cancel line"):
-                with self.subTest(what=what, write=write):
-                    self.assertEqual(self.WHOLE_PAGE.count(old) == 1, bool(old))
-                    page = self.WHOLE_PAGE.replace(old, "") if old else None
-                    self.no_success(latest, (), {"new.txt": ("x\n", -85)})
-                    self.assertNotIn("new.txt", self.ask("HANDED-BACK", {}))
-                    self.assertEqual(self.take_over("HANDED-BACK", {}), ("look", "write"))
-                    self.assertEqual(self.owners_word("HANDED-BACK.2", write, page=page)[0], "written")
-                    self.assertEqual(self.late_files, [(line, 2)])
-                    if write == "stop line":
-                        self.assertNotIn("new.txt", "".join(self.all_calls().values()))
-                    if old:
-                        with self.assertRaisesRegex(AssertionError, lost):
-                            self.take_over("HANDED-BACK", {}, page=page, decided=True)
-                        continue
-                    self.assertEqual(self.take_over("HANDED-BACK", {}, decided=True), ("start", "HANDED-BACK.12"))
-                    self.assertEqual([[x for x in e.split("\n") if x in (line, self.correction_of(2))] for e in self.text("log.md").split("\n## ") if line in e],
-                                     [[self.correction_of(2), line]])
-
-    def test_the_owner_can_be_asked_again_for_one_marker(self):
-        # a7 and b8 of `.2` end one after the other. Wrong version: this comes up once for each marker.
-        self.assertIn("This can come up for each such marker in every feature, not only in old ones.", self.PAGE)
-        self.assertNotRegex(self.PAGE, "come up once")
-        self.assertNotIn("can be asked once", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
-        self.hand_backs(("HANDED-BACK.2", 2, self.A7 + self.B8, "10:10 L1 stopped; a7 running; b8 running"), ("HANDED-BACK", 12, (), "10:20 L1 stopped"))
-        asked, self.clock = 0, "10:40"
-        for a7, b8 in (("ended", "running"), ("ended", "ended")):
-            self.assertEqual(self.take_over(self.newest(), {"a7": a7, "b8": b8})[0], "look")
-            asked += self.owners_word("HANDED-BACK.2", None)[0] == "asked"
-            self.assertEqual(self.owners_word("HANDED-BACK.2", "stop line")[0], "written")
-            while self.way()[0] == "the step of case 2 or 3 below":
-                self.add(self.passage("M", self.ask(self.newest(), {}), self.newest(), set())[1])
-            self.assertEqual((self.still(), self.obligations()), ([], set()))
-        self.assertEqual(asked, 2)
-        self.assertEqual(self.take_over(self.newest(), {}), ("start", "HANDED-BACK.12"))
+            with self.subTest(what=what):
+                page = self.wrong(old) if old else None
+                self.no_success(latest, (), {"new.txt": ("x\n", -85)})
+                self.assertNotIn("new.txt", self.ask("HANDED-BACK", {}))
+                self.assertEqual(self.take_over("HANDED-BACK", {}), ("look", "write"))
+                self.assertEqual(self.owners_word("HANDED-BACK.2", "Cancel it", {}, page), "written")
+                self.assertEqual(self.late_files, [(line, 2)])
+                self.assertNotIn("new.txt", "".join(self.all_calls().values()))
+                if old:
+                    with self.assertRaisesRegex(AssertionError, lost):
+                        self.take_over("HANDED-BACK", {}, page=page, decided=True)
+                    continue
+                self.assertEqual(self.take_over("HANDED-BACK", {}, decided=True), ("start", "HANDED-BACK.12"))
+                self.assertEqual([[x for x in e.split("\n") if x in (line, self.correction_of(2))] for e in self.text("log.md").split("\n## ") if line in e],
+                                 [[self.correction_of(2), line]])
 
     def test_the_example_of_an_older_agent_that_no_line_names(self):
         # The page names one folder. Wrong versions: one of its facts left out; there is then a folder that fits, and a call names the agent.
@@ -5778,7 +5891,8 @@ class EveryPair(AddedLines):
         # Wrong versions: with no word of an answer file, or of what the stop line shows; both controls give a start.
         text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn("Example: an older marker alone lists an agent with an answer file, its only stop line shows the agent running, and the agent ended with no `.exit` file. "
-                      "Before, the next lead made no such call: `check` for the newest marker says `YES` there and names no agent.", text)
+                      "Before, the next lead made no such call: `check` for the newest marker says `YES` there and names no agent. Such a folder now sends the next lead to the main session.", text)
+        self.assertNotIn("If such a call says to write or rename nothing", text)        # wrong version: step 2 takes out `call check without --marker first`
         for what, agents, shown, log, end in (("the example", self.A7, "running", (), ("look", "write")), ("no answer file", ("a7: no file",), "running", (), ("start", "HANDED-BACK.14")),
                                               ("cut off and settled", self.A7, "interrupted", (self.CUT_LINE,), ("start", "HANDED-BACK.14"))):
             with self.subTest(what=what):
@@ -5792,7 +5906,7 @@ class EveryPair(AddedLines):
     def test_a_cancelled_marker_is_still_judged_when_it_is_called(self):
         # The page says only that no call for the marker is asked for any more. Wrong version: no later call judges a cancelled marker.
         self.assertNotIn("No later call judges", self.PAGE)
-        self.assertIn("After it neither this page nor step 2 of the next lead asks for a call for that marker, so nobody looks again at what only this marker shows.", self.PAGE)
+        self.assertIn("After the entry neither this page nor step 2 of the next lead asks for a call for that marker, so nobody looks again at what only that marker shows.", self.PAGE)
         self.fa2()
         self.true = {"a7": "ended"}
         self.assertTrue(any(re.search(r"\ba7\b", self.ask(m, tasks)) for m, tasks in self.calls()))
@@ -5834,7 +5948,7 @@ class EveryPair(AddedLines):
         # AS4: the rename is permitted, a late file, `stop failed`, the next good stop; with a7, which that stop cuts off, its line goes first and alone.
         line, settled = "- Late file: new.txt", self.CUT_LINE.replace("line 1", "line 3")
         lost, first = "a late file is lost at the start", "check orders another line first, alone in its entry"
-        give = " Give it to the next lead in your message after the success line, or with its brief if it starts later."
+        give = " Give it to the next lead, with that number, in your message after the success line, or with its brief if it starts later."
         for what, old, new, why in (
                 ("the page", "", "", ""), ("nobody keeps it", "copy it word for word into your own notes, beside the saved pair, with the number of the hand-back.", "", lost),
                 ("nobody hands it on", give, "", lost), ("told not to hand it on", give, give.replace("Give", "Do not give"), lost),
@@ -5969,7 +6083,8 @@ class EveryPair(AddedLines):
         self.assertEqual((runs(self.WHOLE_PAGE), runs(self.WHOLE_PAGE.replace("already: if so, it is not started again.", "already."))), (1, 2))
 
     def test_what_saved_says_and_what_a_late_line_and_a_charter_do_not(self):
-        # docs/not-verified.md, "handover". Wrong version: each numeric `.exit` that is older than the line.
+        # docs/not-verified.md, "handover": what `check` accepts, one agent and one stop line; the page defines nothing more of it.
+        self.assertIn("`saved` says only what `check` accepted, not that the answer is whole or true.", (ROOT / "docs" / "not-verified.md").read_text(encoding="utf-8"))
         for what, text, code, when, saved in (("saved", "A\n", "0", "10:15", True), ("124", "A\n", "124", "10:15", False), ("137", "A\n", "137", "10:15", False),
                                               ("no number", "A\n", "x", "10:15", False), ("later than the line", "A\n", "0", "10:25", False), ("empty", "", "0", "10:15", False)):
             with self.subTest(what=what):
