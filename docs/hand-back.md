@@ -62,15 +62,16 @@ What these lines do not see:
 
 This part is for the main session. It starts from a line of `check` that says what does not fit and points here.
 
-First: call `check` once for each marker in the folder, cancelled or not, with the state of each agent that it lists (`--task`),
-read just then. Then go on with the line that the call for the newest hand-back prints: "the marker of the call" below. The newest
-is `HANDED-BACK` if it is in the folder, else the `HANDED-BACK.<n>` with the highest number that no `- Cancelled:` line of `log.md`
-names.
+First: call `check` once for the newest hand-back, and once for each other marker in the folder that no `- Cancelled:` line of
+`log.md` names, each time with the state of each agent that the marker lists (`--task`), read just then. The newest is
+`HANDED-BACK` if it is in the folder, else the `HANDED-BACK.<n>` with the highest number that no `- Cancelled:` line names. Then go
+on with the line that the call for the newest prints: that one is "the marker of the call" below.
 
 One rule stands above all that follows: a line that says to write nothing holds, also if the call for another marker does not
-repeat it. If a marker that is not the newest has such a line, nothing is written or renamed, also no stop line: tell the owner,
-as in case 1. Only two lines do not count here: `HANDED-BACK is there: call check without --marker first`, since you made that
-call, and `has an open line on agent`, which case 2 is for.
+repeat it. If one of the other markers that you called has such a line, nothing is written or renamed, also no stop line: tell the
+owner, as in case 1. A line for a marker that `log.md` cancels does not count, unless it is the newest. Only two other
+lines do not count: `HANDED-BACK is there: call check without --marker first`, since you made that call, and `has an open line on
+agent`, which case 2 is for.
 
 - Give `unreadable` only if you tried the harness, then the end of the transcript, and both failed. Else an agent that still
   runs can be logged as without result, and its later good answer does not count; or a `no file` agent that was to be resumed

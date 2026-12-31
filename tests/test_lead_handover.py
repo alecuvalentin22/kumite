@@ -4093,11 +4093,13 @@ class TwoMarkers(AddedLines):
         text = (ROOT / "docs" / "hand-back.md").read_text(encoding="utf-8")
         part = " ".join(text.partition("\n## Tell the main session\n")[2].partition("\n## ")[0].split())
         head, cases = part.split(" Then the first case that fits: ")
-        self.assertIn("call `check` once for each marker in the folder, cancelled or not, with the state of each agent that it lists", head)
-        self.assertIn("a line that says to write nothing holds, also if the call for another marker does not repeat it. If a marker that is "
-                      "not the newest has such a line, nothing is written or renamed, also no stop line: tell the owner", head)
+        self.assertIn("call `check` once for the newest hand-back, and once for each other marker in the folder that no `- Cancelled:` line of "
+                      "`log.md` names, each time with the state of each agent that the marker lists", head)
+        self.assertIn("A line for a marker that `log.md` cancels does not count, unless it is the newest.", head)
+        self.assertIn("a line that says to write nothing holds, also if the call for another marker does not repeat it. If one of the "
+                      "other markers that you called has such a line, nothing is written or renamed, also no stop line: tell the owner", head)
         beside, open_ = "HANDED-BACK is there: call check without --marker first", "has an open line on agent"
-        self.assertIn("Only two lines do not count here: `%s`, since you made that call, and `%s`, which case 2 is for." % (beside, open_), head)
+        self.assertIn("Only two other lines do not count: `%s`, since you made that call, and `%s`, which case 2 is for." % (beside, open_), head)
         self.assertLess(head.index("One rule stands above"), head.index("does not point here, that line holds"))
         self.assertIn(beside, self.later()[0])
         self.assertIn(open_, self.open_line("HANDED-BACK.2", "a7"))
@@ -4135,14 +4137,14 @@ class EveryPair(AddedLines):
         "SCMCMNCSCNSSHCCSNNSSCMSSMWCCNSSSTSSCSSSMSCNMTNTSSNSNNSMSCSSCSSCSSMHSSSTNWSCSMSNSMSNWSTNSWSWSSSNSCSMSCMSCSCCCTCSCSSSSWTSS"
         "SSCCCNTCSCTSWSWMSNWSSNMSCTNCSTSMMTSMWTSCMCMWCMCMTSNSMSSSSWMS")
     MAIN = (
-        "h1h11h1hhh.1hh1....hh1wh1111..h..hN.1.111111111NN1h11111h.11.h1h1h.hhh1h.N1.1.W.xhh2h11h1.11.1h2hh11..N.1N.hw.11121h.h.h"
+        "h1h11h1hhh.1hh1....hh1wh1111..h..hN.1.111111111NN1h11111h.11.N1h1h.hhh1h.N1.1.W.xhh2h11h1.11.1h2hh11..N.1N.hw.11121h.h.h"
         "1h1.h..h.h.1111.hh111h11111111h11h2h1..11.11h.1.hh111h111.1.h1hN111..11121111111h1h1w21111h.1.1.1.112.1.h.111.1.hhh1...1"
-        "1h21hh.hhhh1.1.111.21hhh1.11..1HN.h111hhh2hW111...1.h111h1..1h.1.111hh12h1h1.1h.N11.1h.11111111W1.hh.1NN1.1hh.h.11h1h..."
-        "111h.11.1hhh11H.1hh1h1N.1h1.1hh121h11h1h2hhh111.1.hh.1h.h.h.h.1..1111..11hh1121111N1.11111.hwhh1h..1h111h1..hW.111hN1hhh"
-        "1h11h1h.11111hh.W11hh111N1hhh11wh.1h..h111hh1...1HhW1hh111.1..111w11hh.11hh.111hh1hhh.hh1..11h.1.hh1.112h11h1h1.h1N11hh1"
-        "h111NhN1h111.h.111h1111.1hh..h1111.1hh.1hW.h1..h1h....111.1.h1...1whhh.1h2h11H1h11.wh1N1hh1hh.1....1h111.1.1h11..1hNWhhh"
+        "1h21hh.hhhh1.1.111.21hhh1.11..1HN.h111hhh2hW111...1.h111h1..1h.1.111Nh12h1h1.1h.N11.1h.11111111W1.hh.1NN1.1hh.h.11h1h..."
+        "111h.11.1hhh11H.1hN1h1N.1h1.1hh121h11h1h2hhh111.1.hh.1h.h.h.h.1..1111..11hw1121111N1.11111.hwNh1h..1h111h1..hW.111hN1hhh"
+        "1h11h1h.11111hN.W11hh111N1hhh11wh.1h..h111hh1...1HhW1hh111.1..111w11hh.11hh.111hh1hhh.hh1..11h.1.hh1.112h11h1h1.h1N11hh1"
+        "h111NhN1h111.h.111h1111.1hh..h1111.1hh.1hW.h1..h1h....111.1.h1...1whhh.1h2h11H1h11.wh1N1hN1Nh.1....1h111.1.1h11..1hNWhhh"
         "h11h1.111.h1.hNN..1112h11.w1.hNh1h1h1hh211.h1.1h1.h..1hhhh1wh11h1W.h111..h111h.11h..11.h.1.hhh.h122h1111h1W111h111hh.111"
-        "h11hh.12h111.1.1h..hh.11h1.h11h1N1h1.111hh1.11111h.hW1h1h.11")
+        "h11hw.12h111.1.1h..hh.11h1.h11h1N1h1.111hh1.11111h.hW1h1h.11")
 
     def cases(self):
         """The folders: each value of each dimension by a fixed series, the same on every Python."""
@@ -4358,9 +4360,13 @@ class EveryPair(AddedLines):
                 return kind, name, tasks
         self.fail("no end\n" + out)
 
+    def called(self):
+        """The markers that the passage calls `check` for: the newest, and each other one that the log does not cancel."""
+        return [m for m in self.markers() if m == self.newest() or "- Cancelled: %s\n" % m not in self.text("log.md")]
+
     def barred(self, step, but=None):
-        """A write, a rename or a good end, and the call with the true states for a marker of the folder prints C or S."""
-        self.over += [(step, m) for m in self.markers() if m != but and self.kind(self.ask(m, self.truth_for(m))) in ("C", "S")]
+        """A write, a rename or a good end, and the call with the true states for one of these markers prints C or S."""
+        self.over += [(step, m) for m in self.called() if m != but and self.kind(self.ask(m, self.truth_for(m))) in ("C", "S")]
 
     def newest(self):
         """`HANDED-BACK`, else the highest number that no line of the log cancels, else None."""
@@ -4372,7 +4378,7 @@ class EveryPair(AddedLines):
         newest, log = self.newest(), self.text("log.md")
         if not newest:
             return "owner", "0"
-        held = any(self.kind(self.ask(m, self.truth_for(m))) in ("C", "S", "X", "U", "HASH") for m in self.markers() if m != newest)
+        held = any(self.kind(self.ask(m, self.truth_for(m))) in ("C", "S", "X", "U", "HASH") for m in self.called() if m != newest)
         if newest != name:
             return ("owner", "h") if held else ("ask", newest)
         if any(max(self.numbers(m)) >= min(self.numbers(name)) or self.count(m) > self.count(name) for m in self.markers() if m != name):
@@ -4494,7 +4500,7 @@ class EveryPair(AddedLines):
                 ("2b, no stop line yet, a7 runs", lambda: self.one(exit_at="10:15"), "running", "ended", "x", [], [self.NO_ANSWER]),
                 ("2c", both(more, True), "ended", "ended", "1", [], [self.STUCK]),
                 ("2c, not cancelled", both(more, False), "ended", "ended", "1", [], [self.STUCK]),
-                ("2c, the same count", both(self.NEW_LOG, True), "ended", "ended", "h", [], []),       # .2 is cancelled, its call prints C
+                ("2c, the same count", both(self.NEW_LOG, True), "ended", "ended", "N", [lost_line % 2], []),
                 ("3b", lambda: self.one(cut), "running", "ended", "w", [], []),
                 ("3c", lambda: self.one(cut, agents=no_file), "cut", "ended", "N", resumed, []),
                 ("3c, a false `unreadable`", lambda: self.one(cut, agents=no_file), "unreadable", "ended", "N", [unread], []),
@@ -4533,18 +4539,13 @@ class EveryPair(AddedLines):
         def no_field():
             self.beside(self.OLD_LOG, no_file, "a7 interrupted", own=())
             self.now["HANDED-BACK.2"] = (re.sub("(?m)^Time.*\n", "", self.text("HANDED-BACK.2")), -50)
-
-        def hashed():
-            self.beside(self.OLD_LOG, (), "b8 finished before the stop", "a7 running", cancelled=True)
-            self.now["HANDED-BACK.2"] = (re.sub("[0-9a-f]{64}", "0" * 64, self.text("HANDED-BACK.2")), -50)
         for what, make, true in (
                 ("a: shown interrupted, then running, ended", lambda: self.beside(self.OLD_LOG, wrapper, "a7 interrupted" + again + "running", own=()), "ended"),
                 ("b: .11 is of entry 12, nothing is judged", odd, "ended"),
                 ("c: the older one has a failed stop", lambda: self.beside(self.OLD_LOG, no_file, "a7 interrupted" + failed + "interrupted", own=()), "cut"),
                 ("d: shown running, ended, no .exit file", lambda: self.beside(self.OLD_LOG, wrapper, "a7 running", own=()), "ended"),
                 ("d, both archived", archived, "ended"),
-                ("the older one has a field that is not there", no_field, "ended"),
-                ("a cancelled one does not match its hash", hashed, "ended")):
+                ("the older one has a field that is not there", no_field, "ended")):
             make()
             before, starts = dict(self.now), self.markers()
             sent = 0
@@ -4558,6 +4559,31 @@ class EveryPair(AddedLines):
                     self.assertEqual(self.lead(name, self.truth_for(name), self.passage)[0], "h")
                     self.assertEqual((self.now, self.lost, self.over), (before, [], []))
             self.assertGreater(sent, 0, what)
+
+    def test_a_line_for_a_cancelled_marker_holds_nothing(self):
+        # Wrong version: the cancelled ones are called too, so a lead that was not stopped and handed back anew sends each case to the owner.
+        failed = "a7 running\nstop failed 2: 2026-12-22 10:12 L1 running; a7 running"
+        for what, stop, starts in (("the newest is good", (), ("HANDED-BACK.2",)), ("the newest needs a stop line", ("a7 running",), ("HANDED-BACK", "HANDED-BACK.2"))):
+            for name in starts:
+                with self.subTest(what=what, start=name):
+                    self.beside(self.OLD_LOG, ("a7: a7.txt",), failed, *stop, own=("a7: a7.txt",) if stop else (), cancelled=True)
+                    self.true, self.clock, self.old_lead, self.lost, self.over = {"a7": "ended"}, "10:21", "ended", [], []
+                    self.assertEqual(self.kind(self.ask("HANDED-BACK.2", {"a7": "ended"})), "S")
+                    self.assertEqual(self.lead(name, self.truth_for(name), self.passage)[0], "N")
+                    self.assertEqual((self.lost, self.over), ([], []))
+
+    def test_no_state_of_a_no_file_agent_goes_against_a_line(self):
+        # docs/hand-back.md, case 2 of the printed lines says so.
+        states = sorted(set(lead_handover.STOP_STATES.values()))
+        self.assertLessEqual({"running", "interrupted", "finished before the stop", "unknown before and after"}, set(states))
+        for shown in [(a,) for a in states] + list(itertools.product(states, repeat=2)):
+            for given in ("running", "ended", "unreadable"):
+                with self.subTest(shown=shown, given=given):
+                    self.one(*("a7 " + state for state in shown), agents=("a7: no file",))
+                    out = self.ask("HANDED-BACK", {"a7": given})
+                    self.assertIn("stop line %d of marker 12 is a success" % len(shown), out)       # each line is read
+                    self.assertNotEqual(self.kind(out), "C")
+                    self.assertNotIn("goes against", out)
 
     def test_a_false_unreadable_loses_a_later_answer(self):
         # 3b: a7 runs, is shown interrupted and is given as unreadable; its good answer of 10:30 does not count. The docs say so.
