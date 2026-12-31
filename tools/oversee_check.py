@@ -17,8 +17,9 @@ now: the prospective count, the load, Agora being reachable, and a hand-over tha
 `none` if the charter has an `Agora:` line. The tool never writes the portfolio; on
 exit 0 it prints the state cell the main session writes.
 
-Each bad row or table of each units.md is named in one run, with the full path of the file. With --start the
-line says if it is in the file of another feature: the start is refused then too.
+Each bad row or table of each units.md that a portfolio row with the right number of cells names is named in one
+run, with the full path of the file. With --start the line says if it is in the file of another feature: the start is
+refused then too.
 
 Exit codes: 0 ok, 1 a bad row or a count over its limit (one line per problem on
 stderr), 2 a usage error, a file or folder that cannot be read, a table of units.md with

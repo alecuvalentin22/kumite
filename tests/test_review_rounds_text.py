@@ -211,13 +211,19 @@ class RequestTests(TextCase):
                  "A finding outside them gets a number only if it is a blocker or the change contradicts it; any other such finding is a "
                  "nit, or a candidate unit (`split.md`) named in the table, with no number.",
                  "a departure is a finding on the change's own lines and gets a number. "
-                 "A missing requirement or unlisted departure from the request is one.")
+                 "Against the request, an unlisted departure or uncovered requirement is one.")
         self.has(part("docs/quick-lane.md", "## Worked example"),
-                 "starts the reviewer with the change, the brief, the request and that list. A departure from the request that the brief "
-                 "does not list, or a missing requirement, is an `important` finding.")
+                 "starts the reviewer with the change, the brief, the request and that list. Against the request, an unlisted "
+                 "departure or uncovered requirement is `important`.")
         self.has(part("docs/reference.md", "## How the reviewer works"),
-                 "The reviewer also gets the request: a departure from it that the brief does not list, or a missing requirement, is "
+                 "The reviewer also gets the request: an unlisted departure or uncovered requirement is "
                  "`important` (`docs/review-rounds.md`, part 5).")
+
+    def test_no_text_calls_each_missing_requirement_a_finding(self):
+        # Wrong version: "a missing requirement" with no word on what covers it; part 5 of the page says when it is no finding.
+        for path in [p for folder in ("kit", "docs", "examples", "harnesses") for p in sorted((ROOT / folder).rglob("*.md"))]:
+            with self.subTest(path=str(path.relative_to(ROOT))):
+                self.assertNotIn("missing requirement", " ".join(path.read_text(encoding="utf-8").split()))
 
     def test_the_page_gives_each_case_one_label(self):
         text = part(PAGE, "## Part 5: the brief against the request")

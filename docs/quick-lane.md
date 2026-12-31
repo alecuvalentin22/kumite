@@ -32,7 +32,7 @@ Pass the printed value when you start that role (`docs/models.md`).
 2. The lead asks the models command for the implementer's model and starts the implementer in a new
    worktree with the brief.
 3. The implementer edits only the listed files, runs the one check and reports its exact result. For each behaviour the change adds, it also shows one plausible wrong version failing a new test, in a scratch copy (a text-only unit is exempt).
-4. The lead asks for the reviewer's model and starts the reviewer with the change, the brief, the request and that list. A departure from the request that the brief does not list, or a missing requirement, is an `important` finding. For a change that is applied or deployed, the brief names the CI and deploy files that apply it, or the search that shows there are none; the reviewer asks which paths apply it to the same target, and a brief with neither is an `important` finding.
+4. The lead asks for the reviewer's model and starts the reviewer with the change, the brief, the request and that list. Against the request, an unlisted departure or uncovered requirement is `important`. For a change that is applied or deployed, the brief names the CI and deploy files that apply it, or the search that shows there are none; the reviewer asks which paths apply it to the same target, and a brief with neither is an `important` finding.
 5. The reviewer answers with findings, including how the repo already does the same thing, and one last line, `VERDICT: PASS` or `VERDICT: ISSUES`.
 6. If there are blocker or important findings, the implementer gets a fix pass, then a recheck by a reviewer.
 7. The target is set by the merge rule in `kit/skills/conduct.md`; under kumite, by step 6 of `kit/skills/kumite.md`.

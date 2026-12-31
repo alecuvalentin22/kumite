@@ -401,6 +401,9 @@ class CountTests(unittest.TestCase):
         self.assertEqual(lines[1:3] + lines[4:6] + lines[7:], self.bad(w, "a") + self.bad(w, "b") + self.bad(w, "d"))
 
     def test_a_portfolio_row_of_another_length_keeps_its_exit_1(self):
+        # Wrong version of the help: each units.md is read. The one behind such a row is not, as docs/not-verified.md says.
+        self.assertIn("Each bad row or table of each units.md that a portfolio row with the right number of cells names is named in one run,",
+                      " ".join(oversee_check.__doc__.split()))
         w = self.features(a=self.BAD)
         w.rows = ["| a | focus/a | x |"]
         self.assertEqual(w.check("--load", "1"), (1, "", "oversee_check: row a: has 3 cells, expected 10\n"))
