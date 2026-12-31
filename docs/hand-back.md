@@ -21,13 +21,14 @@ The parts "Name a background run", "Stop a run" and "The size of the context" ar
 
 ## What `check` says is left to do
 
-`lead_handover.py check` prints lines that begin with `left to do` below its answers. They change no answer and no exit code.
+`lead_handover.py check` prints lines that begin with `left to do` below its answers and notes. They change no answer and no exit code.
 Follow the printed lines where they differ from the order in this text. The first case that fits is printed:
 
 1. The next lead writes nothing, also no line that stands above, and renames nothing: there is no marker, the log does not
    match a hash, the marker cannot be read whole, or its latest stop line is missing or not a success. It tells the main session.
-2. The same if `--task` goes against the last stop line, an older one or the `.exit` file of an agent, or against a line that `check`
-   prints for this marker. The line names each such agent with both states. `unreadable` goes against nothing.
+2. The same if `check` finds that `--task` goes against the last stop line, an older one or the `.exit` file of an agent, or against
+   a line that it prints for this marker. The line names each such agent with both states. `unreadable` goes against nothing, and
+   no state of a `no file` agent does.
 3. The call has `--marker HANDED-BACK.<n>` and a `HANDED-BACK` is there, whatever its number, cancelled or not: nothing is written
    before `check` without `--marker`, with `--task` for each agent that `HANDED-BACK` lists, also after `YES`.
 4. For the name `HANDED-BACK`: something has the name `HANDED-BACK.<n>` already, a link too, another marker has the same entry
@@ -61,14 +62,20 @@ What these lines do not see:
 
 This part is for the main session. It starts from a line of `check` that says what does not fit and points here.
 
-First: call `check` for the newest hand-back, with the state of each agent that it lists (`--task`), read just then, and go on
-with the line that this call prints. The newest is `HANDED-BACK` if it is in the folder, else the `HANDED-BACK.<n>` with the
-highest number that no `- Cancelled:` line of `log.md` names.
+First: call `check` once for each marker in the folder, cancelled or not, with the state of each agent that it lists (`--task`),
+read just then. Then go on with the line that the call for the newest hand-back prints: "the marker of the call" below. The newest
+is `HANDED-BACK` if it is in the folder, else the `HANDED-BACK.<n>` with the highest number that no `- Cancelled:` line of `log.md`
+names.
+
+One rule stands above all that follows: a line that says to write nothing holds, also if the call for another marker does not
+repeat it. If a marker that is not the newest has such a line, nothing is written or renamed, also no stop line: tell the owner,
+as in case 1. Only two lines do not count here: `HANDED-BACK is there: call check without --marker first`, since you made that
+call, and `has an open line on agent`, which case 2 is for.
 
 - Give `unreadable` only if you tried the harness, then the end of the transcript, and both failed. Else an agent that still
   runs can be logged as without result, and its later good answer does not count; or a `no file` agent that was to be resumed
   is not, and a later call with the true state need not bring that step back.
-- If the line of this call does not point here, that line holds and the cases below do not: the next lead does what it says.
+- If the line for the newest does not point here, that line holds and the cases below do not: the next lead does what it says.
   What it leaves to the main session, such as a reason with no line to write or a `Cancelled` line, goes to the owner.
 - If there is no such marker, call `check` without `--marker`. Its line `no marker` holds: nothing is written, and you ask the
   harness whether the old lead ended.
@@ -80,19 +87,19 @@ Then the first case that fits:
    this. Leave all files as they are, start no lead, write no stop line. Read both markers and the state of every agent of
    both. Tell the owner the file names, the entry numbers, the line counts, each agent with its state, and that nothing in the
    folder is lost while the files stay as they are. If an agent still runs, say so: none of this stops it.
-2. The line says that an older marker has an open line on an agent. Read the state of that agent and call
-   `check --marker <older marker> --task <id>=<state>`. A line below `write in log.md for` that marker is true if it fits what
-   you read, both calls print it, and nothing in this call says that the state of this agent goes against it. Tell the next
-   lead the true line: it writes that one alone in an entry, then calls `check` again. It is a `- Settled:` line. Only for a
-   `no file` agent that ended before its final answer it can be the `- Settling:` line; then step 3 of "The next lead" holds.
+2. The line says that an older marker has an open line on an agent. A line below `write in log.md for` that marker is true if it
+   fits the state that you read, and the call for the newest and the call for that marker both print it. Tell the next lead the
+   true line: it writes that one alone in an entry, then calls `check` again. It is a `- Settled:` line. Only for a `no file`
+   agent that ended before its final answer it can be the `- Settling:` line; then step 3 of "The next lead" holds.
    If no line is true, or the true one already stands in `log.md`: tell the owner.
 3. Else: `kit/skills/oversee.md`, "Start or replace a lead", from step 1, for the marker of the call. `WAIT` and `NO STOP` hold
    as they stand there, with two additions:
-   - Only a new stop line ends a reason `--task=<id>=ended goes against`. So do step 4 also on a `WAIT` whose other reasons, if
+   - A new stop line ends a reason `--task=<id>=ended goes against`. So do step 4 also on a `WAIT` whose other reasons, if
      any, all end in `(no reason to wait: the old lead has ended)`, and on `DONE`. Stop nothing if the harness or the latest
      stop line shows the old lead stopped.
-   - Before step 4 look at the `.exit` file of each listed agent. If the agent still runs, wait for its end. If the clock does
-     not show a later minute than the time of the file, wait for that minute. Else a saved answer that counts now is lost.
+   - Before step 4 look at the `.exit` file of each listed agent. If one that has such a file still runs, wait for
+     its end; step 3 there says what to do when the deadline passes. If the clock does not show a later minute than the time of
+     the file, wait for that minute. Else a saved answer that counts now is lost.
 
    Then the next lead calls `check` again. If the same line comes back, tell the owner.
 

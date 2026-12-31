@@ -372,12 +372,15 @@ class Marker:
             below = line[:-1] if line in ("agents:", "processes:") else None
         return whole if at == len(FORMS) - 1 else None
 
+    def entry_numbers(self):
+        """Every entry number that the marker gives, in its field and in each line that begins like the `Log:` line."""
+        return ({self.number} | {int(found.group(1)) for found in map(LOG_SAYS.match, self.lines) if found}) - {None}
+
     def other_number(self):
         """The largest entry number that the marker gives and its file name does not, None if the two agree or one is not
         there."""
         named = MARKER_FILE.fullmatch(self.name).group(1)
-        said = {self.number} | {int(found.group(1)) for found in map(LOG_SAYS.match, self.lines) if found}
-        return max(said - {None, int(named)}, default=None) if named else None
+        return max(self.entry_numbers() - {int(named)}, default=None) if named else None
 
     def shown_lines(self):
         """The lines that are not blank: the notes show all of them for a marker that is not whole."""
@@ -1241,10 +1244,10 @@ def to_write(found):
 
 def name_taken(view):
     """The line for a HANDED-BACK whose new name is there, [] if it is free: by the file name, by its number (`.012` too) and
-    by the entry number in the other markers, cancelled or not. A failed look counts as something there."""
+    by each entry number that the other markers give, cancelled or not. A failed look counts as something there."""
     number = view.marker.number
     name = "HANDED-BACK.%d" % number
-    same = [m.name for m in (*view.others, *view.dropped) if m.number == number] + list(view.unsure)
+    same = [m.name for m in (*view.others, *view.dropped) if number in m.entry_numbers()] + list(view.unsure)
     try:
         same = [name] * present(os.path.join(view.folder, name)) + [
             f for f in list_folder(view.folder) if MARKER_FILE.fullmatch(f) and f != "HANDED-BACK"
@@ -1332,7 +1335,7 @@ def left_to_do(view, against, written):
         return held
     if marker.name != "HANDED-BACK":
         return ["left to do: nothing that check can see"] if view.corrections(marker) else [
-            "left to do for %s: one correction entry with this line alone on its line:" % renamed, "  " + entry]
+            "left to do for %s: one correction entry with this line alone on its line:" % marker.name, "  " + entry]
     if not view.corrections(marker):
         return ["left to do for HANDED-BACK, before any further write:",
                 "  1. one correction entry, also with nothing to correct, with this line alone on its line and the Intent of the "
@@ -1535,7 +1538,7 @@ def check(args, out, err):
     view = View(args)
     if view.marker is None:
         out += ["stop the old lead: STOP NOW", "  no marker", "next lead can work: NO", "  no marker"]
-        out += [Note(line) for line in left_to_do(view, [], [])] + next_note(args.focus)
+        out += next_note(args.focus) + [Note(line) for line in left_to_do(view, [], [])]
         return 1
     answer, reasons, recover, notes = view.stop_old()
     against = view.next_works()
@@ -1544,14 +1547,15 @@ def check(args, out, err):
     out.append("next lead can work: " + ("NO" if against else "YES"))
     out += ["  %s: %s" % (marker.name, r.text) for marker, r in against]
     written = to_write([(view.marker, r) for r in reasons + recover] + against)
-    out += written + [Note(line) for line in left_to_do(view, against, written)]
+    out += written
     if answer != "DONE" and not view.whole:
         notes += ["note: marker: line: " + line for line in view.marker.shown_lines()]
     notes += ["note: agent %s: its paths do not lead to one answer file and one .exit beside it: no answer counts" % a.id
               for a in view.marker.agents if a.answer and view.record(a)[2]]
     out += notes + view.marker.older_notes()
     out += ["%s (%s)" % (note, other.name) for other in view.others for note in other.older_notes()]
-    out += next_note(args.focus)
+    # the added lines stand last: an output that takes only some lines loses none that the exit code needs because of them
+    out += next_note(args.focus) + [Note(line) for line in left_to_do(view, against, written)]
     if view.unread:
         raise Failed("pid %s: %s" % (", ".join(view.unread), READ_PS))
     return 0 if answer in ("YES", "DONE") and not against else 1

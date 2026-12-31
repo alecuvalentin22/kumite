@@ -439,7 +439,8 @@ class NextSize(Base):
         self.assertEqual((before[0], self.answers(before[1])), (0, ("DONE", "YES")))
         self.put("x" * 6145)
         code, out, err = run_tool(*argv)
-        self.assertEqual((code, out, err), (before[0], before[1] + "note: next.md: 6145 bytes, over 4096: shorten it\n", before[2]))
+        rest, left = added(before[1])       # what is left to do stands below the note
+        self.assertEqual((code, out.splitlines(), err), (before[0], rest + ["note: next.md: 6145 bytes, over 4096: shorten it"] + left, before[2]))
 
     def test_a_note_that_cannot_be_written_does_not_stop_the_hand_back(self):
         # Wrong version: a closed stderr turns the exit code 0 into 2.
@@ -475,11 +476,13 @@ class NextSize(Base):
             put()
             self.put("x")
             code, answers, out, err = self.check()
+            rest, left = added(out)
+            self.assertEqual(rest + left, out.splitlines())
             for text, note in self.sizes():
                 with self.subTest(answers=answers, note=note):
                     self.put(text)
                     self.assertEqual(self.check()[:2], (code, answers))
-                    self.assertEqual(self.check()[2].splitlines(), out.splitlines() + ([note] if note else []))
+                    self.assertEqual(self.check()[2].splitlines(), rest + ([note] if note else []) + left)
 
 
 class ReadPs(Base):
@@ -3259,7 +3262,9 @@ def order_of_y5(test, name, tasks, rest, left):
     inbox = test.inbox.read_text(encoding="utf-8") if test.inbox.exists() else ""
     ids = {i for text in files.values() for i in re.findall(r"^- agent (\S+):", text or "", re.M)} | set(re.findall(r"; (\S+) ", inbox))
     at = left.index("left to do for HANDED-BACK, now:") + 1 if "left to do for HANDED-BACK, now:" in left else None
-    text, order = "\n".join(line for k, line in enumerate(left) if k != at), at and left[at]
+    order = at and left[at]
+    # the line that orders the rename is searched too, but for the one rename that it may order
+    text = "\n".join(re.sub(r"\brename HANDED-BACK to HANDED-BACK\.\d+ ", "", line, count=1) if k == at else line for k, line in enumerate(left))
     any_id = "(?:%s)" % "|".join(map(re.escape, sorted(ids, key=len, reverse=True))) if ids else "(?!)"
     # an id is no word of an instruction, and these are names of the rename, not an order for one
     text = re.sub(r"\bagent %s(?=[ :,])|--task=%s=|\bleaves out %s(?:, %s)*" % ((any_id,) * 4), "", text)
@@ -3275,7 +3280,8 @@ def order_of_y5(test, name, tasks, rest, left):
         clean = ("stop the old lead: DONE" in rest and "next lead can work: YES" in rest and not any(x.startswith("write in log.md") for x in rest)
                  and set(re.findall(r"^- agent (\S+):", files[name], re.M)) <= {x.partition("=")[0] for x in tasks.split()}
                  and "- Correction: written after hand-back %s, writer not known\n" % number[1] in log
-                 and not any(int(f.partition(".")[2]) == int(number[1]) or re.findall(r"^Log: entry (\d+)", body or "", re.M) in ([], [number[1]])
+                 and not any(int(f.partition(".")[2]) == int(number[1]) or not re.findall(r"^Log: entry (\d+)", body or "", re.M)
+                             or number[1] in re.findall(r"^Log: entry (\d+)", body or "", re.M)
                              for f, body in others.items())
                  and "- Cancelled: HANDED-BACK" not in log.split("\n")[first:])
     test.assertEqual(bool(order) and "rename HANDED-BACK to HANDED-BACK." in order, clean, rest + left)
@@ -3572,6 +3578,43 @@ class LeftToDo(AddedLines):
                     with self.subTest(code=code, line=lines[k], rest=rest):
                         self.assertEqual(run(lambda n: n == k or rest and n > k)[0], code if k >= first else 2)
 
+    def test_the_lines_of_the_tool_before_stand_first(self):
+        # Wrong version: the added lines above a note, so an output that takes only some lines loses another line than before.
+        real = lead_handover.put
+
+        def run(lost):
+            seen = []
+
+            def put(stream, line):
+                seen.append(line)
+                return not lost(len(seen) - 1) and real(stream, line)
+            with mock.patch.object(lead_handover, "put", put):
+                return self.check_quiet(*argv), seen
+        text = self.mark_text().replace("10:11\n", "10:11 UTC\n")
+        self.assertNotEqual(text, self.mark_text())
+        for what, argv in (("no marker", ()), ("an older form", ()), ("an older form, --marker", self.OLD), ("the note of another marker", self.OLD)):
+            if what != "no marker":
+                self.stop_line()
+                self.put_marker(text, name="HANDED-BACK.12" if argv else "HANDED-BACK")
+            else:
+                self.write("next.md", "x" * 9000)
+            if what == "an older form, --marker":
+                self.marker.unlink()
+            if what == "the note of another marker":
+                self.put_marker(name="HANDED-BACK.12")
+                self.put_marker(self.mark_text(number=2).replace("10:11\n", "10:11 UTC\n"), name="HANDED-BACK.2")
+            with mock.patch.object(lead_handover, "left_to_do", lambda *a: []):
+                old = [run(lambda k: False)]
+                self.assertTrue(old[0][1][-1].startswith("note"), old)
+                size = len(old[0][1])
+                old += [run(lost)[0] for k in range(size) for lost in (lambda n: n >= k, lambda n: n == k)]         # noqa: B023
+            now = [run(lambda k: False)]
+            now += [run(lost)[0] for k in range(size) for lost in (lambda n: n >= k, lambda n: n == k)]             # noqa: B023
+            with self.subTest(what=what):
+                self.assertEqual(now[0][1][:size], old[0][1])
+                self.assertTrue(now[0][1][size:] and all(line.startswith(("left to do", "  ")) for line in now[0][1][size:]))
+                self.assertEqual([now[0][0], *now[1:]], [old[0][0], *old[1:]])
+
     def check_quiet(self, *argv):
         return run_tool("check", "--focus", self.focus, "--saved", "%d:%s" % (COUNT, sha(LOG)), *argv)[0]
 
@@ -3825,6 +3868,7 @@ class TwoMarkers(AddedLines):
         fits = "a7 `running` ended"
         return (
             ("1", one, (".12", "", *yes, "E"), gone),
+            ("1 .012", dict(markers=[".012 12"], stops=["12"]), (".012", "", *yes, "E"), gone),
             ("14", dict(one, log=self.INSIDE), (".12", "", *yes, "E"), gone),
             ("2", two(".12 12", "bare 14", "12", **later), (".12", "", *yes, "L1"), ("bare", "", 1, "YES NO", stop14)),
             ("2b", two(".12 12", "bare 14", "12", "14", **later), (".12", "", *yes, "L1"), ("bare", "", *yes, "FIRST")),
@@ -3963,6 +4007,7 @@ class TwoMarkers(AddedLines):
     def test_a_rename_is_ordered_only_when_each_condition_holds(self):
         # Each condition of `order_of_y5` is taken away alone. Wrong version: any cancel line of the log holds the rename.
         settled = "- Settled: not resumed a7: no valid review (stop line 1)"
+        cut2, two = fix(13, self.CUT + ".2"), self.mark_text() + "Log: entry %d, 11 lines\n"
         for what, folder, name, tasks, code, answers, want in (
                 ("all hold", {}, "bare", "a7=running", 0, "DONE YES", "RENAME"),
                 ("a cancel line above the counted lines", dict(log=self.INSIDE), "bare", "a7=running", 0, "DONE YES", "RENAME"),
@@ -3979,6 +4024,9 @@ class TwoMarkers(AddedLines):
                 ("a file name of that number", dict(files=[("HANDED-BACK.0012", self.mark_text(number=2))], tail=fix(13, self.CUT + ".0012")),
                  "bare", "a7=running", 0, "DONE YES", "T .0012"),
                 ("an entry number in another marker", dict(markers=["bare 12 a7", ".2 12"], tail=fix(13, self.CUT + ".2")), "bare", "a7=running", 0, "DONE YES", "T .2"),
+                ("the same, only its number is there", dict(files=[("HANDED-BACK.2", "Log: entry 12\n")], tail=cut2), "bare", "a7=running", 0, "DONE YES", "T .2"),
+                ("the same, a higher number too", dict(files=[("HANDED-BACK.2", two % 14)], tail=cut2), "bare", "a7=running", 2, "", "X"),
+                ("the same, a lower number too", dict(files=[("HANDED-BACK.2", two % 2)], tail=cut2), "bare", "a7=running", 0, "DONE YES", "T .2"),
                 ("a cancel line below the counted lines", dict(tail=fix(13, self.CUT)), "bare", "a7=running", 0, "DONE YES", "HELD")):
             with self.subTest(what=what):
                 self.folder_of(**dict(self.CLEAN, **folder))
@@ -4031,11 +4079,31 @@ class TwoMarkers(AddedLines):
                 for order in ("call stopline", "write a mark for agent mark", "a new stop line is needed", "rename agent rename"):
                     with self.assertRaises(AssertionError, msg=order):
                         order_of_y5(self, "HANDED-BACK", tasks, seen[3], [*seen[2], "left to do: " + order])
+                    if want == "RENAME":        # also in the line that orders the rename
+                        with self.assertRaises(AssertionError, msg=order):
+                            order_of_y5(self, "HANDED-BACK", tasks, seen[3], [seen[2][0], seen[2][1] + " and " + order, *seen[2][2:]])
 
     def test_the_part_that_these_lines_name_is_in_the_docs(self):
         text = (ROOT / "docs" / "hand-back.md").read_text(encoding="utf-8")
         self.assertEqual(self.TELL, 'tell the main session (docs/hand-back.md, "Tell the main session")')
         self.assertEqual(text.count("\n## Tell the main session\n\nThis part is for the main session. "), 1)
+
+    def test_the_rule_of_that_part_stands_before_its_cases(self):
+        # Wrong versions: the words before, by which the call for the newest marker lifts a line of another one. `passage` below follows it.
+        text = (ROOT / "docs" / "hand-back.md").read_text(encoding="utf-8")
+        part = " ".join(text.partition("\n## Tell the main session\n")[2].partition("\n## ")[0].split())
+        head, cases = part.split(" Then the first case that fits: ")
+        self.assertIn("call `check` once for each marker in the folder, cancelled or not, with the state of each agent that it lists", head)
+        self.assertIn("a line that says to write nothing holds, also if the call for another marker does not repeat it. If a marker that is "
+                      "not the newest has such a line, nothing is written or renamed, also no stop line: tell the owner", head)
+        beside, open_ = "HANDED-BACK is there: call check without --marker first", "has an open line on agent"
+        self.assertIn("Only two lines do not count here: `%s`, since you made that call, and `%s`, which case 2 is for." % (beside, open_), head)
+        self.assertLess(head.index("One rule stands above"), head.index("does not point here, that line holds"))
+        self.assertIn(beside, self.later()[0])
+        self.assertIn(open_, self.open_line("HANDED-BACK.2", "a7"))
+        self.assertIn("the call for the newest and the call for that marker both print it", cases)
+        self.assertIn("If one that has such a file still runs, wait for its end; step 3 there says what to do when the deadline passes.", cases)
+        self.assertNotIn("Only a new stop line", cases)
 
 
 class EveryPair(AddedLines):
@@ -4054,7 +4122,8 @@ class EveryPair(AddedLines):
         given=("none", "true", "a7 unreadable", "only b8"), resumed=(False, True), stopped=(True, True, True, False))
     CASES = 900
     # One letter for the end of each walk. The next lead: C S M T the line; H held; N nothing left; W steps with no line that fits.
-    # Then the main session, from C S M T on: 1 2 3 the case of the passage that ends at the owner; w the answer `WAIT` holds; x an
+    # Then the main session, from C S M T on: h a line that forbids a write, printed for another marker, holds; 1 2 3 the case of the
+    # passage that ends at the owner; w the answer `WAIT` holds; x an
     # agent with an `.exit` file runs, so it waits; 0 no open marker; else as before; `.` not asked.
     LEAD = (
         "SSCCSSSCSSNTSCSNNNNSSSSMSCSCNNCNWSCNCNCCSCSSSTSCCSSMMTCTSWSCNSTCSCWSSMTSWSSNTNMNSSSMSTSSSWSTNSSMMSCTNWCNSCWSCHMCSMSSWSNS"
@@ -4066,14 +4135,14 @@ class EveryPair(AddedLines):
         "SCMCMNCSCNSSHCCSNNSSCMSSMWCCNSSSTSSCSSSMSCNMTNTSSNSNNSMSCSSCSSCSSMHSSSTNWSCSMSNSMSNWSTNSWSWSSSNSCSMSCMSCSCCCTCSCSSSSWTSS"
         "SSCCCNTCSCTSWSWMSNWSSNMSCTNCSTSMMTSMWTSCMCMWCMCMTSNSMSSSSWMS")
     MAIN = (
-        "11N11W1111.1111....1W1ww1111..1..WN.1.111111111NN11111111.11.N1111.11211.N1.1.W.x112111W1.11.1121w11..N.1N.Ww.111212.W.1"
-        "111.2..x.2.1111.111112111111111111211..11.111.1.11111W111.1.11wN111..1112111111111W1w211112.1.1.1.112.1.1.111.1.W121...1"
-        "1121W1.W1211.1.111.2111N1.11..1HN.1111W1222W111...1.111111..11.1.111NN121111.1W.N11.1H.11111111W1.21.1NN1.111.1.11111..."
-        "1111.11.111211H.11N111N.1W1.1211211111112112111.1.W1.11.N.1.W.1..1111..11Ww1121111N1.11111.1wN111..11111W1..1W.1111N11W1"
-        "1111W11.111111N.W111W111N111W11w1.11..1111111...1HWW111111.1..111w1111.11w1.111W11111.Ww1..111.1.111.112w1121W1.11N11W21"
-        "W111N1N12111.1.111W1111.1W1..11111.111.11W.W1..W11....111.1.W1...1w11w.122111H1W11.w21N11N1NW.1....11111.1.1211..11NW111"
-        "W1111.111.11.1NN..1112111.w1.1N11W1211W211.21.111.1..121wW1w11111W.1111..1111W.111..11.W.1.111.11221111111W111111111.111"
-        "W112w.121111.1.1W..11.11W1.w11W1N111.111211.111111.WW111W.11")
+        "h1h11h1hhh.1hh1....hh1wh1111..h..hN.1.111111111NN1h11111h.11.h1h1h.hhh1h.N1.1.W.xhh2h11h1.11.1h2hh11..N.1N.hw.11121h.h.h"
+        "1h1.h..h.h.1111.hh111h11111111h11h2h1..11.11h.1.hh111h111.1.h1hN111..11121111111h1h1w21111h.1.1.1.112.1.h.111.1.hhh1...1"
+        "1h21hh.hhhh1.1.111.21hhh1.11..1HN.h111hhh2hW111...1.h111h1..1h.1.111hh12h1h1.1h.N11.1h.11111111W1.hh.1NN1.1hh.h.11h1h..."
+        "111h.11.1hhh11H.1hh1h1N.1h1.1hh121h11h1h2hhh111.1.hh.1h.h.h.h.1..1111..11hh1121111N1.11111.hwhh1h..1h111h1..hW.111hN1hhh"
+        "1h11h1h.11111hh.W11hh111N1hhh11wh.1h..h111hh1...1HhW1hh111.1..111w11hh.11hh.111hh1hhh.hh1..11h.1.hh1.112h11h1h1.h1N11hh1"
+        "h111NhN1h111.h.111h1111.1hh..h1111.1hh.1hW.h1..h1h....111.1.h1...1whhh.1h2h11H1h11.wh1N1hh1hh.1....1h111.1.1h11..1hNWhhh"
+        "h11h1.111.h1.hNN..1112h11.w1.hNh1h1h1hh211.h1.1h1.h..1hhhh1wh11h1W.h111..h111h.11h..11.h.1.hhh.h122h1111h1W111h111hh.111"
+        "h11hh.12h111.1.1h..hh.11h1.h11h1N1h1.111hh1.11111h.hW1h1h.11")
 
     def cases(self):
         """The folders: each value of each dimension by a fixed series, the same on every Python."""
@@ -4085,7 +4154,7 @@ class EveryPair(AddedLines):
     def setUp(self):
         super().setUp()
         self.now, self.on_disk, self.known, self.begin = {}, {}, {}, time.time()
-        self.clock, self.old_lead, self.lost, self.limit = "10:21", "ended", [], 0
+        self.clock, self.old_lead, self.lost, self.over, self.limit = "10:21", "ended", [], [], 0
         patcher = mock.patch.object(lead_handover, "now", lambda: "2026-12-22 " + self.clock)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -4111,9 +4180,9 @@ class EveryPair(AddedLines):
             code, out, err = run_tool(
                 "check", "--focus", self.focus, "--saved", "%d:%s" % (self.NEW_LOG.count("\n"), sha(self.NEW_LOG)),
                 *(["--marker", name] if name != "HANDED-BACK" else []), *(["--task", *("%s=%s" % x for x in sorted(tasks.items()))] if tasks else []), *more)
-            self.assertLess(code, 2, err)
-            order_of_y5(self, name, " ".join("%s=%s" % x for x in tasks.items()), *added(out))
-            self.known[key] = out
+            self.assertEqual(added(err)[1], [NOT_JUDGED] if code == 2 else [], err)
+            order_of_y5(self, name, " ".join("%s=%s" % x for x in tasks.items()), *added(out + err))
+            self.known[key] = out + (err if code == 2 else "")
         return self.known[key]
 
     def text(self, name):
@@ -4176,12 +4245,14 @@ class EveryPair(AddedLines):
             self.add("- Settled: resumed a7: running (stop line 1)")
         self.true = {"a7": case["true"] if case["files"] == "no file" else case["true"].replace("cut", "ended"), "b8": case["true_b8"]}
         self.clock, self.old_lead, self.lost = "10:21", case["old_lead"], []
+        self.over = []
         return call
 
     NAMES = (("L1", "HANDED-BACK is there: call check without"), ("T", "is there already"), ("M", "has an open line on agent"), ("A", "--task is missing for"),
              ("C", "the last stop line shows"), ("S", ": no stop line of this marker"), ("S", ": stop line "), ("H", "the log cancels a HANDED-BACK"),
              ("STEPS", "in this order"), ("RENAME", "for HANDED-BACK, now"), ("ENTRY", "one correction entry with this line"),
-             ("ENTRY", "before any further write"), ("N", "nothing that check can see"))
+             ("ENTRY", "before any further write"), ("N", "nothing that check can see"),
+             ("U", "cannot be read whole"), ("HASH", "stop and tell the main session"), ("X", "nothing was judged"))
     CANCEL, CORRECT = "only if the main session says", "in one correction entry"
 
     def kind(self, out):
@@ -4241,6 +4312,8 @@ class EveryPair(AddedLines):
         for _ in range(24):
             out = self.ask(name, tasks)
             kind, lines = self.kind(out), self.to_do(out)
+            if main and kind in ("STEPS", "ENTRY", "RENAME", "N"):
+                self.barred(kind)
             if kind in ("STEPS", "ENTRY", "RENAME", "N"):
                 self.informed(name, tasks, out)
             if kind == "A":
@@ -4268,6 +4341,8 @@ class EveryPair(AddedLines):
                 step, what = main(kind, out, name, asked)
                 if step == "owner":
                     return what, name, tasks
+                if step in ("write", "stop line"):
+                    self.barred(step, name if step == "stop line" else None)
                 if step == "write":
                     marker, agent = next(m for m, _, line in lines if line == what), re.search(r"\b(a7|b8)\b", what)[1]
                     again = self.ask(marker, {agent: self.told(agent)})
@@ -4283,6 +4358,10 @@ class EveryPair(AddedLines):
                 return kind, name, tasks
         self.fail("no end\n" + out)
 
+    def barred(self, step, but=None):
+        """A write, a rename or a good end, and the call with the true states for a marker of the folder prints C or S."""
+        self.over += [(step, m) for m in self.markers() if m != but and self.kind(self.ask(m, self.truth_for(m))) in ("C", "S")]
+
     def newest(self):
         """`HANDED-BACK`, else the highest number that no line of the log cancels, else None."""
         open_ = [m for m in self.markers() if "- Cancelled: %s\n" % m not in self.text("log.md")]
@@ -4291,16 +4370,20 @@ class EveryPair(AddedLines):
     def passage(self, kind, out, name, asked):
         """docs/hand-back.md, "Tell the main session": (step, its object). ASKED: the (marker, line) of its stop lines so far."""
         newest, log = self.newest(), self.text("log.md")
+        if not newest:
+            return "owner", "0"
+        held = any(self.kind(self.ask(m, self.truth_for(m))) in ("C", "S", "X", "U", "HASH") for m in self.markers() if m != newest)
         if newest != name:
-            return ("ask", newest) if newest else ("owner", "0")
+            return ("owner", "h") if held else ("ask", newest)
         if any(max(self.numbers(m)) >= min(self.numbers(name)) or self.count(m) > self.count(name) for m in self.markers() if m != name):
             return "owner", "1"
+        if held:
+            return "owner", "h"
         if kind == "M":
             other, agent = re.search(r"left to do: (\S+) has an open line on agent (\w+)", out).groups()
             again = self.ask(other, {agent: self.told(agent)})
-            against = re.search(r"agent %s: .*goes against|^left to do: \S+ of entry .*agent %s:" % (agent, agent), again, re.M)
             here, there_ = ([(when, line) for m, when, line in self.to_do(o) if m == other and re.search(r"\b%s\b" % agent, line)] for o in (out, again))
-            true = [line for when, line in here if (when, line) in there_ and "\n%s\n" % line not in log and not against and (
+            true = [line for when, line in here if (when, line) in there_ and "\n%s\n" % line not in log and (
                 line.startswith("- Settling:") or "ended again" in when if self.true[agent] == "cut"
                 else not line.startswith("- Settling:") and self.fact(line) == self.told(agent))]
             return ("write", true[-1]) if true else ("owner", "2")
@@ -4411,7 +4494,7 @@ class EveryPair(AddedLines):
                 ("2b, no stop line yet, a7 runs", lambda: self.one(exit_at="10:15"), "running", "ended", "x", [], [self.NO_ANSWER]),
                 ("2c", both(more, True), "ended", "ended", "1", [], [self.STUCK]),
                 ("2c, not cancelled", both(more, False), "ended", "ended", "1", [], [self.STUCK]),
-                ("2c, the same count", both(self.NEW_LOG, True), "ended", "ended", "N", [lost_line % 2], []),
+                ("2c, the same count", both(self.NEW_LOG, True), "ended", "ended", "h", [], []),       # .2 is cancelled, its call prints C
                 ("3b", lambda: self.one(cut), "running", "ended", "w", [], []),
                 ("3c", lambda: self.one(cut, agents=no_file), "cut", "ended", "N", resumed, []),
                 ("3c, a false `unreadable`", lambda: self.one(cut, agents=no_file), "unreadable", "ended", "N", [unread], []),
@@ -4425,17 +4508,52 @@ class EveryPair(AddedLines):
                 with self.subTest(what=what, words=words.__name__):
                     make()
                     self.true, self.clock, self.old_lead, self.lost = {"a7": true, "b8": "ended"}, "10:21", old_lead, []
+                    self.over = []
                     name = self.markers()[0]
                     seen = self.lead(name, self.truth_for(name), words)[0]
                     self.assertEqual(self.lost, lost)
                     if words == self.passage:
+                        self.assertEqual(self.over, [])
                         self.assertEqual((seen, re.findall(r"^- Settl.* a7\b.*", self.text("log.md"), re.M)), (end, a7))
+
+    def test_a_line_that_forbids_a_write_holds_for_every_marker(self):
+        # Wrong versions: the call for another marker lifts it; the call for the older marker is not made, or its line is not looked at.
+        stop2 = "\n%s 2: 2026-12-22 10:12 L1 %s; a7 "
+        again, failed = stop2 % ("old lead stopped", "stopped"), stop2 % ("stop failed", "running")
+        wrapper, no_file = ("a7: a7.txt",), ("a7: no file",)
+
+        def odd():
+            self.beside(self.OLD_LOG, no_file, "a7 interrupted", own=())
+            self.now["HANDED-BACK.11"] = self.now.pop("HANDED-BACK")
+
+        def archived():
+            self.beside(self.OLD_LOG, wrapper, "a7 running", own=())
+            self.now["HANDED-BACK.12"] = self.now.pop("HANDED-BACK")
+        for what, make, true in (
+                ("a: shown interrupted, then running, ended", lambda: self.beside(self.OLD_LOG, wrapper, "a7 interrupted" + again + "running", own=()), "ended"),
+                ("b: .11 is of entry 12, nothing is judged", odd, "ended"),
+                ("c: the older one has a failed stop", lambda: self.beside(self.OLD_LOG, no_file, "a7 interrupted" + failed + "interrupted", own=()), "cut"),
+                ("d: shown running, ended, no .exit file", lambda: self.beside(self.OLD_LOG, wrapper, "a7 running", own=()), "ended"),
+                ("d, both archived", archived, "ended")):
+            make()
+            before, starts = dict(self.now), self.markers()
+            for name in starts:
+                with self.subTest(what=what, start=name):
+                    self.now, self.true, self.clock, self.old_lead, self.lost, self.over = dict(before), {"a7": true}, "10:21", "ended", [], []
+                    out = self.ask(name, self.truth_for(name))
+                    if self.kind(out) not in ("C", "S", "M", "T"):      # this call sends nobody to the main session
+                        continue
+                    self.assertEqual(self.lead(name, self.truth_for(name), self.passage)[0], "h")
+                    self.assertEqual((self.now, self.lost, self.over), (before, [], []))
 
     def test_a_false_unreadable_loses_a_later_answer(self):
         # 3b: a7 runs, is shown interrupted and is given as unreadable; its good answer of 10:30 does not count. The docs say so.
-        self.one("a7 interrupted")
-        self.true = {"a7": "unreadable"}
-        self.assertEqual(self.lead("HANDED-BACK", {"a7": "unreadable"}, self.passage)[0], "N")
+        line = "- Settled: run stopped at hand-back, no result: a7 (stop line 1)\n"
+        for state, end, wrote in (("running", "w", False), ("unreadable", "N", True)):
+            self.one("a7 interrupted")
+            self.true = {"a7": state}
+            self.assertEqual(self.lead("HANDED-BACK", {"a7": state}, self.passage)[0], end)
+            self.assertEqual(line in self.text("log.md"), wrote)
         self.now.update({"a7.txt": ("an answer\n", "10:30"), "a7.txt.exit": ("0\n", "10:30")})
         self.assertEqual(self.counted(), set())
 
@@ -4452,7 +4570,7 @@ class EveryPair(AddedLines):
                 end, name, tasks = self.lead(name, tasks)
                 ends[0] = end
                 ends[1] = self.lead(name, tasks, self.passage)[0] if end in "CSMT" else "."
-                self.assertEqual(self.lost, [])
+                self.assertEqual((self.lost, self.over), ([], []))
             lead, main = lead + ends[0], main + ends[1]
         pairs = {((a, str(x)), (b, str(y))) for (a, xs), (b, ys) in itertools.combinations(sorted(self.DIMENSIONS.items()), 2) for x in xs for y in ys}
         self.assertEqual(pairs - seen, set())
