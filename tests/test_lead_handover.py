@@ -6091,7 +6091,9 @@ class HandMade(AddedLines):
                 self.folder(("HANDED-BACK", 12, self.A7, (), None))
                 self.write("new.txt", "x\n", 100)
                 check = lambda state: run_tool("check", "--focus", self.focus, "--saved", self.saved, "--task", "a7=" + state)[:2]      # noqa: E731
-                self.assertIn("stop the old lead: STOP NOW", check("running")[1].splitlines())
+                first = check("running")[1].splitlines()
+                self.assertIn("stop the old lead: STOP NOW", first)
+                self.assertEqual(len([line for line in first if line.startswith("stop the old lead:")]), 1)
                 stamp = datetime.strptime(day + " " + second, "%Y-%m-%d %H:%M:%S").replace(fold=fold).timestamp()
                 before = "running"
                 for k, (state, line, lead, wanted) in enumerate(lines):
@@ -6102,11 +6104,14 @@ class HandMade(AddedLines):
                             if not k and half == "--before":
                                 for name, text in (("a7.txt", "of a7\n"), ("a7.txt.exit", "0\n")):
                                     os.utime(str(self.write(name, text)), (stamp, stamp))
+                        views.clear()
                         with mock.patch.object(lead_handover, "View", lambda args: views.append(view_of(args)) or views[-1]):
                             code, out = check("ended")
                         self.assertEqual((code, *(re.findall("^%s: (.*)$" % words, out, re.M) for words in ("stop the old lead", "next lead can work")),
                                           *([line for line in out.splitlines() if words in line] for words in ("recover:", "- Settled:")), views[-1].kind(views[-1].marker, "a7")),
                                          (wanted[0], [wanted[1]], [wanted[2]], *wanted[3:]))
+                        # the result without `--task`, which goes against nothing, and the answer file, which no call changes
+                        self.assertEqual(self.result("HANDED-BACK", "a7"), ("wrapper runs" if wanted[-1] == "contrary" else wanted[-1], "of a7\n"))
                         before = state
 
     def test_g6_one_agent_in_two_markers(self):
