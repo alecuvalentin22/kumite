@@ -4152,8 +4152,8 @@ class TwoMarkers(AddedLines):
                 "see` and no call forbids; make all calls again before each. A rename and its Result are two steps.",
                 "A step is permitted only if no call, also none that a case below asks for, ended with exit 2 and none prints a line that forbids: one that begins with `left to do` and says "
                 "to write or to rename nothing (also `rename nothing` alone, but not the lines of an order below it). Else nothing is written or "
-                "renamed, also no stop line: tell the owner, with each such line.",
-                "What the step settles, in the two calls for the newest only. The step of case 2 is the write that the next lead makes there:",
+                "renamed, also no stop line: tell the owner, with each such line and a Result held back.",
+                "What the step settles, in all calls for the newest only. The step of case 2 is the write that the next lead makes there:",
                 "No other step settles one.",
                 "One thing goes before the gate. While the newest's latest stop line is missing or no success, the old lead may still run: one stop "
                 "and its line do not wait for `is there already, or cannot be looked at`, which `check` prints only after a success. Each other "
@@ -4791,9 +4791,9 @@ class EveryPair(AddedLines):
                     self.assertEqual((self.now, self.lost, self.over), (before, [], []))
             self.assertGreater(sent, 0, what)
 
-    def ends(self, start, tasks=None, true="ended", old_lead="ended", blind=False):
-        """The end of both leads from this folder; no line of any call was against a step on the way."""
-        self.true, self.clock, self.old_lead, self.lost, self.over, self.blind = {"a7": true, "b8": "ended"}, "10:21", old_lead, [], [], blind
+    def ends(self, start, tasks=None, true="ended", old_lead="ended", blind=False, agent="a7"):
+        """The end of both leads from this folder; no line of any call was against a step on the way. TRUE: the state of AGENT."""
+        self.true, self.clock, self.old_lead, self.lost, self.over, self.blind = {"a7": "ended", "b8": "ended", agent: true}, "10:21", old_lead, [], [], blind
         end = self.lead(start, self.truth_for(start) if tasks is None else tasks, self.passage)[0]
         self.assertEqual((self.lost, self.over), ([], []))
         return end
@@ -4941,9 +4941,10 @@ class EveryPair(AddedLines):
         self.assertEqual((self.ends("HANDED-BACK.12"), result in self.text("log.md")), ("N", False))
 
     def test_a_stop_line_waits_for_no_taken_name_while_the_latest_is_no_success(self):
-        # Wrong versions: only the first success counts; a third try after two failures; the retry goes before each prohibition.
+        # Wrong versions: only the first success counts; a third try after two failures; the retry goes before each prohibition;
+        # only `stop failed` is no success (`o`: a `stopped` line that leaves out a7).
         def tries(stops):
-            return "".join(("old lead stopped 12: 2026-12-22 10:%d L1 stopped\n" if stop == "s" else "stop failed 12: 2026-12-22 10:%d L1 running\n") % k
+            return "".join(("old lead stopped 12: 2026-12-22 10:%d L1 stopped\n" if stop in "so" else "stop failed 12: 2026-12-22 10:%d L1 running\n") % k
                            for k, stop in enumerate(stops, 12))
 
         def absent():
@@ -4957,6 +4958,7 @@ class EveryPair(AddedLines):
                 ("a failure alone", absent, "f", "4", 1), ("a success, then a failure", absent, "sf", "4", 1),
                 ("a failure, then a success", absent, "fs", "4", 0), ("two failures", absent, "ff", "3", 0),
                 ("two failures after a success", absent, "sff", "3", 0), ("two failures, a success between", absent, "fsf", "4", 1),
+                ("two `stopped` lines that leave out a7", lambda: self.no_stop(("a7: a7.txt",)), "oo", "3", 0),
                 ("a success, then a failure, and `.2` has no stop line", no_stop_2, "sf", "g", 0),
                 ("a success, then a failure, and `.2` prints M", lambda: self.two("a7 interrupted"), "f", "g", 0)):
             for old_lead in ("ended", "running"):
@@ -4964,8 +4966,10 @@ class EveryPair(AddedLines):
                     make()
                     self.now["inbox.md"] = (self.text("inbox.md") + tries(stops), -40)
                     before, name, self.true = dict(self.now), self.newest(), {"a7": "ended"}
-                    self.assertEqual(self.kind(self.ask(name, self.truth_for(name))), "S" if stops[-1] == "f" else "T")
+                    self.assertEqual(self.kind(self.ask(name, self.truth_for(name))), "S" if stops[-1] in "fo" else "T")
                     self.assertEqual(self.ends(name, old_lead=old_lead), end)
+                    if end == "g":
+                        self.assertEqual({(k, m) for k, m, _ in self.why}, {("M" if "prints M" in what else "S", "HANDED-BACK.2")})
                     self.assertEqual(self.text("inbox.md").count("\n") - before["inbox.md"][0].count("\n"), new)
                     self.assertEqual({k: v for k, v in self.now.items() if k != "inbox.md"}, {k: v for k, v in before.items() if k != "inbox.md"})
                     if new:
@@ -4995,7 +4999,7 @@ class EveryPair(AddedLines):
             return {"a7.txt": ("an answer\n", clock), **({"a7.txt.exit": (code + "\n", clock)} if code else {})}
         a7, b8, both, cut = ("a7: a7.txt",), ("b8: b8.txt",), ("a7: a7.txt", "b8: b8.txt"), "- Cancelled: HANDED-BACK.2"
         no_file, resumed = ("a7: no file", "b8: b8.txt"), "- Settled: resumed a7: running (stop line 1)"
-        # The end in four states: a7 ended or running, each with the old lead ended, then running. `4`: one stop line, then T, the owner.
+        # The end in four states: a7 (b8 where the marker lists only that one) ended or running, each with the old lead ended, then running. `4`: one stop line, then T, the owner.
         rows = [("the log cancels a .12 that is not there", False, "4444", absent)] + [("the look fails: " + what, True, ends, make) for what, ends, make in (
             ("no other marker", "444w", alone()), ("no other marker, an answer", "44xw", alone(files("10:15", "0"))),
             ("no other marker, a later .exit", "44xw", alone(files("10:21:10", "0"))),
@@ -5012,9 +5016,10 @@ class EveryPair(AddedLines):
             for (true, old_lead), end in zip(itertools.product(("ended", "running"), repeat=2), ends, strict=True):
                 with self.subTest(what=what, true=true, old_lead=old_lead):
                     make()
-                    self.blind, self.true, log, stops = blind, {"a7": true, "b8": "ended"}, self.text("log.md"), self.text("inbox.md")
+                    agent = (self.listed("HANDED-BACK") or ["a7"])[0]
+                    self.blind, self.true, log, stops = blind, {"a7": "ended", "b8": "ended", agent: true}, self.text("log.md"), self.text("inbox.md")
                     self.assertEqual(self.kind(self.ask("HANDED-BACK", self.truth_for("HANDED-BACK"))), "S")
-                    self.assertEqual(self.ends("HANDED-BACK", true=true, old_lead=old_lead, blind=blind), end)
+                    self.assertEqual(self.ends("HANDED-BACK", true=true, old_lead=old_lead, blind=blind, agent=agent), end)
                     wrote = self.text("inbox.md")[len(stops):]
                     self.assertEqual((self.text("log.md"), wrote.count("\n")), (log, int(end == "4")))
                     if wrote:

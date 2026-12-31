@@ -75,9 +75,9 @@ each step, yours and each write or rename of the next lead, until the newest's c
 call forbids; make all calls again before each. A rename and its Result are two steps. A step is permitted only if no call, also
 none that a case below asks for, ended with exit 2 and none prints a line that forbids: one that begins with `left to do` and says
 to write or to rename nothing (also `rename nothing` alone, but not the lines of an order below it). Else nothing is written or
-renamed, also no stop line: tell the owner, with each such line. These do not forbid:
+renamed, also no stop line: tell the owner, with each such line and a Result held back. These do not forbid:
 
-- What the step settles, in the two calls for the newest only. The step of case 2 is the write that the next lead makes there: it
+- What the step settles, in all calls for the newest only. The step of case 2 is the write that the next lead makes there: it
   settles `has an open line on agent`. The step of case 3 is the stop line: it settles `stop line`. No other step settles one.
 - What says only which call to make, since you made it: `--task is missing` in a call without `--task`, `HANDED-BACK is there: call
   check without --marker first`, and `no marker` if you called the newest by its name.
