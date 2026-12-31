@@ -99,54 +99,55 @@ and its line do not wait for `is there already, or cannot be looked at`, which `
 line that forbids holds, for a retry too. Once the latest is a success, no further line goes before the gate. After two in a row
 without success write none, tell the owner, though `check` says `stop line` again. Until the latest is a success, each message to
 the owner begins with: the old lead `<id>` may still be running (not if the harness shows it ended), and what is needed to stop
-it. If you wrote a stop line, it says so, and when. If only `has an open line on agent` of an older marker holds, whose own agents
-are settled, the owner can have it cancelled in `log.md`: that line is written on the owner's word, not held by the gate.
+it. If you wrote a stop line, it says so, and when.
 
-If a line of an older marker says `--task says running`, the agent still runs: wait for its end, then make the calls again.
+If a line of an older marker says `--task says running`, wait for that agent's end, then make the calls again.
 
-No stop line is written for an older marker. Only its cancel line can end what its call still forbids, on the owner's word only,
-and the gate does not hold that write. It is for two cases:
+No stop line is written for an older marker. Only its cancel line can end what its call still forbids, in every feature, not only
+in old ones. These steps stand in place of the gate for that write:
 
-- The one just named. The marker to cancel is the one whose call prints the line, not the one that the line names.
-- Each line that forbids is from the call for an older marker, and is of one of these kinds: it says that `the last stop line shows`
-  an agent running and `--task says ended`, or that the marker has no stop line, or that its latest one is no success.
+1. One of two cases fits whole. The marker to cancel is the older one whose call prints the line, never the newest:
+   - Each line that forbids says that the newest `has an open line on agent`, for an agent that the newest lists, and is printed
+     by the call for an older marker. For such an older marker, whose own agents are settled, the owner can have it cancelled in
+     `log.md`: that line is written on the owner's word, not held by the gate. If the call for the newest prints such a line, this
+     is case 2 below.
+   - Each line that forbids is printed by the call for an older marker and says that `the last stop line shows` an agent running
+     and `--task says ended`, or that the marker has no stop line, or that its latest one is no success.
+2. The cancel line of a marker is not offered:
+   - while its old lead still runs: wait for its end, or end it first;
+   - while an agent of it still runs: wait for its end;
+   - while an agent of it and an agent with another id, of any other marker that is called here (also `HANDED-BACK` itself if
+     `log.md` cancels it), have an answer file or an `.exit` file in common: by name, by another spelling, by a link, or as the
+     same file on disk; or if this cannot be seen. The result of one could then count for the other.
+3. Tell the owner, in words that need no knowledge of this page: an earlier lead handed over its work, and the file
+   `HANDED-BACK.<n>` that it left holds up the next lead; each agent and process that the file names, what it worked on, its
+   state, and whether it would be run again or stay not known; what each answer leads to. If it cannot be seen whether that lead
+   ended, say this first: the cancel line does not stop it. One message names all such markers, and one answer can cover them.
+4. "I do not know." Nothing is written, all files stay and no lead starts. Look further, as in case 1, and ask again on a new
+   fact.
+5. "Cancel it." Take one marker at a time. Directly before the write make each call again, look at case 1 below first, then at the
+   lead, the agents and the files again, and keep each `- Late file` line that these calls print, as said below. The line is
+   written only if the same case of step 1 still fits, step 2 refuses nothing and each state is the one that the owner was told.
+   Else nothing is written: begin again at the top.
+6. The next lead writes one entry in `log.md` and changes no other file. The entry holds `- Cancelled: HANDED-BACK.<n>` and, for
+   each agent and process of that marker, `- agent <id>: <word>` or `- pid <pid>: <word>`. The word is `result used: <where>`,
+   only if the log shows where, or `run again as <step>`, or `not known`, for a process also while it still runs.
+7. Each of the last two is an open step. The next `next.md` that anyone writes, also at a hand-back, names each, before any start.
+   Before such a step is started, its work is looked for first (the part before step 6 above).
+8. Begin again at the top of this part. For a marker that the owner's answer covers already, go on at step 5.
 
-Take one such marker at a time. Its cancel line is not offered:
+If a line still forbids, and neither a wait, nor these steps, nor the step of case 2 or 3 below is permitted, this page has no way
+on: nothing is written, all files stay, and the owner is told each line. Example: the only stop line of an older marker is
+`stop failed` and shows an agent interrupted, and that agent has no `.exit` file.
 
-- while the harness shows that its old lead still runs: wait for the end of that lead, or end it first;
-- while an agent of it and another agent, of another marker that `log.md` does not cancel, name the same answer file, also in two
-  spellings, or one names the `.exit` file of the other. The result of one could then count for the other. The same agent in both
-  markers is no such case. This page has no way on there: nothing is written, and the owner is told.
-
-Tell the owner, in words that need no knowledge of this page: an earlier lead handed over its work, and the file `HANDED-BACK.<n>`
-that it left holds up the next lead; each agent and process that the file names, what it worked on and its state; what each answer
-leads to. If it cannot be seen whether that lead ended, say this before all else: the cancel line does not stop it. The answers:
-
-- "Cancel it." Directly before the write make each call again and look at the lead and the answer files again. The line is written
-  only if the same one of the two cases still fits, nothing above stands against it and each state is still the one that the owner
-  was told. The next lead writes one entry in `log.md`. It holds the line `- Cancelled: HANDED-BACK.<n>` and, for each agent and
-  process of that marker, a line `- agent <id>: <word>` or `- pid <pid>: <word>`. The word is `result used: <where>`, only if the
-  log shows where, or `run again as <step>`, or `not known`, also for one that still runs. Each of the last two also becomes an open
-  step in `next.md`. The entry and its lines in `next.md` are one step: the gate does not stand between them. Before such an open
-  step is started, the part before step 6 above holds: its work is looked for first. After the entry neither this page nor step 2 of
-  the next lead asks for a call for that marker, so nobody looks again at what only that marker shows.
-- "I do not know." Nothing is written, all files stay and no lead starts. The main session looks further, as in case 1, and asks again
-  when it has found a new fact.
-
-Then begin again at the top of this part. If a line still forbids, and neither the wait, nor the cancel line, nor the step of case 2
-or 3 below is permitted, this page has no way on: nothing is written, all files stay, and the owner is told each line. Example: the
-only stop line of an older marker is `stop failed` and shows an agent interrupted, and that agent has no `.exit` file.
-
-This can come up for each such marker in every feature, not only in old ones.
-
-When a call prints a `- Late file` line while the latest stop line is `stop failed`, copy it word for word into your own notes,
-beside the saved pair, with the number of the hand-back. Do the same while there is no stop line yet. Keep it there until you see it
-in `log.md`, also when the owner decides on a marker in between. Give it to the next lead, with that number, in your message after
-the success line, or with its brief if it starts later. A line that `check` orders alone in an entry goes first. Then the next lead
-writes the late line below a `- Correction:` line for that hand-back, in the entry that `check` asks for, or in one more where it
-asks for none, and before any start. Do not wait for `check` to print it again. Example: a marker with no agents is renamed and has
-its correction entry, then `new.txt` is written and a stop fails, and the next stop is good. `check` then says `YES`, does not name
-`new.txt` and asks for no line on it. A file that is written still later is not named there either.
+When a call prints a `- Late file` line while the latest stop line is missing or is no success, copy it word for word into your
+own notes, beside the saved pair, with the number of the hand-back. Keep it there until you see it in `log.md`, also when the
+owner decides on a marker in between. Give it to the next lead, with that number, in your message after the success line, or with
+its brief if it starts later. A line that `check` orders alone in an entry goes first. Then the next lead writes the late line
+below a `- Correction:` line for that hand-back, in the entry that `check` asks for, or in one more where it asks for none, and
+before any start. Do not wait for `check` to print it again. Example: a marker with no agents is renamed and has its correction
+entry, then `new.txt` is written and a stop fails, and the next stop is good. `check` then says `YES`, does not name `new.txt` and
+asks for no line on it. A file that is written still later is not named there either.
 
 - Give `unreadable` only if you tried the harness, then the end of the transcript, and both failed. Else an agent that still
   runs can be logged as without result, and its later good answer does not count; or a `no file` agent that was to be resumed

@@ -2749,6 +2749,8 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             "`saved` says only what `check` accepted, not that the answer is whole or true.",
             "A `- Late file` line records a name only, not what the file held, and after the rename and a good stop no line is asked for a newer file.",
             "whether the entry of a cancel line names each agent and process with a true word,",
+            "a `- Late file` line printed while the latest stop line is missing or is no success reached the log,",
+            "If the answer file or the `.exit` file of an agent is `next.md` itself, a new `next.md` can make that agent's result count.",
             "nobody checks who wrote a `## Changes` line, and a charter that is replaced together with the sha256 in `next.md` passes."]), [])
 
     def test_a_cheaper_take_over_is_held_in_its_step(self):
@@ -2800,7 +2802,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
                        "exit code 124 or above 128", "or a run of step 6, else open (no `.exit`, no number in it, or its spellings name two files)",
                        "holds the Intent of the rename to `HANDED-BACK.<n>`",
                        "If no later correction is needed, an entry of its own holds that Intent",
-                       "Late lines and files are never edited or removed."],
+                       "Late lines and files are never edited or removed. `next.md` alone is replaced; what only it held goes into the log first."],
             (new, 5): ["a state read (step 3, before each new start, or when the session resumes)",
                        "it is saved only after step 4", "it does not poll"],
             (new, 6): ["a wrapper that a stop line shows ended, with no single numeric `.exit` older than that line's time, with one "
