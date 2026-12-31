@@ -25,7 +25,7 @@ in the first entry after it that settles nothing.
 
 ### Before it handles a run that ended with no result
 
-6. A run that ended with no result (a wrapper that a stop line shows ended, with no single numeric `.exit` older than that line's time, with one of 124 or above 128, however old, or with more than one answer or `.exit` file, or a resumed agent that ended again before its answer) is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`. Its old file is never read, nothing is written under the old tag, and it starts again, its process group ended, by the usual rules (`spar.md`, step 2): a review or spar side under a fresh tag (`spar.md`, "Rules"), or as `spar.md` step 8 says once the spar's 6 sessions are used up; others under the next run number, an implementer from the unit's branch; the `wait` moves to the new file. The stopped session still counts, in the chain count (`split.md`; the 8th too, recorded as "no result") and in the spar's 6 sessions, and the start takes a new charge; what extends a chain is in `quick-lane.md`, "Rounds". It is no fail: no ladder step, no failed confirm.
+6. A run that ended with no result (a wrapper that a stop line shows ended, with no single numeric `.exit` older than that line's time, with one older than a stop line that shows the wrapper running, with one of 124 or above 128, however old, or with more than one answer or `.exit` file, or a resumed agent that ended again before its answer) is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`. Its old file is never read, nothing is written under the old tag, and it starts again, its process group ended, by the usual rules (`spar.md`, step 2): a review or spar side under a fresh tag (`spar.md`, "Rules"), or as `spar.md` step 8 says once the spar's 6 sessions are used up; others under the next run number, an implementer from the unit's branch; the `wait` moves to the new file. The stopped session still counts, in the chain count (`split.md`; the 8th too, recorded as "no result") and in the spar's 6 sessions, and the start takes a new charge; what extends a chain is in `quick-lane.md`, "Rounds". It is no fail: no ladder step, no failed confirm.
 
 This goes before step 6 and before each other new start. An agent or a wrapper that writes, pushes, posts or pays is not run
 again before its work has been looked for: the file, the commit, the remote branch, the post, the payment. If all of it is
@@ -230,8 +230,10 @@ Then the first case that fits:
    - Look: read the state of the old lead and of each listed agent, then look at all their `.exit` files. If an agent that has such
      a file still runs, wait for its end; step 3 there says what to do when the deadline passes. If the clock does not show a later
      minute than the time of each file, one that does not come twice that day, wait for it. After each wait do this whole look again.
-   - Line: when a whole look asks for no wait, call `stopline --after` with its states. If one of them is an agent that runs, call
-     it in the same minute as the look at the files, else look again. Else a saved answer that counts now can be lost.
+   - Line: when a whole look asks for no wait, read each state again, then call `stopline --after` at once with these states. If a
+     state or a file is then another than in that look, or if one of the agents runs and the minute in which the look began is
+     over, do this whole look again first; such a repeat is a wait like those of the look, with the same deadline. An answer can
+     still be lost after the look: `docs/not-verified.md`, "handover".
 
    Then the next lead calls `check` again. If the same line comes back, tell the owner.
 4. The line has the words `is there already, or cannot be looked at`, or it is any other line that points here: nothing is

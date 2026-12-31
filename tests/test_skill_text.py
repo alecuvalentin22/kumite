@@ -2578,7 +2578,7 @@ class WorkerRulesTests(unittest.TestCase):
 
 
 class HandBackPageTests(unittest.TestCase):
-    """Steps 3, 5 and 6 of the next lead stand on docs/hand-back.md, word for word as they stood in handover.md before the move."""
+    """Steps 3, 5 and 6 of the next lead stand on docs/hand-back.md, word for word as they stood in handover.md before the move, but for ADDED."""
 
     WHEN = "When the marker or `next.md` names an agent or a process"
     POINTERS = {
@@ -2589,10 +2589,15 @@ class HandBackPageTests(unittest.TestCase):
         3: "5faef798089ce2e81a530329caab6e400d6c8b4ab9f724a35f2d5e3f0c1f97d1",
         5: "1e906e808fdeca83e542fec01ad0c394fc906deab9fd14bb6b6c5e180896a761",
         6: "c7289b2e50a23207e855eb7eda587fdea4bcedee1caa8e10ad3b76d6ae54d46c"}
+    ADDED = {6: " with one older than a stop line that shows the wrapper running,"}      # words put in since, each once
 
     def test_the_moved_steps_lost_no_word(self):
         for number in MOVED_STEPS:
-            self.assertEqual(hashlib.sha256(moved_step(number).encode("utf-8")).hexdigest(), self.MOVED_SHA256[number], number)
+            step, added = moved_step(number), self.ADDED.get(number)
+            if added:
+                self.assertEqual(step.count(added), 1, number)
+                step = step.replace(added, "")
+            self.assertEqual(hashlib.sha256(step.encode("utf-8")).hexdigest(), self.MOVED_SHA256[number], number)
 
     def test_the_skill_says_when_each_must_be_read_and_keeps_every_number(self):
         steps = section(read_kit("kit/skills/handover.md"), HAND_BACK).split("\nThe next lead:\n")[1].split("\n\n")[0].splitlines()
@@ -2879,15 +2884,19 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         self.assertEqual(case.partition(" Step 4 has this order here: ")[2], (
             '- Stop: as soon as the gate and the words above permit step 4, call `stopline --before`, then stop the old lead\'s task at once. Stop nothing if the harness or the latest stop line shows the old lead stopped. '
             '- Look: read the state of the old lead and of each listed agent, then look at all their `.exit` files. If an agent that has such a file still runs, wait for its end; step 3 there says what to do when the deadline passes. If the clock does not show a later minute than the time of each file, one that does not come twice that day, wait for it. After each wait do this whole look again. '
-            '- Line: when a whole look asks for no wait, call `stopline --after` with its states. If one of them is an agent that runs, call it in the same minute as the look at the files, else look again. Else a saved answer that counts now can be lost. '
+            '- Line: when a whole look asks for no wait, read each state again, then call `stopline --after` at once with these states. If a state or a file is then another than in that look, or if one of the agents runs and the minute in which the look began is over, do this whole look again first; such a repeat is a wait like those of the look, with the same deadline. An answer can still be lost after the look: `docs/not-verified.md`, "handover". '
             "Then the next lead calls `check` again. If the same line comes back, tell the owner."))
 
-    def test_the_two_orders_that_lose_a_good_answer_are_named(self):
-        # Wrong version: only the first of the two.
-        self.assertEqual(not_verified_page("handover").count(
-            'A good answer is lost and shown as `recover:` in two cases: its `.exit` file comes only after a stop line has shown its wrapper ended; '
-            'or the wrapper ends after the last look, `stopline --after` writes it as running with the time of the next minute, and a new stop line then shows it ended. '
-            '`check` does not say `YES` before the next lead has logged that run as one with no result; the next lead then follows step 6 of `docs/hand-back.md`: it never reads the old answer, looks for the work already done, and starts the run again only where that step says so.'), 1)
+    def test_the_two_comparisons_that_a_good_answer_has_to_pass_are_named(self):
+        # Wrong version: a list of orders that lose an answer in their place; such a list has no end.
+        self.assertEqual(not_verified_page("handover").count(" ".join([
+            'An answer counts only if the time of its `.exit` file is not before the minute of any stop line, of this or an older hand-back, that shows its wrapper running, and is before the minute of the first stop line of its own marker, if any, that shows the wrapper ended.',
+            'A `stop failed` line counts too, also one that is recorded after a success, where no look goes before it.',
+            'A line written after the `.exit` file was there counts as well, and a minute that comes twice means its first pass.',
+            'Case 3 of `docs/hand-back.md`, "Tell the main session", prevents some losses, not all; after a failed stop its look comes before the next try too.',
+            'A good answer that does not fit both is shown as `recover:` once a stop line shows its wrapper ended, if no `--task` goes against that.',
+            'While `check` asks for the line with no result, `next lead can work` is not `YES`.',
+            'The next lead never reads the old answer; step 6 of `docs/hand-back.md` and the paragraph below it say what goes before a new run.'])), 1)
 
     def test_the_changelog_promises_no_more_than_the_texts(self):
         # Wrong versions: the words before: each old marker is cancelled, each line goes to the owner, two families always, every `units.md`.
@@ -2961,7 +2970,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             (new, 5): ["a state read (step 3, before each new start, or when the session resumes)",
                        "it is saved only after step 4", "it does not poll"],
             (new, 6): ["a wrapper that a stop line shows ended, with no single numeric `.exit` older than that line's time, with one "
-                       "of 124 or above 128, however old, or with more than one answer or `.exit` file, or",
+                       "older than a stop line that shows the wrapper running, with one of 124 or above 128, however old, or with more than one answer or `.exit` file, or",
                        "is logged `- Settled: run stopped at hand-back, no result: <id> (stop line <k>)`",
                        "starts again, its process group ended, by the usual rules (`spar.md`, step 2)",
                        "under a fresh tag", "the 8th too, recorded as \"no result\"", "the spar's 6 sessions",

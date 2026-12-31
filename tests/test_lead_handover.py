@@ -4226,7 +4226,7 @@ class TwoMarkers(AddedLines):
                 '`WAIT` and `NO STOP` hold as they stand there, but a new stop line ends a reason `--task=<id>=ended goes against`: so do step 4 also on a `WAIT` whose other reasons, if any, all end in `(no reason to wait: the old lead has ended)`, and on `DONE`. Step 4 has this order here:',
                 '- Stop: as soon as the gate and the words above permit step 4, call `stopline --before`, then stop the old lead\'s task at once. Stop nothing if the harness or the latest stop line shows the old lead stopped.',
                 '- Look: read the state of the old lead and of each listed agent, then look at all their `.exit` files. If an agent that has such a file still runs, wait for its end; step 3 there says what to do when the deadline passes. If the clock does not show a later minute than the time of each file, one that does not come twice that day, wait for it. After each wait do this whole look again.',
-                '- Line: when a whole look asks for no wait, call `stopline --after` with its states. If one of them is an agent that runs, call it in the same minute as the look at the files, else look again. Else a saved answer that counts now can be lost.'):
+                '- Line: when a whole look asks for no wait, read each state again, then call `stopline --after` at once with these states. If a state or a file is then another than in that look, or if one of the agents runs and the minute in which the look began is over, do this whole look again first; such a repeat is a wait like those of the look, with the same deadline. An answer can still be lost after the look: `docs/not-verified.md`, "handover".'):
             self.assertEqual(cases.count(words), 1, words)
         self.assertIn("The newest is `HANDED-BACK` if it is in the folder, else the `HANDED-BACK.<n>` with the highest number that is not cancelled: \"the marker of the "
                       "call\" below, and \"the line\" is the one of its call with the states.", head)
@@ -6067,29 +6067,42 @@ class HandMade(AddedLines):
         self.sees("HANDED-BACK.12 a7=ended", "NO", *self.on(12, self.ALONE, self.form("cut", "a7", 2)), *self.STEPS)
 
     def test_the_order_of_case_3_keeps_the_answer_of_a_wrapper_that_has_just_ended(self):
-        # The page: the stop, whole looks with their waits, then the line. Each row: when a7.txt.exit is written, the state given to `--after`, the time of the
-        # line, whether the answer counts then. The rows with False are what the page has the main session wait, or look again, for.
+        # The tool compares the time of a7.txt.exit with the minutes of the stop lines, and with nothing else: not before one that shows the wrapper running, and before
+        # the first that shows it ended. Each row: that time, then for each stop line the state given to `--after`, its minute, the state of the old lead, and what the
+        # `check` after it says: its exit code, both answers, whether it prints `recover: a7`, the kind of the result. The files are there before the first line is written.
+        saved, lost = (1, "DONE", "NO", False, "saved"), (1, "DONE", "NO", True, "recover")
         self.addCleanup(time.tzset)
         with mock.patch.dict(os.environ, {"TZ": "Europe/Bucharest"}):
             time.tzset()
-            for day, second, fold, state, line, counts in (
-                    ("2026-12-22", "12:00:10", 0, "ended", "12:00", False), ("2026-12-22", "12:00:10", 0, "ended", "12:01", True),
-                    ("2026-12-22", "12:01:01", 0, "ended", "12:01", False), ("2026-12-22", "12:01:01", 0, "ended", "12:02", True),       # it ended while the first minute was waited for
-                    ("2026-12-22", "12:01:59", 0, "running", "12:02", False), ("2026-12-22", "12:01:59", 0, "running", "12:01", True),      # it ended after the last look
-                    ("2026-10-25", "03:10:10", 1, "ended", "03:11", False), ("2026-10-25", "03:10:10", 1, "ended", "04:00", True)):     # 03:00 to 03:59 comes twice
-                with self.subTest(day=day, second=second, state=state, line=line):
-                    shutil.rmtree(self.focus / "stop", ignore_errors=True)
-                    self.folder(("HANDED-BACK", 12, self.A7, (), None))
-                    self.write("new.txt", "x\n", 100)
-                    check = lambda state: run_tool("check", "--focus", self.focus, "--saved", self.saved, "--task", "a7=" + state)[1]      # noqa: E731
-                    self.assertIn("stop the old lead: STOP NOW\n", check("running"))
-                    for half, clock, given in (("--before", "02:00", ["running"]), ("--after", line, [state, "--lead-state", "stopped"])):
-                        with mock.patch.object(lead_handover, "now", lambda: day + " " + clock):
-                            self.assertEqual(run_tool("stopline", half, "--focus", self.focus, "--lead", "L1", "--task", "a7=" + given[0], *given[1:])[0], 0)
-                    stamp = datetime.strptime(day + " " + second, "%Y-%m-%d %H:%M:%S").replace(fold=fold).timestamp()
-                    for name, text in (("a7.txt", "of a7\n"), ("a7.txt.exit", "0\n")):
-                        os.utime(str(self.write(name, text)), (stamp, stamp))
-                    self.assertEqual("recover: a7" not in check("ended") and self.result("HANDED-BACK", "a7") == ("saved", "of a7\n"), counts)
+            for day, second, fold, *lines in (
+                    ("2026-12-22", "12:00:10", 0, ("ended", "12:00", "stopped", lost)), ("2026-12-22", "12:00:10", 0, ("ended", "12:01", "stopped", saved)),
+                    ("2026-12-22", "12:01:01", 0, ("ended", "12:01", "stopped", lost)), ("2026-12-22", "12:01:01", 0, ("ended", "12:02", "stopped", saved)),
+                    ("2026-12-22", "12:01:40", 0, ("ended", "12:01", "stopped", lost)),       # though the file came before the line
+                    ("2026-12-22", "12:01:59", 0, ("running", "12:02", "stopped", (1, "WAIT", "NO", False, "wrapper runs")), ("ended", "12:03", "stopped", lost)),
+                    ("2026-12-22", "12:02:00", 0, ("running", "12:02", "stopped", saved), ("ended", "12:03", "stopped", saved)),
+                    ("2026-12-22", "12:01:59", 0, ("running", "12:01", "stopped", saved)),
+                    ("2026-12-22", "12:01:40", 0, ("ended", "12:01", "running", (1, "STOP NOW", "NO", True, "recover")), ("ended", "12:03", "stopped", lost)),       # `stop failed` first
+                    ("2026-10-25", "03:10:10", 1, ("ended", "03:11", "stopped", lost)), ("2026-10-25", "03:10:10", 1, ("ended", "04:00", "stopped", saved))):     # 03:00 to 03:59 comes twice
+                shutil.rmtree(self.focus / "stop", ignore_errors=True)
+                self.folder(("HANDED-BACK", 12, self.A7, (), None))
+                self.write("new.txt", "x\n", 100)
+                check = lambda state: run_tool("check", "--focus", self.focus, "--saved", self.saved, "--task", "a7=" + state)[:2]      # noqa: E731
+                self.assertIn("stop the old lead: STOP NOW\n", check("running")[1])
+                stamp = datetime.strptime(day + " " + second, "%Y-%m-%d %H:%M:%S").replace(fold=fold).timestamp()
+                before = "running"
+                for k, (state, line, lead, wanted) in enumerate(lines):
+                    with self.subTest(day=day, second=second, state=state, line=line, lead=lead):
+                        for half, clock, given in (("--before", "02:00", [before]), ("--after", line, [state, "--lead-state", lead])):
+                            with mock.patch.object(lead_handover, "now", lambda: day + " " + clock):
+                                self.assertEqual(run_tool("stopline", half, "--focus", self.focus, "--lead", "L1", "--task", "a7=" + given[0], *given[1:])[0], 0)
+                            if not k and half == "--before":
+                                for name, text in (("a7.txt", "of a7\n"), ("a7.txt.exit", "0\n")):
+                                    os.utime(str(self.write(name, text)), (stamp, stamp))
+                        code, out = check("ended")
+                        kind, text = self.result("HANDED-BACK", "a7")
+                        self.assertEqual((code, *(re.findall("^%s: (.*)$" % words, out, re.M) for words in ("stop the old lead", "next lead can work")), "recover: a7" in out, kind, text),
+                                         (wanted[0], [wanted[1]], [wanted[2]], *wanted[3:], "of a7\n"))
+                        before = state
 
     def test_g6_one_agent_in_two_markers(self):
         self.folder(("HANDED-BACK.2", 2, self.B8, (), "10:10 L1 stopped; b8 running"), ("HANDED-BACK.5", 5, self.B8, (), "10:15 L1 stopped; b8 running"), ("HANDED-BACK.12", 12, (), (), "10:20 L1 stopped"), log=[self.corr(12)])
@@ -6147,8 +6160,10 @@ class HandMade(AddedLines):
         came, went = (sorted(line.partition(":")[0] for line in lines.elements()) for lines in (after[1] - before, before - after[1]))
         self.assertEqual((after[0], came, went), (codes, ["older markers", "rows checked"], ["grouped row 1", "older markers", "rows checked"]))      # the two sums, and the line that the entry ends
         self.assertIn("older markers: 20, 0 with an open line; --old-markers prints each line on its own", after[1])
-        for lines, whole in ((before - after[1], "rows checked: 15 of 16; broken 42, noted 0, warning 0, unreadable 1"), (after[1] - before, "rows checked: 15 of 16; broken 22, noted 0, warning 0, unreadable 1")):       # Wrong version: another count of broken rows after the entry.
-            self.assertEqual([line for line in lines.elements() if line.startswith("rows checked:")], [whole])
+        # Wrong versions: another count of broken rows after the entry; one more such line, the same in both runs.
+        for lines, gone, whole in ((before, before - after[1], "rows checked: 15 of 16; broken 42, noted 0, warning 0, unreadable 1"), (after[1], after[1] - before, "rows checked: 15 of 16; broken 22, noted 0, warning 0, unreadable 1")):
+            for some in (lines, gone):
+                self.assertEqual([line for line in some.elements() if line.startswith("rows checked:")], [whole])
 
     def test_known_limits_that_the_docs_name(self):
         # If one of these fails, the limit is gone: change docs/not-verified.md, "handover".
