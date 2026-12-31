@@ -2882,6 +2882,13 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             '- Line: when a whole look asks for no wait, call `stopline --after` with its states. If one of them is an agent that runs, call it in the same minute as the look at the files, else look again. Else a saved answer that counts now can be lost. '
             "Then the next lead calls `check` again. If the same line comes back, tell the owner."))
 
+    def test_the_two_orders_that_lose_a_good_answer_are_named(self):
+        # Wrong version: only the first of the two.
+        self.assertEqual(not_verified_page("handover").count(
+            'A good answer is lost and shown as `recover:` in two cases: its `.exit` file comes only after a stop line has shown its wrapper ended; '
+            'or the wrapper ends after the last look, `stopline --after` writes it as running with the time of the next minute, and a new stop line then shows it ended. '
+            '`check` does not say `YES` before the next lead has logged that run as one with no result; the next lead then follows step 6 of `docs/hand-back.md`: it never reads the old answer, looks for the work already done, and starts the run again only where that step says so.'), 1)
+
     def test_the_changelog_promises_no_more_than_the_texts(self):
         # Wrong versions: the words before: each old marker is cancelled, each line goes to the owner, two families always, every `units.md`.
         log = " ".join(read_kit("CHANGELOG.md").partition("\n## [")[0].split())
