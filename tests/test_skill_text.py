@@ -2750,11 +2750,12 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             "A `- Late file` line records a name only, not what the file held, and after the rename and a good stop no line is asked for a newer file.",
             "whether the entry of a group names each agent and process with a true word, whether it was written whole,",
             "Each older marker that `log.md` does not cancel costs one call of `check` before each step.",
-            "An agent that was passed as `no-file` and that the only stop line of its marker shows `running` forbids nothing when it has ended, and no line of `check` names that agent then (a file that it wrote can still be named as `- Late file`): only its wait in `next.md` does.",
+            "An agent that was passed as `no-file` and has ended: with that state given by `--task`, one stop line `running` and no `- Settling:` or `- Settled:` line on it, that stop line alone asks for no settlement and forbids nothing (a file that it wrote can still be named as `- Late file`).",
+            "The entry of a group that was cut stays in `log.md`, so it stops each later next lead of that feature too.",
             "a `- Late file` line that a call printed reached the log,",
             "If the answer file or the `.exit` file of an agent is `next.md` itself, a new `next.md` can make that agent's result count.",
             "nobody checks who wrote a `## Changes` line, and a charter that is replaced together with the sha256 in `next.md` passes."]), [])
-        self.assertIn("`check` forbids for each old marker with an agent that its last stop line shows running, that has ended since, and whose wrapper left no `.exit` file that counts.", read_kit("CHANGELOG.md"))
+        self.assertIn("`check` forbids for each old marker with an agent that its last stop line shows running, that has ended since, and that has an answer file but no `.exit` file that counts.", read_kit("CHANGELOG.md"))
 
     # What only a person can do and see: no simulated person, only that each sentence stands. The first words name the rule in docs/not-verified.md, "Rules by hand".
     BY_HAND = [

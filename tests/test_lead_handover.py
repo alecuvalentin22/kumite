@@ -5220,9 +5220,10 @@ class HandMade(AddedLines):
         return self
 
     def wrote(self, *lines):
-        """What was just written, read back from the log: one entry with these lines, which the row names again by hand."""
+        """What was just written, read back from the log: one entry, with its own new number and these lines, which the row names again by hand."""
         old, self.looked = self.looked, self.text_of("log.md")
-        self.assertEqual((self.looked[:len(old)], re.sub(r"\A\n## \d+ - 2026-12-23 09:00\n\n", "", self.looked[len(old):])), (old, "\n".join(lines) + "\n"))
+        head = "\n## %d - 2026-12-23 09:00\n\n" % (max(map(int, re.findall(r"^## (\d+) - ", old, re.M))) + 1)
+        self.assertEqual(self.looked, old + head + "\n".join(lines) + "\n")
 
     def logged(self, number, line):
         """Entry NUMBER has this line, on which the row rests a word."""
@@ -5702,10 +5703,14 @@ class HandMade(AddedLines):
                 self.sees("HANDED-BACK.12", *newest)
                 self.sees("HANDED-BACK.2" + state, "NO", self.no_stop(2, why))       # the offer: no late file
                 self.write("late.txt", "x\n", -85)      # after the owner's word, older than `.12`
+                rounds = []     # all that each call prints, and the folder then
                 for _ in ("directly before the write: not the lines of the offer, so nothing is written", "the new offer", "directly before the write: the lines of the offer"):
                     with self.refused():        # only the call for `.2` names the file
                         self.sees("HANDED-BACK.12", *newest)
+                        rounds.append([self.out])
                         self.sees("HANDED-BACK.2" + state, "NO", *self.on(2, self.TOGETHER, self.corr(2), line), self.no_stop(2, why))
+                        rounds[-1] += [self.out, self.disk()]
+                self.assertEqual([len(rounds), *rounds[1:2]], [3, *rounds[2:]])     # the last round is the one of the new offer, to the letter
                 self.adds(*self.off(2, *[self.lost("b8")] * len(agents))).wrote("- Group: HANDED-BACK.2", *["- agent b8: not known"] * len(agents), "- Cancelled: HANDED-BACK.2")
                 self.sees("HANDED-BACK.12", "YES", self.nothing_left())     # not kept: YES, and no name
                 self.assertNotIn("late.txt", self.out)
@@ -5941,6 +5946,8 @@ class HandMade(AddedLines):
         self.assertNotIn("b8", self.out)
         self.folder(("HANDED-BACK", 12, ("b8: no file",), (), "10:20 L1 stopped; b8 unknown before, running after\nold lead stopped 12: 2026-12-22 10:25 L1 stopped; b8 running"), log=[self.corr(12)])
         self.sees("HANDED-BACK b8=ended", "NO", *resume, *self.STEPS)     # that holds for one stop line only
+        self.folder(("HANDED-BACK", 12, ("b8: no file",), (), "10:20 L1 stopped; b8 running"), log=[self.corr(12), "- Settling: resume b8 (stop line 1)"])       # and with no line on it in the log
+        self.sees("HANDED-BACK b8=ended", "NO", *self.on("", "if agent b8 ended again before its answer", self.form("cut", "b8", 1)), *resume, *self.STEPS)
         for agent, shown, answer, lines in (("b8: b8.md", "running", "NO", [self.contrary(12, "b8").replace("HANDED-BACK.12", "HANDED-BACK")]), ("b8: no file", "running", "NO", [*late_file, *self.STEPS]),
                                             ("b8: no file", "interrupted", "NO", [*resume, *late_file, *self.STEPS])):
             with self.subTest(agent=agent, shown=shown):        # the first one needs the main session. For the second only its file has a line, none names the agent
