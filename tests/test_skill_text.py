@@ -2928,7 +2928,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
 
     def test_the_changelog_promises_no_more_than_the_texts(self):
         # Wrong versions: the words before: each old marker is cancelled, each line goes to the owner, two families always, every `units.md`.
-        log = " ".join(read_kit("CHANGELOG.md").partition("\n## [")[0].split())
+        log = " ".join(read_kit("CHANGELOG.md").partition("\n## [0.1.15]")[2].partition("\n## [")[0].split())
         self.assertEqual(missing_phrases(log, [
             "A brief holds the request word for word, or its path (with a secret in it: its path, or the value masked), and lists each place where it departs from it.",
             "a departure that is not listed, or a missing requirement that no other unit and no decision covers, is `important`;",

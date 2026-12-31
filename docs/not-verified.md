@@ -8,7 +8,7 @@ The part `walkthrough` is new in 0.1.13; the part "New in 0.1.13" says what was 
 Version 0.1.11 changed most skill texts after that; the part "New in 0.1.11" says what was not run since.
 Version 0.1.12 added two settings for command-line sides; the part "spar" says what was measured of them.
 
-### New in 0.1.15, not released yet
+### New in 0.1.15
 
 - The rules in parts 1 to 7 of `docs/rare-cases.md` stood in the skills until 0.1.14. Whether a live lead opens that page at the steps that name it was not tried.
 - No live run of these rules is recorded, and no tool checks them: the request beside the brief, the reader of another family before the code (with one family, the single reviewer or the owner), the worker rules of `conduct`, and the reading of a new design by both reviewers.
