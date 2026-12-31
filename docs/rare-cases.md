@@ -28,7 +28,7 @@ Only if the deny is that agent's own tool list, and the lead's permissions allow
 
 `quick-lane.md`, "Rounds", points here. What the owner's word covers, and what it never covers, stands there.
 
-K6 of `<kit>/tools/focus_check.py` (`<kit>`: `budget.md`) reads it only in this form, on one line, in an entry after the review's and before the merge's: `- Accepted residual: <sha> | findings: <P1, P3> | owner, <YYYY-MM-DD>: "<words>"`. It does not check that the word names every open finding.
+K6 of `<kit>/tools/focus_check.py` (`<kit>`: `budget.md`) reads it only in this form, on one line, in an entry after the review's and before the merge's: `- Accepted residual: <sha> | findings: <P1, P3> | owner, <YYYY-MM-DD>: "<words>"`. A time behind the date, `<YYYY-MM-DD> <HH:MM>:`, is read too. It does not check that the word names every open finding.
 
 ## Part 5: the harness refuses agents started in the background
 

@@ -545,12 +545,31 @@ class DocsAndTemplateTests(Base):
 
     def test_each_sentence_on_the_participant_and_on_the_charter_line_says_with_agora(self):
         # Wrong versions: "one lead, one Agora participant"; "Every charter's Limits hold one line": each reads as if Agora were needed.
-        for heading, words in (("When to use", ("one participant", "new session of it")), ("Setup", ("charter's Limits hold one line",))):
+        # Also: the words "with Agora" stand in the sentence, but behind the duty that they limit, or at another one.
+        for heading, words, whole in (
+                ("When to use", ("one participant", "new session of it"),
+                 "Each feature has one lead, with Agora one participant; each generation is a new session of it."),
+                ("Setup", ("charter's Limits hold one line",),
+                 "- With Agora, every charter's Limits hold one line: `Agora: <base URL>, <project>, <main-session participant>, <owner>`.")):
             found = [s for s in re.split(r"(?<=[.])\s|\n", section(SKILL, heading)) if any(w in s for w in words)]
-            self.assertEqual(len(found), 1, found)
-            self.assertIn("with agora", found[0].lower())
-            self.assertEqual(missing(found[0], words), [])
+            self.assertEqual(found, [whole])
         self.assertNotIn("one Agora participant", SKILL)
+
+    def test_a_line_agora_none_is_ignored_before_the_first_branch_on_agora(self):
+        # Wrong versions: only docs/oversee.md says it; each line that begins with `none` is ignored, so also one with a comment behind it,
+        # which tools/oversee_check.py takes for an address; the sentence stands behind the first step that asks for the line.
+        rule = "Ignore exact `Agora: none` lines (case-insensitive)."
+        for path in ("kit/skills/oversee.md", "harnesses/claude-code/composed/skills/oversee/SKILL.md",
+                     "harnesses/copilot/composed/.github/skills/oversee/SKILL.md"):
+            with self.subTest(path=path):
+                text = (ROOT / path).read_text(encoding="utf-8")
+                self.assertIn('- Agora is optional: without it, read "Without Agora". ' + rule, section(text, "When to use").splitlines())
+                self.assertEqual((text.count(rule), text.count("Agora: none")), (1, 1))
+                self.assertLess(text.index(rule), text.index("## Setup"))
+                self.assertNotIn("Agora:", text[:text.index(rule)])
+        # Both steps of conduct.md that ask for an `Agora:` line send the reader to oversee.md.
+        steps = [ln for ln in (ROOT / "kit/skills/conduct.md").read_text(encoding="utf-8").splitlines() if "`Agora:` line" in ln]
+        self.assertEqual([("With an `Agora:` line" in ln, "`oversee.md`" in ln.partition("With an `Agora:` line")[2]) for ln in steps], [(True, True)] * 2)
 
     def test_kit_text_has_no_agora_link(self):
         for path in sorted((ROOT / "kit").rglob("*.md")):

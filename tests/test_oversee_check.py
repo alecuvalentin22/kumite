@@ -362,6 +362,14 @@ class CountTests(unittest.TestCase):
         w.rows[0] = w.rows[0].replace("offered", "odd")          # an exit 1 elsewhere waits, as before
         self.stopped(w.check(), self.bad(w, "b"))
 
+    def test_a_row_of_another_feature_that_holds_a_state_and_lacks_the_next_column_refuses_the_start(self):
+        # Wrong version: a row is long enough once it reaches the state column.
+        text = "| unit | state | wait |\n|---|---|---|\n| U1 | merged |%s\n"
+        w = self.features(a="| unit | state |\n|---|---|\n| U1 | merged |\n", b=text % "")
+        self.stopped(w.start("a"), self.bad(w, "b", "; it is in the file of feature b, not of a: the start is refused", lines=(3,)))
+        self.file(w, "b").write_text(text % " none |", encoding="utf-8")
+        self.assertEqual(w.start("a"), (0, "ok: start a; write state: starting (try 1, offered_at T1)\n", ""))
+
     def test_bad_rows_of_several_features_are_named_in_the_order_of_the_portfolio(self):
         # Wrong versions: sorted by name; the feature to be started first.
         w = self.features(b=self.BAD, a=self.BAD)
@@ -371,8 +379,9 @@ class CountTests(unittest.TestCase):
         # Wrong versions: the first table ends the run; a table with three state columns hides its short row.
         w = self.features(a="| unit | n |\n|---|---|\n| U1 |\n\n| unit | state | state | state |\n|---|---|---|---|\n| U1 |\n"
                             "| U2 | running |\n\n" + self.BAD)
-        table = "oversee_check: %s has a table with %%s state column (line %%d)" % self.file(w, "a")
-        self.stopped(w.check(), [table % ("no", 1), table % ("more than one", 5)] + self.bad(w, "a", lines=(7, 12, 14)))
+        tables = ["oversee_check: %s has a table with %s state column (line %d)" % (self.file(w, "a"), kind, line)     # a path can hold a `%`
+                  for kind, line in (("no", 1), ("more than one", 5))]
+        self.stopped(w.check(), tables + self.bad(w, "a", lines=(7, 12, 14)))
 
     def test_another_reason_for_exit_2_hides_no_bad_row(self):
         # Wrong version: the first file that cannot be read ends the run.

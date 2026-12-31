@@ -3,6 +3,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_git  # noqa: E402,F401
 
+import re
 import unittest
 from pathlib import Path
 
@@ -231,6 +232,17 @@ class RequestTests(TextCase):
                  "Both labels hold a merge. A listed departure is no approval: a change of goal or scope is still the owner's decision "
                  '(`handover.md`, "Never covered").',
                  "What this does not catch: a request that is wrong or unclear itself, and a risky change that the lead calls small.")
+        # Wrong versions: a case twice with two labels; a row that stands only in a comment; a row more or less, or in another place.
+        rows = ["| What the reviewer finds | Label |", "|---|---|",
+                "| a `must` line of the brief is not met, also when the request asks for the same | `blocker` |",
+                "| the brief or the change departs from the request, and the brief does not list it | `important` |",
+                "| a requirement of the request is missing, also when the brief only lists it as left out | `important` |",
+                "| a requirement is missing, and the list names the unit that covers it, or the decision that took it out (of the owner, "
+                "or of whom `Decides:` names) | no finding for this rule |",
+                "| any other departure that the brief lists | no finding for this rule |"]
+        shown = re.sub(r"<!--.*?(?:-->|\Z)", "", read(PAGE), flags=re.S).split("\n## Part 5: the brief against the request\n")[1].split("\n## ")[0]
+        self.assertEqual([ln for ln in shown.splitlines() if "|" in ln], rows)
+        self.assertIn("\n\n" + "\n".join(rows) + "\n\n", shown)
 
 
 class NewDesignTests(TextCase):

@@ -1686,7 +1686,7 @@ class OlderMarkers(Base):
     def no_right(self, name):
         path = self.focus / name
         path.chmod(0)
-        return alone("unreadable: cannot read %s: [Errno 13] Permission denied: '%s'" % (path, path))
+        return alone("unreadable: cannot read %s: %s" % (path, PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))))
 
     def fifty_with_two_agents_each(self):
         for n in FIFTY:

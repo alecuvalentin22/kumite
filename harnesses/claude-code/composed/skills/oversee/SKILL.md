@@ -7,13 +7,13 @@ Loaded kit: 0.1.14
 
 # Oversee
 
-One main session runs several features at once and follows them, by files or through Agora, without reading their work.
+One main session runs concurrent features by files or Agora without reading their work.
 
 ## When to use
 
 - Two or more features, each with a focus folder (`handover.md`).
 - The main session never does a lead's work. Each feature has one lead, with Agora one participant; each generation is a new session of it.
-- Agora is optional: without it, read "Without Agora".
+- Agora is optional: without it, read "Without Agora". Ignore exact `Agora: none` lines (case-insensitive).
 
 ## Setup
 

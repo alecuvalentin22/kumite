@@ -696,6 +696,10 @@ class KitVersionTests(unittest.TestCase):
 
     def test_handover_kept_needs_the_chain_start_version(self):
         gen = whole_generation()
+        # Wrong version: "even if it never started on the version this lead loaded".
+        self.assertIn("\nA chain (`split.md`) may be finished on the older kit only if it started on the version this lead loaded, shown by the last `Kit:` or "
+                      "`Kit changed:` log entry above the chain's first start entry; then log `Kit kept: <old> (installed <new>) until <unit>[, <unit>...]`, "
+                      "one line naming every open unit of every chain that stays on the older kit. When a named unit", rare_part(7))
         phrases = ["started on the version this lead loaded", "the last `Kit:` or `Kit changed:` log entry",
                    "above the chain's first start entry"]
         self.assertEqual(missing_phrases(gen, phrases), [])
@@ -2548,6 +2552,13 @@ class WorkerRulesTests(unittest.TestCase):
                          "- A program of yours starts its own workers only under your brief's worker rules; "
                          "with none, run the jobs one after another and say so.")
 
+    def test_the_code_on_the_page_stands_whole(self):
+        # Wrong versions: a line of it in a `#` comment, or both statements under `if False:`; the limit is then never set.
+        code = ['    size = int(subprocess.run(["ps", "-o", "vsz=", "-p", str(os.getpid())], capture_output=True, text=True, check=True).stdout) * 1024',
+                "    limit = size + 300 * 1024 * 1024", "    resource.setrlimit(resource.RLIMIT_AS, (limit, limit))"]
+        self.assertIn("in the worker itself, before its first job:\n\n" + "\n".join(code) + "\n\n- The limit makes an allocation fail;", rare_part(8))
+        self.assertEqual([ln for ln in rare_part(8).splitlines() if ln.startswith((" ", "\t"))], code)
+
     def test_the_page_says_what_macos_does_with_a_limit_and_what_to_do(self):
         # Wrong versions: a page that calls a small limit enough on macOS; one that goes on after a refused limit.
         self.assertEqual(missing_phrases(" ".join(rare_part(8).split()), [
@@ -2824,6 +2835,23 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
             for sentence in (s for _, where, sentences in self.BY_HAND for s in sentences if where == "page"):
                 left = left.replace(sentence, "")
             self.assertEqual(left.split(), [])
+
+    def test_the_group_is_chosen_in_its_step_2_and_looked_at_again_in_its_step_5(self):
+        # Wrong versions: an exclusion stands behind the write of the entry; the second look stands in another step, or behind the write.
+        page = read_kit("docs/hand-back.md").partition("These steps stand in place of the gate for that write:\n")[2].partition("\n## ")[0]
+        steps = [" ".join(step.split()) for step in re.split(r"\n(?=[0-9]+\. )", page)[1:]]
+        self.assertEqual([step.split()[0] for step in steps[:8]], ["%d." % n for n in range(1, 9)])
+        self.assertEqual(steps[1], "2. Left out of the group is, and stays called: - a marker whose old lead still runs: wait for its end, or end it first; "
+                         "- a marker with an agent that still runs: wait for its end; "
+                         "- a marker of which an agent and an agent with another id, of any marker that is still called after the entry (one left out, any "
+                         "other older one, the newest, `HANDED-BACK` itself also if `log.md` cancels it), have an answer file or an `.exit` file in common: "
+                         "by name, by another spelling, by a link, or as the same file on disk; or if this cannot be seen. The result of one could then count "
+                         "for the other. Look again after each marker left out, until nothing changes. The lines of those left out go on to hold every other "
+                         "step. With no marker left in the group there is no entry.")
+        self.assertEqual(steps[4], '5. "Cancel them." Directly before the one write make each call again, look at case 1 below first, then at steps 1 and 2 '
+                         "with each lead, agent and file, and keep each `- Late file` line that these calls print, as said below. The entry is written only "
+                         "if the output of the calls, the group, each case, each state, file and word are the ones of the calls and notes at the offer "
+                         "(step 3). On any difference, a new `- Late file` line too, nothing is written: keep the late line and begin again at the top.")
 
     def test_a_cheaper_take_over_is_held_in_its_step(self):
         # Wrong versions: the wait is ended after the last entry; the whole log is read; the size of next.md is checked by nothing.

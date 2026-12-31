@@ -41,8 +41,8 @@ answer is not opened. A line after the next marker that lists the agent too is o
 one is cancelled, and one in an entry that began before it is of none; an earlier one that is still open then ends only
 with its `- Cancelled:` line. A marker later than the one of --marker, or a cancelled one later than any that is judged,
 gives exit 2 if it, its line count or its agents cannot be read, if it counts more lines than log.md has, if its name and
-`Log:` line differ in the number, if that has over 18 digits, or if it is cancelled and seen to be gone. YES can still be
-false if a cancelled one is gone unseen, vanishes meanwhile, was altered by hand, has another number in an old
+`Log:` line differ in the number, if the number in its file name has over 18 digits, or if it is cancelled and seen to be gone.
+YES can still be false if a cancelled one is gone unseen, vanishes meanwhile, was altered by hand, has another number in an old
 `last log entry:` line or too small a count (HANDED-BACK beside another --marker too). No answer path may be another's `.exit`.
 A list that stopline cannot read ends in `stop failed`, outside this tool, and goes back to the owner.
 

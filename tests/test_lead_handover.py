@@ -3493,6 +3493,34 @@ class LeftToDo(AddedLines):
     def test_the_help_says_that_check_prints_it(self):
         self.assertIn(" `check` also prints what is left to do.\n", lead_handover.__doc__)
 
+    def test_a_number_of_over_18_digits_is_refused_only_in_the_file_name(self):
+        # Wrong versions: the texts say it of each later marker; a HANDED-BACK with such a number is refused too; 18 digits are refused.
+        self.assertIn(" if the number in its file name has over 18 digits,", " ".join(lead_handover.__doc__.split()))
+        self.assertIn("A later marker with a number of 19 digits or more in its file name is refused with exit 2, also when it is right. A `HANDED-BACK` "
+                      "with such a number in its `Log:` line is not refused: the call for an older marker still says to write nothing before the call for "
+                      "`HANDED-BACK` itself.", (ROOT / "docs" / "not-verified.md").read_text(encoding="utf-8"))
+        self.stop_line()
+        self.put_marker(name="HANDED-BACK.12")
+        for digits, named, cancelled in itertools.product((18, 19), (False, True), (False, True)):
+            with self.subTest(digits=digits, named=named, cancelled=cancelled):
+                number = int("9" * digits)
+                name = "HANDED-BACK.%d" % number if named else "HANDED-BACK"
+                full = LOG + entry(13, "- Cancelled: " + name if cancelled else "- Done: x")
+                full += fix(14, late(COUNT + 1, full.count("\n")))
+                self.write("log.md", full)
+                self.put_marker(name=name, number=number, count=full.count("\n"), digest=sha(full))
+                code, answers, out, err = self.check(*self.OLD)
+                own = self.check(*(("--marker", name) if named else ()))
+                (self.focus / name).unlink()
+                self.assertEqual((own[0], own[1][1]), (1, "NO"))
+                if not named:
+                    self.assertEqual((code, answers, self.parts(out)[1]), (0, ("DONE", "YES"), self.later()))
+                elif digits == 19:
+                    self.assertEqual((code, answers), (2, ()))
+                    self.assertIn("cannot read %s: its file name is not of entry " % (self.focus / name), err)
+                else:
+                    self.assertEqual((code, answers), (0, ("DONE", "YES")) if cancelled else (1, ("DONE", "NO")))
+
     def test_a_marker_hash_that_does_not_match_beside_a_sound_saved_one(self):
         # Wrong version: only the saved hash forbids to write.
         early = LOG[:LOG.index("## 12")]
