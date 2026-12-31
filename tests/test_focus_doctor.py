@@ -1766,8 +1766,16 @@ class OlderMarkers(Base):
         words = ROW1 % ("answer file not known", NOT_SHOWN)
         return [(words, "9", "a")], [put_in(words, "9", "a")], (1, 1)
 
+    def fixed(self, **states):
+        """pid<n>=<state>: what `ps` says of these; a pid of a process that ended can be taken again. Real ones: `child` and `dead`."""
+        real = focus_doctor.lead_handover.read_ps
+        patcher = mock.patch.object(focus_doctor.lead_handover, "read_ps", lambda pid: (states["pid" + pid], None) if "pid" + pid in states else real(pid))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def a_pid_with_a_zero_in_front(self):
-        pid = str(self.dead())
+        pid = "7001"
+        self.fixed(pid7001="ended")
         self.hand_back(9, "- pid 0%s: x | y" % pid)
         self.hand_back(12)
         words = ROW2 % ("does not run, 0 stop lines", "")
@@ -1825,7 +1833,8 @@ class OlderMarkers(Base):
         return today, [line for line, _, _ in today], (2, 2)
 
     def processes_and_fields(self):
-        dead, runs = str(self.dead()), str(self.child())
+        dead, runs = "7002", "7003"
+        self.fixed(pid7002="ended", pid7003="running")
         for n in "89":
             self.hand_back(n, "- pid %s: r/o | x" % dead, "- pid %s: r/o | x" % runs, drop=("Time",))
             self.stop("pid %s still running" % runs, number=int(n))

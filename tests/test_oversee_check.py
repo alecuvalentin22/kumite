@@ -254,7 +254,9 @@ class CheckTests(unittest.TestCase):
                 code, _, err = w.start("a", offered_at="none")
                 self.assertEqual((code, len(err.splitlines())), (0, 0) if without else (1, 6))
         w, _ = self.agora_world("- Agora: none", "- Agora:")
-        self.assertEqual(w.check()[0], 2)
+        code, out, err = w.check("--load", "1")
+        self.assertEqual((code, out), (2, ""))
+        self.assertRegex(err, r"\Aoversee_check: cannot judge charter .*charter\.md: line \d+ is an `Agora:` line with no value; [^\n]*\n\Z")
         w, _ = self.agora_world("- Agora: none")
         self.assertEqual(w.start("a")[0], 0)
         self.assertEqual(w.check("--start", "a", "--offered-at", "none", "--load", "1", "--agora", "down")[0], 3)
@@ -355,12 +357,12 @@ class CountTests(unittest.TestCase):
     def test_each_bad_row_of_another_feature_is_named_with_its_file(self):
         # Wrong versions: the first one ends the run; the name of the file alone; a start of the other feature goes on.
         w = self.features(a="| unit | state |\n|---|---|\n| U1 | merged |\n", b=self.BAD)
-        self.stopped(w.check(), self.bad(w, "b"))
+        self.stopped(w.check("--load", "1"), self.bad(w, "b"))
         self.stopped(w.start("a"), self.bad(w, "b", "; it is in the file of feature b, not of a: the start is refused"))
         self.stopped(w.start("b"), self.bad(w, "b"))
         self.stopped(w.start("zz"), self.bad(w, "b", "; it is in the file of feature b, not of zz: the start is refused"))
         w.rows[0] = w.rows[0].replace("offered", "odd")          # an exit 1 elsewhere waits, as before
-        self.stopped(w.check(), self.bad(w, "b"))
+        self.stopped(w.check("--load", "1"), self.bad(w, "b"))
 
     def test_a_row_of_another_feature_that_holds_a_state_and_lacks_the_next_column_refuses_the_start(self):
         # Wrong version: a row is long enough once it reaches the state column.
@@ -381,7 +383,7 @@ class CountTests(unittest.TestCase):
                             "| U2 | running |\n\n" + self.BAD)
         tables = ["oversee_check: %s has a table with %s state column (line %d)" % (self.file(w, "a"), kind, line)     # a path can hold a `%`
                   for kind, line in (("no", 1), ("more than one", 5))]
-        self.stopped(w.check(), tables + self.bad(w, "a", lines=(7, 12, 14)))
+        self.stopped(w.check("--load", "1"), tables + self.bad(w, "a", lines=(7, 12, 14)))
 
     def test_another_reason_for_exit_2_hides_no_bad_row(self):
         # Wrong version: the first file that cannot be read ends the run.
@@ -390,7 +392,7 @@ class CountTests(unittest.TestCase):
         self.file(w, "b", "charter.md").write_text("- Agora:\n", encoding="utf-8")
         self.file(w, "c").unlink()
         self.file(w, "c").mkdir()
-        code, out, err = w.check()
+        code, out, err = w.check("--load", "1")
         lines = err.splitlines()
         self.assertEqual((code, out, len(lines)), (2, "", 9))
         self.assertIn("cannot read charter %s: " % self.file(w, "a", "charter.md"), lines[0])
@@ -401,7 +403,7 @@ class CountTests(unittest.TestCase):
     def test_a_portfolio_row_of_another_length_keeps_its_exit_1(self):
         w = self.features(a=self.BAD)
         w.rows = ["| a | focus/a | x |"]
-        self.assertEqual(w.check(), (1, "", "oversee_check: row a: has 3 cells, expected 10\n"))
+        self.assertEqual(w.check("--load", "1"), (1, "", "oversee_check: row a: has 3 cells, expected 10\n"))
 
     @unittest.skipUnless(hasattr(sys, "set_int_max_str_digits"), "this Python reads a number of any length")
     def test_a_number_too_long_behind_a_bad_row_keeps_exit_2(self):
@@ -409,15 +411,15 @@ class CountTests(unittest.TestCase):
         sys.set_int_max_str_digits(4300)                # the default; -X or the environment can set another
         w = self.features(a=self.BAD, b="")
         w.rows[1] = w.rows[1].replace("| 1 |", "| %s |" % ("9" * 5000))
-        self.stopped(w.check(), self.bad(w, "a"))
+        self.stopped(w.check("--load", "1"), self.bad(w, "a"))
         w.rows.reverse()
-        self.assertRaises(ValueError, w.check)          # not repaired: docs/not-verified.md
+        self.assertRaises(ValueError, w.check, "--load", "1")          # not repaired: docs/not-verified.md
 
     def test_a_folder_of_two_rows_is_named_once(self):
         # Wrong version: each row of the portfolio names the bad rows again, or calls the own file another feature's.
         w = self.features(a=self.BAD)
         w.row("b", folder="./focus/../focus/a")
-        self.stopped(w.check(), self.bad(w, "a"))
+        self.stopped(w.check("--load", "1"), self.bad(w, "a"))
         self.stopped(w.start("b"), self.bad(w, "a"))
 
     def test_bare_blocked_row_does_not_count(self):
