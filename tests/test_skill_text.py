@@ -2737,6 +2737,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
                       "line that begins with `left to do` and says to write or rename nothing, other than `call check without --marker first`, it does not do that "
                       "step and tells the main session. With `--task`", self.hand_step("The next lead:", 2))
         self.assertIn("then each `- Late` line that `check` prints or that the main session hands on from a `stop failed`.", self.hand_step("The next lead:", 4))
+        self.assertIn("A line handed on after the rename goes into one more such entry, without that Intent, before any start.", self.hand_step("The next lead:", 4))
         new = section(read_kit("kit/skills/handover.md"), "### Each new generation")
         # Wrong version: a charter with another sha256 only makes `next.md` stale, so the lead works from bytes that nobody explained.
         self.assertIn("Before each step and before you replace `next.md`, compare the sha256 of `charter.md` with the one in `next.md`; if they differ and no dated "
@@ -2746,7 +2747,7 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         self.assertNotIn("or another sha256 of `charter.md`, `next.md` is stale", new)
         self.assertEqual(missing_phrases(not_verified_page("handover"), [
             "`saved` means a numeric `.exit` older than the stop line and an answer that is not empty.",
-            "A `- Late file` line records a name only, not what the file held, and after the rename no line is asked for a newer file.",
+            "A `- Late file` line records a name only, not what the file held, and after the rename and a good stop no line is asked for a newer file.",
             "nobody checks who wrote a `## Changes` line, and a charter that is replaced together with the sha256 in `next.md` passes."]), [])
 
     def test_a_cheaper_take_over_is_held_in_its_step(self):

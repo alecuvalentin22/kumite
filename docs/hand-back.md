@@ -23,7 +23,8 @@ This goes before step 6 and before each other new start. An agent or a wrapper t
 again before its work has been looked for: the file, the commit, the remote branch, the post, the payment. If all of it is
 there, it is not run again, and the log says what was found. If none of it is there, the usual rules hold. If only a part is
 there, or it cannot be seen whether the work was done, the main session decides before any run. It holds also where `brief` or
-`check` prints `recover:` or orders a new start.
+`check` prints `recover:` or orders a new start. Before a new start for an older marker's agent, read in `log.md` whether a later
+lead ran it again already.
 
 ## What `check` says is left to do
 
@@ -61,8 +62,9 @@ What these lines do not see:
 - a log line after the correction entry that neither names an agent nor cancels a marker;
 - a file that is written between the last `check` and the rename;
 - a missing Result of the rename, also one that the gate below held back: name it to the owner;
-- an agent that only an older marker lists and that still runs. It forbids nothing, so no line names it. The next lead has just
-  read its state itself, for the call for that marker (`handover.md`, "The next lead", step 2);
+- an agent that only an older marker lists and that still runs, if the last stop line of that marker shows it running, no older one
+  shows it ended and it has no `.exit` file. It forbids nothing, so no line names it. The next lead has just read its state itself,
+  for the call for that marker (`handover.md`, "The next lead", step 2);
 - after the rename and a good stop, a late file that a call printed while the latest stop line was `stop failed`: the part below
   says who keeps it;
 - in the part for the main session: what the call for a marker that `log.md` cancels would print, such as a missing stop line;
@@ -100,25 +102,34 @@ the owner begins with: the old lead `<id>` may still be running (not if the harn
 it. If you wrote a stop line, it says so, and when. If only `has an open line on agent` of an older marker holds, whose own agents
 are settled, the owner can have it cancelled in `log.md`: that line is written on the owner's word, not held by the gate.
 
-If only lines of older markers hold, and each says that `the last stop line shows` an agent running and `--task says ended`, only
-the owner's word ends them. For each such marker the owner chooses one of two writes, and the gate does not hold it. If it is the
-other way round, the agent still runs: wait for its end, then make the calls again. The two writes:
+If a line of an older marker says `--task says running`, the agent still runs: wait for its end, then make the calls again. If only
+lines of older markers hold, and each is of one of these two kinds, only the owner's word ends them:
 
-- One more stop line for that marker: both calls of `stopline` with `--marker HANDED-BACK.<n>` and the states read just then. No
-  task is stopped for it. Case 3 is not this: it is for the newest. The agent can then have an open line, and case 2 settles it.
-  If a later marker lists the same agent, do not offer this: no line in `log.md` can settle it any more, so only the cancel line
-  ends it.
-- The line `- Cancelled: HANDED-BACK.<n>` in an entry of `log.md`. After it no call names what only this marker shows. So first
-  tell the owner each agent and process of it, with its state.
+- It says that `the last stop line shows` an agent running and `--task says ended`.
+- It says that the marker has no stop line, or that its latest one is no success.
 
-This can come up once for each such marker in every feature, not only in old ones. It is enough that a stop line showed an agent
-running and that the agent ended later with no `.exit` file, also if a later hand-back has settled it.
+For each such marker the owner chooses one of the two writes below, and the gate does not hold that write. First tell the owner each
+agent and process of the marker, with its state. For the second kind look also in the harness whether the old lead of that marker
+ended. If it still runs or cannot be seen, tell the owner that before all else: neither write stops it. The two writes:
 
-While the latest stop line is `stop failed`, `check` prints a `- Late file` line for each file that is newer than the marker. After
-the rename and the next good stop it says `YES` and prints that line no more. So copy each `- Late` line word for word into your
-own notes, beside the saved pair. Give it to the next lead in your message after the success line, or with its brief if it starts
-later. The next lead writes it in its first entry after that good stop, below a `- Correction:` line as in step 4. Keep it in your
-notes until you see it in `log.md`. No tool asks for it or checks it. A file written after the last such call is named by nobody.
+- One more stop line for that marker, only if the harness shows its old lead ended: both calls of `stopline` with
+  `--marker HANDED-BACK.<n>` and the states read just then. No task is stopped for it. Case 3 is not this: it is for the newest.
+  The agent can then have an open line. Case 2 settles it, and the gate still holds there: if the call for another older marker
+  names that open line, the owner's cancel line for that other marker, as above, can be needed first. If a later marker lists the
+  same agent, no line in `log.md` can settle such an open line: do not offer this write, only the cancel line.
+- The line `- Cancelled: HANDED-BACK.<n>` in an entry of `log.md`. After it no call that this page asks for names what only this
+  marker shows.
+
+This can come up once for each such marker in every feature, not only in old ones. It is enough that the last stop line of a marker
+shows an agent running and that the agent ended later with no `.exit` file, also if a later hand-back has settled it.
+
+While the latest stop line is `stop failed`, `check` prints a `- Late file` line for files that are newer than the marker. After the
+rename and the next good stop it prints that line no more, and it says `YES` where nothing else is open. So copy each `- Late` line
+word for word into your own notes, beside the saved pair. Give it to the next lead in your message after the success line, or with
+its brief if it starts later. A line that `check` orders alone in an entry goes first. Then the next lead writes the late line below
+the `- Correction:` line of step 4, in the entry that `check` asks for, or in one more where it asks for none, and before any start.
+Keep it in your notes until you see it in `log.md`. No tool asks for it or checks it. After the rename, a file written after the last
+such call is named by nobody.
 
 - Give `unreadable` only if you tried the harness, then the end of the transcript, and both failed. Else an agent that still
   runs can be logged as without result, and its later good answer does not count; or a `no file` agent that was to be resumed
@@ -133,12 +144,13 @@ Then the first case that fits:
    are, start no lead, write no stop line. Read both markers and the state of every agent of both. Tell the owner the file
    names, the entry numbers, the line counts, each agent with its state, and that nothing in the folder is lost while the files
    stay as they are. If an agent still runs, say so: none of this stops it. Tell the owner also what each answer leads to:
-   - "This one is right." The tool has no permitted way on from here. A `- Cancelled:` line for the other marker does not end this
-     case, since a cancelled one counts here too. With that line `check` can still say `is there already`. If the cancelled file is
-     moved away too, `check` can end with exit 2. It can also say `YES`, before this answer and after it: here that permits nothing.
-     So all files stay and no lead starts. What is done then is the owner's own decision, and this page has no step for it.
-   - "Cancel both." This is not safe: never offer it. No later call judges a cancelled marker, so a later `YES` can hide what only
-     these two showed: an agent with half an answer, a marked line of the log that was changed, a file written late.
+   - "This one is right." There is no permitted way on from here, in the tool or on this page. A `- Cancelled:` line for the
+     other marker does not end this case, since a cancelled one counts here too. With that line `check` can still say `is there
+     already`. If the cancelled file is moved away too, `check` can end with exit 2. It can also say `YES`, before this answer
+     and after it: here that permits nothing. So all files stay and no lead starts. What is done then is the owner's own
+     decision, and this page has no step for it.
+   - "Cancel both." This is not safe: never offer it. A later `YES` can hide what only these two showed: an agent with half an
+     answer, a marked line of the log that was changed, a file written late.
    - "I do not know." This is a state with a name, `markers not decided`, and not an end. All files stay as they are and no lead
      starts. The main session looks further, in the harness, the transcripts, `log.md` and `inbox.md`, and asks again when it has
      found a new fact.
