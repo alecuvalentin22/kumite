@@ -1849,6 +1849,16 @@ class OlderMarkers(Base):
         line = "noted " + ROW4 % (".9", lines, 0, "9", "`- Late lines: %s`" % lines, "9", "9")
         return [alone(line)], [line], (1, 0)
 
+    def two_noted_lines(self):
+        """They are of row 4, so they stay apart: no line begins with `grouped noted`."""
+        self.hand_back(8)
+        self.hand_back(9)
+        self.append(entry(13, "- Handled: doctor:4:8", "- Handled: doctor:4:9"))
+        self.hand_back(12)
+        lines = "%d-%d" % (COUNT + 1, COUNT + 4)
+        noted = ["noted " + ROW4 % ("." + n, lines, 0, n, "`- Late lines: %s`" % lines, n, n) for n in "89"]
+        return [alone(line) for line in noted], noted, (2, 0)
+
     def two_names_of_the_highest_number(self):
         for n in ("012", "12", "9"):
             self.hand_back(n, "- agent a: no file")
@@ -1872,7 +1882,8 @@ class OlderMarkers(Base):
         "TE6": (the_highest_number_is_cancelled, 16, 3), "TE7": (fifty_with_two_agents_in_turn, 16, 3),
         "T29": (fifty_unreadable, 11, 53), "T93": (fifty_exit_codes, 16, 52), "T96": (fifty_with_the_same_late_files, 16, 53),
         "TD3": (late_files_named_like_the_signs, 16, 5), "rows 2 and 8": (processes_and_fields, 16, 5), "row 15": (a_wrong_hash_in_the_latest_too, 16, 4),
-        "noted": (a_noted_line, 16, 3), "two names": (two_names_of_the_highest_number, 16, 3),
+        "noted": (a_noted_line, 16, 3), "two noted": (two_noted_lines, 16, 4),
+        "two names": (two_names_of_the_highest_number, 16, 3),
         "gone": (a_cancelled_marker_that_is_gone, 15, 4)}
 
     def test_each_case(self):
@@ -1915,6 +1926,13 @@ class OlderMarkers(Base):
         doctor = focus_doctor.Doctor(mock.Mock(focus=str(self.focus)))
         doctor.names = ["HANDED-BACK." + "1" * 4301, "HANDED-BACK.7"]
         self.assertEqual(doctor.grouped(["last"]), [SUM % (1, 0), "last"])
+
+    def test_the_picture_and_its_alt_text_say_how_a_broken_line_begins(self):
+        picture = (ROOT / "docs/images/focus-doctor.svg").read_text(encoding="utf-8")
+        alt = (ROOT / "docs/reference.md").read_text(encoding="utf-8").partition('src="images/focus-doctor.svg" alt="')[2].partition('"')[0]
+        self.assertIn(">broken: a line that begins with row or grouped row</text>", picture)
+        self.assertIn(" A line that begins with row or grouped row is broken. ", picture.partition("</desc>")[0])
+        self.assertIn(" A line that begins with row or grouped row is broken. ", alt)
 
     def test_the_help_names_the_option(self):
         self.assertIn("[--old-markers]", self.tool("--help")[1])
