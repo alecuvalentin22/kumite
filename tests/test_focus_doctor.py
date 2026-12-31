@@ -787,6 +787,7 @@ class TheLog(Base):
             path.chmod(0o700)
         self.put("r/deep/late.txt", "x", 0)
         late = self.doctor()[1]
+        self.assertTrue(late[0].startswith("row 4: "), late)
         self.assertIn("`- Late file: r/deep/late.txt`", late[0])
         self.assertEqual(late[1:-1], lines[:1])
         (self.focus / "HANDED-BACK").unlink()
@@ -1619,7 +1620,9 @@ ALL = " ".join(FIFTY)
 
 
 def put_in(words, number, who=""):
-    """A line of today; `number` None is HANDED-BACK."""
+    """A line of today; `number` None is HANDED-BACK. With no number and no id the line is taken as it is."""
+    if not number and not who:
+        return words
     return words.replace("HANDED-BACK.<n>", "HANDED-BACK." + number if number else "HANDED-BACK").replace("<id>", who)
 
 
@@ -1813,6 +1816,14 @@ class OlderMarkers(Base):
         today = [alone(ROW4 % (n and "." + n, "none", 2, n or 60, late, n or 60, n or 60)) for n in [""] + FIFTY]
         return today, [put_in(*x) for x in today], (50, 50)
 
+    def late_files_named_like_the_signs(self):
+        self.agents("78")
+        for name in ("a <id> 2", "a <n> 1"):
+            self.put(name, "x", -10)
+        late = "`- Late file: a <id> 2`, `- Late file: a <n> 1`"
+        today = [alone(ROW4 % (n and "." + n, "none", 2, n or 60, late, n or 60, n or 60)) for n in ("", "7", "8")]
+        return today, [line for line, _, _ in today], (2, 2)
+
     def processes_and_fields(self):
         dead, runs = str(self.dead()), str(self.child())
         for n in "89":
@@ -1860,7 +1871,7 @@ class OlderMarkers(Base):
         "TE3": (an_answer_that_is_a_cancelled_marker, 15, 4), "TE5": (a_cancelled_number_of_4301_digits, 16, 3),
         "TE6": (the_highest_number_is_cancelled, 16, 3), "TE7": (fifty_with_two_agents_in_turn, 16, 3),
         "T29": (fifty_unreadable, 11, 53), "T93": (fifty_exit_codes, 16, 52), "T96": (fifty_with_the_same_late_files, 16, 53),
-        "rows 2 and 8": (processes_and_fields, 16, 5), "row 15": (a_wrong_hash_in_the_latest_too, 16, 4),
+        "TD3": (late_files_named_like_the_signs, 16, 5), "rows 2 and 8": (processes_and_fields, 16, 5), "row 15": (a_wrong_hash_in_the_latest_too, 16, 4),
         "noted": (a_noted_line, 16, 3), "two names": (two_names_of_the_highest_number, 16, 3),
         "gone": (a_cancelled_marker_that_is_gone, 15, 4)}
 
@@ -1896,6 +1907,14 @@ class OlderMarkers(Base):
                       [group(NO_ANSWER.replace("never", "<id>"), "never: 1 2; not: 1 2")], [put_in(*x) for x in today]):
             with self.subTest(wrong=wrong):
                 self.assertNotEqual(not_kept(today, wrong), [])
+        line = "row 4: a file | `- Late file: a <id> 2`"        # it stands alone: each word is its own
+        self.assertEqual(not_kept([alone(line)], [line]), [])
+        self.assertNotEqual(not_kept([alone(line)], [line.replace("<id>", "")]), [])
+
+    def test_the_highest_number_can_be_longer_than_int_takes(self):
+        doctor = focus_doctor.Doctor(mock.Mock(focus=str(self.focus)))
+        doctor.names = ["HANDED-BACK." + "1" * 4301, "HANDED-BACK.7"]
+        self.assertEqual(doctor.grouped(["last"]), [SUM % (1, 0), "last"])
 
     def test_the_help_names_the_option(self):
         self.assertIn("[--old-markers]", self.tool("--help")[1])
