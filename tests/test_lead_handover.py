@@ -4529,22 +4529,35 @@ class EveryPair(AddedLines):
         def archived():
             self.beside(self.OLD_LOG, wrapper, "a7 running", own=())
             self.now["HANDED-BACK.12"] = self.now.pop("HANDED-BACK")
+
+        def no_field():
+            self.beside(self.OLD_LOG, no_file, "a7 interrupted", own=())
+            self.now["HANDED-BACK.2"] = (re.sub("(?m)^Time.*\n", "", self.text("HANDED-BACK.2")), -50)
+
+        def hashed():
+            self.beside(self.OLD_LOG, (), "b8 finished before the stop", "a7 running", cancelled=True)
+            self.now["HANDED-BACK.2"] = (re.sub("[0-9a-f]{64}", "0" * 64, self.text("HANDED-BACK.2")), -50)
         for what, make, true in (
                 ("a: shown interrupted, then running, ended", lambda: self.beside(self.OLD_LOG, wrapper, "a7 interrupted" + again + "running", own=()), "ended"),
                 ("b: .11 is of entry 12, nothing is judged", odd, "ended"),
                 ("c: the older one has a failed stop", lambda: self.beside(self.OLD_LOG, no_file, "a7 interrupted" + failed + "interrupted", own=()), "cut"),
                 ("d: shown running, ended, no .exit file", lambda: self.beside(self.OLD_LOG, wrapper, "a7 running", own=()), "ended"),
-                ("d, both archived", archived, "ended")):
+                ("d, both archived", archived, "ended"),
+                ("the older one has a field that is not there", no_field, "ended"),
+                ("a cancelled one does not match its hash", hashed, "ended")):
             make()
             before, starts = dict(self.now), self.markers()
+            sent = 0
             for name in starts:
                 with self.subTest(what=what, start=name):
                     self.now, self.true, self.clock, self.old_lead, self.lost, self.over = dict(before), {"a7": true}, "10:21", "ended", [], []
                     out = self.ask(name, self.truth_for(name))
                     if self.kind(out) not in ("C", "S", "M", "T"):      # this call sends nobody to the main session
                         continue
+                    sent += 1
                     self.assertEqual(self.lead(name, self.truth_for(name), self.passage)[0], "h")
                     self.assertEqual((self.now, self.lost, self.over), (before, [], []))
+            self.assertGreater(sent, 0, what)
 
     def test_a_false_unreadable_loses_a_later_answer(self):
         # 3b: a7 runs, is shown interrupted and is given as unreadable; its good answer of 10:30 does not count. The docs say so.
