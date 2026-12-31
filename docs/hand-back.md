@@ -32,7 +32,8 @@ Follow the printed lines where they differ from the order in this text. The firs
 3. The call has `--marker HANDED-BACK.<n>` and a `HANDED-BACK` is there, whatever its number, cancelled or not: nothing is written
    before `check` without `--marker`, with `--task` for each agent that `HANDED-BACK` lists, also after `YES`.
 4. For the name `HANDED-BACK`: something has the name `HANDED-BACK.<n>` already, a link too, another marker has the same entry
-   number, cancelled or not, or the look at it fails. Nothing is written or renamed: tell the main session.
+   number, cancelled or not, the log cancels a marker of that number, or the look at it fails. The line says `is there already` also
+   for a name that only the log has. Nothing more is written, nothing is renamed: tell the main session.
 5. Another marker has an open line on an agent. `--task` is compared with the marker of the call only, so `check` does not know
    whether that line is true. Nothing is written or renamed: read the state of the agent and tell the main session.
 6. An agent that the marker lists has no `--task`: read the state of each, then `check` again with all of them.
@@ -54,6 +55,7 @@ What these lines do not see:
 - a log line after the correction entry that neither names an agent nor cancels a marker;
 - a file that is written between the last `check` and the rename;
 - a missing Result of the rename;
+- in the part for the main session: what the call for a marker that `log.md` cancels would print, such as a missing stop line;
 - a second `HANDED-BACK` for the same entry: an old success line in `inbox.md` that fits it counts for it.
 
 `nothing that check can see` speaks of the correction entry and the rename only. A `recover:` line above it still holds.
@@ -62,24 +64,34 @@ What these lines do not see:
 
 This part is for the main session. It starts from a line of `check` that says what does not fit and points here.
 
-First: call `check` once for the newest hand-back, and once for each other marker in the folder that `log.md` does not cancel,
-each time with the state of each agent that the marker lists (`--task`), read just then. Only the exact line
-`- Cancelled: <its file name>` cancels one. The newest is `HANDED-BACK` if it is in the folder, else the `HANDED-BACK.<n>` with the
-highest number that is not cancelled: "the marker of the call" below, and "the line" is the one that its call prints.
+First make all these calls, each with the saved pair: `check` without `--marker` and `--task`; for the newest hand-back one call
+without `--task` and one with the state of each agent that the marker lists, read just then; and for each other marker in the
+folder that `log.md` does not cancel the one with the states. Only the line `- Cancelled: <its file name>` in an entry of `log.md`,
+alone but for spaces around it, cancels one. The newest is `HANDED-BACK` if it is in the folder, else the `HANDED-BACK.<n>` with
+the highest number that is not cancelled: "the marker of the call" below, and "the line" is the one of its call with the states.
 
-Then look at case 1 below, before all else here: if it fits, no other sentence permits a step. One rule stands above all that
-follows: a line that says to write nothing holds, also if the call for another marker does not repeat it. If one of the other
-markers that you called has such a line, nothing is written or renamed, also no stop line: tell the owner, as in case 1. A line
-for a marker that `log.md` cancels does not count, unless it is the newest. Only two other lines do not count:
-`HANDED-BACK is there: call check without --marker first`, since you made that call, and `has an open line on agent`, which case 2 is for.
+Then look at case 1 below, before all else here: if it fits, no other sentence permits a step. Then the gate. It stands before each
+step, yours and each write or rename of the next lead, until the newest's call prints `nothing that check can see` and no call
+forbids; make all calls again before each. A step is permitted only if no call ended with exit 2 and none prints a line that forbids:
+one that begins with `left to do` and says to write or to rename nothing (also `rename nothing` alone, but not the lines of an order
+below it). Else nothing is written or renamed, also no stop line: tell the owner, with each such line. These do not forbid:
+
+- What the step settles, in the two calls for the newest only. The step of case 2 is the write that the next lead makes there: it
+  settles `has an open line on agent`. The step of case 3 is the stop line: it settles `stop line`. No other step settles one.
+- What says only which call to make, since you made it: `--task is missing` in a call without `--task`, `HANDED-BACK is there: call
+  check without --marker first`, and `no marker` if you called the newest by its name.
+
+One thing goes before the gate: the old lead may still run, so its first good stop line, also after a failed stop, does not wait for
+`is there already, or cannot be looked at`, which `check` prints only after it. Each other line that forbids holds for it too.
+If the newest's last stop line is missing or no success, each message to the owner begins with: the old lead `<id>` may still be
+running, and the one thing that you need to stop it. If you wrote a stop line, the message says so, and when. If only `has an open
+line on agent` of an older marker holds, and that one's own agents are settled, the owner can have it cancelled in `log.md`.
 
 - Give `unreadable` only if you tried the harness, then the end of the transcript, and both failed. Else an agent that still
   runs can be logged as without result, and its later good answer does not count; or a `no file` agent that was to be resumed
   is not, and a later call with the true state need not bring that step back.
 - If the line for the newest does not point here, that line holds and the cases below do not: the next lead does what it says.
   What it leaves to the main session, such as a reason with no line to write or a `Cancelled` line, goes to the owner.
-- If there is no such marker, call `check` without `--marker`. Its line `no marker` holds: nothing is written, and you ask the
-  harness whether the old lead ended.
 
 Then the first case that fits:
 
@@ -90,9 +102,10 @@ Then the first case that fits:
    stay as they are. If an agent still runs, say so: none of this stops it.
 2. The line has the words `has an open line on agent`. A line below `write in log.md for` that marker is true if it fits the
    state that you read, and the call for the newest and the call for that marker both print it. Tell the next lead the true
-   line: it writes that one alone in an entry, then calls `check` again. It is a `- Settled:` line. Only for a `no file` agent
+   line: it writes that one alone in an entry, then calls `check` again. A true line that already stands in `log.md` is
+   not to be written again and does not hold up the line for another agent. It is a `- Settled:` line. Only for a `no file` agent
    that ended before its final answer it can be the `- Settling:` line; then step 3 of "The next lead" holds. If no line is
-   true, or the true one already stands in `log.md`: tell the owner. If the call prints more than one line with these words,
+   true, or each true one already stands in `log.md`: tell the owner. If the call prints more than one line with these words,
    nothing is written before you have a true line for each.
 3. The line has the words `stop line`. Follow `kit/skills/oversee.md`, "Start or replace a lead", from step 1, for the marker of
    the call. `WAIT` and `NO STOP` hold as they stand there, with two additions:

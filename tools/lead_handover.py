@@ -379,7 +379,7 @@ class Marker:
     def gives(self, number):
         """True if the marker gives this entry number in any line, also in an older form, in its Result or in a line that is
         damaged elsewhere. Only for the new name of another marker."""
-        lines = [plain(ODD.sub(" ", line)).strip() for line in self.lines]
+        lines = [plain(ODD.sub(" ", line)).strip() for line in self.lines if not (AGENT_NOW.fullmatch(line) or PID_NOW.fullmatch(line))]
         said = [n for line in lines for form in (LOG_ENTRY, focus_check.LAST_ENTRY, focus_check.REF) for n in form.findall(line)]
         return number in self.entry_numbers() or str(number) in [n.lstrip("0") or "0" for n in said]     # no int: of any length
 
@@ -1255,6 +1255,7 @@ def name_taken(view):
     number = view.marker.number
     name = "HANDED-BACK.%d" % number
     same = [m.name for m in (*view.others, *view.dropped) if m.gives(number)] + list(view.unsure)
+    same += [m[1] for e in view.log.entries for m in map(CANCELS.fullmatch, e.lines) if m and m[2] and int(m[2]) == number]
     try:
         same = [name] * present(os.path.join(view.folder, name)) + [
             f for f in list_folder(view.folder) if MARKER_FILE.fullmatch(f) and f != "HANDED-BACK"
@@ -1262,7 +1263,7 @@ def name_taken(view):
     except Unreadable:
         same = [name]
     return ["left to do: %s is there already, or cannot be looked at: rename nothing, leave it and HANDED-BACK as they are, "
-            "write nothing, also no line above or in a note; %s" % (same[0], TELL)] if same else []
+            "write nothing more, also no line above or in a note; %s" % (same[0], TELL)] if same else []
 
 
 def no_rename(view):
