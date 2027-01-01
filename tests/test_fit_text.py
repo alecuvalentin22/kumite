@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILL = (ROOT / "kit" / "skills" / "kumite.md").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 REFERENCE = (ROOT / "docs" / "reference.md").read_text(encoding="utf-8")
-STEP_ASIDE_LINE = 'kumite steps aside: <reason>; say "kumite full" to run it anyway'
+STEP_ASIDE_LINES = ('`kumite steps aside: <reason>; no kumite review; say "kumite full" to run it anyway`',
+                    '`kumite steps aside: small job in your own checkout, review by <who>; say "kumite full" to run it anyway`')
 DESCRIPTION_SENTENCE = "It steps aside when the work does not fit."
 HARNESSES = ("claude-code", "copilot")
 COMPOSED = ("harnesses/claude-code/composed/skills/kumite/SKILL.md", "harnesses/copilot/composed/.github/skills/kumite/SKILL.md")
@@ -72,49 +73,48 @@ class DoesItFitTests(unittest.TestCase):
         self.assertNotIn("The entry point:", SKILL)
 
     def test_the_part_has_three_numbered_lines_in_this_order(self):
-        # Wrong version: "Anything else" before the small-change line (it would then decide for every task), or a fourth line.
+        # Wrong version: "Anything else" before the small-job line (it would then decide for every task), or a fourth line.
         lines = numbered(self.PART)
         self.assertEqual(len(lines), 3)
-        self.assertTrue(lines[0].startswith("1. No file in a git repo is to change ("), lines[0])
-        self.assertTrue(lines[1].startswith('2. One small change that is not risky ("The route"), in a repo '), lines[1])
-        self.assertTrue(lines[2].startswith("3. Anything else: go on."), lines[2])
+        self.assertTrue(lines[0].startswith("1. No repo file changes ("), lines[0])
+        self.assertTrue(lines[1].startswith("2. A small job: one change in one repo, "), lines[1])
+        self.assertTrue(lines[2].startswith("3. Anything else: go on, "), lines[2])
         self.assertTrue(self.PART.rstrip().endswith(lines[2]))
-        self.assertIn("The first line that fits decides:", self.PART)
+        self.assertIn("First match wins:", self.PART)
 
     def test_line_1_names_the_cases_and_the_own_checkout(self):
-        # Wrong version: a line 1 without the live system or the setup of an account, or without the user's own checkout.
-        first = numbered(self.PART)[0]
-        for phrase in ("a message", "a lookup", "design talk", "an action on a live system", "the setup of an account or a service",
-                       "or the user wants the work in their own checkout: step aside."):
-            self.assertIn(phrase, first)
-
-    def test_line_2_needs_both_ci_and_a_review_known_and_goes_on_otherwise(self):
-        # Wrong version: "or" for "and" (CI alone would step aside), or no rule for what is not known.
+        # Wrong version: a line 1 without the live system or the user's own checkout, or one that does not say that nobody reviews.
+        self.assertEqual(numbered(self.PART)[0], "1. No repo file changes (lookup, live-system action), or the user wants their own checkout: %s." % STEP_ASIDE_LINES[0])
+    def test_line_2_says_what_a_small_job_is_what_is_none_and_who_reviews_it(self):
+        # Wrong version: a small job with no exception for risk or doubt, a line written before the reviewer is known, or the old condition on CI.
         second = numbered(self.PART)[1]
-        for phrase in ("in a repo whose rules or the user show that CI runs on a PR and a person reviews it: step aside.",
-                       "If either is unknown, go on."):
-            self.assertIn(phrase, second)
-        self.assertNotRegex(second, r"CI runs on a PR or ")
-
+        at = -1
+        for phrase in ("A small job: one change in one repo, a few dozen lines, one known check.", 'Never if risky ("The route"), ', "for production, CI or deploy, ",
+                       "in files with uncommitted work, ", "for an open focus folder, ", "under stricter repo rules, ", "or in doubt.",
+                       "Follow `<kit>/docs/small-jobs.md`; ", "first find `<who>`: another allowed family, else your own, else nobody.", STEP_ASIDE_LINES[1],
+                       "Review against the user's own words; ", "if it grows, offer the lane."):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, second)
+                self.assertGreater(second.index(phrase), at)
+                at = second.index(phrase)
+        self.assertNotIn("a person reviews", second)
     def test_line_3_goes_on_keeps_to_the_part_that_changes_files_and_gives_small_work_one_lane(self):
-        # Wrong version: a mixed task that goes whole under kumite, or small work that gets a focus folder.
-        third = numbered(self.PART)[2]
-        for phrase in ("In a mixed task only the part that changes files comes under kumite.",
-                       "Small work (one or two changes of a few dozen lines) gets one quick lane, never a focus folder."):
-            self.assertIn(phrase, third)
-
+        # Wrong version: a mixed task that goes whole under kumite, or two small changes that get a focus folder.
+        self.assertEqual(numbered(self.PART)[2], "3. Anything else: go on, for file changes only. Up to two small changes: one quick lane, no new focus folder.")
     def test_the_step_aside_line_is_one_line_with_the_way_to_run_it_anyway(self):
-        # Wrong version: a step aside that makes a worktree or a log, asks the user, or adds a stop or a permission.
+        # Wrong version: a step aside that makes a worktree or a log, or takes a permission; or a third line in other words.
         flat = " ".join(self.PART.split())
-        self.assertIn("Step aside means one line, `%s`; then work as a plain session under the repo's rules, "
-                      "with no worktree, log or other kit file. It gives no new permission and adds no stop." % STEP_ASIDE_LINE, flat)
-
+        self.assertIn("Step aside: one line, then plain work under the repo's rules; make no worktree or kit file; no new permission.", flat)
+        self.assertEqual(re.findall(r"`kumite steps aside: [^`]*`", flat), list(STEP_ASIDE_LINES))
     def test_the_check_comes_before_anything_is_made_and_again_for_each_task(self):
-        # Wrong version: a check made once per session, or after the worktree and the log exist.
+        # Wrong version: a check made once per session, or after the worktree and the log exist; or "kumite full" that can step aside.
         flat = " ".join(self.PART.split())
-        self.assertIn("Decide this before you make or log anything, and again for each new task.", flat)
-        self.assertIn("Read only the task, the repo's rules file and its workflow files.", flat)
+        self.assertTrue(flat.startswith("For each new task, before making or logging anything, decide from the task, the repo's rules and workflows, "
+                                        '`git status` and focus folders. "kumite full" goes to 3. '), flat[:200])
 
+    def test_the_route_is_no_question_unless_a_job_grows(self):
+        # Wrong version: "Never ask which route to use.", against the offer of line 2.
+        self.assertIn("Never ask which route to use, unless a job grows.", section(SKILL, "Questions"))
     def test_nothing_is_said_twice_when_to_use_has_the_start_only(self):
         # Wrong version: the old second bullet and the old "Not for" lines, left beside the new part.
         use = section(SKILL, "When to use")
@@ -127,7 +127,8 @@ class DoesItFitTests(unittest.TestCase):
         for rel in COMPOSED:
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertIn("## Does it fit", text, rel)
-            self.assertIn(STEP_ASIDE_LINE, text, rel)
+            for line in STEP_ASIDE_LINES:
+                self.assertIn(line, text, rel)
             self.assertNotIn("## Not for", text, rel)
 
 
@@ -153,35 +154,31 @@ class ReadmeTests(unittest.TestCase):
         self.assertIn("It is for work where an agent changes files in a git repo and someone reviews or merges the result.", opening)
 
     def test_do_not_use_it_matches_the_part(self):
-        # Wrong version: the old sentence, with "a one-line change" and "hooks and CI already enforce a lane".
+        # Wrong version: the old condition on CI and a person's review, or a small job with no word on the checkout and the reviewer.
         text = do_not_use_sentence(README)
-        for phrase in ("work that changes no file in a git repo", "for work you want in your own checkout",
-                       "a small change that is not risky, in a repo whose PRs already get CI and a person's review: that needs no lane.",
-                       'kumite steps aside there with one line; "kumite full" runs it anyway.'):
+        for phrase in ("work that changes no file in a git repo, or for work you want in your own checkout: kumite steps aside with one line and gives no review.",
+                       "the work then happens in your own checkout, and one fresh reviewer checks it against your request.",
+                       "It is of another model family only if you allowed that; if none can run, the line says so ([small jobs](docs/small-jobs.md)).",
+                       '"kumite full" runs it anyway.'):
             self.assertIn(phrase, text)
-        for gone in ("a one-line change", "hooks and CI already enforce a lane", "design work"):
+        for gone in ("a one-line change", "hooks and CI already enforce a lane", "design work", "CI", "a person's review"):
             self.assertNotIn(gone, text)
-
     def test_do_not_use_it_keeps_the_risk_condition_and_says_a_risky_change_stays_under_kumite(self):
-        # Wrong version: "a small change in a repo whose PRs already get CI and a person's review" with no risk condition,
-        # so that a risky change in such a repo also looks like it needs no lane.
+        # Wrong version: "a small job" with no risk condition, so that a risky change also looks like it needs no lane.
         text = " ".join(do_not_use_sentence(README).split())
-        self.assertRegex(text, r"a small change that is not risky, in a repo whose PRs already get CI and a person's review")
+        self.assertIn("It also steps aside for a small job that is not risky:", text)
         self.assertIn("A risky change to files (hard to undo, one that touches security or data, or one that a single reviewer could easily miss) still comes under kumite", text)
-        self.assertNotRegex(text, r"a small change in a repo")
-
+        self.assertNotRegex(text, r"a small (change|job)(?! that is not risky)")
     def test_a_risky_change_stays_under_kumite_except_in_the_users_own_checkout(self):
         # Wrong version: the sentence on a risky change with no word on the own checkout, which reads as if kumite also
         # runs on risky work that the user wants in their own checkout, against line 1 of "Does it fit".
         text = " ".join(do_not_use_sentence(README).split())
-        self.assertIn("still comes under kumite in such a repo, unless you want it in your own checkout.", text)
-        self.assertNotIn("even in such a repo", text)
+        self.assertNotIn("in such a repo", text)
         self.assertTrue(text.endswith("A risky change to files (hard to undo, one that touches security or data, or one that a single reviewer could easily miss) "
-                                      "still comes under kumite in such a repo, unless you want it in your own checkout."))
-        # The own checkout is named first (line 1), then the small change (line 2), then the risky one.
-        self.assertLess(text.index("your own checkout"), text.index("a small change that is not risky"))
-        self.assertLess(text.index("a small change that is not risky"), text.index("A risky change"))
-
+                                      "still comes under kumite, unless you want it in your own checkout."))
+        # The own checkout is named first (line 1), then the small job (line 2), then the risky one.
+        self.assertLess(text.index("your own checkout"), text.index("a small job that is not risky"))
+        self.assertLess(text.index("a small job that is not risky"), text.index("A risky change"))
     def test_the_call_promises_a_worktree_and_a_review_only_when_the_work_fits(self):
         # Wrong version: the old text under `use kumite: <task>`, which says the lead works in a new worktree and has every
         # change reviewed, for every request, with no word on a step aside.
@@ -189,7 +186,7 @@ class ReadmeTests(unittest.TestCase):
             start = section(page, "What a lead can do")
             text = " ".join(start.split("| Skill |")[0].split())
             self.assertIn("When the work fits, the lead picks the route, works in a new worktree on its own branch, has every change reviewed,", text)
-            self.assertIn("When it does not fit, one line says that kumite steps aside.", text)
+            self.assertIn("When it does not fit, one line says that kumite steps aside; any change then happens in your own checkout.", text)
             self.assertNotIn(" The lead picks the route, works in a new worktree", text)
 
 

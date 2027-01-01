@@ -12,7 +12,7 @@ The kit calls these tools: `python3`, a POSIX shell, `git`, `find`, `ps`, `shasu
 
 ## What one live run cost
 
-One number on cost. A live run on 2026-12-23 (once, on one harness, without Agora) built two features of 13 and 24 lines of code, one lead each. Together they took 17.6 million tokens, most of them cache reads, the leads included: about 9.45 dollars at the list prices of that day. So a focus folder and a lead are not for work of that size. Use one quick lane.
+One number on cost. A live run on 2026-12-23 (once, on one harness, without Agora) built two features of 13 and 24 lines of code, one lead each. Together they took 17.6 million tokens, most of them cache reads, the leads included: about 9.45 dollars at the list prices of that day. So a focus folder and a lead are not for work of that size. Two small changes get one quick lane; a single one steps aside (`docs/small-jobs.md`).
 
 ## Install with install.py
 
@@ -47,11 +47,11 @@ use kumite: <task>
 ```
 
 When the work fits, the lead picks the route, works in a new worktree on its own branch, has every change reviewed,
-and stops before push, apply or deploy. When it does not fit, one line says that kumite steps aside. You can also start one skill by name, for example `/kumite:quick-lane` in Claude Code.
+and stops before push, apply or deploy. When it does not fit, one line says that kumite steps aside; any change then happens in your own checkout. You can also start one skill by name, for example `/kumite:quick-lane` in Claude Code.
 
 | Skill | When to use it | What you get |
 |---|---|---|
-| `kumite` | a task that changes files, done outside your own checkout | the route picked for you, a reviewed branch, one next step; a documented fact from outside the repo goes to the researcher, only with the owner's word and only where the harness holds it to its web tools |
+| `kumite` | a task that changes files, done outside your own checkout unless kumite steps aside | the route picked for you, a reviewed branch when the work fits, one next step; a documented fact from outside the repo goes to the researcher, only with the owner's word and only where the harness holds it to its web tools |
 | `quick-lane` | one small change with one check | an implementer in its own worktree, the check run before and after, a reviewer's verdict |
 | `split` | more work than one short brief can hold | units that each merge alone, in a unit table |
 | `conduct` | two or more units that do not depend on each other | ready units run in parallel, under a cap and a load limit; each implementer's and runner's report is checked against its branch |
@@ -80,7 +80,7 @@ Three more tools are run by hand; no skill calls them: `tools/repo_word.py` says
 None of them pushes or posts anything. kumite still ends at a local branch, and you open the pull request.
 
 <p align="center">
-  <img src="images/route.svg" alt="use kumite: task. The lead reads the task and the repo's rules and first decides whether the work fits. If it does not, one line says that kumite steps aside. If it fits, the lead picks the route without asking, and makes a new worktree. One small change with one check: quick lane, which is brief, the check on the unchanged base, implementer, the same check on the change, reviewer. Several parts: charter in a focus folder, split, conduct runs units in parallel, integrate merges, checks the result and the base, and the integration commit is reviewed. Long work: a focus folder that holds the routes. Risky change, when two model families are available: adds spar to the review. Every change is reviewed, units merge into the lead's branch, and the lead stops before push, apply or deploy." width="100%">
+  <img src="images/route.svg" alt="use kumite: task. The lead reads the task and the repo's rules and first decides whether the work fits. If it does not, one line says that kumite steps aside. If it fits, the lead picks the route without asking, and makes a new worktree. One small change with one check: quick lane, which is brief, the check on the unchanged base, implementer, the same check on the change, reviewer. Several parts: charter in a focus folder, split, conduct runs units in parallel, integrate merges, checks the result and the base, and the integration commit is reviewed. Long work: a focus folder that holds the routes. Risky change, when two model families are available: adds spar to the review. On every route each change is reviewed, units merge into the lead's branch, and the lead stops before push, apply or deploy." width="100%">
 </p>
 
 <p align="center">

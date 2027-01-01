@@ -22,10 +22,10 @@ Before "Does it fit", look at the line the person typed. For these follow `move.
 
 ## Does it fit
 
-Decide this before you make or log anything, and again for each new task. Read only the task, the repo's rules file and its workflow files. Step aside means one line, `kumite steps aside: <reason>; say "kumite full" to run it anyway`; then work as a plain session under the repo's rules, with no worktree, log or other kit file. It gives no new permission and adds no stop. The first line that fits decides:
-1. No file in a git repo is to change (a message, a lookup, design talk, an action on a live system, the setup of an account or a service), or the user wants the work in their own checkout: step aside.
-2. One small change that is not risky ("The route"), in a repo whose rules or the user show that CI runs on a PR and a person reviews it: step aside. If either is unknown, go on.
-3. Anything else: go on. In a mixed task only the part that changes files comes under kumite. Small work (one or two changes of a few dozen lines) gets one quick lane, never a focus folder.
+For each new task, before making or logging anything, decide from the task, the repo's rules and workflows, `git status` and focus folders. "kumite full" goes to 3. Step aside: one line, then plain work under the repo's rules; make no worktree or kit file; no new permission. First match wins:
+1. No repo file changes (lookup, live-system action), or the user wants their own checkout: `kumite steps aside: <reason>; no kumite review; say "kumite full" to run it anyway`.
+2. A small job: one change in one repo, a few dozen lines, one known check. Never if risky ("The route"), for production, CI or deploy, in files with uncommitted work, for an open focus folder, under stricter repo rules, or in doubt. Follow `<kit>/docs/small-jobs.md`; first find `<who>`: another allowed family, else your own, else nobody. `kumite steps aside: small job in your own checkout, review by <who>; say "kumite full" to run it anyway`. Review against the user's own words; if it grows, offer the lane.
+3. Anything else: go on, for file changes only. Up to two small changes: one quick lane, no new focus folder.
 
 ## Steps
 
@@ -57,7 +57,7 @@ Under kumite the focus folder `.kumite/focus/<feature>/` lives in the lead's own
 
 ## Questions
 
-Ask only when a required fact is missing; first read any `Decides:` line (`handover.md`, "Who decides"). Send one message with every question, each with a recommended default. Never ask which route to use.
+Ask only when a required fact is missing; first read any `Decides:` line (`handover.md`, "Who decides"). Send one message with every question, each with a recommended default. Never ask which route to use, unless a job grows.
 
 ## Not verified
 

@@ -2,6 +2,13 @@
 
 All notable changes are listed here, in the keep-a-changelog style.
 
+## 0.1.16 - not released yet
+
+- **Changed: kumite steps aside for a small job, and the work then happens in your own checkout.** A small job is one change in one repo, a few dozen lines, with one known check, and not risky. One line says so first. One fresh reviewer then checks the change against your request, of another model family only if you allowed that; if none can run, the line says so. CI on a pull request and a person's review are no longer asked for.
+- To get the lane (an own worktree, a brief, a log and the full review), write "kumite full". Risky work, production, CI and deploy files, doubt, an open focus folder, files with uncommitted work and a repo with stricter rules never count as a small job. If a job grows, the agent names it, offers the lane and waits. The whole rule: `docs/small-jobs.md`.
+- `kit/skills` and `kit/agents` without the walkthrough hold 22,200 words, against 22,200 in 0.1.15.
+- CI runs the tests with Python 3.13 and 3.14, as in 0.1.15 (`.github/workflows/ci.yml`).
+
 ## [0.1.15] - 2026-12-31
 
 - **Changed, and you may have to act: a feature that was handed back under 0.1.11 to 0.1.14 can stop at its first take-over under 0.1.15.** What to do: before that take-over, let the main session do what the last paragraph of `docs/move.md`, "A newer kumite in this chat", says, and keep every marker. The reason: `check` forbids for each old marker with an agent that its last stop line shows running, that has ended since, and that has an answer file but no `.exit` file that counts. Once the newest hand-back has its success line, the main session asks you once for all those that `docs/hand-back.md`, "Tell the main session", lets into one group; one answer and one log entry cancel these. For the others, and before that line, the page can have no way on: `docs/not-verified.md`, "handover". In one folder with 87 such markers each round of calls took about 3.5 minutes before the entry and about 16 seconds after it. Two rounds go before the entry: the offer, and again directly before the write. A marker whose agent still runs waits for it, and so does each marker that shares an answer file with it. So that this does not come back at each hand-back, a lead passes an agent with its answer file only if a wrapper writes `<file>.exit` at its end, else as `no-file` (`handover.md`, "Hand-back").

@@ -8,12 +8,17 @@ The part `walkthrough` is new in 0.1.13; the part "New in 0.1.13" says what was 
 Version 0.1.11 changed most skill texts after that; the part "New in 0.1.11" says what was not run since.
 Version 0.1.12 added two settings for command-line sides; the part "spar" says what was measured of them.
 
+### New in 0.1.16
+
+- No live run of the small-job way is recorded. It holds by instruction; no tool checks it.
+
 ### New in 0.1.15
 
 - The rules in parts 1 to 7 of `docs/rare-cases.md` stood in the skills until 0.1.14. Whether a live lead opens that page at the steps that name it was not tried.
 - No live run of these rules is recorded, and no tool checks them: the request beside the brief, the reader of another family before the code (with one family, the single reviewer or the owner), the worker rules of `conduct`, and the reading of a new design by both reviewers.
 - The memory limit on macOS was tried on 2026-12-30, on one machine with macOS 26.6.2, one process at a time (`docs/rare-cases.md`, part 8). It was not tried on Linux for this text, nor with a run of many workers.
 - `tools/oversee_check.py` names each bad row of each `units.md` in one run. It does not look at the `units.md` behind a portfolio row with a wrong number of cells. It counts lines as Python splits them, so a form feed above a row makes its number one too high. A number in a portfolio row, a charter or a head line with more digits than Python converts (4,300 by default, seen with 3.14.7; 3.9.6 has no limit) can end the run with a traceback (exit 1) in place of its messages, as in 0.1.14. With such a number other faults may not be named, with or without a traceback.
+- One test of 6 small tasks compared kumite 0.1.15 with a plain session; its numbers and limits are in `docs/small-jobs.md`. Nothing was shown for large or risky work.
 
 ### New in 0.1.14
 

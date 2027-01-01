@@ -515,6 +515,21 @@ class Release0111Tests(unittest.TestCase):
             self.assertIn("first decides whether the work fits. If it does not, one line says that kumite steps aside.", text)
         self.assertIn("Does the work fit? If not, one line says that kumite steps aside.", visible("docs/images/route.svg"))
 
+    def test_the_route_picture_promises_a_review_on_the_routes_only(self):
+        # Wrong version: "Every change is reviewed", false for work that stepped aside.
+        for text in (described("docs/images/route.svg"), alt_of("route.svg"), visible("docs/images/route.svg")):
+            self.assertIn("On every route each change is reviewed, ", text)
+            self.assertNotIn("Every change is reviewed", text)
+
+    def test_each_version_says_what_was_compared_with_a_plain_session(self):
+        # Wrong version: the sentence of an old version changed after the test of 0.1.15, or that test named without its limit.
+        parts = {part.split("\n", 1)[0]: " ".join(part.split()) for part in (ROOT / "docs/not-verified.md").read_text(encoding="utf-8").split("\n### New in ")[1:]}
+        for version in ("0.1.11", "0.1.13"):
+            self.assertIn("No comparison of kumite with a plain session was made for this version.", parts[version])
+        self.assertIn("One test of 6 small tasks compared kumite 0.1.15 with a plain session; its numbers and limits are in `docs/small-jobs.md`. "
+                      "Nothing was shown for large or risky work.", parts["0.1.15"])
+        self.assertIn("No live run of the small-job way is recorded. It holds by instruction; no tool checks it.", parts.get("0.1.16", ""))
+
     def test_the_fourth_reason_to_block_stands_in_the_readme(self):
         self.assertIn("or for a review that nobody gave", reference_section("Rounds, repeated findings and accepted residuals"))
 

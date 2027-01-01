@@ -14,7 +14,7 @@ from guard import claude, config  # noqa: E402
 
 SIZE_CAP = 13 * 1000
 ILLUSTRATION = "A shortened illustration, not a recording:"
-REQUEST = "use kumite: add a --json flag to the export command"
+REQUEST = "use kumite full: add a --json flag to the export command"
 PAGES = ("README.md", "docs/reference.md")
 AGORA_RUN = ("Since 2026-12-24 one project has been run with %s through Agora: hand-overs, accepts, progress notes and releases, sent by a small command-line client and not "
              "through the MCP tools. Decision requests and rulings went mostly outside Agora. No record of a run is published.")
@@ -112,7 +112,7 @@ class FrontPageTests(unittest.TestCase):
     def test_what_a_user_must_know_before_an_install_stands_on_the_front_page(self):
         text = flat("README.md")
         for phrase in ("Windows is not supported and not tested", "it stops before any push, apply or deploy", "It is not a sandbox",
-                       "For small work use one quick lane", "**Copilot CLI** is experimental", "**Codex** is experimental",
+                       "for two small changes use one quick lane", "**Copilot CLI** is experimental", "**Codex** is experimental",
                        "docs/not-verified.md", "about 9.45 dollars"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)

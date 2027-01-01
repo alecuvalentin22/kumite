@@ -23,7 +23,7 @@ claude plugin marketplace add alecuvalentin22/kumite && claude plugin install ku
 A shortened illustration, not a recording:
 
 ```
-you          use kumite: add a --json flag to the export command
+you          use kumite full: add a --json flag to the export command
 
 lead         worktree: a new one, on its own branch
 lead         brief: the task, the files that may change, one check, what done means
@@ -41,6 +41,8 @@ By default, the guard warns at 100,000 tokens, whatever the size of the model's 
 
 ## What you get
 
+When the work fits:
+
 - **A brief before the work**: the files that may change, how to verify the change, and what counts as done.
 - **A review by another agent**: read-only, with labelled findings and one verdict line.
 - **Separate worktrees**: each implementer works outside your own checkout, and so does the lead when you start with `use kumite`. A quick lane started by its own name keeps its log in `.kumite/` in your checkout.
@@ -54,7 +56,7 @@ The tools are Python standard library only.
 
 Use it for work that comes in small units: each with a hard list of files, one check run before and after the change, and a review. Reviewers check how the repository already solves similar problems and flag design changes for the owner. That serves maintenance and rewrites as well as new features.
 
-Do not use it for work that changes no file in a git repo (design talk, a lookup, the setup of an account or a service), for work you want in your own checkout, or for a small change that is not risky, in a repo whose PRs already get CI and a person's review: that needs no lane. kumite steps aside there with one line; "kumite full" runs it anyway. A risky change to files (hard to undo, one that touches security or data, or one that a single reviewer could easily miss) still comes under kumite in such a repo, unless you want it in your own checkout.
+Do not use it for work that changes no file in a git repo, or for work you want in your own checkout: kumite steps aside with one line and gives no review. It also steps aside for a small job that is not risky: the work then happens in your own checkout, and one fresh reviewer checks it against your request. It is of another model family only if you allowed that; if none can run, the line says so ([small jobs](docs/small-jobs.md)). "kumite full" runs it anyway. A risky change to files (hard to undo, one that touches security or data, or one that a single reviewer could easily miss) still comes under kumite, unless you want it in your own checkout.
 
 kumite is not a merge bot: it stops before any push, apply or deploy, and the owner merges into any other branch. It is not a CI: nothing runs on its own except the guard hook. It is not a sandbox: a read-only role is enforced only where the tool allows it, and by instruction otherwise.
 
@@ -93,7 +95,7 @@ Both are a dry run; add `--apply` to write. What it does with your existing file
 ## What a lead can do
 
 When the work fits, the lead picks the route, works in a new worktree on its own branch, has every change reviewed,
-and stops before push, apply or deploy. When it does not fit, one line says that kumite steps aside. You can also start one skill by name, for example `/kumite:quick-lane` in Claude Code.
+and stops before push, apply or deploy. When it does not fit, one line says that kumite steps aside; any change then happens in your own checkout. You can also start one skill by name, for example `/kumite:quick-lane` in Claude Code.
 
 | Skill | When to use it |
 |---|---|
@@ -134,14 +136,14 @@ If you use [Agora (Data Olympus)](https://github.com/knaisoma/data-olympus), a s
 - **Claude Code** is where kumite has been used. Not every skill has run live, and the recorded runs used earlier texts.
 - **Copilot CLI** is experimental: it was seen live only in prompt mode, not in an interactive session, and the guard can only warn there.
 - **Codex** is experimental: kumite installs only its context guard there; the hook file was checked against the CLI's own schemas, and no Codex session ran with the hook.
-- **Cost**: one live run on 2026-12-23 built two features of 13 and 24 lines with a focus folder and one lead each, for about 9.45 dollars at that day's list prices ([details](docs/reference.md#what-one-live-run-cost)). For small work use one quick lane.
+- **Cost**: one live run on 2026-12-23 built two features of 13 and 24 lines with a focus folder and one lead each, for about 9.45 dollars at that day's list prices ([details](docs/reference.md#what-one-live-run-cost)). A [small job](docs/small-jobs.md) steps aside; for two small changes use one quick lane.
 - What ran live, and what nobody checks: [docs/not-verified.md](docs/not-verified.md).
 
 ## Documentation
 
 Start at [docs/parts.md](docs/parts.md): it lists every part and the page that explains it. The details of this page are in [docs/reference.md](docs/reference.md).
 
-Other pages: [quick lane](docs/quick-lane.md), [oversee](docs/oversee.md), [walkthrough](docs/walkthrough.md), [models](docs/models.md), [context guard](docs/context-guard.md), [harnesses](docs/harnesses.md), [repo word](docs/repo-word.md), [review rounds](docs/review-rounds.md), [gate inputs](docs/gate-inputs.md), [run ends](docs/run-ends.md).
+Other pages: [small jobs](docs/small-jobs.md), [quick lane](docs/quick-lane.md), [oversee](docs/oversee.md), [walkthrough](docs/walkthrough.md), [models](docs/models.md), [context guard](docs/context-guard.md), [harnesses](docs/harnesses.md), [repo word](docs/repo-word.md), [review rounds](docs/review-rounds.md), [gate inputs](docs/gate-inputs.md), [run ends](docs/run-ends.md).
 
 ## Report a bug
 
