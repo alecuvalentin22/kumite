@@ -1,6 +1,6 @@
 """Text tests for docs/small-jobs.md: how a small job runs when kumite steps aside, and the pages that point to it.
 
-An agent follows the page by hand, so each phrase below carries one rule. They do not show an agent doing it; only a live trial does.
+An agent follows the page by hand, so each part is compared whole with the pieces below. These tests do not show an agent doing it; only a live trial does.
 """
 import os
 import sys
@@ -14,9 +14,16 @@ ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "docs" / "small-jobs.md"
 TEXT = PAGE.read_text(encoding="utf-8") if PAGE.is_file() else ""      # a missing page fails each test on its assertion
 LINE = '`kumite steps aside: small job in your own checkout, review by <who>; say "kumite full" to run it anyway`'
-RULES = {
+ABOVE = (
+    "# Small jobs",
+    "kumite can give a change its own copy of the repo, a written brief, a log and a full review.",
+    "We call that the lane.",
+    "A small job does not.",
+    "The agent works in your own checkout, as in a plain session; one review follows if a reviewer can run.")
+RULES = {                                           # the pieces of a part, joined with a space, are the whole part
     "What steps aside": (
-        "A small job is one change in one repo, a few dozen lines at most, with one check that is known before the start",
+        "A small job is one change in one repo, a few dozen lines at most, with one check that is known before the start "
+        "(a test, a build, a search whose result shows the change).",
         "You see one line first: " + LINE,
         "`<who>` is the first of these that is true: 1. `another model family (<tool>)`: the tool is set up and signed in, and you have allowed it for this repo.",
         "2. `a fresh session of the same model family`.",
@@ -25,7 +32,7 @@ RULES = {
         "3. `nobody, no reviewer can run here`: the change is never called reviewed.",
         "Your yes stands in the repo's rules file or your own instructions, in your words; a rule that forbids the tool wins.",
         'A yes in the chat, such as "use kumite with codex", counts for that chat.',
-        "To keep it, add the line the agent shows you in its report,",
+        'To keep it, add the line the agent shows you in its report, for example "kumite may send this repo\'s code to codex for review".',
         "The agent does not add it by itself.",
         "Work that changes no file in a git repo (a lookup, design talk, the setup of an account or a service), and work that you want in your own "
         "checkout, step aside too, without a kumite review."),
@@ -33,8 +40,9 @@ RULES = {
         "- Risky work: hard to undo, about security or data, or easily missed by one reviewer.",
         "- Work for production: a change that takes effect on a live system without a further release (its config, flags or data), and CI or deploy files.",
         "Code that goes out with the next normal release is not meant.",
-        "one that this session opened, that the task names, or whose charter covers the job.",
-        "look for `.kumite/focus/` in each worktree of `git worktree list`.",
+        "- Work for an open focus folder (kumite's folder for a longer piece of work): one that this session opened, that the task names, "
+        "or whose charter covers the job.",
+        "To find the last kind, look for `.kumite/focus/` in each worktree of `git worktree list`.",
         "- A file that already has uncommitted work.",
         "The lane does not hold that work; if the job needs it, the agent asks first.",
         "- A repo whose rules ask for more, such as a separate copy or two reviews.",
@@ -71,14 +79,14 @@ RULES = {
         "Without an answer, stop.",
         "The work so far stays where it is.",
         "- Yes: the lane starts from the commit that step 4 of `kit/skills/kumite.md` names.",
-        "as a patch that the implementer applies (if it does not apply, stop and ask); the lane reviews all of it.",
+        "Your change goes into its brief as a patch that the implementer applies (if it does not apply, stop and ask); the lane reviews all of it.",
         "Say that the copy in the checkout stays and that the user removes it before they merge.",
         "- No: go on in the checkout, as the user wishes.",
         "The promised review still follows, and the report names the sign."),
     "What you give up, and the numbers": (
         "No copy of its own, no log, no written brief and no second look at the fixes.",
         "A mistake lands in your checkout.",
-        "one test of 6 small tasks with kit 0.1.15.",
+        "The kit maker ran one test of 6 small tasks with kit 0.1.15.",
         "Over the five tasks with complete runs, the mean cost per task was 0.37 dollars plain, 0.80 plain with one review and 3.10 with kumite.",
         "All finished runs were correct in each way.",
         "So no gain was seen from the lane on small tasks; that does not prove there is none.",
@@ -89,18 +97,31 @@ def flat(text):
     return " ".join(text.split())
 
 
+def first_difference(text, pieces):
+    """The first piece that `text` does not go on with, or the text left over after the last one."""
+    for number, piece in enumerate(pieces, 1):
+        if not (text + " ").startswith(piece + " "):
+            return "piece %d differs: %r; the page has: %r" % (number, piece, text[:len(piece) + 40])
+        text = text[len(piece) + 1:]
+    return "left over after the last piece: %r" % text
+
+
 class SmallJobsTests(unittest.TestCase):
+    def assert_whole(self, text, pieces):
+        text = flat(text)
+        self.assertTrue(text == " ".join(pieces), first_difference(text, pieces))
+
     def test_each_rule_stands_in_its_part(self):
-        # Wrong version: the page without the sentence, or with it in a part where the agent does not look for it.
-        parts = {part.split("\n", 1)[0]: flat(part.split("\n", 1)[1]) for part in TEXT.split("\n## ")[1:]}
-        self.assertEqual(list(parts), list(RULES))
-        for heading, phrases in RULES.items():
-            for phrase in phrases:
-                with self.subTest(rule=phrase[:60]):
-                    self.assertIn(phrase, parts[heading])
+        # Wrong version: a part with a sentence less, more, changed or in another place; or the same part twice.
+        parts = [part.partition("\n") for part in TEXT.split("\n## ")[1:]]
+        self.assertEqual([heading for heading, _, _ in parts], list(RULES))
+        for heading, _, text in parts:
+            with self.subTest(part=heading):
+                self.assert_whole(text, RULES[heading])
 
     def test_the_first_lines_say_where_the_work_happens(self):
-        self.assertIn("The agent works in your own checkout, as in a plain session; one review follows if a reviewer can run.", flat(TEXT.split("\n## ")[0]))
+        # Wrong version: a word above the first part that takes back where the work happens.
+        self.assert_whole(TEXT.split("\n## ")[0], ABOVE)
 
     def test_the_page_is_short_defines_your_change_once_and_gives_no_git_command_that_writes(self):
         # Wrong version: exact commit commands, each of which could take the user's own work into the commit.
@@ -114,12 +135,13 @@ class SmallJobsTests(unittest.TestCase):
                 self.assertIn(LINE, flat((ROOT / rel).read_text(encoding="utf-8") if (ROOT / rel).is_file() else ""))
 
     def test_the_other_pages_send_a_small_job_there(self):
-        for rel, phrase in (("README.md", "A [small job](docs/small-jobs.md) steps aside;"),
+        for rel, phrase in (("README.md", "A [small job](docs/small-jobs.md) steps aside; for two small changes use one quick lane."),
                             ("README.md", "## What you get When the work fits:"),
-                            ("docs/parts.md", "`docs/small-jobs.md`"),
+                            ("docs/parts.md", "How a small job runs when kumite steps aside: `docs/small-jobs.md`."),
                             ("docs/reference.md", "Two small changes get one quick lane; a single one steps aside (`docs/small-jobs.md`)."),
-                            ("docs/reference.md", "a task that changes files, done outside your own checkout unless kumite steps aside"),
-                            ("docs/reference.md", "a reviewed branch when the work fits")):
+                            ("docs/reference.md", "| `kumite` | a task that changes files, done outside your own checkout unless kumite steps aside | "
+                             "the route picked for you, a reviewed branch when the work fits, one next step; a documented fact from outside the repo goes "
+                             "to the researcher, only with the owner's word and only where the harness holds it to its web tools |")):
             with self.subTest(page=rel, phrase=phrase):
                 self.assertIn(phrase, flat((ROOT / rel).read_text(encoding="utf-8")))
 
