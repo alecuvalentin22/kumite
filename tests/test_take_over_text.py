@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_git  # noqa: E402,F401
 
 import hashlib
+import re
 import unittest
 from pathlib import Path
 
@@ -26,6 +27,29 @@ def between(text, first, after):
     if first not in text or after not in text.partition(first)[2]:
         raise AssertionError("not found: %r ... %r" % (first, after))
     return " ".join(text.partition(first)[2].partition(after)[0].split())
+
+
+def part(rel, heading):
+    """The text under the one heading that matches, up to the next of the same or a higher level; a heading in a fenced block is none."""
+    out, level, found, fenced = [], 0, 0, False
+    for line in read(rel).split("\n"):
+        fenced ^= line.startswith("```")
+        marks = 0 if fenced else len(line) - len(line.lstrip("#"))
+        if marks and re.fullmatch(heading, line):
+            level, found = marks, found + 1
+            continue
+        if marks and marks <= level:
+            level = 0
+        if level:
+            out.append(line)
+    if found != 1:
+        raise AssertionError("%s: %d headings %r" % (rel, found, heading))
+    return "\n".join(out)
+
+
+def blocks(text):
+    """Each paragraph, bullet and numbered step, whole and on one line."""
+    return [" ".join(block.split()) for block in re.split(r"\n\s*\n|\n(?=- |\d+\. )", text) if block.strip()]
 
 
 # The only changes to the skill since commit 9633950: (now, before). Every other word is as it was.
@@ -106,10 +130,22 @@ CHANGES = (
     '- A new lead logs the size of its context before the first read, after the start files and after the settling. '
     '`Context after settling` takes the place of `Context after take-over`, the name in older logs. '
     'There is no limit, and no tool checks it.')
+# (the part, what finds the claim there, the whole claim)
 NOT_VERIFIED = (
-    'the parts of `docs/hand-back.md` that the next lead reads only in their case, and the size of the context before the first read, after the start '
-    'files, after the settling and at a hand-back.',
-    'with all agents given as ended, and with the tool as it was before 0.1.16, when one call took longer.')
+    ('### New in 0.1.16', 'size of the context',
+        '- No live run of these rules is recorded, and no tool checks them: the parts of `docs/hand-back.md` that the next lead reads only in their '
+        'case, and the size of the context before the first read, after the start files and after the settling.'),
+    ('### New in 0.1.14', 'size of the context',
+        '- No live run of these rules is recorded, and no tool checks them: the spec read before the code, the promise as a fixed list, the process '
+        'group in the log, the stop of a run by its group, and the size of the context after a take-over and at a hand-back.'),
+    ('## handover', 'one call of `check` before each step',
+        'Each older marker that `log.md` does not cancel costs one call of `check` before each step. In one copied folder with many such markers, a '
+        'round of all calls took about 3.5 minutes (124 calls) before the entry of the group and about 16 seconds (37 calls) after it. This was '
+        'measured once, on one Mac, with all agents given as ended, and with the tool as it was before 0.1.16, when one call took longer. An agent '
+        'that was passed as `no-file` and has ended: with that state given by `--task`, one stop line `running` and no `- Settling:` or `- Settled:` '
+        'line on that agent, that stop line alone asks for no settlement and forbids nothing (a file that it wrote can still be named as `- Late '
+        'file`).'),
+)
 
 # The lines that a person copies, each with its own line end: `between` takes any white space for one space.
 CONTEXT_LINES = (
@@ -136,17 +172,19 @@ class CheaperTakeOverTests(unittest.TestCase):
         # Wrong versions: no order to read the part before the first call; a part of the page that is read always, or never.
         for path in SKILLS:
             with self.subTest(path=path):
-                self.assertEqual(between(read(path), "\nThe next lead:\n", "\n3. Agents: step 3 there.\n").partition(" 2. ")[2], STEP_2)
+                self.assertEqual(between(part(path, "### Hand-back"), "\nThe next lead:\n", "\n3. Agents: step 3 there.\n").partition(" 2. ")[2], STEP_2)
 
     def test_the_log_takes_the_size_of_the_context_at_four_moments(self):
         for path in SKILLS:
             with self.subTest(path=path):
-                self.assertEqual(between(read(path), "the last `Kit:` field counts. ", " One entry per step:"), LOG_LINES)
+                # Wrong version: the sentence in another part, where nobody who writes the log looks.
+                bullet = "".join(block for block in blocks(part(path, "## Focus folder")) if block.startswith("- `log.md`: "))
+                self.assertEqual(between(bullet, "the last `Kit:` field counts. ", " One entry per step:"), LOG_LINES)
 
     def test_the_template_keeps_each_field(self):
         for path in SKILLS:
             with self.subTest(path=path):
-                self.assertEqual(between(read(path), "\n## Goal\n", "\n```\n"), TEMPLATE)
+                self.assertEqual(between(part(path, "## Template"), "\n## Goal\n", "\n```\n"), TEMPLATE)
 
     def test_the_page_says_who_reads_it_and_when(self):
         self.assertEqual(between(read(PAGE), "# Hand-back: agents, results and runs with no result\n", "\n## "), HEAD)
@@ -154,28 +192,30 @@ class CheaperTakeOverTests(unittest.TestCase):
     def test_the_rules_for_before_the_first_call_stand_where_step_2_sends_each_lead(self):
         # Wrong version: a rule only in the later part, which a clean take-over does not read.
         self.assertEqual(between(read(PAGE), "\n## Before the first call\n", "\n## What `check` says is left to do\n"), FIRST_CALL)
-        later = between(read(PAGE), "\n## What `check` says is left to do\n", "\n## Tell the main session\n")
+        later = blocks(part(PAGE, "## What `check` says is left to do"))
         for sentence in LATER_PART:
             self.assertEqual(later.count(sentence), 1, sentence)
 
     def test_the_page_has_the_four_lines_on_the_context_and_names_the_old_one(self):
         page = read(PAGE)
         self.assertEqual(between(page + "\n<end>", "\n## The size of the context\n", "\n<end>"), CONTEXT)
-        self.assertEqual(page.count(CONTEXT_LINES), 1)      # wrong version: the four lines joined to one
+        self.assertEqual(part(PAGE, "## The size of the context").count(CONTEXT_LINES), 1)      # wrong version: the four lines joined to one
 
     def test_a_start_of_a_process_looks_for_a_later_lead_first(self):
         # Wrong version: step 7 starts again once the pid is gone, though a later lead ran it already.
-        self.assertTrue(between(read(PAGE), "\n5. Results come by file only", " The output of a process counts only if").endswith(
+        steps = blocks(part(PAGE, "### When .* read before step 2 goes on, results"))
+        self.assertEqual([before for before, step in zip(steps, steps[1:]) if step.startswith("7. ")], [
             'Before step 7 starts anything again, read the paragraph "This goes before step 6" below: was it run again by a later lead already? '
-            'Then it is not started again. 7.'))
+            'Then it is not started again.'])
 
     def test_not_verified_follows(self):
-        page = read("docs/not-verified.md")
-        for sentence in NOT_VERIFIED:
-            self.assertEqual(page.count(sentence), 1, sentence)
+        # Wrong versions: the new limits under an old version, a live run claimed, 3.5 seconds for 3.5 minutes.
+        for heading, mark, claim in NOT_VERIFIED:
+            with self.subTest(heading):
+                self.assertEqual([block for block in blocks(part("docs/not-verified.md", re.escape(heading))) if mark in block], [claim])
 
     def test_the_changelog_says_it_and_no_more(self):
-        self.assertEqual(between(read("CHANGELOG.md"), "\n- **Changed: a new lead takes over ", "\n- `kit/skills` and `kit/agents` without"), CHANGES)
+        self.assertEqual(between(part("CHANGELOG.md", r"## \[?0\.1\.16\b.*"), "\n- **Changed: a new lead takes over ", "\n- `kit/skills` and `kit/agents` without"), CHANGES)
 
 
 if __name__ == "__main__":
