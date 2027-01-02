@@ -51,6 +51,7 @@ check: 0 when the answers are YES or DONE, then YES; else 1 (NO STOP too). stopl
 brief: 0 normal, 1 recovery. A next.md over 4096 bytes, or one that cannot be read, is a note only; mark refuses one over 6144.
 """
 import argparse
+import bisect
 import copy
 import hashlib
 import json
@@ -242,12 +243,12 @@ class Entry:
         self.last = last
         self.lines = [line.strip(" ") for line in lines]      # as `focus_check` splits them, less the head
         self.settling = [found for found in map(SETTLE.fullmatch, self.lines) if found]
+        others = [focus_check.FIELD.match(line.strip()) for line in self.lines if not SETTLE.fullmatch(line)]
+        self.bare = all(found.group(1).strip() in ("Intent", "Result") for found in others if found)
 
     def resumes(self, ids):
         """True for an entry with a line on one of these ids and no other fields than Intent and Result."""
-        others = [focus_check.FIELD.match(line.strip()) for line in self.lines if not SETTLE.fullmatch(line)]
-        return (any((found["resume"] or found["state"] or found["none"]) in ids for found in self.settling)
-                and all(found.group(1).strip() in ("Intent", "Result") for found in others if found))
+        return self.bare and any((found["resume"] or found["state"] or found["none"]) in ids for found in self.settling)
 
     def ranges(self):
         return [tuple(map(int, found.groups())) for found in map(LATE_RANGE.fullmatch, self.lines) if found]
@@ -269,6 +270,10 @@ class Log:
         rows, ends = text.splitlines(), [e.line - 1 for e in parsed[1:]] + [None]
         self.entries = [Entry(e, head, max(head, after - 1), rows[e.line:end])
                         for e, head, after, end in zip(parsed, heads, heads[1:] + [self.total + 1], ends)]
+        # kept for the questions of each marker
+        self.firsts = [e.first for e in self.entries]
+        self.filled = [n for n in range(1, self.total + 1) if not self.blank(n)]
+        self.hashed = bool(parsed) and rows[parsed[0].line - 1].startswith("#")
 
     def sha(self, count):
         """The sha256 of the first `count` lines, None if there are fewer."""
@@ -291,7 +296,10 @@ class Log:
 
     def last_marked(self, count):
         """The number of the last entry in the first `count` lines, None if there is none."""
-        entries = focus_check.read_log(b"".join(self.raw[:count]).decode("utf-8"))[0]
+        if self.hashed:     # a beginning with no Intent yet is read in the other form
+            entries = focus_check.read_log(b"".join(self.raw[:count]).decode("utf-8"))[0]
+        else:               # no `##` entry holds an Intent, so each beginning is read in the form of the whole
+            entries = self.entries[:bisect.bisect_right(self.firsts, count)]
         return entries[-1].number if entries else None
 
     def after(self, count):
@@ -302,7 +310,8 @@ class Log:
         own, other = set(), set()       # a line can be of two entries: `focus_check` also splits at a lone carriage return
         for e in self.after(count):
             (own if resume(e) else other).update(range(e.first, e.last + 1))
-        return [n for n in range(count + 1, self.total + 1) if n not in own - other and not self.blank(n)]
+        own -= other
+        return [n for n in self.filled[bisect.bisect_right(self.filled, count):] if n not in own]
 
 
 # -- the marker --------------------------------------------------------------
@@ -641,13 +650,17 @@ def cut(state):
     return state == "interrupted" or "unknown" in state
 
 
-def stop_lines(text, number, older=False):
-    """The stop lines of one marker, in the order of the file; with `older` also those of the markers before it."""
-    found = []
-    for line in plain(text).split("\n"):
-        match = STOP_LINE.fullmatch(line.rstrip("\r"))
-        if match and (int(match.group(2)) == number or older and int(match.group(2)) < number):
-            found.append(StopLine(match.group(1) == "old lead stopped", match.group(3)))
+def stop_lines(text, number, older=False, kept=None):
+    """The stop lines of one marker, in the order of the file; with `older` also those of the markers before it. `kept`
+    holds, for this one text, the lines in the form of a stop line and what each that was asked for says."""
+    found, kept = [], {} if kept is None else kept
+    if "matches" not in kept:
+        kept["matches"] = [m for m in (STOP_LINE.fullmatch(line.rstrip("\r")) for line in plain(text).split("\n")) if m]
+    for match in kept["matches"]:
+        if int(match.group(2)) == number or older and int(match.group(2)) < number:
+            if match not in kept:
+                kept[match] = StopLine(match.group(1) == "old lead stopped", match.group(3))
+            found.append(kept[match])
     return found
 
 
@@ -909,7 +922,12 @@ class View:
         return [Reason("hash", "log.md: the first %d lines do not have the saved sha256" % count)]
 
     def stops(self, marker, older=False):
-        return stop_lines(self.inbox, marker.number, older) if marker.number is not None else []
+        if marker.number is None:
+            return []
+        kept = vars(self).setdefault("stops_kept", {})      # the inbox is read once
+        if (marker.number, older) not in kept:
+            kept[marker.number, older] = stop_lines(self.inbox, marker.number, older, kept)
+        return kept[marker.number, older]
 
     def late(self, marker):
         """The lines after the marker's count, less the resume entries for an agent of the marker or its stop lines."""
