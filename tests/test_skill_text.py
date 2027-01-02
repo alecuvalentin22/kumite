@@ -218,7 +218,7 @@ HAND_BACK_PAGE = "docs/hand-back.md"
 CLEAN_UP_PAGE = "docs/clean-up.md"
 ROUNDS_PAGE = "docs/review-rounds.md"
 RARE_PAGE = "docs/rare-cases.md"
-MOVED_STEPS = (3, 5, 6)      # of "The next lead": they stand whole on HAND_BACK_PAGE, the skill says when to read them
+MOVED_STEPS = (3, 5, 6, 7)      # of "The next lead": they stand whole on HAND_BACK_PAGE, the skill says when to read them
 
 
 def moved_step(number):
@@ -228,6 +228,16 @@ def moved_step(number):
     return line
 
 
+ANSWER_FILES = 'what "Answer files" there asks'      # in step 4: what it asks stands on the page
+
+
+def answer_files():
+    """What step 4 says of each answer file: it stands on the page."""
+    page = section(read_kit(HAND_BACK_PAGE), "## The next lead")
+    line, = [ln for ln in page.splitlines() if ln.startswith("Answer files. ")]
+    return line.removeprefix("Answer files. The correction entry of step 4 says of each answer file the marker names ").removesuffix(".")
+
+
 def whole_hand_back():
     """The part "Hand-back" as a next lead reads it: the skill, with each pointer replaced by the step on the page."""
     before, after = section(read_kit("kit/skills/handover.md"), HAND_BACK).split("\nThe next lead:\n")
@@ -235,6 +245,8 @@ def whole_hand_back():
     for number in MOVED_STEPS:
         at, = [i for i, ln in enumerate(lines) if ln.startswith("%d. " % number)]
         lines[at] = moved_step(number)
+    at, = [i for i, ln in enumerate(lines) if ANSWER_FILES in ln]
+    lines[at] = lines[at].replace(ANSWER_FILES, answer_files())
     return before + "\nThe next lead:\n" + "\n".join(lines)
 
 
@@ -2596,17 +2608,20 @@ class WorkerRulesTests(unittest.TestCase):
 
 
 class HandBackPageTests(unittest.TestCase):
-    """Steps 3, 5 and 6 of the next lead stand on docs/hand-back.md, word for word as they stood in handover.md before the move, but for ADDED."""
+    """Steps 3, 5, 6 and 7 of the next lead, and the answer files of step 4, stand on docs/hand-back.md, word for word as they stood in handover.md before the move, but for ADDED."""
 
-    WHEN = "When the marker or `next.md` names an agent or a process"
+    WHEN = "When the marker, `next.md` or a line of `check` names an agent or a process"
     POINTERS = {
         3: "3. Agents: step 3 there.",
         5: "5. Results: step 5 there.",
-        6: "6. A run that ended with no result: before it handles one it reads step 6 there."}
+        6: "6. A run that ended with no result: before it handles one it reads step 6 there.",
+        7: "7. Processes: step 7 there."}
     MOVED_SHA256 = {      # of the line of each step in kit/skills/handover.md before the move, without its newline
         3: "5faef798089ce2e81a530329caab6e400d6c8b4ab9f724a35f2d5e3f0c1f97d1",
         5: "1e906e808fdeca83e542fec01ad0c394fc906deab9fd14bb6b6c5e180896a761",
-        6: "c7289b2e50a23207e855eb7eda587fdea4bcedee1caa8e10ad3b76d6ae54d46c"}
+        6: "c7289b2e50a23207e855eb7eda587fdea4bcedee1caa8e10ad3b76d6ae54d46c",
+        7: "adacd5d629b868f75e2f83411f5423eb8fc40bcba7361fa2fb7d09ef6ca1c12c"}
+    STEP_4_SHA256 = "18217142945589f2906e766493a7ca2ccbc63f714bc1fee644e54b535b87fcc1"      # the same, of step 4 with its answer files
     ADDED = {6: " with one older than a stop line of this or an older hand-back that shows the wrapper running,"}      # words put in since, each once
 
     def test_the_moved_steps_lost_no_word(self):
@@ -2617,17 +2632,25 @@ class HandBackPageTests(unittest.TestCase):
                 step = step.replace(added, "")
             self.assertEqual(hashlib.sha256(step.encode("utf-8")).hexdigest(), self.MOVED_SHA256[number], number)
 
+    def test_step_4_lost_no_word_when_its_answer_files_moved(self):
+        # Wrong version: step 4 without its pointer, so nothing says what the correction entry holds of each answer file.
+        there, = [ln for ln in section(read_kit("kit/skills/handover.md"), HAND_BACK).split("\nThe next lead:\n")[1].splitlines() if ln.startswith("4. ")]
+        self.assertEqual(there.count("says of each answer file the marker names " + ANSWER_FILES), 1)
+        step, = [ln for ln in whole_hand_back().split("\nThe next lead:\n")[1].splitlines() if ln.startswith("4. ")]
+        self.assertEqual(hashlib.sha256(step.encode("utf-8")).hexdigest(), self.STEP_4_SHA256)
+
     def test_the_skill_says_when_each_must_be_read_and_keeps_every_number(self):
         steps = section(read_kit("kit/skills/handover.md"), HAND_BACK).split("\nThe next lead:\n")[1].split("\n\n")[0].splitlines()
         self.assertEqual([ln.split(". ")[0] for ln in steps], ["1", "2", "3", "4", "5", "6", "7"])
         for number, line in self.POINTERS.items():
             self.assertEqual(steps[number - 1], line)
         # Wrong version: read only at the first settling or the first result, so a hand-back with only running agents never opens the page.
-        self.assertTrue(steps[1].startswith("2. " + self.WHEN + ", it first reads steps 3 and 5 in `<kit>/docs/hand-back.md`. "), steps[1])
+        self.assertTrue(steps[1].startswith("2. " + self.WHEN + ", it first reads steps 3, 5 and 7 and \"Answer files\" in `<kit>/docs/hand-back.md`. "
+                                            "Before its first call of `check` it reads \"Before the first call\" there; "), steps[1])
 
     def test_the_page_says_the_same_condition_as_the_skill(self):
         headings = [ln for ln in read_kit(HAND_BACK_PAGE).splitlines() if ln.startswith("### ")]
-        self.assertEqual(headings, ["### " + self.WHEN + ": read before step 2, agents", "### " + self.WHEN + ": read before step 2, results",
+        self.assertEqual(headings, ["### " + self.WHEN + ": read before step 2 goes on, agents", "### " + self.WHEN + ": read before step 2 goes on, results",
                                     "### Before it handles a run that ended with no result"])
 
     def test_the_parts_page_names_it(self):
@@ -2892,10 +2915,10 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
         page = read_kit("docs/hand-back.md")
         part = lambda first, after: " ".join(page.partition(first)[2].partition(after)[0].split())       # noqa: E731
         head = part("# Hand-back: agents, results and runs with no result\n", "\n## ")
-        self.assertIn('The next lead reads "What `check` says is left to do" before its first call of `check`; the main session reads "Tell the main '
-                      'session" when a line of `check` names it.', head)
+        self.assertIn('The next lead reads "Before the first call" before its first call of `check`, and the other parts only when their case is there: '
+                      'steps 2 and 6 of the skill name the cases. The main session reads "Tell the main session" when a line of `check` names it.', head)
         # right behind step 3: an ordinary failure goes from there to the ladder, which knows no look at the work already done
-        self.assertEqual(part(moved_step(3), "\n### "), 'Before a retry of that ladder, or any other new start in step 3, the look at the work already done comes '
+        self.assertEqual(part(moved_step(3), "\n### "), 'Before a retry of that ladder, any other new start in step 3, or a new start in step 7, the look at the work already done comes '
                          'first: the paragraph "This goes before step 6" below. An entry with a line that settles an agent holds no other field than '
                          "`- Intent:` and `- Result:`, so no `- Kit:`. `- Kit:` stands in the first entry after it that settles nothing.")
         self.assertTrue(self.one_line(read_kit("kit/skills/handover.md"), "- `log.md`: ").startswith(
@@ -2960,8 +2983,9 @@ class HandoverTextAfterTheToolTests(unittest.TestCase):
                       "Open the rest only at the step that needs it.", read)
         focus = section(text, "## Focus folder")
         # Wrong version: the size after the take-over only, so nobody sees how far a lead grew.
-        self.assertIn('After a take-over also the plain line `Context after take-over: <size the harness shows, else '
-                      '"not known">`, and in the last entry before the marker `Context at hand-back: <the same>`.', self.one_line(focus, "- `log.md`"))
+        self.assertIn('After a take-over also the plain lines `Context before first read: <size the harness shows, else '
+                      '"not known">`, `Context after start files: <the same>` and `Context after settling: <the same>`, each noted at its time, logged after the '
+                      'settling, and in the last entry before the marker `Context at hand-back: <the same>`.', self.one_line(focus, "- `log.md`"))
         self.assertIn("the exit condition (stop even if the goal is unmet)", self.one_line(focus, "- `charter.md`"))
         self.assertIn("`mark` and `check` note a longer `next.md`; `mark` refuses above 6 KB", self.one_line(focus, "- Size:"))
         self.assertIn("Detail of closed rows goes to `log.md`; leave references.", self.one_line(focus, "- Size:"))

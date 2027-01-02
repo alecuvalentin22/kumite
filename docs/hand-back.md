@@ -1,27 +1,35 @@
 # Hand-back: agents, results and runs with no result
 
-`kit/skills/handover.md` ("Hand-back", "The next lead") points here from its steps 2, 3, 5 and 6. This page holds steps 3,
-5 and 6 whole, with the same numbers. Steps 1, 2, 4 and 7 stand only in the skill, and "step 4" below means that one.
+`kit/skills/handover.md` ("Hand-back", "The next lead") points here from its steps 2 to 7. This page holds steps 3, 5, 6
+and 7 whole, with the same numbers, and of step 4 the part "Answer files". Steps 1 and 2 and the rest of step 4 stand only in
+the skill, and "step 4" below means that one.
 It is text for people and agents: no tool checks it.
-The parts "Name a background run", "Stop a run" and "The size of the context" are for each lead. The next lead reads "What
-`check` says is left to do" before its first call of `check`; the main session reads "Tell the main session" when a line of
-`check` names it.
+The parts "Name a background run", "Stop a run" and "The size of the context" are for each lead. The next lead reads "Before the
+first call" before its first call of `check`, and the other parts only when their case is there: steps 2 and 6 of the skill name
+the cases. The main session reads "Tell the main session" when a line of `check` names it.
 
 ## The next lead
 
-### When the marker or `next.md` names an agent or a process: read before step 2, agents
+### When the marker, `next.md` or a line of `check` names an agent or a process: read before step 2 goes on, agents
 
 3. Agents. For each listed agent it reads the state itself, from the harness or the end of the transcript, not only its result file. Then it settles each that a stop line shows `interrupted` or `unknown`. A `no-file` agent of these that ended before its final answer, with no ordinary failure (out of turns, a tool or model error) and no new start under a fresh tag or run number: log its `Settling` line, resume it at once by its id with only the message `go on`, read its state again, log its `resumed` line if it runs. The agent keeps its row in `next.md`, with the wait "state of <id>". A `Settling` with no `Settled` after it is finished the same way, with a new message only if it still shows ended. One that still runs gets its `resumed` line and no message. A resume is not a start: no new tag, run number or charge. Every other of these gets its `not resumed` line, or step 6's alone; an ordinary failure takes the ladder (`conduct.md`, "When something goes wrong"), and so does a `no-file` agent not of these that ended before its final answer. An agent whose state nobody can read keeps its row and its wait; nothing is started or resumed for it, and the main session is told. An agent that this read shows running, and no stop line `interrupted` or `unknown`, gets one message, only where the harness can: report to the next lead (a repeat after a restart is allowed: it starts nothing). A result by file stays as it is. The old lead's id never gets a message.
 
-Before a retry of that ladder, or any other new start in step 3, the look at the work already done comes first: the paragraph
-"This goes before step 6" below.
+Before a retry of that ladder, any other new start in step 3, or a new start in step 7, the look at the work already done comes
+first: the paragraph "This goes before step 6" below.
 
 An entry with a line that settles an agent holds no other field than `- Intent:` and `- Result:`, so no `- Kit:`. `- Kit:` stands
 in the first entry after it that settles nothing.
 
-### When the marker or `next.md` names an agent or a process: read before step 2, results
+### When the marker, `next.md` or a line of `check` names an agent or a process: read before step 2 goes on, results
 
 5. Results come by file only, except from a `no-file` agent: its result counts when it returns, or when a state read (step 3, before each new start, or when the session resumes) shows its final answer, which the lead takes from the end of the transcript; it is saved only after step 4. With only such waits open at its turn's end, the lead tells the main session the ids and stops; it does not poll.
+
+Answer files. The correction entry of step 4 says of each answer file the marker names whether it is no result (exit code 124 or above 128, whatever the file holds: `spar.md`, step 2) or a run of step 6, else open (no `.exit`, no number in it, or its spellings name two files), saved (only as `check` judges it) or `no valid review` (missing or empty).
+
+Before step 7 starts anything again, read the paragraph "This goes before step 6" below: was it run again by a later lead already?
+Then it is not started again.
+
+7. The output of a process counts only if every stop line of the marker shows it `finished before the stop`; else the step goes back in `next.md` and starts again once `ps -p <pid>` shows no process.
 
 ### Before it handles a run that ended with no result
 
@@ -33,6 +41,15 @@ there, it is not run again, and the log says what was found. If none of it is th
 there, or it cannot be seen whether the work was done, the main session decides before any run. It holds also where `brief` or
 `check` prints `recover:`, or one of them or `focus_doctor.py` orders a new start. Before a new start for an older marker's agent
 or process, read in `log.md` whether a later lead ran it again already: if so, it is not started again.
+
+## Before the first call
+
+Each next lead reads this part before its first call of `check`, also when the marker and `next.md` name no agent and no process.
+
+- A state given as `unreadable` is taken as it is, also when the agent could have been read. Give it only for an agent that cannot be
+  found or read.
+- `nothing that check can see` speaks of the correction entry and the rename only. A `recover:` line above it still holds.
+- An earlier rename with no Result: no line of `check` shows it. Name it to the owner.
 
 ## What `check` says is left to do
 
@@ -59,8 +76,7 @@ Follow the printed lines where they differ from the order in this text. The firs
 For that name, cases 7 and 8 say to rename nothing if the log cancels a `HANDED-BACK` below the lines that a judged marker counts.
 In case 8 this line then stands alone.
 
-A state given as `unreadable` is taken as it is, also when the agent could have been read. Give it only for an agent that cannot be
-found or read.
+How a state given as `unreadable` is taken, and when to give it: "Before the first call".
 
 If something cannot be read or judged (exit 2), a line beside the error says to write and rename nothing. After a failed `ps` case 1
 says it below the answers. A usage error has no such line.
@@ -80,7 +96,7 @@ What these lines do not see:
 - in the part for the main session: what the call for a marker that `log.md` cancels would print, such as a missing stop line;
 - a second `HANDED-BACK` for the same entry: an old success line in `inbox.md` that fits it counts for it.
 
-`nothing that check can see` speaks of the correction entry and the rename only. A `recover:` line above it still holds.
+What `nothing that check can see` does not speak of: "Before the first call".
 
 ## Tell the main session
 
@@ -272,10 +288,16 @@ A background run has a pid and a process group. The lead logs both, at the lates
 
 ## The size of the context
 
-A new lead logs the size of its context twice: once after the take-over, and once in its hand-back, in the last entry
+A new lead notes the size of its context three times at its take-over: before it opens the first file that its brief names,
+after it has read all four start files (`charter.md`, `next.md`, and `log.md` and `inbox.md`, each from the line on that the
+brief of `lead_handover.py brief` names), and after the settling, when the second answer of `check` is `YES` after the rename.
+It logs these three together, in its first entry after the settling. The fourth stands in its hand-back, in the last entry
 before the marker. Each is a plain line of its own, above the `- Intent:` line:
 
-    Context after take-over: <size the harness shows, else "not known">
+    Context before first read: <size the harness shows, else "not known">
+    Context after start files: <size the harness shows, else "not known">
+    Context after settling: <size the harness shows, else "not known">
     Context at hand-back: <size the harness shows, else "not known">
 
-There is no limit for either, and no tool checks them.
+`Context after settling` takes the place of `Context after take-over`, the name in older logs. There is no limit for any of them,
+and no tool checks them.
