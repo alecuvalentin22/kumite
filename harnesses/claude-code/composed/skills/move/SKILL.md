@@ -3,7 +3,7 @@ name: move
 description: Pause the work, go on from a start file in another chat, or take up a newer kumite in this one. The session reads by hand; no tool looks at an open pause.
 ---
 
-Loaded kit: 0.1.15
+Loaded kit: 0.1.16
 
 # Move
 

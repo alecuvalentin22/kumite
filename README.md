@@ -6,7 +6,7 @@
 
 [![ci](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml/badge.svg)](https://github.com/alecuvalentin22/kumite/actions/workflows/ci.yml)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
-![version 0.1.15](https://img.shields.io/badge/version-0.1.15-informational.svg)
+![version 0.1.16](https://img.shields.io/badge/version-0.1.16-informational.svg)
 
 kumite is a multi-agent workflow for AI coding agents such as Claude Code. A lead plans, an implementer writes the change in its own git worktree, and a separate reviewer does the code review before you merge. A context guard warns the agent as a long session fills its context window: the warning goes into the session, as a line that the agent reads.
 

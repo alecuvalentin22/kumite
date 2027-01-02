@@ -3,7 +3,7 @@ name: implementer
 description: Does one bounded piece of work from a brief, inside its own worktree.
 ---
 
-Loaded kit: 0.1.15. Put "Loaded kit: 0.1.15" first in your answer, on its own line.
+Loaded kit: 0.1.16. Put "Loaded kit: 0.1.16" first in your answer, on its own line.
 
 ## Role
 

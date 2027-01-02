@@ -3,7 +3,7 @@ name: reviewer
 description: Read-only final reviewer that judges a change against its brief and answers with labelled findings.
 ---
 
-Loaded kit: 0.1.15. Put "Loaded kit: 0.1.15" first in your answer, on its own line.
+Loaded kit: 0.1.16. Put "Loaded kit: 0.1.16" first in your answer, on its own line.
 
 ## Role
 

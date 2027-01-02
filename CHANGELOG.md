@@ -2,7 +2,7 @@
 
 All notable changes are listed here, in the keep-a-changelog style.
 
-## 0.1.16 - not released yet
+## [0.1.16] - 2027-01-02
 
 - **Changed: kumite steps aside for a small job, and the work then happens in your own checkout.** A small job is one change in one repo, a few dozen lines, with one known check, and not risky. One line says so first. One fresh reviewer then checks the change against your request, of another model family only if you allowed that; if none can run, the line says so. CI on a pull request and a person's review are no longer asked for.
 - To get the lane (an own worktree, a brief, a log and the full review), write "kumite full". Risky work, production, CI and deploy files, doubt, an open focus folder, files with uncommitted work and a repo with stricter rules never count as a small job. If a job grows, the agent names it, offers the lane and waits. The whole rule: `docs/small-jobs.md`.
