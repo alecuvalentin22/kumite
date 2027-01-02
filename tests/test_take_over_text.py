@@ -123,9 +123,13 @@ CHANGES = (
     'before (the middle of five, Python 3.14). '
     'Answers, exit codes and refusals are as before. '
     'The next lead still calls `check` for each marker that the log does not cancel, before its first write, before the rename and before its first start. '
-    '- After a hand-back with no agent, no process, no run with no result and no line that refuses a step, the next lead reads only the short part '
-    '"Before the first call" of `docs/hand-back.md` to take over. '
-    'Steps 2 and 6 of `handover.md`, "The next lead", name the cases that send it to the other parts. '
+    '- After a hand-back the next lead reads only the short part "Before the first call" of `docs/hand-back.md` to take over, if the marker, '
+    '`next.md` and the lines of `check` name no agent and no process, no run ended with no result, and no call of `check` ends with exit 2 or '
+    'prints a line that forbids a step. Else it also reads the parts for its case. An agent or a process is named: the two parts "When the '
+    'marker, `next.md` or a line of `check` names an agent or a process: read before step 2 goes on", one on agents and one on results. A run '
+    'ended with no result: "Before it handles a run that ended with no result". Exit 2 or a line that forbids: "What `check` says is left to do". '
+    'Steps 2 and 6 of `handover.md`, "The next lead", name these cases. The main session reads "Tell the main session" when a line of `check` '
+    'names it. "Name a background run", "Stop a run" and "The size of the context" are for each lead. '
     'Step 7, on processes, and the part of step 4 on answer files moved to that page, word for word. '
     '- A new lead logs the size of its context before the first read, after the start files and after the settling. '
     '`Context after settling` takes the place of `Context after take-over`, the name in older logs. '
@@ -215,7 +219,7 @@ class CheaperTakeOverTests(unittest.TestCase):
                 self.assertEqual([block for block in blocks(part("docs/not-verified.md", re.escape(heading))) if mark in block], [claim])
 
     def test_the_changelog_says_it_and_no_more(self):
-        self.assertEqual(between(part("CHANGELOG.md", r"## \[?0\.1\.16\b.*"), "\n- **Changed: a new lead takes over ", "\n- `kit/skills` and `kit/agents` without"), CHANGES)
+        self.assertEqual(between(part("CHANGELOG.md", r"## \[?0\.1\.16\b.*"), "\n- **Changed: a new lead takes over ", "\n- After a change of design the lead lists "), CHANGES)
 
 
 if __name__ == "__main__":
