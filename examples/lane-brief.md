@@ -32,8 +32,11 @@ Do not edit any other file.
 ## Check
 
 ```
-python3 -m unittest discover -s tests -p test_cli_version.py -q
+/usr/local/bin/python3.14 -m unittest discover -s tests -p test_cli_version.py -q
 ```
+
+Programs that the check starts use the same interpreter, `/usr/local/bin/python3.14`.
+Repeats: none, no test here depends on time, order or parallel work.
 
 ## Done means
 

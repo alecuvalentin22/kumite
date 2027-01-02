@@ -50,6 +50,20 @@ The lead changes no label. If a finding seems to be labelled against the list, t
 
 A reviewer's agreement does not allow a weaker test. Only the brief does.
 
+### A search for missing tests
+
+Whoever looks for one more missing test may always think of one. So the search has an end that is written down first.
+
+- Before the search starts, the lead writes its set: a finite list of the behaviours and the plausible wrong versions to
+  try. The lead also writes where the search ends: when the list is worked through once, or after a stated number.
+- A test for something outside the set that is thought of later is a nit. It is listed for later and starts no new round
+  and no new run.
+- The set is fixed before the search, and it stays as it is.
+- Five things are outside the cut-off, so they always count: a fault of the program itself; a test or check that passes on
+  a wrong result; a loss of data; a `must` line or a stated case with no test; coverage that the repo or the brief requires.
+- A forgotten behaviour that is one of these five is named to whoever decides.
+- A cut-off closes no open finding.
+
 ### The review of a mend
 
 A mend is a fix after a review. Its review covers the open findings and the lines that the mend changed. It also covers
@@ -150,6 +164,30 @@ order is then:
 
 It is due in a small unit with one reviewer too: work whose class of finding came back twice is no small job any more.
 This reading is no review and counts as no round and no reading in the table above. The commit still needs its own review.
+The readers give only what step 3 names.
+
+### The old findings after a new design
+
+A new design may seem to make old findings disappear. Some of them may still be there, in another place.
+
+- After a change of design the lead lists every open finding of all earlier readings of the unit by its number, also those
+  that the new design seems to make disappear. The lead checks each one against the new head.
+- Each row has the number, the finding, closed or open, and the evidence: file and line at the new head, or a test and its
+  output.
+- A count closes nothing: "9 of 9 are gone" is no evidence.
+- A finding with no evidence stays open.
+- The list goes into the next review brief, and the reviewer answers each number.
+- Only a reviewer closes a finding. Until then "closed" in a row is what the lead claims.
+
+A made-up example, after the upload was moved into a queue:
+
+| Number | Finding | Closed or open | Evidence at the new head |
+|---|---|---|---|
+| 2 | a failed upload is reported as done | closed | `test_failed_upload`: `1 test, OK`; it expects the exit status 1 |
+| 5 | the upload script tries again without end | open | the script is gone, but the loop at `app/queue.py:40` has no limit either |
+| 6 | two uploads can write the same file | open | none yet |
+
+Number 5 looks gone, because its file is gone. The fault moved into the new file.
 
 ### A finding that comes back
 

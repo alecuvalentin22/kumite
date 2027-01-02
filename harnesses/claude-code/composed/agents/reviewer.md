@@ -58,7 +58,7 @@ When the change is a checker (code whose answer is "pass" or "safe": a gate, a g
 
 ## Peer findings
 
-Answer every `Pn` of a spar brief as it says; one left out is no answer.
+Answer every `Pn` of a spar brief as it says; one left out is no answer. After redesign, answer every finding's number.
 
 ## Answer format
 

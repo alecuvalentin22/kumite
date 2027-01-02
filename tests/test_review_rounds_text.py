@@ -256,15 +256,15 @@ class NewDesignTests(TextCase):
         # Wrong versions: tests first; a verdict, so that the reading passes for a review; a reading that counts as a round.
         self.has(line("kit/skills/quick-lane.md", "**Recurring class.**"),
                  "Before any test or text is built on the new design, both reviewers (one, with one family) read it: the changed code or "
-                 "the decision, what it promises, the evidence so far. They give only counterexamples, simpler forms and weak points of "
-                 "the evidence, no verdict. It is no review and no round.")
+                 "the decision, what it promises, the evidence so far. Then list every open finding with evidence: `<kit>/%s`." % PAGE)
         self.has(part(PAGE, "### A new design after the second return"), "asks for a new design when a class of finding comes back a second time. The order is then: 1. The design is changed, or the promise is narrowed by the owner. "
                  "2. Both reviewers read it. Where only one model family is there, one reads it. They get the changed code or the decision, "
                  "what it promises, and the evidence so far. "
                  "3. They answer with counterexamples, simpler forms and weak points of the evidence. They give no verdict. "
                  "4. Tests and texts are built after that.",
                  "It is due in a small unit with one reviewer too: work whose class of finding came back twice is no small job any more. "
-                 "This reading is no review and counts as no round and no reading in the table above. The commit still needs its own review.")
+                 "This reading is no review and counts as no round and no reading in the table above. The commit still needs its own review. "
+                 "The readers give only what step 3 names.")
         self.has(part("kit/agents/reviewer.md", "## Answer format"),
                  "A design reading whose brief says `no verdict` has no verdict line, labels or pattern line. "
                  "Any other keeps the whole format and ends with exactly one final line, either:")
@@ -276,6 +276,54 @@ class NewDesignTests(TextCase):
         self.has(part("docs/quick-lane.md", "## Rounds"),
                  "A class of finding that comes back a second time gets a design question, not another case fix, and both reviewers "
                  "read the new design before tests or texts are built on it.")
+
+
+class AfterRedesignTests(TextCase):
+    """Each old finding is answered by its number; the search for missing tests has an end; a run counts once."""
+    # The parts are compared whole: a rule that is gone, moved, turned round or taken back by an added sentence fails.
+
+    def test_each_old_finding_is_walked_by_number_against_the_new_head(self):
+        self.assertEqual(part(PAGE, "### The old findings after a new design"),
+                         "A new design may seem to make old findings disappear. Some of them may still be there, in another place. - "
+                         "After a change of design the lead lists every open finding of all earlier readings of the unit by its "
+                         "number, also those that the new design seems to make disappear. The lead checks each one against the new "
+                         "head. - Each row has the number, the finding, closed or open, and the evidence: file and line at the new "
+                         'head, or a test and its output. - A count closes nothing: "9 of 9 are gone" is no evidence. - A finding with '
+                         "no evidence stays open. - The list goes into the next review brief, and the reviewer answers each number. - "
+                         'Only a reviewer closes a finding. Until then "closed" in a row is what the lead claims. A made-up example, '
+                         "after the upload was moved into a queue: | Number | Finding | Closed or open | Evidence at the new head | "
+                         "|---|---|---|---| | 2 | a failed upload is reported as done | closed | `test_failed_upload`: `1 test, OK`; "
+                         "it expects the exit status 1 | | 5 | the upload script tries again without end | open | the script is gone, "
+                         "but the loop at `app/queue.py:40` has no limit either | | 6 | two uploads can write the same file | open | "
+                         "none yet | Number 5 looks gone, because its file is gone. The fault moved into the new file.")
+        self.has(part("kit/agents/reviewer.md", "## Peer findings"), "After redesign, answer every finding's number.")
+
+    def test_a_search_for_missing_tests_has_a_fixed_set_and_an_end(self):
+        self.assertEqual(part(PAGE, "### A search for missing tests"),
+                         "Whoever looks for one more missing test may always think of one. So the search has an end that is written "
+                         "down first. - Before the search starts, the lead writes its set: a finite list of the behaviours and the "
+                         "plausible wrong versions to try. The lead also writes where the search ends: when the list is worked through "
+                         "once, or after a stated number. - A test for something outside the set that is thought of later is a nit. It "
+                         "is listed for later and starts no new round and no new run. - The set is fixed before the search, and it "
+                         "stays as it is. - Five things are outside the cut-off, so they always count: a fault of the program itself; "
+                         "a test or check that passes on a wrong result; a loss of data; a `must` line or a stated case with no test; "
+                         "coverage that the repo or the brief requires. - A forgotten behaviour that is one of these five is named to "
+                         "whoever decides. - A cut-off closes no open finding.")
+
+    def test_a_run_counts_once_and_the_interpreter_has_its_full_path(self):
+        self.assertEqual(part("docs/quick-lane.md", "## Runs of the check"),
+                         "- A test run counts once. Repeats are only for a test whose result depends on time, order or parallel work, "
+                         "and their number is written down before the first run. - The run on each interpreter and the runs that the "
+                         "repo's own gate asks for are no repeats. - A red run is looked at before any new run. A test that is red "
+                         "once and green once is a finding, never a pass by repeating. - The brief names the interpreter by its full "
+                         "path, for example `/usr/local/bin/python3.14`, and says that programs which the check starts use the same "
+                         "one.")
+        self.has(line("kit/skills/quick-lane.md", "1. **Brief.**"), "The check uses absolute paths, not `HOME`. "
+                 "Give the interpreter's full path; repeats: `<kit>/docs/quick-lane.md`.")
+        self.assertEqual(part("examples/lane-brief.md", "## Check"),
+                         "``` /usr/local/bin/python3.14 -m unittest discover -s tests -p test_cli_version.py -q ``` "
+                         "Programs that the check starts use the same interpreter, `/usr/local/bin/python3.14`. "
+                         "Repeats: none, no test here depends on time, order or parallel work.")
 
 
 class PageTests(TextCase):

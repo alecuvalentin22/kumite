@@ -37,6 +37,15 @@ Pass the printed value when you start that role (`docs/models.md`).
 6. If there are blocker or important findings, the implementer gets a fix pass, then a recheck by a reviewer.
 7. The target is set by the merge rule in `kit/skills/conduct.md`; under kumite, by step 6 of `kit/skills/kumite.md`.
 
+## Runs of the check
+
+- A test run counts once. Repeats are only for a test whose result depends on time, order or parallel work, and their number
+  is written down before the first run.
+- The run on each interpreter and the runs that the repo's own gate asks for are no repeats.
+- A red run is looked at before any new run. A test that is red once and green once is a finding, never a pass by repeating.
+- The brief names the interpreter by its full path, for example `/usr/local/bin/python3.14`, and says that programs which the
+  check starts use the same one.
+
 ## Labels
 
 Every finding is labelled:
