@@ -119,11 +119,11 @@ There are two installs, and each works without the other: the skills for Codex a
   `codex exec -s read-only` run. The researcher is not started: `not verified: read-only unavailable`.
 - Denied folders: `-s read-only` replaces your own permission profile, and with it the folders which that profile denies; in a test a reviewer read a file that the
   profile guarded. If you have such folders, give the reviewer a READ-ONLY permission profile of your own instead: `-c 'default_permissions="<profile>"'`, without
-  `-s read-only` and without `--ignore-user-config`. That last flag does not load `config.toml`, where the profile stands, and it also dropped a file named with `-p`
-  (`-p <name>` adds `<name>.config.toml` from the Codex home). Seen with Codex CLI 0.180.0 up to the start of the run; a whole review with such a profile was not tried.
+  `-s read-only` and without `--ignore-user-config`. That last flag does not load `config.toml`, where the profile stands, and it also dropped a file named with `--profile`
+  (`--profile <name>` adds `<name>.config.toml` from the Codex home). Seen with Codex CLI 0.180.0 up to the start of the run; a whole review with such a profile was not tried.
 - Under your own permission profile a nested run may not start. Then the lead prints the command for a second terminal and waits for the answer.
 - Claude can be added as the second family for reviews, with a model id that you name. With GPT models only, one reviewer runs and the report says "one model family".
-- What was tried and what not: `docs/not-verified.md`, "Codex as the lead".
+- One whole job ran this way, with an automatic reviewer in the place of a person. What was tried and what not: `docs/not-verified.md`, "Codex as the lead".
 
 ### A read-only Codex reviewer needs `approval_policy="never"`
 

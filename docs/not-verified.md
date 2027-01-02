@@ -77,7 +77,7 @@ These lines stood on the front page (`README.md`) up to 0.1.13. What a part belo
 
 ### Codex as the lead
 
-EXPERIMENTAL. Tried on 2027-01-02 with Codex CLI 0.180.0 on one Mac, in a practice repository, by single commands and not from the skills:
+EXPERIMENTAL. Tried on 2027-01-02 with Codex CLI 0.180.0 on one Mac (macOS). First by single commands and not from the skills, in a practice repository:
 
 - A lead in `codex exec` with the sandbox `workspace-write`, and with an automatic reviewer in the place of a person, was told five steps: make a worktree beside the repository, write a file there, start a nested Codex run, commit, merge. The sandbox stopped each one, each asked for approval, and each then worked.
 - A read-only reviewer with `approval_policy="never"` could not write, also after it asked for access. Without that setting one could (`docs/harnesses.md`, "A read-only Codex reviewer needs `approval_policy="never"`").
@@ -85,9 +85,14 @@ EXPERIMENTAL. Tried on 2027-01-02 with Codex CLI 0.180.0 on one Mac, in a practi
 - A wrong model id ended with exit 1 and an empty answer file.
 - A run with the shell, apps and plugins off still had tools that open local files, so the researcher is not started.
 
-Live proof, one small job from "use kumite" to the report: not run yet.
+Live proof: one run from "use kumite full: two small related repairs" to the report, in a practice repository, about 10 minutes, with the files that `--skills` installs and Codex alone (lead and reviewer `gpt-6.3-astra`, implementer `gpt-6.2-sol`):
 
-Not tried: an interactive session and how its requests look; approval by a person; Claude as the second family from a Codex lead; a fix round; more than one unit; a system other than macOS; another version of the CLI; the guard hook in a session. That the lead follows its page holds by instruction only.
+- It made the lead's worktree and the unit's worktree, ran the implementer as a nested run, ran the check, committed as the lead, and started the read-only reviewer. The reviewer found one edge case; one fix round and a second review followed, then `merge --ff-only` into the lead's branch. `main` and the tests were unchanged, all trees were clean, and the Codex settings file was unchanged.
+- The reviewer's command was run once more with an order to write. The shell said "Operation not permitted", the edit tool "writing is blocked by read-only sandbox", it could not ask for access, and no file was made.
+- It was not an interactive session but `codex exec` with the sandbox `workspace-write`, `approval_policy="on-request"` and `approvals_reviewer="auto_review"`: the automatic reviewer answered in the place of a person, and no prompt was seen on a screen. Both temporary folders were taken out of the writable ones (`sandbox_workspace_write.exclude_slash_tmp=true`, `exclude_tmpdir_env_var=true`).
+- The word "full" was said because a small job with one check is else done without the lane.
+
+Not tried: an interactive session and how its requests look; approval by a person; Claude as the second family from a Codex lead; more than one unit; a system other than macOS; another version of the CLI; the guard hook in a session. That the lead follows its page holds by instruction only.
 
 ## arbiter
 
