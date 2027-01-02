@@ -211,11 +211,11 @@ def main(argv=None):
             backup = dest.with_name(dest.name + ".kumite-bak")
             try:
                 there = _look(dest)
+                if there and not args.force:                            # it was not there at the first look
+                    raise FileExistsError
                 if there and dest.read_bytes() == new:                  # never opened for writing: it can have other names
                     print("unchanged %s (it holds the kit's text)" % rel)
                     continue
-                if there and not args.force:                            # it was not there at the first look
-                    raise FileExistsError
                 save = there and not _look(backup)                      # only reached with --force
             except FileExistsError:
                 print(CAME_SINCE % rel, file=sys.stderr)
@@ -248,7 +248,7 @@ def main(argv=None):
         print("  claude plugin install kumite@kumite")
     if args.skills and args.apply:
         print("")
-        print("To start: run `codex` in %s and say: use kumite: <the job>" % os.path.abspath(str(target)))
+        print("To start: run `codex` in %s and say: use kumite: <the job>" % os.path.realpath(str(target)))
         print("If it asks for the kit checkout, it is %s" % ROOT)
     if guard_only:
         print("")

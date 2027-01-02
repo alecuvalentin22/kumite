@@ -569,7 +569,7 @@ class CodexLeadTests(unittest.TestCase):
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         self.assertEqual({p: (self.project / p).read_bytes() for p in files(self.project)},
                          {p: (ROOT / CODEX_TOP / p).read_bytes() for p in CODEX_SKILLS})
-        self.assertIn("To start: run `codex` in %s" % self.project, r.stdout)
+        self.assertIn("To start: run `codex` in %s" % os.path.realpath(str(self.project)), r.stdout)
         self.assertIn("use kumite", r.stdout)
         self.assertNotIn("hook", r.stdout)                  # the guard is another install
 
@@ -1059,7 +1059,7 @@ class InstallTests(unittest.TestCase):
         self.assertNotEqual(now, b"own\n")
 
     def test_a_file_that_came_since_the_look_is_not_touched_without_force(self):
-        # Wrong versions: an absent file written with "wb"; a file that came before the write saved and replaced without --force.
+        # Wrong versions: an absent file written with "wb"; a file that came before the write saved and replaced without --force; one with the kit's own bytes passed over.
         import install
         real = install.unsaved
 
@@ -1070,17 +1070,19 @@ class InstallTests(unittest.TestCase):
         def after_the_look(dest, new, saved=False):
             found = real(dest, new, saved)
             if dest.name == "hooks.json" and not dest.exists():
-                dest.write_bytes(b"theirs\n")
+                dest.write_bytes(theirs or new)
             return found
-        for patched in ({"open": at_the_write}, {"unsaved": after_the_look}):
-            with self.subTest(patched=sorted(patched)), tempfile.TemporaryDirectory() as tmp:
+        for patched, theirs in (({"open": at_the_write}, b"theirs\n"), ({"unsaved": after_the_look}, b"theirs\n"), ({"unsaved": after_the_look}, None)):
+            with self.subTest(patched=sorted(patched), theirs=theirs), tempfile.TemporaryDirectory() as tmp:
                 err = io.StringIO()
                 with mock.patch.multiple(install, create=True, **patched), \
                         contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
                     code = install.main(["--harness", "codex", "--target", tmp, "--apply"])
                 self.assertEqual((code, err.getvalue()),
                                  (1, "stopped before hooks.json: a file came there during the run; it is not touched\n"))
-                self.assertEqual((files(tmp), (Path(tmp) / "hooks.json").read_bytes()), (["hooks.json"], b"theirs\n"))
+                self.assertEqual(files(tmp), ["hooks.json"])
+                if theirs:
+                    self.assertEqual((Path(tmp) / "hooks.json").read_bytes(), theirs)
 
     def test_the_dry_run_marks_each_path_that_does_not_hold_the_kits_file(self):
         # Wrong version: every file that is there is marked, also the kit's own.
