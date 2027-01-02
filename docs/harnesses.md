@@ -6,7 +6,7 @@
 | Copilot CLI | yes | `harnesses/copilot/hooks.json` | no | experimental |
 | Codex | yes | `harnesses/codex/hooks.json` | yes, on prompt events, opt-in | experimental |
 
-"experimental" means: the reader and the harness cases are tested on synthetic data, and the hook and agent surface was seen live only in prompt mode on Copilot CLI 1.0.116 (2026-12-15), not in an interactive session. For Codex "experimental" means more: the hook file was only checked against the schemas of the installed Codex CLI and its hook listing; no Codex session ran with the hook.
+"experimental" means: the reader and the harness cases are tested on synthetic data, and the hook and agent surface was seen live only in prompt mode on Copilot CLI 1.0.116 (2026-12-15), not in an interactive session. For Codex "experimental" means more: the hook file was only checked against the schemas of the installed Codex CLI and its hook listing; no Codex session ran with the hook. Codex as the lead has its own list: `docs/not-verified.md`, "Codex as the lead".
 
 ## Claude Code
 
@@ -101,6 +101,34 @@
 
 ## Codex
 
+There are two installs, and each works without the other: the skills for Codex as the lead (a project), and the guard hook (the Codex home).
+
+### Codex as the lead (EXPERIMENTAL)
+
+- Install from a kit checkout, into one project: `python3 install.py --harness codex --skills --target PROJECT` is a dry run; add
+  `--apply` to write. Then start `codex` in that project and say "use kumite: ...". No Claude is needed. The kit checkout stays needed: the skills run its tools.
+- It writes the 13 skills to `.agents/skills/`, the three role texts to `.agents/kumite/agents/` and the lead's page to
+  `.agents/kumite/lead.md` (source: `harnesses/codex/lead.md`). That page holds what is special to Codex: each command, who commits, and which steps ask for approval and why.
+- `--skills` needs `--target`, a folder that exists. A file that is there already stops the run, also one of an earlier install; the dry run marks
+  one with other text. `--force` replaces it only after it is saved as `<name>.kumite-bak`, and refuses if the file differs from both the kit's
+  text and an earlier backup. A symbolic link below the target is always refused. Uninstall in the four steps under Claude Code.
+- Keep the sandbox and the approvals on, and approve each command once. With `approvals_reviewer = "auto_review"` in the Codex settings an automatic reviewer
+  answers, and no person sees the requests.
+- The implementer is a `codex exec -s workspace-write` run in its own worktree. It cannot write git data, so the lead commits. The reviewer is a
+  `codex exec -s read-only` run. The researcher is not started: `not verified: read-only unavailable`.
+- Claude can be added as the second family for reviews, with a model id that you name. With GPT models only, one reviewer runs and the report says "one model family".
+- What was tried and what not: `docs/not-verified.md`, "Codex as the lead".
+
+### A read-only Codex reviewer needs `approval_policy="never"`
+
+This also matters when another tool leads and Codex is only the second family. `codex exec -s read-only` alone did not hold (Codex CLI 0.180.0, 2027-01-02, one
+run): the user's settings held `approvals_reviewer = "auto_review"`, the reviewer's write failed, it asked for write access, got it, and wrote the
+file. With `-c 'approval_policy="never"'` the same try failed both times, in one run with those settings and in one with
+`--ignore-user-config`. The command in the skill `spar` has `--ignore-user-config` and not this setting; in one run with it the request for access failed too. Add the
+setting to each read-only Codex run.
+
+### The guard hook
+
 - Install: `python3 install.py --harness codex` is a dry run; add `--apply` to write. The target is the Codex home
   (`--target`, else `$CODEX_HOME`, else `~/.codex`), not a project folder. It writes `hooks.json` and a copy of the
   guard under `kumite/` in that home; the command in `hooks.json` is `python3 <that home>/kumite/hooks/guard_hook.py --harness codex || exit 0`
@@ -139,7 +167,7 @@
 
 ## Not verified
 
-- Codex: no live session with the hook. See the Codex section above and `context-guard.md`.
+- Codex: no live session with the hook. See the Codex section above and `context-guard.md`. Codex as the lead: `docs/not-verified.md`.
 - Copilot agent front matter keys.
 - Plugin hook registration.
 - Whether a spawn-time model is honoured.

@@ -131,6 +131,19 @@ The lead follows this by hand. Run live on 2026-12-22, before the later fixes. N
 
 The two settings for each command-line side ("Roles") were added in 0.1.12 and measured on 2026-12-25 with a stub endpoint in place of the model. With both set, the gap was closed on Claude Code 2.1.352 (3 of 3 runs) and 2.1.358 (one run by hand) and on Codex 0.177.4 (3 of 3 runs). On Copilot CLI 1.0.116 no such pair was found: its hook still ran with `--no-custom-instructions`. That was in a trusted folder (3 of 3 runs with the flag and 3 of 3 without), and no other flag was tried against the hook; in an untrusted folder the hook did not run (3 of 3 each). A start command without `--trust-folder` does not make a folder untrusted: the user's own `trustedFolders` list counts too (`docs/harnesses.md`, "Trusted folder"), so a lead cannot rely on it. Another version may differ. The lead sets them by hand; `tools/run_limited.py` starts the command it is given and does not look for them. Managed settings were not measured. With `--setting-sources ""`, hooks in the user's, the project's and the local settings did not run (2.1.352, 3 of 3 runs); a real login still worked with it on 2.1.358. With both settings of its CLI set, a real login also worked on Claude Code 2.1.358 and on Codex 0.177.4 (read-only reviews on 2026-12-25). With both of its settings, Codex still reads the user's own `AGENTS.md`. A brief that a person pastes by hand into an interactive session was not measured; treat an `@path` in it as expanded.
 
+## Codex as the lead
+
+EXPERIMENTAL. Tried on 2027-01-02 with Codex CLI 0.180.0 on one Mac, in a practice repository, by single commands and not from the skills:
+
+- A lead in `codex exec -s workspace-write`, with an automatic reviewer in the place of a person, was told five steps: make a worktree beside the repository, write a file there, start a nested `codex exec`, commit, merge. The sandbox stopped each one, each asked for approval, and each then worked.
+- A read-only reviewer with `approval_policy="never"` could not write, also after it asked for access. Without that setting one could (`docs/harnesses.md`, "A read-only Codex reviewer needs `approval_policy="never"`").
+- A wrong model id ended with exit 1 and an empty answer file.
+- A run with the shell, apps and plugins off still had tools that open local files, so the researcher is not started.
+
+Live proof, one small job from "use kumite" to the report: not run yet.
+
+Not tried: an interactive session and how its requests look; approval by a person; Claude as the second family from a Codex lead; a fix round; more than one unit; Linux and Windows; another version of the CLI; the guard hook in a session. That the lead follows its page holds by instruction only.
+
 ## split
 
 The lead follows this by hand. Run live on 2026-12-22, before the later fixes. Nothing checks the table, the order or the checker rule.

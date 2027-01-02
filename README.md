@@ -70,14 +70,15 @@ Copilot CLI (plugin; installs the skills, the agents and the guard hook):
 copilot plugin install alecuvalentin22/kumite
 ```
 
-From a kit checkout, into one project (Copilot) or into your Codex home (the guard hook only):
+From a kit checkout, into one project (Codex without `--skills`: the guard hook, into your Codex home):
 
 ```
 python3 install.py --harness copilot --target <your project>
+python3 install.py --harness codex --skills --target <your project>
 python3 install.py --harness codex
 ```
 
-Both are a dry run; add `--apply` to write. What it does with your existing files: [install with install.py](docs/reference.md#install-with-installpy). Each harness: [docs/harnesses.md](docs/harnesses.md).
+Each is a dry run; add `--apply` to write. What it does with your existing files: [install with install.py](docs/reference.md#install-with-installpy). Each harness: [docs/harnesses.md](docs/harnesses.md).
 
 ## First run
 
@@ -135,7 +136,7 @@ If you use [Agora (Data Olympus)](https://github.com/knaisoma/data-olympus), a s
 
 - **Claude Code** is where kumite has been used. Not every skill has run live, and the recorded runs used earlier texts.
 - **Copilot CLI** is experimental: it was seen live only in prompt mode, not in an interactive session, and the guard can only warn there.
-- **Codex** is experimental: kumite installs only its context guard there; the hook file was checked against the CLI's own schemas, and no Codex session ran with the hook.
+- **Codex** is experimental, also as the lead with no Claude: [what was tried](docs/not-verified.md#codex-as-the-lead). Its guard hook ran in no session.
 - **Cost**: one live run on 2026-12-23 built two features of 13 and 24 lines with a focus folder and one lead each, for about 9.45 dollars at that day's list prices ([details](docs/reference.md#what-one-live-run-cost)). A [small job](docs/small-jobs.md) steps aside; for two small changes use one quick lane.
 - What ran live, and what nobody checks: [docs/not-verified.md](docs/not-verified.md).
 

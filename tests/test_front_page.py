@@ -21,8 +21,8 @@ AGORA_RUN = ("Since 2026-12-24 one project has been run with %s through Agora: h
 STATUS = (
     "- **Claude Code** is where kumite has been used. Not every skill has run live, and the recorded runs used earlier texts.",
     "- **Copilot CLI** is experimental: it was seen live only in prompt mode, not in an interactive session, and the guard can only warn there.",
-    "- **Codex** is experimental: kumite installs only its context guard there; the hook file was checked against the CLI's own schemas, "
-    "and no Codex session ran with the hook.",
+    "- **Codex** is experimental, also as the lead with no Claude: [what was tried](docs/not-verified.md#codex-as-the-lead). "
+    "Its guard hook ran in no session.",
     "- What ran live, and what nobody checks: [docs/not-verified.md](docs/not-verified.md).")
 
 
