@@ -55,7 +55,8 @@ A reviewer's agreement does not allow a weaker test. Only the brief does.
 Whoever looks for one more missing test may always think of one. So the search has an end that is written down first.
 
 - Before the search starts, the lead writes its set: a finite list of the behaviours and the plausible wrong versions to
-  try. The lead also writes where the search ends: when the list is worked through once, or after a stated number.
+  try. The lead also writes where the search ends: when the list is worked through once, or after a stated number
+  of tests tried.
 - A test for something outside the set that is thought of later is a nit. It is listed for later and starts no new round
   and no new run.
 - The set is fixed before the search, and it stays as it is.
