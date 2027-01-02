@@ -1949,9 +1949,10 @@ class AcceptedResidualTests(unittest.TestCase):
 KIT_WORD_LIMIT = 22200                          # kit/skills and kit/agents together, walkthrough.md left out: their size at the v0.1.10 tag, which had no walkthrough.md
 KIT_LINE_LIMIT = 846                            # the same, in lines
 WALKTHROUGH_WORD_LIMIT, WALKTHROUGH_LINE_LIMIT = 1478, 72     # kit/skills/walkthrough.md alone: exactly its size, new in 0.1.13
-KIT_LOCATION_WORD_LIMIT, KIT_LOCATION_LINE_LIMIT = 622, 22     # harnesses/*/kit-location.md together, as at the v0.1.10 tag
+KIT_LOCATION_WORD_LIMIT, KIT_LOCATION_LINE_LIMIT = 622, 22     # kit-location.md of claude-code and copilot together, as at the v0.1.10 tag
+CODEX_LOCATION_WORD_LIMIT, CODEX_LOCATION_LINE_LIMIT = 177, 9     # harnesses/codex/kit-location.md alone: exactly its size, new in 0.1.16
 KIT_SKILL_COUNT, KIT_AGENT_COUNT = 13, 3        # the .md files in kit/skills and in kit/agents
-KIT_LOCATION_COUNT = 2                          # the harnesses/*/kit-location.md files (the Codex harness has none)
+KIT_LOCATION_COUNT = 3                          # the harnesses/*/kit-location.md files
 
 
 def listed(folder):
@@ -2186,7 +2187,10 @@ class SizeGateTests(unittest.TestCase):
         # Wrong version: one more word in a kit file, or one more line in a kit location, passes a test that adds the limits.
         kit = kit_listing(ROOT / "kit" / "skills", KIT_SKILL_COUNT) + kit_listing(ROOT / "kit" / "agents", KIT_AGENT_COUNT)
         self.assertEqual(kit_size_faults(named_texts(kit)), [])
-        places = [p.read_text(encoding="utf-8") for p in kit_location_files(ROOT / "harnesses", KIT_LOCATION_COUNT)]
+        found = {p.parent.name: p.read_text(encoding="utf-8") for p in kit_location_files(ROOT / "harnesses", KIT_LOCATION_COUNT)}
+        own = found.pop("codex")                # room that one text gives up is no room for the other
+        self.assertEqual((len(own.split()), len(own.splitlines())), (CODEX_LOCATION_WORD_LIMIT, CODEX_LOCATION_LINE_LIMIT))
+        places = list(found.values())
         self.assertLessEqual(sum(len(t.split()) for t in places), KIT_LOCATION_WORD_LIMIT)
         self.assertLessEqual(sum(len(t.splitlines()) for t in places), KIT_LOCATION_LINE_LIMIT)
 
@@ -2258,9 +2262,9 @@ class KitLocationListingTests(unittest.TestCase):
                 kit_location_files(harnesses, 1)
             self.assertNotIsInstance(caught.exception, FileNotFoundError)
 
-    def test_the_harnesses_hold_two_kit_locations(self):
+    def test_the_harnesses_hold_three_kit_locations(self):
         # Wrong version: a filter that drops a kit-location.md it cannot read, so the limits count fewer words.
-        self.assertEqual([p.parent.name for p in kit_location_files(ROOT / "harnesses", KIT_LOCATION_COUNT)], ["claude-code", "copilot"])
+        self.assertEqual([p.parent.name for p in kit_location_files(ROOT / "harnesses", KIT_LOCATION_COUNT)], ["claude-code", "codex", "copilot"])
 
 
 NOT_VERIFIED_URL ="https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md"

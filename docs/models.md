@@ -117,7 +117,9 @@ Per tool:
   researcher (which is not started on Codex). `codex debug models` of Codex CLI 0.180.0 listed both ids on 2027-01-02; another version or account may offer
   others. Change them with `harness_roles.codex` in your own file, or `KUMITE_MODEL_<ROLE>_CODEX`. A role under `roles` in
   your own file wins over these defaults: with a Claude name there, set `harness_roles.codex` too. The lead's model is the one of the session that you
-  start. Each other role starts with `codex exec -m <id>` and the settings in `harnesses/codex/lead.md`. The command prints no Claude id for Codex: for
+  start. Else start each role with `codex exec -m <id>`; a read-only role also gets the settings that
+  `kit/skills/spar.md`, "Roles", names. It needs `-c 'approval_policy="never"'` too (`docs/harnesses.md`, "Codex"). The whole commands for a Codex
+  lead stand in `harnesses/codex/lead.md`. The command prints no Claude id for Codex: for
   Claude as the second family you name it.
 
 Not verified: that any tool runs the model named here. Where a tool shows the model in use, check it.

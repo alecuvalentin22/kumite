@@ -114,7 +114,7 @@ There are two installs, and each works without the other: the skills for Codex a
   text and an earlier backup. A symbolic link below the target is always refused. Uninstall in the four steps under Claude Code.
 - Keep the sandbox and the approvals on, and approve each command once. With `approvals_reviewer = "auto_review"` in the Codex settings an automatic reviewer
   answers, and no person sees the requests.
-- The implementer is a `codex exec -s workspace-write` run in its own worktree. It cannot write git data, so the lead commits. The reviewer is a
+- The implementer is a `codex exec` run with the sandbox `workspace-write` in its own worktree. It cannot write git data, so the lead commits. The reviewer is a
   `codex exec -s read-only` run. The researcher is not started: `not verified: read-only unavailable`.
 - Claude can be added as the second family for reviews, with a model id that you name. With GPT models only, one reviewer runs and the report says "one model family".
 - What was tried and what not: `docs/not-verified.md`, "Codex as the lead".
