@@ -1,6 +1,7 @@
 {
   "version": 1,
   "roles": {"lead": "opus", "implementer": "sonnet", "reviewer": "fable", "researcher": "sonnet"},
-  "harness_roles": {"copilot": {"lead": "claude-opus-5.5"}},
+  "harness_roles": {"copilot": {"lead": "claude-opus-5.5"},
+                    "codex": {"lead": "gpt-6.3-astra", "implementer": "gpt-6.2-sol", "reviewer": "gpt-6.3-astra", "researcher": "gpt-6.2-sol"}},
   "aliases": {}
 }

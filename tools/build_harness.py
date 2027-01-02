@@ -82,6 +82,7 @@ def outputs():
     for harness, skill_fmt, agent_fmt in (
         ("claude-code", "composed/skills/%s/SKILL.md", "composed/agents/%s.md"),
         ("copilot", "composed/.github/skills/%s/SKILL.md", "composed/.github/agents/%s.agent.md"),
+        ("codex", "composed/.agents/skills/%s/SKILL.md", "composed/.agents/kumite/agents/%s.md"),
     ):
         base = "harnesses/" + harness + "/"
         fm = read_json(base + "frontmatter.json")
@@ -97,6 +98,7 @@ def outputs():
     cp = "harnesses/copilot/"
     result[cp + "composed/.github/hooks/kumite-guard.json"] = read(cp + "hooks.json")
     result[cp + "composed/.github/copilot-instructions.md"] = read(cp + "instructions.md")
+    result["harnesses/codex/composed/.agents/kumite/lead.md"] = loaded + "\n\n" + read("harnesses/codex/lead.md")
     return result
 
 

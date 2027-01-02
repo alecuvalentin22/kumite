@@ -2,8 +2,11 @@
 """Install the kumite harness files into a project.
 
 Usage: python3 install.py --harness {claude-code,copilot,codex} [--target DIR] [--apply] [--force]
+       python3 install.py --harness codex --skills --target PROJECT [--apply] [--force]
 
-For codex the target is the Codex home (default: $CODEX_HOME, else ~/.codex), not a project folder.
+For codex there are two installs. Without --skills: the guard hook, and the target is the Codex home (default: $CODEX_HOME,
+else ~/.codex), not a project folder. With --skills: the skills, the role texts and the lead's page go into PROJECT/.agents/;
+the target must be named and must be a folder that exists.
 A link below the target is never written through, also with --force: the run stops before any write.
 --force overwrites a changed file only when its bytes stand in a regular <name>.kumite-bak beside it.
 All files are looked at before the first write. If a later write or backup fails, the files before it stay written.
@@ -32,12 +35,17 @@ def codex_hooks_text(guard_hook):
     return json.dumps(data, indent=2) + "\n"
 
 
-def plan(harness, target=None):
+def plan(harness, target=None, skills=False):
     """Return {relative target path: source Path, or the bytes to write}."""
     comp = ROOT / "harnesses" / harness / "composed"
     if harness == "claude-code":
         m = {".claude/agents/%s.md" % a: comp / "agents" / (a + ".md") for a in AGENTS}
         m.update({".claude/skills/%s/SKILL.md" % s: comp / "skills" / s / "SKILL.md" for s in SKILLS})
+        return m
+    if harness == "codex" and skills:
+        m = {".agents/skills/%s/SKILL.md" % s: comp / ".agents" / "skills" / s / "SKILL.md" for s in SKILLS}
+        m.update({".agents/kumite/agents/%s.md" % a: comp / ".agents" / "kumite" / "agents" / (a + ".md") for a in AGENTS})
+        m[".agents/kumite/lead.md"] = comp / ".agents" / "kumite" / "lead.md"
         return m
     if harness == "codex":
         hook = Path(target).resolve() / "kumite" / "hooks" / "guard_hook.py"
@@ -145,16 +153,26 @@ def main(argv=None):
     ap = Parser(description="Install kumite harness files.")
     ap.add_argument("--harness", required=True, choices=["claude-code", "copilot", "codex"])
     ap.add_argument("--target", default=None,
-                    help="project folder (codex: the Codex home, default $CODEX_HOME or ~/.codex)")
+                    help="project folder (codex without --skills: the Codex home, default $CODEX_HOME or ~/.codex)")
+    ap.add_argument("--skills", action="store_true",
+                    help="codex only: install the skills into the project folder --target, not the guard into the Codex home")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args(argv)
+    if args.skills and args.harness != "codex":
+        ap.error("--skills is for --harness codex only")
+    if args.skills and args.target is None:
+        ap.error("--skills needs --target PROJECT")
+    guard_only = args.harness == "codex" and not args.skills
     if args.target is None:
         args.target = (os.environ.get("CODEX_HOME") or str(Path.home() / ".codex")) if args.harness == "codex" else "."
-    if args.harness != "codex" and not (ROOT / "harnesses" / args.harness / "composed").is_dir():
+    if args.skills and not os.path.isdir(args.target):
+        print("%s is not a folder that exists: nothing is written" % args.target, file=sys.stderr)
+        return 1
+    if not guard_only and not (ROOT / "harnesses" / args.harness / "composed").is_dir():
         print("composed files are missing: run python3 tools/build_harness.py first", file=sys.stderr)
         return 1
-    files = plan(args.harness, args.target)
+    files = plan(args.harness, args.target, args.skills)
     for rel, src in files.items():
         if isinstance(src, Path) and not src.is_file():
             print("missing source %s: run python3 tools/build_harness.py" % src.relative_to(ROOT).as_posix(), file=sys.stderr)
@@ -214,7 +232,11 @@ def main(argv=None):
         print("A plugin install is the preferred route and registers the hooks:")
         print("  claude plugin marketplace add alecuvalentin22/kumite")
         print("  claude plugin install kumite@kumite")
-    if args.harness == "codex":
+    if args.skills and args.apply:
+        print("")
+        print("To start: run `codex` in %s and say: use kumite: <the job>" % target)
+        print("If it asks for the kit checkout, it is %s" % ROOT)
+    if guard_only:
         print("")
         print("Codex lists a new hook as untrusted: review and trust it inside Codex before it can run.")
         print("An existing hooks.json is never merged: with --force a changed one is saved as hooks.json.kumite-bak first.")

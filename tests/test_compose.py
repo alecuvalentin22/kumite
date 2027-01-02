@@ -21,6 +21,9 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ["quick-lane", "correct", "handover", "spar", "split", "conduct", "integrate", "arbiter", "budget", "oversee", "walkthrough", "move", "kumite"]
 AGENTS = ["implementer", "reviewer", "researcher"]
+CODEX_TOP = "harnesses/codex/composed/"
+CODEX_SKILLS = sorted([".agents/skills/%s/SKILL.md" % s for s in SKILLS] + [".agents/kumite/agents/%s.md" % a for a in AGENTS]
+                      + [".agents/kumite/lead.md"])
 CLAUDE = sorted([".claude/agents/%s.md" % a for a in AGENTS] + [".claude/skills/%s/SKILL.md" % s for s in SKILLS])
 
 
@@ -93,9 +96,11 @@ def agent_lists():
         "install.py": sorted(install.AGENTS),
         "claude-code frontmatter.json": sorted(load("harnesses/claude-code/frontmatter.json")["agents"]),
         "copilot frontmatter.json": sorted(load("harnesses/copilot/frontmatter.json")["agents"]),
+        "codex frontmatter.json": sorted(load("harnesses/codex/frontmatter.json")["agents"]),
         ".claude-plugin/plugin.json": sorted(Path(a).stem for a in load(".claude-plugin/plugin.json")["agents"]),
         "claude-code composed": names("harnesses/claude-code/composed/agents", ".md"),
         "copilot composed": names("harnesses/copilot/composed/.github/agents", ".agent.md"),
+        "codex composed": names(CODEX_TOP + ".agents/kumite/agents", ".md"),
         "models.default.json roles": sorted(set(load("kit/models.default.json")["roles"]) - {"lead"}),
         "kumite_models ROLES": sorted(set(reader.ROLES) - {"lead"}),
     }
@@ -110,7 +115,7 @@ def lists_that_lack(lists):
 class ComposeTests(unittest.TestCase):
     def test_frontmatter_values_are_plain_scalars(self):
         import json
-        for h in ("claude-code", "copilot"):
+        for h in ("claude-code", "copilot", "codex"):
             data = json.loads((ROOT / "harnesses" / h / "frontmatter.json").read_text(encoding="utf-8"))
             for kind in data.values():
                 for entry in kind.values():
@@ -131,14 +136,16 @@ class ComposeTests(unittest.TestCase):
         for rel in ("harnesses/claude-code/composed/skills/handover/SKILL.md",
                     "harnesses/copilot/composed/.github/skills/handover/SKILL.md",
                     "harnesses/claude-code/composed/skills/conduct/SKILL.md",
-                    "harnesses/copilot/composed/.github/skills/conduct/SKILL.md"):
+                    "harnesses/copilot/composed/.github/skills/conduct/SKILL.md",
+                    CODEX_TOP + ".agents/skills/handover/SKILL.md", CODEX_TOP + ".agents/skills/conduct/SKILL.md"):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertIn("Kit location.", text, rel)
             self.assertIn("plugin.json", text, rel)
 
     def test_composed_kumite_holds_the_kit_location(self):
         for rel in ("harnesses/claude-code/composed/skills/kumite/SKILL.md",
-                    "harnesses/copilot/composed/.github/skills/kumite/SKILL.md"):
+                    "harnesses/copilot/composed/.github/skills/kumite/SKILL.md",
+                    CODEX_TOP + ".agents/skills/kumite/SKILL.md"):
             text = (ROOT / rel).read_text(encoding="utf-8")
             run, = [ln for ln in text.splitlines() if ln.startswith("6. **Run**")]
             self.assertIn("before you use its answer, read `<kit>/docs/rare-cases.md`, part 2.", run, rel)
@@ -151,14 +158,14 @@ class ComposeTests(unittest.TestCase):
     def test_every_skill_file_of_the_kit_is_in_each_harness_and_in_the_installer(self):
         # Wrong version: a new kit/skills/<name>.md that no harness composes or installs, while other skills already point to it.
         kit = sorted(name[:-3] for name in os.listdir(str(ROOT / "kit" / "skills")) if name.endswith(".md"))
-        lists = {h: json.loads((ROOT / "harnesses" / h / "frontmatter.json").read_text(encoding="utf-8"))["skills"] for h in ("claude-code", "copilot")}
+        lists = {h: json.loads((ROOT / "harnesses" / h / "frontmatter.json").read_text(encoding="utf-8"))["skills"] for h in ("claude-code", "copilot", "codex")}
         lists["install.py"] = re.findall(r'"([^"]+)"', re.search(r"^SKILLS = \[(.*)\]$", (ROOT / "install.py").read_text(encoding="utf-8"), re.M).group(1))
         for where, names in lists.items():
             with self.subTest(where=where):
                 self.assertEqual(sorted(names), kit)
 
     def test_frontmatter_lists_every_skill_and_route_names_arbiter_and_budget(self):
-        for h in ("claude-code", "copilot"):
+        for h in ("claude-code", "copilot", "codex"):
             data = json.loads((ROOT / "harnesses" / h / "frontmatter.json").read_text(encoding="utf-8"))
             self.assertEqual(sorted(data["skills"]), sorted(SKILLS), h)
         text = (ROOT / "kit" / "skills" / "kumite.md").read_text(encoding="utf-8")
@@ -272,7 +279,9 @@ def composed(kit):
     claude, copilot_dir = Path(kit) / "harnesses/claude-code/composed", Path(kit) / "harnesses/copilot/composed/.github"
     return ([(base / "skills" / s / "SKILL.md", "skills", s) for base in (claude, copilot_dir) for s in SKILLS]
             + [(claude / "agents" / (a + ".md"), "agents", a) for a in AGENTS]
-            + [(copilot_dir / "agents" / (a + ".agent.md"), "agents", a) for a in AGENTS])
+            + [(copilot_dir / "agents" / (a + ".agent.md"), "agents", a) for a in AGENTS]
+            + [(Path(kit) / CODEX_TOP / ".agents/skills" / s / "SKILL.md", "skills", s) for s in SKILLS]
+            + [(Path(kit) / CODEX_TOP / ".agents/kumite/agents" / (a + ".md"), "agents", a) for a in AGENTS])
 
 
 class LoadedKitLineTests(unittest.TestCase):
@@ -296,8 +305,10 @@ class LoadedKitLineTests(unittest.TestCase):
 
     def test_every_composed_skill_and_agent_starts_with_the_line_of_the_manifest_version(self):
         manifest = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(sorted(p for base in ("claude-code/composed", "copilot/composed/.github") for kind in ("skills", "agents")
-                                for p in markdown(ROOT / "harnesses" / base / kind)), sorted(p for p, _, _ in composed(ROOT)))
+        self.assertEqual(sorted(p for folder in ("claude-code/composed/skills", "claude-code/composed/agents", "copilot/composed/.github/skills",
+                                                 "copilot/composed/.github/agents", "codex/composed/.agents/skills",
+                                                 "codex/composed/.agents/kumite/agents")
+                                for p in markdown(ROOT / "harnesses" / folder)), sorted(p for p, _, _ in composed(ROOT)))
         self.check_lines(ROOT, manifest["version"])
 
     def test_the_neutral_kit_files_hold_no_version_line(self):
@@ -315,7 +326,8 @@ class LoadedKitLineTests(unittest.TestCase):
         self.assertEqual(snapshot(kit), before)            # the check writes nothing
         self.assertEqual((r.returncode, r.stderr), (1, ""))
         self.assertEqual(sorted(r.stdout.splitlines()),
-                         sorted("differs or missing: " + p.relative_to(kit).as_posix() for p, _, _ in composed(kit)))
+                         sorted(["differs or missing: " + p.relative_to(kit).as_posix() for p, _, _ in composed(kit)]
+                                + ["differs or missing: " + CODEX_TOP + ".agents/kumite/lead.md"]))
         self.assertEqual(build(kit).returncode, 0)
         self.check_lines(kit, "3.2.2")
 
@@ -337,7 +349,7 @@ class LoadedKitLineTests(unittest.TestCase):
         # Wrong versions: a writer that skips a file that is not there yet; a build that adds or changes a file under kit/,
         # also in a folder named composed there.
         kit = copy_kit(self.tmp / "kit", "3.2.1")
-        for harness in ("claude-code", "copilot"):
+        for harness in ("claude-code", "copilot", "codex"):
             shutil.rmtree(str(kit / "harnesses" / harness / "composed"))
         before = snapshot(kit)
         self.assertEqual(build(kit).returncode, 0)
@@ -345,13 +357,15 @@ class LoadedKitLineTests(unittest.TestCase):
         after = snapshot(kit)
         made = [p.relative_to(kit).as_posix() for p, _, _ in composed(kit)]
         made += ["harnesses/copilot/composed/.github/" + name for name in ("copilot-instructions.md", "hooks/kumite-guard.json")]
+        made.append(CODEX_TOP + ".agents/kumite/lead.md")
         self.assertEqual(sorted(set(after) - set(before)), sorted(made))
         self.assertEqual({rel: after.get(rel) for rel in before}, before)
         self.assertEqual(build(kit, "--check").returncode, 0)
 
     SOURCES = (".claude-plugin/plugin.json", "harnesses/claude-code/kit-location.md", "harnesses/copilot/kit-location.md",
                "harnesses/copilot/frontmatter.json", "kit/skills/spar.md", "kit/agents/reviewer.md",
-               "harnesses/copilot/hooks.json", "harnesses/copilot/instructions.md")
+               "harnesses/copilot/hooks.json", "harnesses/copilot/instructions.md",
+               "harnesses/codex/frontmatter.json", "harnesses/codex/kit-location.md", "harnesses/codex/lead.md")
     COMPOSED = "harnesses/claude-code/composed/skills/spar/SKILL.md"
 
     def refused(self, put):
@@ -525,6 +539,142 @@ class LoadedKitLineTests(unittest.TestCase):
         self.check_lines(session, "0.1.3")
 
 
+class CodexLeadTests(unittest.TestCase):
+    """Codex as the lead: `install.py --harness codex --skills`, and the commands that `lead.md` gives."""
+
+    SKILL = ".agents/skills/kumite/SKILL.md"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.project = self.tmp / "project"
+        self.project.mkdir()
+
+    def install(self, *args, target=None):
+        return run("install.py", "--harness", "codex", "--skills", "--target", str(target or self.project), *args)
+
+    def refused(self, r, words):
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn(words, r.stderr)
+        self.assertNotIn("wrote ", r.stdout)
+
+    def test_the_dry_run_lists_the_files_and_apply_writes_the_composed_bytes(self):
+        r = self.install()
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual([l for l in r.stdout.splitlines() if l.startswith("would write ")], ["would write " + p for p in CODEX_SKILLS])
+        self.assertEqual(files(self.project), [])
+        self.assertNotIn("To start:", r.stdout)
+        r = self.install("--apply")
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual({p: (self.project / p).read_bytes() for p in files(self.project)},
+                         {p: (ROOT / CODEX_TOP / p).read_bytes() for p in CODEX_SKILLS})
+        self.assertIn("To start: run `codex` in %s" % self.project, r.stdout)
+        self.assertIn("use kumite", r.stdout)
+        self.assertNotIn("hook", r.stdout)                  # the guard is another install
+
+    def test_a_target_that_is_missing_or_no_folder_is_refused_and_nothing_is_made(self):
+        (self.tmp / "file").write_text("x", encoding="utf-8")
+        for name in ("absent", "file"):
+            for args in ((), ("--apply",), ("--apply", "--force")):
+                with self.subTest(target=name, args=args):
+                    self.refused(self.install(*args, target=self.tmp / name), "is not a folder that exists")
+        self.assertEqual(files(self.tmp), ["file"])
+        self.assertFalse((self.tmp / "absent").exists())
+
+    def test_a_second_run_is_refused_without_force_and_changes_nothing_with_it(self):
+        self.assertEqual(self.install("--apply").returncode, 0)
+        before = snapshot(self.project)
+        self.assertNotIn("stands there", self.install().stdout)
+        self.refused(self.install("--apply"), "refusing to overwrite")
+        r = self.install("--apply", "--force")
+        self.assertEqual((r.returncode, r.stdout.count("unchanged "), r.stdout.count("wrote ")), (0, len(CODEX_SKILLS), 0))
+        self.assertEqual(snapshot(self.project), before)
+
+    def test_a_file_that_differs_is_marked_then_refused_then_saved_by_force(self):
+        # A file of the person and a changed file of the kit are not told apart.
+        mine, backup = self.project / self.SKILL, self.project / (self.SKILL + ".kumite-bak")
+        mine.parent.mkdir(parents=True)
+        mine.write_text("mine\n", encoding="utf-8")
+        self.assertIn("would write %s (a different file stands there)" % self.SKILL, self.install().stdout.splitlines())
+        self.refused(self.install("--apply"), "refusing to overwrite " + self.SKILL)
+        self.assertEqual(files(self.project), [self.SKILL])
+        self.assertEqual(self.install("--apply", "--force").returncode, 0)
+        self.assertEqual(backup.read_text(encoding="utf-8"), "mine\n")
+        # the file holds the kit's text: a backup with other bytes is no reason to refuse
+        self.assertEqual(self.install("--apply", "--force").returncode, 0)
+        mine.write_text("edited\n", encoding="utf-8")
+        before = snapshot(self.project)
+        self.assertEqual(self.install().returncode, 0)       # the dry run marks the file and does not compare the backup
+        self.refused(self.install("--apply", "--force"), "differs from the earlier")
+        self.assertEqual(snapshot(self.project), before)
+
+    @unittest.skipIf(os.name == "nt" or not hasattr(os, "symlink"), "no symbolic link on this system")
+    def test_a_link_at_a_folder_a_file_or_a_backup_is_refused_also_with_force(self):
+        away = self.tmp / "away"
+        away.mkdir()
+        for rel in (".agents", self.SKILL, self.SKILL + ".kumite-bak"):
+            link = self.project / rel
+            link.parent.mkdir(parents=True, exist_ok=True)
+            if rel.endswith("-bak"):
+                (self.project / self.SKILL).write_text("mine\n", encoding="utf-8")
+            link.symlink_to(away)
+            for args in ((), ("--apply",), ("--apply", "--force")):
+                with self.subTest(link=rel, args=args):
+                    self.refused(self.install(*args), "refusing to write through the link")
+            link.unlink()
+        self.assertEqual(files(away), [])
+
+    def test_skills_needs_a_target_and_the_codex_harness(self):
+        for args in (("--harness", "codex"), ("--harness", "copilot", "--target", str(self.project)),
+                     ("--harness", "claude-code", "--target", str(self.project))):
+            with self.subTest(args=args):
+                r = run("install.py", "--skills", "--apply", *args)
+                self.assertEqual((r.returncode, r.stdout), (2, ""))
+                self.assertIn("--skills", r.stderr.splitlines()[-1])
+        self.assertEqual(files(self.project), [])
+
+    def test_without_skills_the_plan_is_the_guard_only(self):
+        r = run("install.py", "--harness", "codex", "--target", str(self.project))
+        self.assertEqual([l for l in r.stdout.splitlines() if l.startswith("would write ")], ["would write " + p for p in codex()])
+
+    def test_the_commands_of_the_lead_text_hold_their_flags(self):
+        # Wrong version: a read-only reviewer without approval_policy="never", which an automatic approvals reviewer let write.
+        text = (ROOT / CODEX_TOP / ".agents/kumite/lead.md").read_text(encoding="utf-8")
+        commands = [l.strip() for l in text.splitlines() if l.strip().startswith("python3 <kit>/tools/run_limited.py")]
+        start = "python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> --exit-file <answer>.exit -- "
+        nested = ["--ignore-user-config", "-c 'approval_policy=\"never\"'", "-c 'model_reasoning_effort=\"high\"'", "-C <folder>", "-o <answer> -"]
+        wanted = (["codex exec -m <id> -s workspace-write"] + nested,
+                  ["codex exec -m <id> -s read-only", "-c project_doc_max_bytes=0"] + nested,
+                  ["env CLAUDE_CODE_DISABLE_ATTACHMENTS=1 claude -p --model <id>", "--tools Read,Grep,Glob", "--strict-mcp-config",
+                   '--setting-sources ""', "--output-format json", "> <answer>"])
+        self.assertEqual(len(commands), len(wanted))
+        for command, parts in zip(commands, wanted):
+            self.assertTrue(command.startswith(start + parts[0]), command)
+            for part in parts:
+                self.assertIn(part, command)
+        self.assertIn("git -C <lead worktree> merge --ff-only <reviewed sha>", text)
+        for bad in ("danger-full-access", "--dangerously", "--full-auto"):
+            self.assertNotIn(bad, text)
+
+    def test_the_lead_text_names_the_rules_that_it_replaces(self):
+        text = (ROOT / CODEX_TOP / ".agents/kumite/lead.md").read_text(encoding="utf-8")
+        for name in ("Where this page and a skill differ, this page holds on Codex.", "`docs/rare-cases.md`, part 3",
+                     "`quick-lane.md`, step 4", "`spar.md`, step 1", "`spar.md`, step 2", "make no commit; `Commits: none`"):
+            self.assertIn(name, text)
+        note = (ROOT / CODEX_TOP / self.SKILL).read_text(encoding="utf-8")
+        self.assertIn("`.agents/kumite/lead.md`", note)
+        self.assertIn("Where it and a skill differ, it holds.", note)
+
+    def test_no_claude_alias_resolves_under_codex(self):
+        sys.path.insert(0, str(ROOT))
+        from kumite_models import reader
+        data = json.loads((ROOT / "kit" / "models.default.json").read_text(encoding="utf-8"))["harness_roles"]["codex"]
+        self.assertEqual(sorted(data), sorted(reader.ROLES))
+        for role, model in data.items():
+            self.assertTrue(model.startswith("gpt-"), role)
+
+
 class InstallTests(unittest.TestCase):
     CASES = (("claude-code", CLAUDE), ("copilot", None), ("codex", None))
 
@@ -661,7 +811,8 @@ class InstallTests(unittest.TestCase):
         """{path: the bytes that belong there}, from the names alone: the plan of the installer is what is judged."""
         base = {"claude-code": ".claude/", "copilot": ".github/", "codex": ""}[harness]
         top = ROOT / "harnesses" / harness / "composed" / (".github" if harness == "copilot" else "")
-        found = {base + path.relative_to(top).as_posix(): path for path, _, _ in composed(ROOT) if top in path.parents}
+        found = {base + path.relative_to(top).as_posix(): path for path, _, _ in composed(ROOT)
+                 if top in path.parents and harness != "codex"}      # codex without --skills: the guard only
         if harness != "claude-code":
             found[base + "kumite/hooks/guard_hook.py"] = ROOT / "hooks" / "guard_hook.py"
             found.update({base + "kumite/guard/" + path.name: path for path in (ROOT / "guard").glob("*.py")})

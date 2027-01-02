@@ -1,0 +1,73 @@
+---
+name: kumite
+description: Entry point for any request that starts with 'use kumite' or 'kumite'. It picks the route (quick lane, split, conduct, integrate, focus folder, spar, arbiter, budget), works in a new worktree, reviews, and stops before any push or deploy. It steps aside when the work does not fit.
+---
+
+Loaded kit: 0.1.15
+
+# Kumite
+
+For work where an agent changes files in a git repo and someone reviews or merges the result.
+
+## When to use
+
+- A request starts with "use kumite" or "kumite" and a task.
+
+## Pause, go on, update
+
+Before "Does it fit", look at the line the person typed. For these follow `move.md` instead:
+- `kumite pause`
+- `use kumite, go on from <start file>`
+- `use kumite` alone, after `/reload-plugins`
+
+## Does it fit
+
+For each new task, before making or logging anything, decide from the task, the repo's rules and workflows, `git status` and focus folders. "kumite full" goes to 3. Step aside: one line, then plain work under the repo's rules; make no worktree or kit file; no new permission. First match wins:
+1. No repo file changes (lookup, live-system action), or the user wants their own checkout: `kumite steps aside: <reason>; no kumite review; say "kumite full" to run it anyway`.
+2. A small job: one change in one repo, a few dozen lines, one known check. Never if risky ("The route"), for production, CI or deploy, in files with uncommitted work, for an open focus folder, under stricter repo rules, or in doubt. Follow `<kit>/docs/small-jobs.md`; first find `<who>`: another allowed family, else your own, else nobody. `kumite steps aside: small job in your own checkout, review by <who>; say "kumite full" to run it anyway`. Review against the user's own words; if it grows, offer the lane.
+3. Anything else: go on, for file changes only. Up to two small changes: one quick lane, no new focus folder.
+
+## Steps
+
+1. **Read.** Read the task, the repo it names and its `CLAUDE.md` or `AGENTS.md`. The repo's rules win over this file, except step 4 (worktree), step 6 (the target is the lead's branch) and step 7 (stop), which always hold.
+2. **Check the facts.** The task, the repo and a way to check the result must be known. If one is missing, ask once (see "Questions"). Ask the owner for facts only they know. Name too each fact from outside the repo and the task that the work needs (what a tool or library documents at the version in use): the researcher answers it (step 6). Work out the `Kit:` value (`quick-lane.md`, "Roles") now and again before each new unit, as the kit can be updated while the session runs; if it is stale, say so and start no new chain (an open chain: `handover.md`, "Each new generation").
+3. **Pick the route** (below).
+4. **Make a worktree.** Always a new git worktree on a new branch from the default branch (when resuming, from the branch the task names, below). The lead's worktree is a sibling folder of the user's checkout and holds the lead's branch. Never work in the user's own checkout, and never touch its files or branch. To resume work on existing branches, in one repo or several: first read `<kit>/docs/rare-cases.md`, part 1. Each implementer or unit gets its own worktree, branched from the lead's branch, as `quick-lane.md` and `split.md` say. The lead makes each worktree itself with `git worktree add`, never with a tool's own worktree option. The first worktree has no log yet: its Intent and stamp go in the scratch folder (`conduct.md`) as `start.md` and `start.stamp`, with `run: git worktree add <path> -b <branch> <sha>`, `<sha>` from `git -C <user checkout> rev-parse <starting ref>`, `at: <user checkout>@<that sha>` and `files: <path>/`; run only if a fresh `rev-parse` returns it. After the run, the compare lists the scratch folder only (no focus folder yet), against `start.stamp`. Then copy it into `log.md` as entry 1 (the Intent) and entry 2 (its Result), each with `- Copied from: start.md`. Entry 1 also holds `- Kit: <value>` (`quick-lane.md`, "Roles").
+5. **Write the brief or the unit table.** Hard list of files, one check command, what done means. Ask the models command for each role's model and pass it when starting that agent, as `quick-lane.md` says.
+6. **Run** the route. Under kumite the target of every merge is the lead's branch: units merge into it, dependents start from it, and `integrate.md` lands the integration result on it. That is allowed without approval, except with an accepted residual (`quick-lane.md`, "Rounds"). If the task asks to merge into another branch or the default branch, or a repo's own merge gate merges into one, kumite does not do it: the report names that merge (for a gate, its command) as the user's next step and hands over the reviewed lead branch. Every change gets a review by the reviewer agent, as `quick-lane.md` says. The researcher (`kit/agents/researcher.md`) starts after the worktree and the log exist, under the usual Intent, model and budget rules, and only with the owner's recorded word for public web reads (in the task or the charter; else the lead asks once, before the start). Before the start the lead checks that the harness holds the agent to its web tools (Claude Code does); where this is not shown, as on Copilot, nothing starts and the answer is `not verified: read-only unavailable`. Before its brief and before you use its answer, read `<kit>/docs/rare-cases.md`, part 2.
+7. **Stop** before push, apply, deploy, or any act that leaves the machine. Never, even if it looks safe. A call to an endpoint with the owner's recorded approval (`oversee.md`, "Setup") is the owner's decision. With the owner's recorded word (step 6), a public web read over TLS by the researcher, by `research_check.py` or by the lead (only a URL from the answer) is not such an act: it sends nothing but the URL or the query.
+8. **Report** the branch name, the kit version (`Kit: <value>`), the review verdict, the budget line (`conduct.md`) and the one next step for the user.
+
+## The route
+
+| The work is | Route |
+|---|---|
+| One small change, one check | `quick-lane.md` |
+| Several parts, more than small work ("Does it fit", 3) | A focus folder and charter (`handover.md`), then `split.md`, `conduct.md`, `integrate.md` |
+| Long, across sessions | A focus folder (`handover.md`), with the routes above inside it |
+| Risky, and two model families are available | Add `spar.md` to the review |
+| A spar ended `merge: no` with a blocker or important finding open | `arbiter.md` sorts the open findings |
+| A feature with a focus folder runs agents | `budget.md` keeps the cost record and the caps |
+
+Risky means a change that is hard to undo, touches security or data, or that a single reviewer could easily miss. With only one model family, say so and use the single reviewer.
+
+## Focus folder
+
+Under kumite the focus folder `.kumite/focus/<feature>/` lives in the lead's own worktree. Never commit `.kumite/`: stage files by explicit path only. Do not edit the shared git exclude file.
+
+## Questions
+
+Ask only when a required fact is missing; first read any `Decides:` line (`handover.md`, "Who decides"). Send one message with every question, each with a recommended default. Never ask which route to use, unless a job grows.
+
+## Not verified
+
+More than one unit, and the researcher route, were not run live. More: https://github.com/alecuvalentin22/kumite/blob/main/docs/not-verified.md
+
+Codex. Before the first step read `.agents/kumite/lead.md` in the project: how a role starts, who commits, and what asks for approval. Where it and a skill differ, it holds.
+
+Kit location. The kit root is the folder that holds `kumite_models/` and `tools/`; `<kit>` in a skill means this folder. The install does not
+copy it, so use the kit checkout that was installed from, and run the command from anywhere with `PYTHONPATH` set to
+that checkout: `PYTHONPATH=<kit checkout> python3 -m kumite_models show --harness codex --role <role> --project-dir <project folder>`.
+If you do not know where the checkout is, ask the user.
+
+Kit version. The `Kit:` value is the version of the kit this session loaded. A project copy has no manifest: write `Kit: copy (checkout <version>)`, with `version` from `.claude-plugin/plugin.json` in the kit checkout. Compare it with the `Loaded kit:` lines of the loaded skills: if they differ, tell the user to install again. Never write a version whose rules you are not running. If the manifest cannot be read, write `Kit: unknown (<reason>)`, never a guess.
