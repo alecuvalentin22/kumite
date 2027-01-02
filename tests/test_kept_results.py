@@ -58,18 +58,38 @@ class KeptResults(unittest.TestCase):
 
     def test_the_lines_before_and_after_each_count(self):
         intent = "- Intent: lead | run: x\n"
-        logs = {"numbered": ("1. x\n\n" + intent + "2. x\r3. x\n \n## 7 - x\n4. x\n", [None, 1, 1, 1, 3, 3, 3, 4, 4]),
+        # For each count from 0 on, by hand: the last entry marked, then the lines of others when no entry after the count is the lead's own, when
+        # each is, and when only those of `some` are.
+        logs = {"numbered": ("1. x\n\n" + intent + "2. x\r3. x\n \n## 7 - x\n4. x\n", (2, 4), [
+                    (None, [1, 3, 4, 6, 7], [], [1, 3, 4, 6]),
+                    (1, [3, 4, 6, 7], [3], [3, 4, 6]),
+                    (1, [3, 4, 6, 7], [3], [3, 4, 6]),
+                    (1, [4, 6, 7], [], [4, 6]),         # line 4 is of entry 2 and of entry 3
+                    (3, [6, 7], [6], [6]),
+                    (3, [6, 7], [6], [6]),
+                    (3, [7], [], []),
+                    (4, [], [], []),
+                    (4, [], [], [])]),
                 # up to the first Intent of a `##` entry the log reads as a numbered one
-                "hashed": ("1. x\n## 7 - x\n2. x\n" + intent + "\n## 8 - x\n3. x\n", [None, 1, 1, 2, 7, 7, 8, 8, 8])}
-        for name, (text, last) in logs.items():
+                "hashed": ("1. x\n## 7 - x\n2. x\n" + intent + "\n## 8 - x\n3. x\n", (8,), [
+                    (None, [1, 2, 3, 4, 6, 7], [1], [1, 2, 3, 4]),
+                    (1, [2, 3, 4, 6, 7], [], [2, 3, 4]),
+                    (1, [3, 4, 6, 7], [3, 4], [3, 4]),
+                    (2, [4, 6, 7], [4], [4]),
+                    (7, [6, 7], [], []),
+                    (7, [6, 7], [], []),
+                    (8, [7], [7], [7]),
+                    (8, [], [], []),
+                    (8, [], [], [])])}
+        for name, (text, some, want) in logs.items():
             log = lead_handover.Log(text)
-            rows = text.split("\n")
-            for count in [*range(len(last)), *reversed(range(len(last)))]:
+            for count in [*range(len(want)), *reversed(range(len(want)))]:
+                last, none, each, mixed = want[count]
                 with self.subTest(name, count=count):
-                    self.assertEqual(log.last_marked(count), last[count])
-                    self.assertEqual(log.foreign(count, lambda e: False), [n for n, row in enumerate(rows, 1) if n > count and row.strip()])
-                    self.assertEqual(log.foreign(count, lambda e: True),
-                                     [n for n, row in enumerate(rows, 1) if count < n < min((e.first for e in log.after(count)), default=99) and row.strip()])
+                    self.assertEqual(log.last_marked(count), last)
+                    self.assertEqual(log.foreign(count, lambda e: False), none)
+                    self.assertEqual(log.foreign(count, lambda e: True), each)
+                    self.assertEqual(log.foreign(count, lambda e: e.number in some), mixed)
 
 
 if __name__ == "__main__":
