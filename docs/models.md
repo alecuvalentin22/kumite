@@ -112,7 +112,7 @@ Per tool:
   model one model runs every role, whatever the agent files say; set the session model first. The CLI reference also says "A declared model or effort that can't be honored falls back to the session's value instead of failing the dispatch" unless the agent declares `modelPolicy: "required"`, so two roles can run on one model even with Auto off. A separate
   `copilot --model <id>` session per role sets the model for that whole session. Not tested here.
   A read-only role is not started that way (`kit/skills/spar.md`, "Roles").
-- **Codex.** The `roles` values above are Claude Code aliases, which Codex does not take. The defaults for Codex stand in
+- **Codex.** Codex as the lead is EXPERIMENTAL: what was tried stands in `docs/not-verified.md`, "Codex as the lead". The `roles` values above are Claude Code aliases, which Codex does not take. The defaults for Codex stand in
   `harness_roles.codex` of `kit/models.default.json`: `gpt-6.3-astra` for the lead and the reviewer, `gpt-6.2-sol` for the implementer and the
   researcher (which is not started on Codex). `codex debug models` of Codex CLI 0.180.0 listed both ids on 2027-01-02; another version or account may offer
   others. Change them with `harness_roles.codex` in your own file, or `KUMITE_MODEL_<ROLE>_CODEX`. A role under `roles` in

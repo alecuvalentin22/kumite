@@ -121,6 +121,7 @@ There are two installs, and each works without the other: the skills for Codex a
   profile guarded. If you have such folders, give the reviewer a READ-ONLY permission profile of your own instead: `-c 'default_permissions="<profile>"'`, without
   `-s read-only` and without `--ignore-user-config`. That last flag does not load `config.toml`, where the profile stands, and it also dropped a file named with `--profile`
   (`--profile <name>` adds `<name>.config.toml` from the Codex home). Seen with Codex CLI 0.180.0 up to the start of the run; a whole review with such a profile was not tried.
+  Without that flag your own settings, hooks and tools, and rules of the checkout, can reach the reviewer, so the lead asks you first.
 - Under your own permission profile a nested run may not start. Then the lead prints the command for a second terminal and waits for the answer.
 - Claude can be added as the second family for reviews, with a model id that you name. With GPT models only, one reviewer runs and the report says "one model family".
 - One whole job ran this way, with an automatic reviewer in the place of a person. What was tried and what not: `docs/not-verified.md`, "Codex as the lead".

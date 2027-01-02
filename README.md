@@ -87,7 +87,7 @@ Each is a dry run; add `--apply` to write. What it does with your existing files
 3. The lead briefs an implementer, one check runs, a reviewer answers `VERDICT: PASS` or `VERDICT: ISSUES`. Clean means the required checks and reviews passed on that commit with no known blocker or important finding open, not that none exists.
 4. Copilot only: skills and hooks load only in a trusted folder (seen with `--plugin-dir` and with `.github/`; not checked for an installed plugin). Add the project to `trustedFolders` in
    `~/.copilot/config.json`, or pass `--trust-folder` for one session. The guard warns from the second tool call on.
-5. Codex only: a new hook starts as untrusted (seen in Codex CLI 0.177.4), and kumite does not change Codex's trust settings; see [docs/harnesses.md](docs/harnesses.md#codex).
+5. Codex guard only: a hook starts as untrusted (seen in Codex CLI 0.177.4), and kumite does not change Codex's trust settings; see [docs/harnesses.md](docs/harnesses.md#codex).
 6. Add `.kumite/` to your project's `.gitignore`. To choose models or guard limits, see [docs/models.md](docs/models.md) and [docs/context-guard.md](docs/context-guard.md).
 7. To remove an install, take the dry run of kit 0.1.13 or later (an older one marks nothing) and delete the paths that it lists without a mark. A marked one may be your own
    file: keep a copy of it elsewhere first, and only then restore a `.kumite-bak` over it (`docs/harnesses.md`, "Uninstall"). A plugin install: run

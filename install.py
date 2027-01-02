@@ -22,6 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 SKILLS = ["quick-lane", "correct", "handover", "spar", "split", "conduct", "integrate", "arbiter", "budget", "oversee", "walkthrough", "move", "kumite"]
 AGENTS = ["implementer", "reviewer", "researcher"]
+CAME_SINCE = "stopped before %s: a file came there during the run; it is not touched"
 
 
 def codex_hooks_text(guard_hook):
@@ -213,7 +214,12 @@ def main(argv=None):
                 if there and dest.read_bytes() == new:                  # never opened for writing: it can have other names
                     print("unchanged %s (it holds the kit's text)" % rel)
                     continue
+                if there and not args.force:                            # it was not there at the first look
+                    raise FileExistsError
                 save = there and not _look(backup)                      # only reached with --force
+            except FileExistsError:
+                print(CAME_SINCE % rel, file=sys.stderr)
+                return 1
             except OSError as exc:
                 print("stopped before %s: cannot look at it or its backup, %s" % (rel, exc.__class__.__name__), file=sys.stderr)
                 return 1
@@ -225,7 +231,15 @@ def main(argv=None):
             if problem:
                 print("stopped before %s: %s" % (rel, problem), file=sys.stderr)
                 return 1
-            dest.write_bytes(new)
+            if there:
+                dest.write_bytes(new)
+            else:
+                try:
+                    with open(str(dest), "xb") as f:                     # x: as for the backup
+                        f.write(new)
+                except FileExistsError:
+                    print(CAME_SINCE % rel, file=sys.stderr)
+                    return 1
             print("wrote " + rel)
     if args.harness == "claude-code":
         print("")
@@ -234,7 +248,7 @@ def main(argv=None):
         print("  claude plugin install kumite@kumite")
     if args.skills and args.apply:
         print("")
-        print("To start: run `codex` in %s and say: use kumite: <the job>" % target)
+        print("To start: run `codex` in %s and say: use kumite: <the job>" % os.path.abspath(str(target)))
         print("If it asks for the kit checkout, it is %s" % ROOT)
     if guard_only:
         print("")

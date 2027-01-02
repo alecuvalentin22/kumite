@@ -35,15 +35,22 @@ Tell the user this before the first request:
 
 If an approval is refused, stop that step and tell the user. Do not do it another way.
 
+## Denied folders
+
+The two `codex exec` commands below set the sandbox with `-s` and drop the user's settings with `--ignore-user-config`. Both take away the user's own permission profile, and with it the folders which that profile denies. Tell the user this before the first of them, and ask if they have such folders. If so:
+
+- Implementer: the user can choose Codex's own agent tool in place of the command. The implementer is a writing role, and that agent has the lead's sandbox.
+- Reviewer: the user names a READ-ONLY permission profile of their own. Then leave out `-s read-only` and `--ignore-user-config`, and add `-c 'default_permissions="<profile>"'`. The rest of the command stays. For `--ignore-user-config`, and only in this case, this replaces "never start without them" in `spar.md`, "Roles", and the same setting in `quick-lane.md`, "Roles". What is lost: the user's own settings, hooks and tools, and rules of the checkout, can then reach the reviewer. So ask the user first. `<answer>.log` must show a read-only sandbox and `approval: never`, else no review counts. Not tried.
+
 ## The implementer
 
 The lead writes the brief to a file: first the whole text of `.agents/kumite/agents/implementer.md`, then the brief of `quick-lane.md`, step 1. From the start the brief says: make no commit; `Commits: none`. `<folder>` is the worktree of the unit.
 
-    python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> --exit-file <answer>.exit -- codex exec -m <id> -s workspace-write --ignore-user-config -c 'approval_policy="never"' -c 'model_reasoning_effort="high"' -C <folder> -o <answer> -
+    python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> --exit-file <answer>.exit -- codex exec -m <id> -s workspace-write --ignore-user-config -c 'approval_policy="never"' -c 'model_reasoning_effort="high"' -C <folder> -o <answer> - > <answer>.log 2>&1
 
 The run can write in its worktree and in the temporary folders, and not in git data. Do not use Codex's own agent tool for this: its agents have the lead's sandbox, so each edit in the worktree would ask.
 
-If the run does not start, do as "If the nested run does not start" below says, with this command. Only here, and only if the person chooses it, Codex's own agent tool may do the work instead: the implementer is a writing role.
+If the run does not start, do as "If the nested run does not start" below says, with this command. Only here and for denied folders (above), and only if the user chooses it, Codex's own agent tool may do the work instead.
 
 ## The commit
 
@@ -55,24 +62,25 @@ The lead commits, once for each run of the implementer. This replaces the condit
 
 ## The reviewer
 
-The brief begins with the whole text of `.agents/kumite/agents/reviewer.md`. The reviewer always starts with this command (one exception: denied folders, below), never as an agent of Codex's own agent tool, which cannot be held read-only:
+The brief begins with the whole text of `.agents/kumite/agents/reviewer.md`. In a spar the session tag stays the first line (`spar.md`, step 2), and that text follows it. The reviewer always starts with this command (one exception: "Denied folders", above), never as an agent of Codex's own agent tool, which cannot be held read-only. This takes away the last rung of `spar.md`, "Roles", the Agent tool side:
 
-    python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> --exit-file <answer>.exit -- codex exec -m <id> -s read-only --ignore-user-config -c project_doc_max_bytes=0 -c 'approval_policy="never"' -c 'model_reasoning_effort="high"' -C <folder> -o <answer> -
+    python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> --exit-file <answer>.exit -- codex exec -m <id> -s read-only --ignore-user-config -c project_doc_max_bytes=0 -c 'approval_policy="never"' -c 'model_reasoning_effort="high"' -C <folder> -o <answer> - > <answer>.log 2>&1
 
-It is the command of `spar.md`, step 2, with three settings more. Leave none out: `-s read-only` alone does not hold, because a run that may ask for approval can get write access from an automatic reviewer.
+It is the command of `spar.md`, step 2, with three settings more and a log. Leave none out: `-s read-only` alone does not hold, because a run that may ask for approval can get write access from an automatic reviewer.
 
-- Denied folders: `-s read-only` replaces the user's own permission profile, and with it the folders which that profile denies. A user who has such folders names a READ-ONLY permission profile of their own. Then leave out `-s read-only` and `--ignore-user-config` (it drops the profile), and add `-c 'default_permissions="<profile>"'`. The other settings stay.
 - With one reviewer, `<folder>` is the worktree of the unit, after `git -C <folder> rev-parse HEAD` printed the sha to review and `git -C <folder> status --porcelain` showed no change in a tracked file.
 - Read `<answer>.exit` first. An exit code other than 0, no answer file or an empty one is `no valid review`, never a pass.
-- The header of the run must show the model, `approval: never` and `sandbox: read-only`. If it does not, the review does not count.
+- The header of the run stands in `<answer>.log`. It must show the model, `approval: never` and `sandbox: read-only`. If it does not, or if no header is there, the review does not count.
 
 ### If the nested run does not start
 
-Under a user's own permission profile a nested `codex exec` does not start, also after an approval: `sandbox_apply: Operation not permitted`. The approved command is still in the sandbox of that profile. On this error, or when a run ended with no answer:
+In a test under a user's own permission profile a nested `codex exec` did not start, also after an approval: `sandbox_apply: Operation not permitted`. The approved command was still in the sandbox of that profile.
+
+This part holds only for a start that failed: the error above, or an `<answer>.log` without the header of the run. For any other missing answer (a time-out, a safeguard, a failure after the header) `quick-lane.md`, `spar.md` and `conduct.md` hold as written: look at the partial work first, and count the run as they say.
 
 1. Tell the user that the run did not start, with its error text.
-2. Print the exact command with every path and the model id filled in, for the user to run in a second terminal. Give `<answer>` a new name: `run_limited.py` refuses an exit file that exists.
-3. Wait until the new `<answer>.exit` is there. Then read it and `<answer>` by the same rules as above.
+2. Print the exact command with every path and the model id filled in, also the log at its end, for the user to run in a second terminal. Give `<answer>` a new name: `run_limited.py` refuses an exit file that exists.
+3. Wait until the new `<answer>.exit` is there. Then read it, `<answer>` and `<answer>.log` by the same rules as above.
 
 An agent that can write never counts as the read-only reviewer. With no answer the unit is not merged.
 
@@ -82,9 +90,9 @@ With GPT models only there is one model family: one reviewer, no spar, and the r
 
 ## Claude as the second family (optional)
 
-Only if the user asks for it and names the Claude model id: the models command prints none for Codex. Then `spar.md` holds, and `<folder>` of both sides is a clean detached checkout of the reviewed sha (`spar.md`, step 1), not the worktree of the unit. Start this command in that checkout:
+Only if the user asks for it and names the Claude model id: by default the models command prints none for Codex. Then `spar.md` holds, and `<folder>` of both sides is a clean detached checkout of the reviewed sha (`spar.md`, step 1), not the worktree of the unit. Start this command in that checkout:
 
-    python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> --exit-file <answer>.exit -- env CLAUDE_CODE_DISABLE_ATTACHMENTS=1 claude -p --model <id> --tools Read,Grep,Glob --strict-mcp-config --setting-sources "" --output-format json > <answer>
+    python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> --exit-file <answer>.exit -- env CLAUDE_CODE_DISABLE_ATTACHMENTS=1 claude -p --model <id> --tools Read,Grep,Glob --strict-mcp-config --setting-sources "" --output-format json > <answer> 2> <answer>.log
 
 ## The researcher
 

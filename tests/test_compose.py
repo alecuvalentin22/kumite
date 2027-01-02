@@ -644,12 +644,14 @@ class CodexLeadTests(unittest.TestCase):
         commands = [l.strip() for l in text.splitlines() if l.strip().startswith("python3 <kit>/tools/run_limited.py")]
         start = "python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> --exit-file <answer>.exit -- "
         nested = ["--ignore-user-config", "-c 'approval_policy=\"never\"'", "-c 'model_reasoning_effort=\"high\"'", "-C <folder>", "-o <answer> -"]
+        ends = (" -o <answer> - > <answer>.log 2>&1",) * 2 + (" > <answer> 2> <answer>.log",)      # the header of a run is in its log
         wanted = (["codex exec -m <id> -s workspace-write"] + nested,
                   ["codex exec -m <id> -s read-only", "-c project_doc_max_bytes=0"] + nested,
                   ["env CLAUDE_CODE_DISABLE_ATTACHMENTS=1 claude -p --model <id>", "--tools Read,Grep,Glob", "--strict-mcp-config",
                    '--setting-sources ""', "--output-format json", "> <answer>"])
         self.assertEqual(len(commands), len(wanted))
-        for command, parts in zip(commands, wanted):
+        for command, parts, end in zip(commands, wanted, ends):
+            self.assertTrue(command.endswith(end), command)
             self.assertTrue(command.startswith(start + parts[0]), command)
             for part in parts:
                 self.assertIn(part, command)
@@ -671,14 +673,24 @@ class CodexLeadTests(unittest.TestCase):
         text = (ROOT / CODEX_TOP / ".agents/kumite/lead.md").read_text(encoding="utf-8")
         part = text.split("### If the nested run does not start\n", 1)[1].split("\n### ", 1)[0]
         self.assertEqual(" ".join(part.split()), (
-            "Under a user's own permission profile a nested `codex exec` does not start, also after an approval: "
-            "`sandbox_apply: Operation not permitted`. The approved command is still in the sandbox of that profile. "
-            "On this error, or when a run ended with no answer: "
-            "1. Tell the user that the run did not start, with its error text. "
-            "2. Print the exact command with every path and the model id filled in, for the user to run in a second terminal. "
-            "Give `<answer>` a new name: `run_limited.py` refuses an exit file that exists. "
-            "3. Wait until the new `<answer>.exit` is there. Then read it and `<answer>` by the same rules as above. "
-            "An agent that can write never counts as the read-only reviewer. With no answer the unit is not merged."))
+            "In a test under a user's own permission profile a nested `codex exec` did not start, also after an approval: "
+            "`sandbox_apply: Operation not permitted`. The approved command was still in the sandbox of that profile. This "
+            "part holds only for a start that failed: the error above, or an `<answer>.log` without the header of the run. "
+            "For any other missing answer (a time-out, a safeguard, a failure after the header) `quick-lane.md`, `spar.md` "
+            "and `conduct.md` hold as written: look at the partial work first, and count the run as they say. 1. Tell the "
+            "user that the run did not start, with its error text. 2. Print the exact command with every path and the model "
+            "id filled in, also the log at its end, for the user to run in a second terminal. Give `<answer>` a new name: "
+            "`run_limited.py` refuses an exit file that exists. 3. Wait until the new `<answer>.exit` is there. Then read "
+            "it, `<answer>` and `<answer>.log` by the same rules as above. An agent that can write never counts as the "
+            "read-only reviewer. With no answer the unit is not merged."))
+
+    def test_the_lead_text_says_when_a_review_under_the_users_own_profile_counts(self):
+        # Wrong version: the protection is dropped and nothing says what is lost or when no review counts.
+        text = (ROOT / CODEX_TOP / ".agents/kumite/lead.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "What is lost: the user's own settings, hooks and tools, and rules of the checkout, can then reach the reviewer. "
+            "So ask the user first. `<answer>.log` must show a read-only sandbox and `approval: never`, else no review counts.",
+            text.split("## Denied folders\n", 1)[1].split("\n## ", 1)[0])
 
     def test_the_texts_say_that_a_model_answers_with_auto_review(self):
         for rel in (CODEX_TOP + ".agents/kumite/lead.md", "docs/harnesses.md"):
@@ -1045,6 +1057,30 @@ class InstallTests(unittest.TestCase):
         code, now, backup = self.forced_with(open=open)
         self.assertEqual((code, backup), (0, b"own\n"))
         self.assertNotEqual(now, b"own\n")
+
+    def test_a_file_that_came_since_the_look_is_not_touched_without_force(self):
+        # Wrong versions: an absent file written with "wb"; a file that came before the write saved and replaced without --force.
+        import install
+        real = install.unsaved
+
+        def at_the_write(path, mode):
+            Path(path).write_bytes(b"theirs\n")
+            return open(path, mode)
+
+        def after_the_look(dest, new, saved=False):
+            found = real(dest, new, saved)
+            if dest.name == "hooks.json" and not dest.exists():
+                dest.write_bytes(b"theirs\n")
+            return found
+        for patched in ({"open": at_the_write}, {"unsaved": after_the_look}):
+            with self.subTest(patched=sorted(patched)), tempfile.TemporaryDirectory() as tmp:
+                err = io.StringIO()
+                with mock.patch.multiple(install, create=True, **patched), \
+                        contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    code = install.main(["--harness", "codex", "--target", tmp, "--apply"])
+                self.assertEqual((code, err.getvalue()),
+                                 (1, "stopped before hooks.json: a file came there during the run; it is not touched\n"))
+                self.assertEqual((files(tmp), (Path(tmp) / "hooks.json").read_bytes()), (["hooks.json"], b"theirs\n"))
 
     def test_the_dry_run_marks_each_path_that_does_not_hold_the_kits_file(self):
         # Wrong version: every file that is there is marked, also the kit's own.
