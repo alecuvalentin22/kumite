@@ -81,6 +81,7 @@ EXPERIMENTAL. Tried on 2027-01-02 with Codex CLI 0.180.0 on one Mac, in a practi
 
 - A lead in `codex exec` with the sandbox `workspace-write`, and with an automatic reviewer in the place of a person, was told five steps: make a worktree beside the repository, write a file there, start a nested Codex run, commit, merge. The sandbox stopped each one, each asked for approval, and each then worked.
 - A read-only reviewer with `approval_policy="never"` could not write, also after it asked for access. Without that setting one could (`docs/harnesses.md`, "A read-only Codex reviewer needs `approval_policy="never"`").
+- In another test, in a dummy workspace with a user's own permission profile, a nested `codex exec` did not start, also after an approval: `sandbox_apply: Operation not permitted`. That a nested run starts after an approval holds for the default setup only. The way around it, the command in a second terminal, was not tried.
 - A wrong model id ended with exit 1 and an empty answer file.
 - A run with the shell, apps and plugins off still had tools that open local files, so the researcher is not started.
 

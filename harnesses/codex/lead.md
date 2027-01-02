@@ -29,7 +29,7 @@ Tell the user this before the first request:
 - Approve each command once. Give no standing approval for any of them: they begin with `python3 <kit>/tools/run_limited.py`, with `git`, or with the check. A standing approval for the first one would let any command run outside the sandbox.
 - An approved command runs outside the lead's sandbox. An approved check runs the code of the repository there.
 - For a nested run, read `-s`, `-C` and `approval_policy="never"` in the request before you approve. They are what holds that run.
-- If the Codex settings hold `approvals_reviewer = "auto_review"`, an automatic reviewer answers these requests and no person sees them.
+- With `approvals_reviewer = "auto_review"` in the Codex settings a model answers these requests and no person sees them. In a test it approved a commit, a push to a local remote and a write outside the folder. `approvals_reviewer = "user"` puts the person in charge.
 
 If an approval is refused, stop that step and tell the user. Do not do it another way.
 
@@ -41,6 +41,8 @@ The lead writes the brief to a file: first the whole text of `.agents/kumite/age
 
 The run can write in its worktree and in the temporary folders, and not in git data. Do not use Codex's own agent tool for this: its agents have the lead's sandbox, so each edit in the worktree would ask.
 
+If the run does not start, do as "If the nested run does not start" below says, with this command. Only here, and only if the person chooses it, Codex's own agent tool may do the work instead: the implementer is a writing role.
+
 ## The commit
 
 The lead commits, once for each run of the implementer. This replaces the condition in `docs/rare-cases.md`, part 3, to which `quick-lane.md`, step 4, points ("only if the deny is that agent's own tool list"); the rest of that part holds:
@@ -51,15 +53,28 @@ The lead commits, once for each run of the implementer. This replaces the condit
 
 ## The reviewer
 
-The brief begins with the whole text of `.agents/kumite/agents/reviewer.md`. The reviewer always starts with this command, never as an agent of Codex's own agent tool, which cannot be held read-only:
+The brief begins with the whole text of `.agents/kumite/agents/reviewer.md`. The reviewer always starts with this command (one exception: denied folders, below), never as an agent of Codex's own agent tool, which cannot be held read-only:
 
     python3 <kit>/tools/run_limited.py --minutes 60 --stdin <brief> --exit-file <answer>.exit -- codex exec -m <id> -s read-only --ignore-user-config -c project_doc_max_bytes=0 -c 'approval_policy="never"' -c 'model_reasoning_effort="high"' -C <folder> -o <answer> -
 
 It is the command of `spar.md`, step 2, with three settings more. Leave none out: `-s read-only` alone does not hold, because a run that may ask for approval can get write access from an automatic reviewer.
 
+- Denied folders: `-s read-only` replaces the user's own permission profile, and with it the folders which that profile denies. A user who has such folders names a READ-ONLY permission profile of their own. Then leave out `-s read-only` and `--ignore-user-config` (it drops the profile), and add `-c 'default_permissions="<profile>"'`. The other settings stay.
 - With one reviewer, `<folder>` is the worktree of the unit, after `git -C <folder> rev-parse HEAD` printed the sha to review and `git -C <folder> status --porcelain` showed no change in a tracked file.
 - Read `<answer>.exit` first. An exit code other than 0, no answer file or an empty one is `no valid review`, never a pass.
 - The header of the run must show the model, `approval: never` and `sandbox: read-only`. If it does not, the review does not count.
+
+### If the nested run does not start
+
+Under a user's own permission profile a nested `codex exec` does not start, also after an approval: `sandbox_apply: Operation not permitted`. The approved command is still in the sandbox of that profile. On this error, or when a run ended with no answer:
+
+1. Tell the user that the run did not start, with its error text.
+2. Print the exact command with every path and the model id filled in, for the user to run in a second terminal. Give `<answer>` a new name: `run_limited.py` refuses an exit file that exists.
+3. Wait until the new `<answer>.exit` is there. Then read it and `<answer>` by the same rules as above.
+
+An agent that can write never counts as the read-only reviewer. With no answer the unit is not merged.
+
+### One model family
 
 With GPT models only there is one model family: one reviewer, no spar, and the report says "one model family".
 

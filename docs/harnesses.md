@@ -112,10 +112,16 @@ There are two installs, and each works without the other: the skills for Codex a
 - `--skills` needs `--target`, a folder that exists. A file that is there already stops the run, also one of an earlier install; the dry run marks
   one with other text. `--force` replaces it only after it is saved as `<name>.kumite-bak`, and refuses if the file differs from both the kit's
   text and an earlier backup. A symbolic link below the target is always refused. Uninstall in the four steps under Claude Code.
-- Keep the sandbox and the approvals on, and approve each command once. With `approvals_reviewer = "auto_review"` in the Codex settings an automatic reviewer
-  answers, and no person sees the requests.
+- Keep the sandbox and the approvals on, and approve each command once. With `approvals_reviewer = "auto_review"` in the Codex settings a model
+  answers, and no person sees the requests. In a test (Codex CLI 0.180.0) it approved a commit, a push to a local remote and a write outside the folder.
+  `approvals_reviewer = "user"` puts the person in charge. That version names three values for the setting: `user`, `auto_review`, `guardian_subagent` (the last one not tried).
 - The implementer is a `codex exec` run with the sandbox `workspace-write` in its own worktree. It cannot write git data, so the lead commits. The reviewer is a
   `codex exec -s read-only` run. The researcher is not started: `not verified: read-only unavailable`.
+- Denied folders: `-s read-only` replaces your own permission profile, and with it the folders which that profile denies; in a test a reviewer read a file that the
+  profile guarded. If you have such folders, give the reviewer a READ-ONLY permission profile of your own instead: `-c 'default_permissions="<profile>"'`, without
+  `-s read-only` and without `--ignore-user-config`. That last flag does not load `config.toml`, where the profile stands, and it also dropped a file named with `-p`
+  (`-p <name>` adds `<name>.config.toml` from the Codex home). Seen with Codex CLI 0.180.0 up to the start of the run; a whole review with such a profile was not tried.
+- Under your own permission profile a nested run may not start. Then the lead prints the command for a second terminal and waits for the answer.
 - Claude can be added as the second family for reviews, with a model id that you name. With GPT models only, one reviewer runs and the report says "one model family".
 - What was tried and what not: `docs/not-verified.md`, "Codex as the lead".
 

@@ -666,6 +666,28 @@ class CodexLeadTests(unittest.TestCase):
         self.assertIn("`.agents/kumite/lead.md`", note)
         self.assertIn("Where it and a skill differ, it holds.", note)
 
+    def test_the_lead_text_says_what_to_do_when_the_nested_run_does_not_start(self):
+        # Wrong version: an agent that can write stands in for the reviewer, and the unit is merged.
+        text = (ROOT / CODEX_TOP / ".agents/kumite/lead.md").read_text(encoding="utf-8")
+        part = text.split("### If the nested run does not start\n", 1)[1].split("\n### ", 1)[0]
+        self.assertEqual(" ".join(part.split()), (
+            "Under a user's own permission profile a nested `codex exec` does not start, also after an approval: "
+            "`sandbox_apply: Operation not permitted`. The approved command is still in the sandbox of that profile. "
+            "On this error, or when a run ended with no answer: "
+            "1. Tell the user that the run did not start, with its error text. "
+            "2. Print the exact command with every path and the model id filled in, for the user to run in a second terminal. "
+            "Give `<answer>` a new name: `run_limited.py` refuses an exit file that exists. "
+            "3. Wait until the new `<answer>.exit` is there. Then read it and `<answer>` by the same rules as above. "
+            "An agent that can write never counts as the read-only reviewer. With no answer the unit is not merged."))
+
+    def test_the_texts_say_that_a_model_answers_with_auto_review(self):
+        for rel in (CODEX_TOP + ".agents/kumite/lead.md", "docs/harnesses.md"):
+            with self.subTest(file=rel):
+                text = " ".join((ROOT / rel).read_text(encoding="utf-8").split())
+                self.assertIn('With `approvals_reviewer = "auto_review"` in the Codex settings a model answers', text)
+                self.assertIn("it approved a commit, a push to a local remote and a write outside the folder. "
+                              '`approvals_reviewer = "user"` puts the person in charge.', text)
+
     def test_no_claude_alias_resolves_under_codex(self):
         sys.path.insert(0, str(ROOT))
         from kumite_models import reader
